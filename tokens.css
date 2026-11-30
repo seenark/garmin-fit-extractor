@@ -22,10 +22,10 @@
   --color-rule: light-dark(oklch(80.83% 0.0174 271.2), oklch(40.4% 0.032 280));
   --color-rule-strong: light-dark(oklch(54.71% 0.0343 279.1), oklch(55% 0.034 277));
 
-  /* Accent: mauve for action, blue for focus */
-  --color-accent: light-dark(oklch(55.47% 0.2503 297), oklch(78.7% 0.119 305));
-  --color-accent-strong: light-dark(oklch(48% 0.21 297), oklch(84% 0.10 305));
-  --color-accent-soft: light-dark(oklch(94% 0.04 297), oklch(32% 0.06 305));
+  /* Accent: Catppuccin Blue (owner's primary) for action and focus */
+  --color-accent: light-dark(oklch(51% 0.19 262), oklch(76.6% 0.111 260));
+  --color-accent-strong: light-dark(oklch(45% 0.17 262), oklch(83% 0.09 260));
+  --color-accent-soft: light-dark(oklch(94% 0.035 262), oklch(32% 0.06 262));
   --color-accent-ink: light-dark(oklch(98% 0.005 264.5), oklch(18.3% 0.020 284));
   --color-focus: light-dark(oklch(55.86% 0.2255 262.1), oklch(76.6% 0.111 260));
 
