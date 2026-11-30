@@ -5,7 +5,6 @@ export const Route = createFileRoute("/_authenticated/settings")({ component: Se
 
 function SettingsPage() {
   return <div className="page-stack">
-    <h1>ตั้งค่า</h1>
     <GarminConnectionSettings />
   </div>;
 }

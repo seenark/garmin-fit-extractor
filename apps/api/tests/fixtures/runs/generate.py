@@ -170,7 +170,7 @@ def developer_definitions():
     return body
 
 
-def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False):
+def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False, zones=False):
     # device_quirks mimics real Garmin files: summary timestamp == start, plus a non-timer start/stop event.
     body = definition(0, 23, [(253, 4, U32), (0, 1, U8), (1, 1, U8), (2, 2, U16),
                              (3, 4, 0x8C), (4, 2, U16), (5, 2, U16), (25, 1, 0)])
@@ -187,10 +187,15 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
     body += definition(3, 20, [(253, 4, U32), (3, 1, U8), (4, 1, U8), (5, 4, U32),
                              (6, 2, U16), (73, 4, U32)])
     # Boundary outsiders must not become in-session points. Zero speed is valid.
-    for offset, hr, cadence, distance, base, enhanced in [
+    records = [
         (-1, 199, 99, 0, 9000, 9000), (0, 120, 85, 0, 9000, 2000),
         (10, 130, 85, 2000, 1000, 4000), (30, 140, 85, 10000, 5000, 0),
-        (360, 120, 85, 100000, 5000, 0), (361, 199, 99, 100000, 9000, 9000)]:
+        (360, 120, 85, 100000, 5000, 0), (361, 199, 99, 100000, 9000, 9000)]
+    if zones:  # 1 Hz records; HR inside the 120-180 s pause must not count toward any zone
+        records = [(-1, 199, 99, 0, 9000, 9000)] + [
+            (t, 110 if t < 60 else 130 if t < 120 else 150 if t < 180 else 145 if t < 240 else 160 if t < 300 else 175,
+             85, t * 300, 3000, 0) for t in range(361)] + [(361, 199, 99, 100000, 9000, 9000)]
+    for offset, hr, cadence, distance, base, enhanced in records:
         body += data(3, struct.pack("<IBBIHI", T + offset, hr, cadence, distance, base, enhanced))
     if device_quirks:
         body += data(2, struct.pack("<IBB", T + 5, 13, 1))  # hr_high_alert stop: not a timer pause
@@ -198,6 +203,10 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
         body += data(2, struct.pack("<IBB", T + offset, 0, event_type))
     fields = [(254, 2, U16), (253, 4, U32), (2, 4, U32), (7, 4, U32),
               (8, 4, U32), (9, 4, U32), (25, 1, 0), (39, 1, 0), (0, 1, 0), (1, 1, 0)]
+    if zones:  # time_in_zone(216): session reference, 7 buckets in ms, 6 hr_zone_high_boundary edges
+        body += definition(7, 216, [(253, 4, U32), (0, 2, U16), (1, 2, U16), (2, 28, U32), (6, 6, U8)])
+        body += data(7, struct.pack("<IHH7I6B", T + 360, 18, 0, 60000, 60000, 60000, 60000, 60000, 0, 0,
+                                    120, 136, 151, 166, 181, 202))
     body += definition(4, 19, fields)
     for index, start, end, timer, distance in [(0, 0, 180, 120, 400), (1, 180, 360, 180, 600)]:
         body += data(4, struct.pack("<HIIIIIBBBB", index, T + (start if device_quirks else end), T + start, 180000,
@@ -264,6 +273,10 @@ def run_cases():
         add(name, wrap(run_body(sport, subtype, sessions), manufacturer=manufacturer, full_identity=True),
             features + (["unsupported_runs_scope"] if sport != 1 or manufacturer != 1 or sessions != 1 else []),
             run_oracle(sport, subtype, manufacturer, sessions))
+    add("garmin_run_zones.fit", wrap(run_body(zones=True), full_identity=True), features + ["time_in_zone_session"],
+        {**run_oracle(), "device_hr_zone_edges": [120, 136, 151, 166, 181, 202],
+         "device_time_in_hr_zone_seconds": [60, 60, 60, 60, 60, 0, 0],
+         "arithmetic": "1 Hz HR 110/130/150/145/160/175 per 60 s; the 120-180 s timer pause (HR150) is excluded, so computed zones equal the device buckets."})
     zero_speed_expected = run_oracle()
     zero_speed_expected.update({"session_avg_speed_raw": 0, "primary_summary_speed_mps": 0,
                                 "primary_summary_pace_seconds_per_km": None,
