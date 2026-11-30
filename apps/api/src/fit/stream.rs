@@ -515,7 +515,7 @@ pub(super) fn decode_run_to_writer(input: &[u8], out: &mut dyn Write) -> Result<
         _ => return Err(sport_error()),
     };
     let start = field_time(session, 2).ok_or_else(layout_error)?;
-    let end = field_time(session, 253).ok_or_else(layout_error)?;
+    let end = end_time(session, start)?;
     if end < start {
         return Err(layout_error());
     }
@@ -531,7 +531,8 @@ pub(super) fn decode_run_to_writer(input: &[u8], out: &mut dyn Write) -> Result<
         let time=field_time(message,253);
         let event_type=enum_number(message,1);
         let running=match event_type { Some(0)=>Some(true),Some(1|4|8|9)=>Some(false),_=>None };
-        if let Some(t)=time.filter(|t|*t>=start&&*t<=end) { timer_points.push((t,running)); }
+        // Only event 0 (timer) drives the timer state; alert events also use start/stop types.
+        if let Some(t)=time.filter(|t|*t>=start&&*t<=end&&enum_number(message,0)==Some(0)) { timer_points.push((t,running)); }
         json!({"index":index,"timestamp":time.and_then(utc_string),"elapsedSeconds":time.map(|t|t-start),"event":0,"eventType":event_type,"sourceReferences":references(message,&[("timestamp",253),("event",0),("eventType",1)])})
     }).collect();
     if timer_points.windows(2).any(|p| p[1].0 < p[0].0) {
@@ -713,6 +714,15 @@ fn field_time(message: &Value, n: u64) -> Option<f64> {
     } else {
         raw_number(message, n).map(|n| n + FIT_EPOCH)
     }
+}
+/// Summary end time. Real Garmin files write session/lap `timestamp` equal to the start;
+/// a timestamp earlier than start + elapsed is not an end time, so use start + elapsed.
+fn end_time(message: &Value, start: f64) -> Result<f64, FitError> {
+    let stamp = field_time(message, 253).ok_or_else(layout_error)?;
+    Ok(match number(message, 7) {
+        Some(elapsed) if stamp < start + elapsed - 1.0 => start + elapsed,
+        _ => stamp,
+    })
 }
 fn utc_string(seconds: f64) -> Option<String> {
     if !seconds.is_finite() {

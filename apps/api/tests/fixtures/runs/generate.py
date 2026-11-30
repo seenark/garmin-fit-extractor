@@ -170,7 +170,8 @@ def developer_definitions():
     return body
 
 
-def run_body(sport=1, subtype=0, sessions=1, avg_speed=None):
+def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False):
+    # device_quirks mimics real Garmin files: summary timestamp == start, plus a non-timer start/stop event.
     body = definition(0, 23, [(253, 4, U32), (0, 1, U8), (1, 1, U8), (2, 2, U16),
                              (3, 4, 0x8C), (4, 2, U16), (5, 2, U16), (25, 1, 0)])
     body += data(0, struct.pack("<IBBHIHHB", T, 0, 0, 1, 123456, 65534, 1234, 5))
@@ -191,13 +192,15 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None):
         (10, 130, 85, 2000, 1000, 4000), (30, 140, 85, 10000, 5000, 0),
         (360, 120, 85, 100000, 5000, 0), (361, 199, 99, 100000, 9000, 9000)]:
         body += data(3, struct.pack("<IBBIHI", T + offset, hr, cadence, distance, base, enhanced))
+    if device_quirks:
+        body += data(2, struct.pack("<IBB", T + 5, 13, 1))  # hr_high_alert stop: not a timer pause
     for offset, event_type in [(120, 1), (180, 0), (360, 4)]:
         body += data(2, struct.pack("<IBB", T + offset, 0, event_type))
     fields = [(254, 2, U16), (253, 4, U32), (2, 4, U32), (7, 4, U32),
               (8, 4, U32), (9, 4, U32), (25, 1, 0), (39, 1, 0), (0, 1, 0), (1, 1, 0)]
     body += definition(4, 19, fields)
     for index, start, end, timer, distance in [(0, 0, 180, 120, 400), (1, 180, 360, 180, 600)]:
-        body += data(4, struct.pack("<HIIIIIBBBB", index, T + end, T + start, 180000,
+        body += data(4, struct.pack("<HIIIIIBBBB", index, T + (start if device_quirks else end), T + start, 180000,
                                    timer * 1000, distance * 100, sport, subtype, 9, 1))
     fields = [(254, 2, U16), (253, 4, U32), (2, 4, U32), (5, 1, 0), (6, 1, 0),
               (7, 4, U32), (8, 4, U32), (9, 4, U32), (25, 2, U16), (26, 2, U16),
@@ -207,7 +210,7 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None):
     body += definition(5, 18, fields)
     for index in range(sessions):
         shift = 360 * index
-        payload = struct.pack("<HIIBBIIIHHBBB", index, T + shift + 360, T + shift,
+        payload = struct.pack("<HIIBBIIIHHBBB", index, T + shift + (0 if device_quirks else 360), T + shift,
                               sport, subtype, 360000, 300000, 100000, 0, 2, 85, 8, 1)
         if avg_speed is not None:
             payload += struct.pack("<H", avg_speed)
@@ -269,6 +272,10 @@ def run_cases():
                                 "arithmetic": "Explicit session18 avg_speed14 raw0/1000 is recorded0 and wins positive record-derived speed; pace at0 speed is undefined, not300. Distance1000m/timer300s derived pace300 stays separately identified."})
     add("garmin_summary_zero_speed.fit", wrap(run_body(avg_speed=0), full_identity=True),
         features + ["session_avg_speed_precedence", "valid_zero_summary_speed"], zero_speed_expected)
+    add("garmin_device_timestamps.fit", wrap(run_body(device_quirks=True), full_identity=True),
+        features + ["summary_timestamp_equals_start", "non_timer_start_stop_event"],
+        {**run_oracle(), "derived_average_heart_rate_bpm": (120 * 10 + 130 * 20) / 30,
+         "arithmetic": "Summary timestamp53 equals start, so end=start+elapsed360. hr_high_alert stop at5 is not a timer pause: derived HR=(120*10+130*20)/30."})
     valid = FILES["garmin_run.fit"][0]
     add("garmin_header12.fit", wrap(run_body(), header_size=12, full_identity=True),
         features + ["twelve_byte_header"], {**run_oracle(), "accepted": True, "valid_crc": True})
