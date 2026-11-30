@@ -104,3 +104,17 @@ test("the main service worker leaves /admin/ and /api/admin/ alone", async ({ pa
   await context.setOffline(true);
   await expect(page.goto("/admin/")).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/);
 });
+
+test("an OAuth consent page is never cached as the offline app shell", async ({ page, context }) => {
+  const network = await mockApi(context);
+  await context.route("**/oauth/authorize*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>consent</title><p id=consent>one-time-token</p>" }));
+  await controlled(page);
+  await page.goto("/oauth/authorize?resume=x");
+  await expect(page.locator("#consent")).toBeVisible();
+
+  network.up = false;
+  await context.setOffline(true);
+  await page.goto("/");
+  await expect(page.locator("#consent")).toHaveCount(0);
+  await expect(page.locator("#root, #app, body > div").first()).toBeVisible();
+});

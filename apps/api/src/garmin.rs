@@ -120,14 +120,33 @@ pub async fn exchange(state: &AppState, api_key: &str) -> Result<(String, i64), 
     if !code.is_success() {
         return Err(GarminError::Unavailable);
     }
-    let token = response
-        .text()
-        .await
+    let token = String::from_utf8(read_capped(response, MAX_TOKEN_BYTES).await?)
         .map_err(|_| GarminError::Unavailable)?
         .trim()
         .to_owned();
     let exp = jwt_exp(&token).ok_or(GarminError::Unavailable)?;
     Ok((token, exp))
+}
+
+const MAX_TOKEN_BYTES: usize = 16 * 1024;
+
+/// Reads a body without trusting Content-Length; a longer body is `Unavailable`.
+pub async fn read_capped(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, GarminError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| GarminError::Unavailable)?
+    {
+        if chunk.len() > limit - body.len() {
+            return Err(GarminError::Unavailable);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// Reads `exp` without verifying the signature; Garmin is the only issuer we call.

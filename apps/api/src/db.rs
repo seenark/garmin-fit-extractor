@@ -347,7 +347,8 @@ pub async fn insert_oauth_client(
     client_id: &str,
     client_name: &str,
     redirect_uris: &[String],
-) -> Result<(), sqlx::Error> {
+    max_unclaimed_per_hour: i64,
+) -> Result<bool, sqlx::Error> {
     // Claude registers a fresh client on every connection; drop old ones nothing refers to.
     sqlx::query(
         "DELETE FROM oauth_clients c
@@ -357,17 +358,24 @@ pub async fn insert_oauth_client(
     .bind(timestamp_after(-24 * 60 * 60))
     .execute(pool)
     .await?;
-    sqlx::query(
+    // Returns false when too many clients with no refresh token were created in the last hour.
+    let inserted = sqlx::query(
         "INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at)
-         VALUES ($1, $2, $3, $4)",
+         SELECT $1, $2, $3, $4
+         WHERE (SELECT COUNT(*) FROM oauth_clients c
+                WHERE c.created_at > $5
+                  AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r WHERE r.client_id = c.client_id))
+               < $6",
     )
     .bind(client_id)
     .bind(client_name)
     .bind(redirect_uris)
     .bind(timestamp_now())
+    .bind(timestamp_after(-60 * 60))
+    .bind(max_unclaimed_per_hour)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(inserted.rows_affected() == 1)
 }
 
 pub async fn find_oauth_client(
@@ -612,6 +620,27 @@ pub async fn rotate_refresh_token(
     .fetch_optional(&mut *transaction)
     .await?;
     let Some((user_id, scope, resource)) = row else {
+        // Replaying an already-rotated token means it leaked: revoke the whole family.
+        let replayed = sqlx::query_as::<_, (String,)>(
+            "SELECT user_id FROM oauth_refresh_tokens
+             WHERE token_hash = $1 AND client_id = $2 AND revoked_at IS NOT NULL",
+        )
+        .bind(hash_token(refresh_token))
+        .bind(client_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if let Some((user_id,)) = replayed {
+            for sql in [
+                "DELETE FROM oauth_refresh_tokens WHERE client_id = $1 AND user_id = $2",
+                "DELETE FROM oauth_access_tokens WHERE client_id = $1 AND user_id = $2",
+            ] {
+                sqlx::query(sql)
+                    .bind(client_id)
+                    .bind(&user_id)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+        }
         transaction.commit().await?;
         return Ok(None);
     };

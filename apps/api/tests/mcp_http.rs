@@ -510,14 +510,27 @@ async fn refresh_rotation_invalidates_the_old_refresh_token() {
         (status, &error["error"]),
         (StatusCode::BAD_REQUEST, &json!("invalid_grant"))
     );
-    // The rotated access token still reaches MCP, and the old one is still valid until it expires.
+    // Replaying the rotated-out token revokes the whole family, including the rotated pair.
     let (status, _, _) = rpc(
         &app,
         rotated["access_token"].as_str().unwrap(),
         json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, error) = token_request(
+        &app,
+        format!(
+            "grant_type=refresh_token&client_id={client_id}&refresh_token={}",
+            rotated["refresh_token"].as_str().unwrap()
+        ),
+    )
+    .await;
+    assert_eq!(
+        (status, &error["error"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_grant")),
+        "replay revoked the rotated refresh token while its user is still Approved"
+    );
 
     // Suspension deletes tokens; a stale refresh token is refused too.
     sqlx::query("UPDATE users SET status='Suspended' WHERE id=$1")

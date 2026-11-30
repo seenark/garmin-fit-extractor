@@ -8,6 +8,8 @@ const USER_KEY = "/__rg_user";
 
 // Never intercept the Admin PWA (own scope, own cookie path) or anything that is not a cacheable read.
 const isAdmin = path => path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/admin/");
+// Server-rendered or protocol routes (OAuth consent carries one-time tokens): never cache, never serve the shell for them.
+const isServerRoute = path => /^\/(oauth|\.well-known|mcp)(\/|$)/.test(path);
 const isCachedApi = path => path === "/api/v1/auth/me"
   || (/^\/api\/v2\/(runs|plan)(\/|$)/.test(path) && !path.includes("/exports"))
   || path.startsWith("/api/v2/settings/");
@@ -38,7 +40,7 @@ self.addEventListener("message", event => {
 self.addEventListener("fetch", event => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== location.origin || isAdmin(url.pathname)) return;
+  if (request.method !== "GET" || url.origin !== location.origin || isAdmin(url.pathname) || isServerRoute(url.pathname)) return;
   if (url.pathname.startsWith("/api/") || url.pathname === "/healthz") {
     if (isCachedApi(url.pathname)) event.respondWith(fromApi(request, url.pathname));
     return;

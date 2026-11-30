@@ -27,6 +27,7 @@ use crate::{
 use url::form_urlencoded;
 
 const OAUTH_STATE_TTL_SECONDS: i64 = 10 * 60;
+const OAUTH_BINDING_COOKIE: &str = "gfe_oauth_bind";
 const TIMESTAMP_FORMAT: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
 
@@ -47,7 +48,7 @@ struct LoginQuery {
 async fn login(
     State(state): State<AppState>,
     Query(query): Query<LoginQuery>,
-) -> Result<Redirect, ApiError> {
+) -> Result<(CookieJar, Redirect), ApiError> {
     let client = state.auth.oidc_client().await?;
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (authorization_url, csrf_state, nonce) = client
@@ -62,6 +63,7 @@ async fn login(
         .set_pkce_challenge(challenge)
         .url();
 
+    let binding = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let continue_path = query.continue_token.map(|token| {
         let query = form_urlencoded::Serializer::new(String::new())
             .append_pair("resume", &token)
@@ -70,8 +72,8 @@ async fn login(
     });
     sqlx::query(
         "INSERT INTO oauth_states
-            (state_hash, nonce, pkce_verifier, continue_path, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+            (state_hash, nonce, pkce_verifier, continue_path, created_at, expires_at, binding_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(hash_token(csrf_state.secret()))
     .bind(nonce.secret())
@@ -79,11 +81,18 @@ async fn login(
     .bind(continue_path)
     .bind(timestamp_now())
     .bind(timestamp_after(OAUTH_STATE_TTL_SECONDS))
+    .bind(hash_token(&binding))
     .execute(&state.db)
     .await
     .map_err(|_| ApiError::service_unavailable())?;
 
-    Ok(Redirect::to(authorization_url.as_str()))
+    let mut cookie = secure_cookie(OAUTH_BINDING_COOKIE, binding, &state);
+    cookie.set_max_age(Duration::seconds(OAUTH_STATE_TTL_SECONDS));
+    cookie.set_path("/api/v1/auth");
+    Ok((
+        CookieJar::new().add(cookie),
+        Redirect::to(authorization_url.as_str()),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -122,8 +131,12 @@ impl CallbackFailure {
     }
 }
 
-async fn callback(State(state): State<AppState>, Query(query): Query<CallbackQuery>) -> Response {
-    match callback_inner(&state, query).await {
+async fn callback(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Query(query): Query<CallbackQuery>,
+) -> Response {
+    match callback_inner(&state, &jar, query).await {
         Ok(response) => response.into_response(),
         Err(failure) => {
             tracing::warn!(code = failure.error.code(), "Google callback failed");
@@ -145,15 +158,22 @@ async fn callback(State(state): State<AppState>, Query(query): Query<CallbackQue
 
 async fn callback_inner(
     state: &AppState,
+    jar: &CookieJar,
     query: CallbackQuery,
 ) -> Result<(CookieJar, Redirect), CallbackFailure> {
     let state_value = query
         .state
         .filter(|value| !value.is_empty())
         .ok_or_else(|| CallbackFailure::ordinary(ApiError::auth_required()))?;
-    let Some((nonce, pkce_verifier, continue_path)) = consume_oauth_state(&state.db, &state_value)
-        .await
-        .map_err(|_| CallbackFailure::ordinary(ApiError::service_unavailable()))?
+    // The state must come back in the browser that started the login (login CSRF).
+    let binding = jar
+        .get(OAUTH_BINDING_COOKIE)
+        .map(|cookie| cookie.value().to_owned())
+        .ok_or_else(|| CallbackFailure::ordinary(ApiError::auth_required()))?;
+    let Some((nonce, pkce_verifier, continue_path)) =
+        consume_oauth_state(&state.db, &state_value, &binding)
+            .await
+            .map_err(|_| CallbackFailure::ordinary(ApiError::service_unavailable()))?
     else {
         return Err(CallbackFailure::ordinary(ApiError::auth_required()));
     };
@@ -305,12 +325,19 @@ async fn callback_inner(
     let mut cookie = session_cookie(session_token, state);
     cookie.set_max_age(Duration::seconds(SESSION_TTL_SECONDS));
     let redirect = continue_path.unwrap_or_else(|| "/".to_owned());
-    Ok((CookieJar::new().add(cookie), Redirect::to(&redirect)))
+    let mut spent = secure_cookie(OAUTH_BINDING_COOKIE, String::new(), state);
+    spent.set_max_age(Duration::seconds(0));
+    spent.set_path("/api/v1/auth");
+    Ok((
+        CookieJar::new().add(cookie).add(spent),
+        Redirect::to(&redirect),
+    ))
 }
 
 async fn consume_oauth_state(
     pool: &sqlx::PgPool,
     state_value: &str,
+    binding: &str,
 ) -> Result<Option<(String, String, Option<String>)>, sqlx::Error> {
     let now = timestamp_now();
     sqlx::query(
@@ -324,10 +351,12 @@ async fn consume_oauth_state(
         "DELETE FROM oauth_states
          WHERE state_hash = $1
            AND expires_at > $2
+           AND binding_hash = $3
          RETURNING nonce, pkce_verifier, continue_path",
     )
     .bind(hash_token(state_value))
     .bind(&now)
+    .bind(hash_token(binding))
     .fetch_optional(pool)
     .await
 }
@@ -457,12 +486,16 @@ async fn test_login(
 }
 
 fn session_cookie(value: String, state: &AppState) -> Cookie<'static> {
+    secure_cookie(SESSION_COOKIE, value, state)
+}
+
+fn secure_cookie(name: &'static str, value: String, state: &AppState) -> Cookie<'static> {
     let secure = state
         .auth
         .google
         .as_ref()
         .is_some_and(|config| config.redirect_uri.starts_with("https://"));
-    let mut cookie = Cookie::new(SESSION_COOKIE, value);
+    let mut cookie = Cookie::new(name, value);
     cookie.set_http_only(true);
     cookie.set_same_site(SameSite::Lax);
     cookie.set_path("/");

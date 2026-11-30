@@ -383,10 +383,7 @@ impl Garmin<'_> {
         if !response.status().is_success() {
             return Err(GarminError::Unavailable);
         }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|_| GarminError::Unavailable)?;
+        let bytes = garmin::read_capped(response, import::MAX_FILE_BYTES).await?;
         serde_json::from_slice(&bytes).map_err(|_| GarminError::Unavailable)
     }
 }
@@ -545,7 +542,7 @@ async fn process(
     {
         return failed();
     }
-    let Ok(bytes) = response.bytes().await else {
+    let Ok(bytes) = garmin::read_capped(response, import::MAX_FILE_BYTES).await else {
         return failed();
     };
     if bytes.is_empty() {
@@ -553,7 +550,7 @@ async fn process(
     }
     let upload = import::Upload {
         name: format!("garmin-{garmin_id}.zip"),
-        bytes: bytes.to_vec(),
+        bytes,
     };
     let Ok(Ok(staged)) = tokio::task::spawn_blocking(move || import::stage(vec![upload])).await
     else {

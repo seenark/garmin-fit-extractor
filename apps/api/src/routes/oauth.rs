@@ -2,7 +2,7 @@
 //! PKCE S256, RFC 8707 resource binding, and the discovery documents. Users sign in with Google.
 use axum::{
     Json, Router,
-    extract::{Form, Query, State, rejection::JsonRejection},
+    extract::{DefaultBodyLimit, Form, Query, State, rejection::JsonRejection},
     http::{StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -37,16 +37,23 @@ const CODE_TTL_SECONDS: i64 = 5 * 60;
 const LOGIN_TTL_SECONDS: i64 = 10 * 60;
 const ACCESS_TTL_SECONDS: i64 = 60 * 60;
 const REFRESH_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
+const REGISTER_BODY_LIMIT: usize = 16 * 1024;
+const MAX_REDIRECT_URI_BYTES: usize = 512;
+const MAX_CLIENT_NAME_CHARS: usize = 200;
+/// Free-form authorize parameters (state, resource, ids) that get stored or echoed.
+const MAX_PARAM_BYTES: usize = 512;
+/// Registration is unauthenticated, so unclaimed clients are capped globally per hour.
+const MAX_UNCLAIMED_CLIENTS_PER_HOUR: i64 = 50;
 
 #[derive(Debug)]
 pub struct OAuthProtocolError(pub &'static str);
 
 impl IntoResponse for OAuthProtocolError {
     fn into_response(self) -> Response {
-        let status = if self.0 == "server_error" {
-            StatusCode::INTERNAL_SERVER_ERROR
-        } else {
-            StatusCode::BAD_REQUEST
+        let status = match self.0 {
+            "server_error" => StatusCode::INTERNAL_SERVER_ERROR,
+            "temporarily_unavailable" => StatusCode::TOO_MANY_REQUESTS,
+            _ => StatusCode::BAD_REQUEST,
         };
         (
             status,
@@ -100,7 +107,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/oauth/authorize", get(authorize).post(consent))
         .route("/oauth/token", post(token))
-        .route("/oauth/register", post(register))
+        .route(
+            "/oauth/register",
+            post(register).layer(DefaultBodyLimit::max(REGISTER_BODY_LIMIT)),
+        )
         .route(
             "/.well-known/oauth-protected-resource",
             get(protected_resource),
@@ -212,7 +222,10 @@ async fn register(
                 .collect()
         })
         .ok_or(OAuthProtocolError("invalid_redirect_uri"))?;
-    if !redirect_uris.iter().all(|uri| redirect_uri_allowed(uri)) {
+    if !redirect_uris
+        .iter()
+        .all(|uri| uri.len() <= MAX_REDIRECT_URI_BYTES && redirect_uri_allowed(uri))
+    {
         return Err(OAuthProtocolError("invalid_redirect_uri"));
     }
     // Only public PKCE clients exist here.
@@ -231,16 +244,24 @@ async fn register(
     {
         return Err(metadata_error);
     }
-    let client_name: String = body["client_name"]
-        .as_str()
-        .unwrap_or("MCP client")
-        .chars()
-        .take(100)
-        .collect();
+    let client_name = body["client_name"].as_str().unwrap_or("MCP client");
+    if client_name.chars().count() > MAX_CLIENT_NAME_CHARS {
+        return Err(metadata_error);
+    }
+    let client_name = client_name.to_owned();
     let client_id = format!("rg_{}", &random_token()[..32]);
-    db::insert_oauth_client(&state.db, &client_id, &client_name, &redirect_uris)
-        .await
-        .map_err(|_| OAuthProtocolError("server_error"))?;
+    if !db::insert_oauth_client(
+        &state.db,
+        &client_id,
+        &client_name,
+        &redirect_uris,
+        MAX_UNCLAIMED_CLIENTS_PER_HOUR,
+    )
+    .await
+    .map_err(|_| OAuthProtocolError("server_error"))?
+    {
+        return Err(OAuthProtocolError("temporarily_unavailable"));
+    }
     Ok((
         StatusCode::CREATED,
         [(header::CACHE_CONTROL, "no-store")],
@@ -292,6 +313,23 @@ async fn authorize(
     Query(query): Query<AuthorizeQuery>,
 ) -> Result<Response, OAuthProtocolError> {
     let origin = origin(&state)?;
+    if [
+        &query.client_id,
+        &query.redirect_uri,
+        &query.response_type,
+        &query.scope,
+        &query.state,
+        &query.code_challenge,
+        &query.code_challenge_method,
+        &query.resource,
+        &query.resume,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| value.len() > MAX_PARAM_BYTES)
+    {
+        return Err(OAuthProtocolError("invalid_request"));
+    }
     if let Some(resume) = query.resume.as_deref() {
         valid_session_user(&state, &jar)
             .await?
