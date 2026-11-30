@@ -8,9 +8,9 @@ pub mod oauth;
 pub mod plan;
 pub mod runs;
 
-pub fn router() -> axum::Router<crate::app::AppState> {
+pub fn router(state: crate::app::AppState) -> axum::Router<crate::app::AppState> {
     axum::Router::new()
-        .merge(admin::router())
+        .merge(admin::router(state))
         .merge(auth::router())
         .merge(oauth::router())
         .merge(mcp::router())

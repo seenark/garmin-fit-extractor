@@ -79,3 +79,10 @@ RUST_LOG=info
 ## Cloudflare Tunnel
 
 Tunnel ถูกจัดการจากระยะไกล (Cloudflare dashboard): hostname `runner-garage.codesook.dev` → `http://localhost:8100`. ตรวจสถานะด้วย `systemctl status cloudflared` บน server
+
+## พอร์ตและ IP ของ client (admin)
+
+- compose เปิดแอปที่ `127.0.0.1:${GARMIN_FIT_PORT:-8100}` เท่านั้น เข้าจากภายนอกผ่าน cloudflared บน host ตรง `http://localhost:8100` ไม่ต้องแก้เครือข่าย `docker compose up -d` จะสร้าง container ใหม่ให้เอง
+- ล็อกอิน admin ผิดนับตาม IP ใน `CF-Connecting-IP` เมื่อ peer อยู่ใน `GARMIN_FIT_TRUSTED_PROXIES` ค่าเริ่มต้น (เว้นว่าง) คือ loopback + ช่วง private ซึ่งครอบคลุม gateway ของ `intranet` (`192.168.16.1`) ถ้าต้องการเข้มกว่านี้ ตั้งเช่น `GARMIN_FIT_TRUSTED_PROXIES=192.168.16.1/32,127.0.0.1/32`
+- ตั้ง `GARMIN_FIT_APP_ORIGIN=https://runner-garage.codesook.dev` เพื่อให้ cookie admin เป็น `__Host-` และ POST ของ admin ผ่านการตรวจ origin
+- หลัง deploy ตรวจ log/ตาราง `admin_login_attempts` ว่า IP ที่ถูกนับเป็น IP จริงของ client ไม่ใช่ `192.168.16.1`

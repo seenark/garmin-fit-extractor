@@ -1,6 +1,6 @@
 use std::{env, net::SocketAddr, path::PathBuf, str::FromStr};
 
-use crate::admin::AdminConfig;
+use crate::admin::{AdminConfig, parse_cidrs};
 use sqlx::postgres::PgConnectOptions;
 use thiserror::Error;
 use url::Url;
@@ -64,6 +64,8 @@ pub enum ConfigError {
     InvalidBind(String),
     #[error("GARMIN_FIT_APP_ORIGIN must be an HTTP(S) origin: {0}")]
     InvalidAppOrigin(String),
+    #[error("GARMIN_FIT_TRUSTED_PROXIES must be comma-separated IPs or CIDRs: {0}")]
+    InvalidTrustedProxies(String),
     #[error("DATABASE_URL must be a valid PostgreSQL URL: {0}")]
     InvalidDatabaseUrl(String),
     #[error("Google OAuth configuration must set all three variables")]
@@ -125,10 +127,15 @@ impl Config {
             nonempty_env("ADMIN_USERNAME"),
             nonempty_env("ADMIN_PASSWORD_HASH"),
         ) {
-            (Some(username), Some(hash)) => Some(
-                AdminConfig::new(username, hash)
-                    .map_err(|_| ConfigError::InvalidAdminPasswordHash)?,
-            ),
+            (Some(username), Some(hash)) => {
+                let mut admin = AdminConfig::new(username, hash)
+                    .map_err(|_| ConfigError::InvalidAdminPasswordHash)?;
+                if let Some(list) = nonempty_env("GARMIN_FIT_TRUSTED_PROXIES") {
+                    admin.trusted_proxies =
+                        parse_cidrs(&list).ok_or(ConfigError::InvalidTrustedProxies(list))?;
+                }
+                Some(admin)
+            }
             _ => None,
         };
 

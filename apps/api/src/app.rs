@@ -36,7 +36,7 @@ pub fn router(state: AppState, static_dir: PathBuf) -> Router {
         HeaderValue::from_static("no-cache"),
     );
     Router::new()
-        .merge(routes::router())
+        .merge(routes::router(state.clone()))
         .nest_service("/admin", admin_files)
         .route("/healthz", get(health))
         .fallback_service(static_files)

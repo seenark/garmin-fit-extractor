@@ -3,8 +3,9 @@ use std::net::{IpAddr, SocketAddr};
 use axum::{
     Router,
     extract::{ConnectInfo, Path, Query, State},
-    http::{HeaderMap, StatusCode, request::Parts},
-    response::Json,
+    http::{HeaderMap, Method, Request, StatusCode, request::Parts},
+    middleware::{self, Next},
+    response::{Json, Response},
     routing::{any, delete, get, post},
 };
 use axum_extra::extract::{
@@ -17,8 +18,8 @@ use uuid::Uuid;
 
 use crate::{
     admin::{
-        ADMIN_COOKIE, ADMIN_SESSION_TTL_SECONDS, AdminSession, Configured, clear_failures,
-        is_locked, record_failure,
+        ADMIN_SESSION_TTL_SECONDS, AdminConfig, AdminSession, Configured, begin_attempt,
+        clear_failures, cookie_name, cookie_secure,
     },
     app::AppState,
     auth::hash_token,
@@ -27,7 +28,7 @@ use crate::{
     model::UserStatus,
 };
 
-pub fn router() -> Router<AppState> {
+pub fn router(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/api/admin/login", post(login))
         .route("/api/admin/logout", post(logout))
@@ -40,16 +41,45 @@ pub fn router() -> Router<AppState> {
         .route("/api/admin/users/{id}", delete(delete_user))
         .route("/api/admin/audit", get(audit))
         .route("/api/admin/{*path}", any(unknown))
+        .layer(middleware::from_fn_with_state(state, same_origin_only))
 }
 
-/// The app runs behind cloudflared on localhost: only a loopback peer may name the real client
-/// through CF-Connecting-IP. Any other peer is keyed by its own address, so the header cannot be
+/// SameSite is per site, so a sibling subdomain could still post here with the cookie. Browsers
+/// always send Sec-Fetch-Site; Origin is the fallback. Safe methods pass.
+async fn same_origin_only(
+    State(state): State<AppState>,
+    request: Request<axum::body::Body>,
+    next: Next,
+) -> Result<Response, ApiError> {
+    let headers = request.headers();
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let allowed = matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    ) || state.auth.admin.is_none()
+        || header("sec-fetch-site") == Some("same-origin")
+        || state
+            .app_origin
+            .as_deref()
+            .is_some_and(|origin| header("origin") == Some(origin));
+    if allowed {
+        Ok(next.run(request).await)
+    } else {
+        Err(ApiError::admin_cross_site())
+    }
+}
+
+/// The app runs behind cloudflared on the host: only a trusted-proxy peer (the Docker bridge
+/// gateway or loopback by default) may name the real client through CF-Connecting-IP. Any other peer is keyed by its own address, so the header cannot be
 /// used to dodge the lockout.
-fn client_ip(headers: &HeaderMap, parts: &Parts) -> String {
+fn client_ip(admin: &AdminConfig, headers: &HeaderMap, parts: &Parts) -> String {
     let Some(ConnectInfo(peer)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() else {
         return "unknown".to_owned();
     };
-    if peer.ip().is_loopback()
+    if admin
+        .trusted_proxies
+        .iter()
+        .any(|net| net.contains(peer.ip()))
         && let Some(forwarded) = headers
             .get("cf-connecting-ip")
             .and_then(|value| value.to_str().ok())
@@ -77,16 +107,23 @@ async fn login(
     jar: CookieJar,
     Json(body): Json<LoginBody>,
 ) -> Result<(CookieJar, StatusCode), ApiError> {
-    let ip = client_ip(&parts.headers, &parts);
+    let ip = client_ip(&admin, &parts.headers, &parts);
     let unavailable = |_| ApiError::service_unavailable();
-    if is_locked(&state.db, &ip).await.map_err(unavailable)? {
+    let permit = admin
+        .checks
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::admin_busy())?;
+    if !begin_attempt(&state.db, &ip).await.map_err(unavailable)? {
         return Err(ApiError::admin_locked());
     }
-    let ok = tokio::task::spawn_blocking(move || admin.verify(&body.username, &body.password))
-        .await
-        .map_err(|_| ApiError::service_unavailable())?;
+    let ok = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        admin.verify(&body.username, &body.password)
+    })
+    .await
+    .map_err(|_| ApiError::service_unavailable())?;
     if !ok {
-        record_failure(&state.db, &ip).await.map_err(unavailable)?;
         return Err(ApiError::admin_invalid_credentials());
     }
     clear_failures(&state.db, &ip).await.map_err(unavailable)?;
@@ -116,7 +153,7 @@ async fn logout(
     State(state): State<AppState>,
     jar: CookieJar,
 ) -> Result<(CookieJar, StatusCode), ApiError> {
-    if let Some(cookie) = jar.get(ADMIN_COOKIE) {
+    if let Some(cookie) = jar.get(cookie_name(cookie_secure(&state))) {
         sqlx::query("DELETE FROM admin_sessions WHERE token_hash = $1")
             .bind(hash_token(cookie.value()))
             .execute(&state.db)
@@ -128,18 +165,14 @@ async fn logout(
     Ok((jar.add(expired), StatusCode::NO_CONTENT))
 }
 
-/// Path=/api/admin: the browser sends this cookie to admin API calls only, never to the main app's
-/// APIs or to the static /admin/ shell (which holds no data). The user cookie is a different name.
+/// Secure (https origin): `__Host-` name, Path=/ as the prefix requires. Otherwise the bare name
+/// scoped to /api/admin, which only plain-http dev setups use. The user cookie is a different name.
 fn admin_cookie(value: String, state: &AppState) -> Cookie<'static> {
-    let secure = state
-        .auth
-        .google
-        .as_ref()
-        .is_some_and(|config| config.redirect_uri.starts_with("https://"));
-    let mut cookie = Cookie::new(ADMIN_COOKIE, value);
+    let secure = cookie_secure(state);
+    let mut cookie = Cookie::new(cookie_name(secure), value);
     cookie.set_http_only(true);
     cookie.set_same_site(SameSite::Strict);
-    cookie.set_path("/api/admin");
+    cookie.set_path(if secure { "/" } else { "/api/admin" });
     cookie.set_secure(secure);
     cookie
 }

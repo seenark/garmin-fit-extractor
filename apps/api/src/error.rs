@@ -255,6 +255,20 @@ impl ApiError {
             "Too many failed sign-in attempts. Try again later.",
         )
     }
+    pub const fn admin_busy() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "ADMIN_BUSY",
+            "Too many sign-in checks are running. Try again shortly.",
+        )
+    }
+    pub const fn admin_cross_site() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "CROSS_SITE_REQUEST",
+            "Admin requests must come from the app's own origin.",
+        )
+    }
     pub const fn user_not_found() -> Self {
         Self::new(
             StatusCode::NOT_FOUND,

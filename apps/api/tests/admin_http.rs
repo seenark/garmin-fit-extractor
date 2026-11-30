@@ -18,6 +18,10 @@ use uuid::Uuid;
 const PASSWORD: &str = "correct horse battery staple";
 
 async fn app(configured: bool) -> (axum::Router, PgPool) {
+    app_with_origin(configured, None).await
+}
+
+async fn app_with_origin(configured: bool, origin: Option<&str>) -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
     let pool = db::connect(&url).await.unwrap();
     let admin = configured
@@ -26,7 +30,7 @@ async fn app(configured: bool) -> (axum::Router, PgPool) {
         AppState {
             db: pool.clone(),
             auth: Arc::new(AuthState::new(None).with_admin(admin)),
-            app_origin: None,
+            app_origin: origin.map(str::to_owned),
         },
         PathBuf::from("nonexistent-test-static"),
     );
@@ -47,7 +51,10 @@ async fn send(
     ip: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, axum::http::HeaderMap, Value) {
-    let mut request = Request::builder().method(method).uri(path);
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("sec-fetch-site", "same-origin");
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
     }
@@ -61,7 +68,7 @@ async fn send(
         None => request.body(Body::empty()),
     }
     .unwrap();
-    // The app runs behind cloudflared on localhost: the peer is loopback.
+    // cloudflared on the host reaches the container through the bridge gateway or loopback.
     request
         .extensions_mut()
         .insert(ConnectInfo("127.0.0.1:4000".parse::<SocketAddr>().unwrap()));
@@ -218,14 +225,18 @@ async fn bad_username_and_bad_password_look_identical_and_five_failures_lock_the
 }
 
 #[tokio::test]
-async fn cf_connecting_ip_is_ignored_unless_the_peer_is_loopback() {
+async fn cf_connecting_ip_is_ignored_unless_the_peer_is_a_trusted_proxy() {
     let (app, _) = app(true).await;
-    // A non-loopback peer cannot pick its own lockout bucket by spoofing the header.
-    let peer: SocketAddr = format!("{}:1", fresh_ip()).parse().unwrap();
+    // A public (untrusted) peer cannot pick its own lockout bucket by spoofing the header.
+    let n = Uuid::new_v4().as_u128();
+    let peer: SocketAddr = format!("203.0.{}.{}:1", n as u8, (n >> 8) as u8)
+        .parse()
+        .unwrap();
     let spoof = |ip: String| {
         let app = app.clone();
         async move {
             let mut request = Request::post("/api/admin/login")
+                .header("sec-fetch-site", "same-origin")
                 .header(header::CONTENT_TYPE, "application/json")
                 .header("cf-connecting-ip", ip)
                 .body(Body::from(
@@ -240,6 +251,122 @@ async fn cf_connecting_ip_is_ignored_unless_the_peer_is_loopback() {
         assert_eq!(spoof(fresh_ip()).await, StatusCode::UNAUTHORIZED);
     }
     assert_eq!(spoof(fresh_ip()).await, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_trusted_proxy_peer_names_the_client_through_cf_connecting_ip() {
+    let (app, _) = app(true).await;
+    // The Docker bridge gateway is the peer behind docker-proxy; each real client has its own bucket.
+    let gateway: SocketAddr = "192.168.16.1:5000".parse().unwrap();
+    let attempt = |ip: String| {
+        let app = app.clone();
+        async move {
+            let mut request = Request::post("/api/admin/login")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("cf-connecting-ip", ip)
+                .body(Body::from(
+                    json!({"username": "owner", "password": "nope"}).to_string(),
+                ))
+                .unwrap();
+            request.extensions_mut().insert(ConnectInfo(gateway));
+            app.oneshot(request).await.unwrap().status()
+        }
+    };
+    let victim = fresh_ip();
+    for _ in 0..5 {
+        assert_eq!(attempt(victim.clone()).await, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(attempt(victim).await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(attempt(fresh_ip()).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn parallel_wrong_passwords_never_exceed_five_checks() {
+    let (app, pool) = app(true).await;
+    let ip = fresh_ip();
+    let results = futures_util::future::join_all((0..24).map(|_| login(&app, &ip, "nope"))).await;
+    let checked = results
+        .iter()
+        .filter(|(status, ..)| *status == StatusCode::UNAUTHORIZED)
+        .count();
+    assert!(checked <= 5, "{checked} password checks ran");
+    // Busy (429 ADMIN_BUSY) requests are not counted. Sequential tries fill the rest of the window.
+    let mut total = checked;
+    loop {
+        let (status, _, body) = login(&app, &ip, "nope").await;
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            assert_eq!(body["error"]["code"], "ADMIN_LOCKED");
+            break;
+        }
+        total += 1;
+    }
+    assert_eq!(total, 5, "exactly five checks per window");
+    let counted: i32 =
+        sqlx::query_scalar("SELECT failures FROM admin_login_attempts WHERE ip = $1")
+            .bind(&ip)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(counted > 5);
+    let (_, _, body) = login(&app, &ip, PASSWORD).await;
+    assert_eq!(body["error"]["code"], "ADMIN_LOCKED");
+}
+
+#[tokio::test]
+async fn cross_site_admin_writes_are_rejected() {
+    let origin = "https://fit.example.test";
+    let (app, pool) = app_with_origin(true, Some(origin)).await;
+    let (id, _) = new_user(&pool, "Pending").await;
+    let (status, headers, _) = login(&app, &fresh_ip(), PASSWORD).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let set = headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(set.starts_with("__Host-garmin_fit_admin="), "{set}");
+    for flag in ["Secure", "HttpOnly", "SameSite=Strict", "Path=/;"] {
+        assert!(set.contains(flag), "{flag} missing in {set}");
+    }
+    let cookie = set.split(';').next().unwrap();
+    let path = format!("/api/admin/users/{id}/approve");
+    let post = |site: Option<&'static str>, origin: Option<&'static str>| {
+        let app = app.clone();
+        let (cookie, path) = (cookie.to_owned(), path.clone());
+        async move {
+            let mut request = Request::post(path).header(header::COOKIE, cookie);
+            if let Some(site) = site {
+                request = request.header("sec-fetch-site", site);
+            }
+            if let Some(origin) = origin {
+                request = request.header(header::ORIGIN, origin);
+            }
+            let mut request = request.body(Body::empty()).unwrap();
+            request
+                .extensions_mut()
+                .insert(ConnectInfo("127.0.0.1:4000".parse::<SocketAddr>().unwrap()));
+            app.oneshot(request).await.unwrap().status()
+        }
+    };
+    for (site, origin) in [
+        (Some("same-site"), None),
+        (Some("cross-site"), Some("https://evil.example.test")),
+        (None, Some("https://evil.example.test")),
+        (None, None),
+    ] {
+        assert_eq!(
+            post(site, origin).await,
+            StatusCode::FORBIDDEN,
+            "{site:?} {origin:?}"
+        );
+    }
+    let status: String = sqlx::query_scalar("SELECT status FROM users WHERE id = $1")
+        .bind(id.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "Pending");
+    assert_eq!(
+        post(None, Some("https://fit.example.test")).await,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
