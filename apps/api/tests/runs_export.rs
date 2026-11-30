@@ -606,7 +606,7 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
         serde_json::to_vec_pretty(&full)
             .unwrap()
             .into_iter()
-            .chain([b'\n'])
+            .chain(*b"\n")
             .collect::<Vec<_>>()
             .as_slice()
     );
