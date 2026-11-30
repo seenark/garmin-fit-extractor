@@ -4,7 +4,7 @@ type Workout = Record<string, unknown> & { id: string; date: string };
 
 test("create, edit and delete a planned workout through the calendar dialog", async ({ page }) => {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
-    user: { id: "runner", email: "runner@example.test", displayName: "Runner" }, isAdmin: false,
+    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
   } }));
   // Stateful stand-in for the plan API; its contract is covered by apps/api/tests/plan_http.rs.
   const workouts = new Map<string, Workout>();

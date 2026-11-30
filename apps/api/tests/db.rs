@@ -102,8 +102,8 @@ fn failure(file_name: &str) -> NewFailure {
 async fn seed_user(pool: &sqlx::PgPool, slug: &str) {
     let user_id = test_user(slug);
     sqlx::query(
-        "INSERT INTO users (id, google_subject, email, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO users (id, google_subject, email, created_at, updated_at, status)
+         VALUES ($1, $2, $3, $4, $5, 'Approved')",
     )
     .bind(user_id.to_string())
     .bind(format!("test:{slug}"))
@@ -350,8 +350,8 @@ async fn migration_rejects_rows_that_mix_success_and_failure_payloads() {
             .expect("database should connect and migrate");
 
         sqlx::query(
-            "INSERT INTO users (id, google_subject, email, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO users (id, google_subject, email, created_at, updated_at, status)
+             VALUES ($1, $2, $3, $4, $5, 'Approved')",
         )
         .bind(test_user("default").to_string())
         .bind("test:default")

@@ -46,7 +46,7 @@ test("favicon and app icons are served", async ({ page, request }) => {
 });
 
 test("sign-in and error screens keep the shell and theme toggle", async ({ page }) => {
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R" }, isAdmin: false } }));
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/runs/thresholds/**", route => route.fulfill({ json: { items: [] } }));
   // A session that expires mid-navigation makes the history loader throw AUTH_REQUIRED into the root error screen.
   await page.route("**/api/v2/runs?*", route => route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED", message: "x" } } }));
