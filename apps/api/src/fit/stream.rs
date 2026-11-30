@@ -515,7 +515,7 @@ pub(super) fn decode_run_to_writer(input: &[u8], out: &mut dyn Write) -> Result<
         _ => return Err(sport_error()),
     };
     let start = field_time(session, 2).ok_or_else(layout_error)?;
-    let end = end_time(session, start)?;
+    let end = session_end_time(session, start)?;
     if end < start {
         return Err(layout_error());
     }
@@ -718,6 +718,14 @@ fn field_time(message: &Value, n: u64) -> Option<f64> {
     } else {
         raw_number(message, n).map(|n| n + FIT_EPOCH)
     }
+}
+/// Session end. FIT timestamps have 1 s resolution while the true start is truncated, so the timer
+/// stop event of a Garmin file lands on the whole second at or after start + elapsed; a derived end
+/// rounds up to that second so the session window contains its own events.
+fn session_end_time(session: &Value, start: f64) -> Result<f64, FitError> {
+    let end = end_time(session, start)?;
+    let stamp = field_time(session, 253).ok_or_else(layout_error)?;
+    Ok(if end == stamp { end } else { end.ceil() })
 }
 /// Summary end time. Real Garmin files write session/lap `timestamp` equal to the start;
 /// a timestamp earlier than start + elapsed is not an end time, so use start + elapsed.

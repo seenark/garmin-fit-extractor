@@ -23,6 +23,7 @@
 - Plan matching by local date (migration `0013`), weekly planned vs actual Timer Time and distance on the calendar and home overview, Run Activities shown on calendar days.
 - Installable main-app PWA with offline viewing of opened runs and the calendar; editing is disabled offline.
 - Decoder accepts real Garmin session timestamps and no longer pauses the timer on HR alert events (normalizer `native-runs-stream.2`); `tools/decoder-verify` compares against `fitdecode`.
+- Real Garmin files (session timestamp equal to start) failed import with `INVALID_RUN_DOCUMENT`: the stream validator now accepts the derived session end, which rounds up to the whole second of the timer stop (normalizer `native-runs-stream.3`). `tools/decoder-verify` now also runs the full import validation (`import-verify` bin), and rejections log the internal check location.
 - Migration `0022` drops the unused Fit Coach `activities` table.
 
 ## Unreleased — User approval status

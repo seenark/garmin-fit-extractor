@@ -170,8 +170,9 @@ def developer_definitions():
     return body
 
 
-def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False, zones=False):
+def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False, zones=False, late_stop=False):
     # device_quirks mimics real Garmin files: summary timestamp == start, plus a non-timer start/stop event.
+    # late_stop: elapsed has a fractional second, so the whole-second timer stop lands after start + elapsed.
     body = definition(0, 23, [(253, 4, U32), (0, 1, U8), (1, 1, U8), (2, 2, U16),
                              (3, 4, 0x8C), (4, 2, U16), (5, 2, U16), (25, 1, 0)])
     body += data(0, struct.pack("<IBBHIHHB", T, 0, 0, 1, 123456, 65534, 1234, 5))
@@ -190,7 +191,7 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
     records = [
         (-1, 199, 99, 0, 9000, 9000), (0, 120, 85, 0, 9000, 2000),
         (10, 130, 85, 2000, 1000, 4000), (30, 140, 85, 10000, 5000, 0),
-        (360, 120, 85, 100000, 5000, 0), (361, 199, 99, 100000, 9000, 9000)]
+        (360, 120, 85, 100000, 5000, 0), (362 if late_stop else 361, 199, 99, 100000, 9000, 9000)]
     if zones:  # 1 Hz records; HR inside the 120-180 s pause must not count toward any zone
         records = [(-1, 199, 99, 0, 9000, 9000)] + [
             (t, 110 if t < 60 else 130 if t < 120 else 150 if t < 180 else 145 if t < 240 else 160 if t < 300 else 175,
@@ -199,7 +200,7 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
         body += data(3, struct.pack("<IBBIHI", T + offset, hr, cadence, distance, base, enhanced))
     if device_quirks:
         body += data(2, struct.pack("<IBB", T + 5, 13, 1))  # hr_high_alert stop: not a timer pause
-    for offset, event_type in [(120, 1), (180, 0), (360, 4)]:
+    for offset, event_type in [(120, 1), (180, 0), (361 if late_stop else 360, 4)]:
         body += data(2, struct.pack("<IBB", T + offset, 0, event_type))
     fields = [(254, 2, U16), (253, 4, U32), (2, 4, U32), (7, 4, U32),
               (8, 4, U32), (9, 4, U32), (25, 1, 0), (39, 1, 0), (0, 1, 0), (1, 1, 0)]
@@ -220,7 +221,7 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
     for index in range(sessions):
         shift = 360 * index
         payload = struct.pack("<HIIBBIIIHHBBB", index, T + shift + (0 if device_quirks else 360), T + shift,
-                              sport, subtype, 360000, 300000, 100000, 0, 2, 85, 8, 1)
+                              sport, subtype, 360653 if late_stop else 360000, 300000, 100000, 0, 2, 85, 8, 1)
         if avg_speed is not None:
             payload += struct.pack("<H", avg_speed)
         body += data(5, payload)
@@ -289,6 +290,10 @@ def run_cases():
         features + ["summary_timestamp_equals_start", "non_timer_start_stop_event"],
         {**run_oracle(), "derived_average_heart_rate_bpm": (120 * 10 + 130 * 20) / 30,
          "arithmetic": "Summary timestamp53 equals start, so end=start+elapsed360. hr_high_alert stop at5 is not a timer pause: derived HR=(120*10+130*20)/30."})
+    add("garmin_late_timer_stop.fit", wrap(run_body(device_quirks=True, late_stop=True), full_identity=True),
+        features + ["summary_timestamp_equals_start", "fractional_elapsed", "timer_stop_after_start_plus_elapsed"],
+        {**run_oracle(), "session_elapsed_seconds": 360.653,
+         "arithmetic": "Summary timestamp equals start and elapsed is 360.653 s; the whole-second timer stop at 361 s is the real end, so end=start+361."})
     valid = FILES["garmin_run.fit"][0]
     add("garmin_header12.fit", wrap(run_body(), header_size=12, full_identity=True),
         features + ["twelve_byte_header"], {**run_oracle(), "accepted": True, "valid_crc": True})

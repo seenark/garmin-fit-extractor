@@ -24,7 +24,10 @@ pub const OBSERVATION_RULE: &str = "exact-stream-v3";
 // A FIT record has at most 256 native fields. This bounds JSON expansion of one
 // record, not the document, its number of rows, or any streamed unknown array.
 const RECORD_BYTES: usize = 2 * 1024 * 1024;
+#[track_caller]
 fn invalid() -> ApiError {
+    let at = std::panic::Location::caller();
+    tracing::warn!(file = at.file(), line = at.line(), "run document rejected");
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "INVALID_RUN_DOCUMENT",
@@ -519,6 +522,7 @@ struct Native {
     developers: Vec<(u8, usize, bool)>,
     timestamp: Option<DateTime<Utc>>,
     start_time: Option<DateTime<Utc>>,
+    elapsed_seconds: Option<f64>,
     fractional_timestamp: Option<f64>,
     rr_fields: Option<Vec<RrField>>,
 }
@@ -650,6 +654,9 @@ impl Lineage {
                 }
                 if global == 18 && number == 2 && valid {
                     native.start_time = Some(timestamp(&field["value"])?);
+                }
+                if global == 18 && number == 7 && valid {
+                    native.elapsed_seconds = field["value"].as_f64().filter(|v| v.is_finite());
                 }
                 if global == 132 && number == 0 && valid {
                     native.fractional_timestamp = field["value"].as_f64();
@@ -2516,6 +2523,30 @@ fn archive(
     })
 }
 
+/// The normalized end is the native session timestamp, except when that timestamp is earlier than
+/// start + total_elapsed_time by over a second (Garmin writes the start there). The normalizer then
+/// uses start + elapsed rounded up to a whole second. Mirrors `session_end_time` in fit/stream.rs.
+fn session_end_matches(
+    native: &Native,
+    stamp: Option<DateTime<Utc>>,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> bool {
+    let Some(stamp) = stamp else { return false };
+    if stamp == end {
+        return true;
+    }
+    let Some(elapsed) = native.elapsed_seconds else {
+        return false;
+    };
+    let micros = |t: DateTime<Utc>| (t - start).num_microseconds();
+    let derived =
+        start.timestamp() as f64 + f64::from(start.timestamp_subsec_nanos()) / 1e9 + elapsed;
+    micros(stamp).is_some_and(|d| (d as f64) < elapsed * 1e6 - 1e6)
+        && (end.timestamp() as f64 + f64::from(end.timestamp_subsec_nanos()) / 1e9 - derived.ceil())
+            .abs()
+            < 1e-6
+}
 /// Runs on a blocking worker. Archives are exact spans in the owning private
 /// run.json; only the numerical input is written to a new immutable file.
 pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
@@ -2582,7 +2613,7 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
         || end_source["fieldNumber"] != 253
         || start_source["messageIndex"] != end_source["messageIndex"]
         || native_start.start_time != Some(start)
-        || native_end.timestamp != Some(end)
+        || !session_end_matches(native_end, native_end.timestamp, start, end)
     {
         return Err(invalid());
     }

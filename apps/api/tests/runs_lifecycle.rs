@@ -65,7 +65,7 @@ async fn close_pool(admin: PgPool, pool: PgPool, schema: String) {
     admin.close().await;
 }
 
-async fn import_real(pool: &PgPool, owner: Uuid) -> Uuid {
+async fn import_bytes(pool: &PgPool, owner: Uuid, fit: &[u8]) -> Uuid {
     unsafe {
         std::env::set_var(
             "RUNS_DECODER_EXECUTABLE",
@@ -75,7 +75,7 @@ async fn import_real(pool: &PgPool, owner: Uuid) -> Uuid {
     let admission = jobs::import_admission(pool).await.unwrap();
     let mut spool = Box::pin(jobs::decode_import(
         pool,
-        FIT,
+        fit,
         std::future::pending(),
         Some(admission.decoder_hold().unwrap()),
     ))
@@ -85,7 +85,7 @@ async fn import_real(pool: &PgPool, owner: Uuid) -> Uuid {
     let activity = Box::pin(store::accept_spool(
         pool,
         owner,
-        FIT,
+        fit,
         spool,
         admission.holder(),
     ))
@@ -94,6 +94,10 @@ async fn import_real(pool: &PgPool, owner: Uuid) -> Uuid {
     .activity_id;
     drop(admission);
     activity
+}
+
+async fn import_real(pool: &PgPool, owner: Uuid) -> Uuid {
+    import_bytes(pool, owner, FIT).await
 }
 
 struct BlockingChild {
@@ -437,4 +441,34 @@ async fn decoder_admission_and_client_drop_cancel_reap_before_releasing_capacity
             "{stage} cancellation retained decoder capacity after cleanup"
         );
     }
+}
+
+// Real Garmin files write the session timestamp equal to the start, so the normalized end is
+// start + elapsed rounded up to the whole second of the timer stop. Decode alone accepts that;
+// the streaming validator once rejected it (INVALID_RUN_DOCUMENT) for every real file.
+async fn imported_window_seconds(fit: &[u8]) -> f64 {
+    let _serial = SERIAL.lock().await;
+    let (admin, pool, schema, owner) = isolated_pool().await;
+    let activity = Box::pin(import_bytes(&pool, owner, fit)).await;
+    let seconds = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM end_order-start_order)::float8 FROM runs_activities WHERE id=$1",
+    )
+    .bind(activity.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    close_pool(admin, pool, schema).await;
+    seconds
+}
+
+#[tokio::test]
+async fn garmin_session_timestamp_equal_to_start_imports_through_the_decoder_worker() {
+    let fit = include_bytes!("fixtures/runs/garmin_device_timestamps.fit");
+    assert_eq!(imported_window_seconds(fit).await, 360.0);
+}
+
+#[tokio::test]
+async fn garmin_derived_end_after_fractional_elapsed_imports_through_the_decoder_worker() {
+    let fit = include_bytes!("fixtures/runs/garmin_late_timer_stop.fit");
+    assert_eq!(imported_window_seconds(fit).await, 361.0);
 }

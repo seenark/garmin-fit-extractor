@@ -513,6 +513,18 @@ fn both_native_progressive_rr_fixtures_match_independent_quantized_beat_bounds()
 // Real Garmin files write session/lap `timestamp` equal to the start. Regression: these were
 // rejected as UNSUPPORTED_SESSION_LAYOUT; an hr_high_alert stop also wrongly paused the timer.
 #[test]
+fn derived_end_rounds_up_to_the_whole_second_of_the_timer_stop() {
+    let run = decode_run(include_bytes!("fixtures/runs/garmin_late_timer_stop.fit")).unwrap();
+    let n = &run.normalized;
+    assert_eq!(n["endTime"], "2021-09-08T01:52:41Z"); // start + 360.653 s elapsed, rounded up
+    assert_eq!(
+        n["timerEvents"].as_array().unwrap().last().unwrap()["elapsedSeconds"],
+        361.0
+    );
+    assert_eq!(n["laps"][1]["endElapsedSeconds"], 360.0);
+}
+
+#[test]
 fn summary_timestamp_equal_to_start_uses_elapsed_and_alert_events_do_not_pause_the_timer() {
     let run = decode_run(include_bytes!("fixtures/runs/garmin_device_timestamps.fit")).unwrap();
     let n = &run.normalized;

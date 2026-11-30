@@ -39,7 +39,10 @@ pub(crate) fn database_error(_: sqlx::Error) -> ApiError {
         "Run storage operation failed.",
     )
 }
+#[track_caller]
 pub(crate) fn invalid() -> ApiError {
+    let at = std::panic::Location::caller();
+    tracing::warn!(file = at.file(), line = at.line(), "run document rejected");
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "INVALID_RUN_DOCUMENT",

@@ -6,6 +6,8 @@
 
 Run: uv run tools/decoder-verify/verify.py [ZIP_DIR]   (default sample-sources/garmin-zips)
 
+Import: the full import validation (decode, then the streaming run-document validator that gates
+every upload and Garmin sync) must accept the file; INVALID_RUN_DOCUMENT fails the run.
 Level 1: recorded session/lap totals must match fitdecode to the FIT field resolution.
 Level 2: values recomputed from records must match our output within the tolerances below.
 Output is a per-file table; no samples or GPS are read into the output. Exit 1 on any failure.
@@ -41,11 +43,13 @@ ROOT = Path(__file__).resolve().parents[2]
 TIMER_STOP = {"stop", "stop_all", "stop_disable", "stop_disable_all"}
 
 
-def build_bin() -> Path:
+def build_bins() -> tuple[Path, Path]:
+    """Release builds: debug decoding of a real file takes minutes."""
     manifest = ROOT / "apps/api/Cargo.toml"
-    subprocess.run(["cargo", "build", "-q", "--manifest-path", str(manifest), "--bin", "decode-summary"], check=True)
+    subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", str(manifest), "--bin", "decode-summary", "--bin", "import-verify"], check=True)
     meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--manifest-path", str(manifest)], check=True, capture_output=True, text=True).stdout)
-    return Path(meta["target_directory"]) / "debug" / "decode-summary"
+    release = Path(meta["target_directory"]) / "release"
+    return release / "decode-summary", release / "import-verify"
 
 
 def first(msg, *names):
@@ -152,19 +156,24 @@ def level2(records, events, ours, fails):
         fails.append(("pace", f"L2 avg pace s/km: records={pace and round(pace, 1)} ours={ours_pace and round(ours_pace, 1)}"))
 
 
-def verify_zip(zip_path, binary, work):
+def verify_zip(zip_path, binary, importer, work):
     with zipfile.ZipFile(zip_path) as z:
         fits = [n for n in z.namelist() if n.lower().endswith(".fit")]
         assert len(fits) == 1, f"{zip_path.name}: expected one .fit, got {fits}"
         fit = Path(z.extract(fits[0], work))
     sessions, laps, records, events = read_fit(fit)
     fails1, fails2 = [], []
+    imported = subprocess.run([str(importer), str(fit)], capture_output=True, text=True)
+    import_fail = None
+    if imported.returncode:
+        where = [line for line in imported.stderr.splitlines() if "rejected" in line]
+        import_fail = f"import: {imported.stdout.strip() or 'failed'}" + (f" ({where[-1].split('WARN ')[-1]})" if where else "")
     run = subprocess.run([str(binary), str(fit)], capture_output=True, text=True)
     if run.returncode:
-        return 1, ["decode: " + (run.stderr.strip().splitlines() or ["failed"])[-1]], []
+        return 1, ["decode: " + (run.stderr.strip().splitlines() or ["failed"])[-1]], [], import_fail
     ours = json.loads(run.stdout)
     if len(sessions) != 1:
-        return len(laps), [f"fitdecode session count {len(sessions)}"], []
+        return len(laps), [f"fitdecode session count {len(sessions)}"], [], import_fail
     level1(expected_summary(sessions[0], False), ours["session"], "session", fails1)
     if len(laps) != len(ours["laps"]):
         fails1.append(f"L1 lap count: fitdecode={len(laps)} ours={len(ours['laps'])}")
@@ -172,25 +181,26 @@ def verify_zip(zip_path, binary, work):
         for i, (lap, mine) in enumerate(zip(laps, ours["laps"])):
             level1(expected_summary(lap, True), mine, f"lap{i + 1}", fails1)
     level2(records, events, ours, fails2)
-    return len(laps), fails1, fails2
+    return len(laps), fails1, fails2, import_fail
 
 
 def main():
     zips = sorted(Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "sample-sources/garmin-zips").glob("*.zip"))
     if not zips:
         sys.exit("no zips found")
-    binary = build_bin()
-    print(f"{'file':<14}{'laps':>5}  {'L1 recorded':<12}{'L2 recomputed':<14}")
+    binary, importer = build_bins()
+    print(f"{'file':<14}{'laps':>5}  {'import':<8}{'L1 recorded':<12}{'L2 recomputed':<14}")
     failed = False
     detail = []
     with tempfile.TemporaryDirectory() as work:
         for z in zips:
-            laps, f1, f2 = verify_zip(z, binary, work)
+            laps, f1, f2, imp = verify_zip(z, binary, importer, work)
             quirks = [(k, m) for k, m in f2 if (z.stem, k) in DEVICE_QUIRKS]
             f2 = [(k, m) for k, m in f2 if (z.stem, k) not in DEVICE_QUIRKS]
-            failed |= bool(f1 or f2)
+            failed |= bool(f1 or f2 or imp)
             l2 = "FAIL" if f2 else "quirk" if quirks else "ok"
-            print(f"{z.stem:<14}{laps:>5}  {'FAIL' if f1 else 'ok':<12}{l2:<14}")
+            print(f"{z.stem:<14}{laps:>5}  {'FAIL' if imp else 'ok':<8}{'FAIL' if f1 else 'ok':<12}{l2:<14}")
+            detail += [f"{z.stem}: {imp}"] if imp else []
             detail += [f"{z.stem}: {m}" for m in f1] + [f"{z.stem}: {m}" for _, m in f2]
             detail += [f"{z.stem}: QUIRK {m} -- {DEVICE_QUIRKS[(z.stem, k)]}" for k, m in quirks]
     print("\n".join(detail))
