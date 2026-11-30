@@ -133,7 +133,7 @@ Copy `.env.example` to `.env` and replace placeholders with deployment values. N
 | `POSTGRES_USER` | required | PostgreSQL role |
 | `POSTGRES_PASSWORD` | required | PostgreSQL password |
 | `DATABASE_URL` | required | PostgreSQL URL used by Axum |
-| `GARMIN_FIT_APP_ORIGIN` | unset | Browser-visible HTTP(S) origin; path/query/fragment values are invalid (currently unused by any route) |
+| `GARMIN_FIT_APP_ORIGIN` | unset | Public HTTP(S) origin of the app (no path/query/fragment). Required for the MCP server: it is the OAuth issuer and the base of the `/mcp` resource URL |
 | `GARMIN_FIT_IMAGE` | `hadesgod/garmin-fit-extractor` | Docker image repository used by Compose |
 | `GARMIN_FIT_TAG` | `latest` | Docker image tag used by Compose |
 | `GARMIN_FIT_PORT` | `8100` | Host port published by Compose |
@@ -191,9 +191,18 @@ docker buildx build \
 On Ubuntu, install Docker Engine and the Compose plugin, keep `.env` private, run `docker compose pull && docker compose up -d`, and set `GARMIN_FIT_GOOGLE_REDIRECT_URI` to the public API callback URL with TLS enabled.
 
 
-## OAuth authorization server
+## Connect Claude
 
-`/oauth/authorize` and `/oauth/token` (authorization-code and refresh-token grants, hashed token storage, Google-session login) remain for the upcoming MCP server. No OAuth client is configured from the environment yet, so every authorize and token request is rejected until dynamic client registration lands. The former ChatGPT Actions API is removed.
+Runner's Garage is a remote MCP server (Streamable HTTP, `POST /mcp`) on the same origin as the web app. `GARMIN_FIT_APP_ORIGIN` must be the public HTTPS origin (for example `https://runner-garage.codesook.dev`); it is the OAuth issuer and the MCP resource, and `/mcp` and the discovery documents answer 503 without it.
+
+In Claude (claude.ai, Desktop or mobile): Settings → Connectors → Add custom connector, paste `https://runner-garage.codesook.dev/mcp`, leave the OAuth client fields empty, then sign in with Google. Only an Approved user can authorize. The consent page lists the requested scopes in Thai.
+
+| Scope | Grants |
+| `activities:read` | Read tools: `list_activities`, `get_activity`, `get_thresholds`, `get_plan` |
+| `plan:write` | Reserved for the planned plan-writing tools |
+| `garmin:sync` | Reserved for the planned Garmin sync tools |
+
+Claude registers itself through Dynamic Client Registration (`POST /oauth/register`, public client, PKCE S256 required, redirect URIs limited to `https://claude.ai/api/mcp/auth_callback` and loopback `http://localhost`/`http://127.0.0.1` URLs). Access tokens last one hour and are bound to the `/mcp` resource; refresh tokens rotate. Suspending a user deletes their tokens. See [ADR 0008](docs/adr/0008-mcp-on-the-oauth-server.md). The former ChatGPT Actions API is removed.
 
 คู่มือภาษาไทย:
 

@@ -301,6 +301,44 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     )
 }
 
+/// The AI-coach JSON for one activity, read back in-process for the MCP `get_activity` tool.
+/// It is the ordinary coach export (privacy defaults: no location, no device identifiers);
+/// `samples` is dropped unless asked for. The snapshot row is removed again when no reader holds it.
+pub async fn coach_document(
+    pool: &PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    include_samples: bool,
+) -> Result<Value, ApiError> {
+    let created = create(
+        pool,
+        owner,
+        ExportRequest {
+            activity_ids: vec![activity],
+            mode: ExportMode::Coach,
+            include_location: false,
+            include_device_identifiers: false,
+        },
+    )
+    .await?;
+    let token = created["token"].as_str().ok_or_else(internal)?;
+    let response = serve(pool, owner, token).await?;
+    let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024 * 1024)
+        .await
+        .map_err(|_| internal())?;
+    let mut document: Value = serde_json::from_slice(&bytes).map_err(|_| internal())?;
+    if !include_samples && let Some(coach) = document["activities"][0].as_object_mut() {
+        coach.remove("samples");
+    }
+    // Best effort: a still-registered read keeps the row until it expires on its own.
+    let _ = sqlx::query("DELETE FROM runs_exports WHERE token=$1 AND owner_id=$2 AND COALESCE(meta->'activeReads','[]'::jsonb)='[]'::jsonb")
+        .bind(token)
+        .bind(owner.to_string())
+        .execute(pool)
+        .await;
+    Ok(document)
+}
+
 fn mode_name(mode: ExportMode) -> &'static str {
     match mode {
         ExportMode::Coach => "coach",

@@ -393,6 +393,7 @@ async fn oauth_tables_and_indexes_exist() {
         let pool = db::connect(&url).await.expect("database should connect");
 
         for table in [
+            "oauth_clients",
             "oauth_login_requests",
             "oauth_authorization_codes",
             "oauth_access_tokens",
@@ -443,10 +444,14 @@ async fn oauth_values_are_hashed_and_refresh_rotation_revokes_old_token() {
         db::insert_oauth_login_request(
             &pool,
             "login-secret",
-            "client",
-            "https://callback",
-            "state",
-            "activities:read",
+            &db::OAuthLoginRequest {
+                client_id: "client".into(),
+                redirect_uri: "https://callback".into(),
+                state: "state".into(),
+                scope: "activities:read".into(),
+                code_challenge: "challenge".into(),
+                resource: "https://runner.test/mcp".into(),
+            },
             &now,
             &future,
         )
@@ -464,48 +469,29 @@ async fn oauth_values_are_hashed_and_refresh_rotation_revokes_old_token() {
                 .expect("consume should work")
                 .is_some()
         );
-        db::insert_token_pair(
-            &pool,
-            "access-one",
-            "refresh-one",
-            "client",
-            user,
-            "activities:read",
-            &now,
-            &future,
-            &future,
-        )
-        .await
-        .expect("token pair should persist");
-        let replacement = db::rotate_refresh_token(
-            &pool,
-            "refresh-one",
-            "client",
-            "activities:read",
-            "access-two",
-            "refresh-two",
-            &now,
-            &future,
-            &future,
-        )
-        .await
-        .expect("rotation should work");
-        assert_eq!(replacement, Some(user));
-        assert!(
-            db::rotate_refresh_token(
-                &pool,
-                "refresh-one",
-                "client",
-                "activities:read",
-                "access-three",
-                "refresh-three",
-                &now,
-                &future,
-                &future
-            )
+        let grant = db::OAuthGrant {
+            client_id: "client".into(),
+            user_id: user,
+            scope: "activities:read".into(),
+            resource: "https://runner.test/mcp".into(),
+        };
+        db::insert_token_pair(&pool, "access-one", "refresh-one", &grant, &now, &future, &future)
             .await
-            .expect("revoked token lookup should work")
-            .is_none()
+            .expect("token pair should persist");
+        let rotate = |old: &'static str, access: &'static str, refresh: &'static str| {
+            db::rotate_refresh_token(&pool, old, "client", access, refresh, &now, &future, &future)
+        };
+        let replacement = rotate("refresh-one", "access-two", "refresh-two")
+            .await
+            .expect("rotation should work")
+            .expect("first rotation succeeds");
+        assert_eq!(replacement.user_id, user);
+        assert_eq!(replacement.resource, grant.resource);
+        assert!(
+            rotate("refresh-one", "access-three", "refresh-three")
+                .await
+                .expect("revoked token lookup should work")
+                .is_none()
         );
         assert!(
             db::find_access_token(&pool, "access-two")

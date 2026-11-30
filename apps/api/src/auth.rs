@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     admin::AdminConfig,
     app::AppState,
-    config::{GarminConfig, GoogleConfig, OAuthClient},
+    config::{GarminConfig, GoogleConfig},
     db,
     error::ApiError,
     model::{UserProfile, UserStatus},
@@ -34,7 +34,6 @@ pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 pub struct AuthState {
     pub google: Option<GoogleConfig>,
-    pub oauth_clients: Vec<OAuthClient>,
     pub garmin: GarminConfig,
     pub admin: Option<AdminConfig>,
     pub client: Client,
@@ -51,17 +50,11 @@ impl AuthState {
             .expect("bounded redirect-disabled HTTP client should build");
         Self {
             google,
-            oauth_clients: Vec::new(),
             garmin: GarminConfig::default(),
             admin: None,
             client,
             oidc_client: OnceCell::new(),
         }
-    }
-
-    pub fn with_oauth_clients(mut self, clients: Vec<OAuthClient>) -> Self {
-        self.oauth_clients = clients;
-        self
     }
 
     pub fn with_garmin(mut self, garmin: GarminConfig) -> Self {

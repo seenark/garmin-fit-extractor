@@ -5,7 +5,6 @@ use axum::{
 use garmin_fit_extractor_api::{
     app::{AppState, router},
     auth::{AuthState, hash_token},
-    config::OAuthClient,
     db,
 };
 use serde_json::Value;
@@ -19,16 +18,17 @@ const REDIRECT: &str = "https://client.example.test/cb";
 async fn app() -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
     let pool = db::connect(&url).await.unwrap();
-    let auth = AuthState::new(None).with_oauth_clients(vec![OAuthClient {
-        client_id: "client".into(),
-        client_secret: "secret".into(),
-        redirect_uri: REDIRECT.into(),
-    }]);
+    sqlx::query("INSERT INTO oauth_clients(client_id,client_name,redirect_uris,created_at) VALUES('client','Test client',$1,$2) ON CONFLICT DO NOTHING")
+        .bind(vec![REDIRECT.to_owned()])
+        .bind(db::created_at_now())
+        .execute(&pool)
+        .await
+        .unwrap();
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(auth),
-            app_origin: None,
+            auth: Arc::new(AuthState::new(None)),
+            app_origin: Some("https://runner.test".to_owned()),
         },
         PathBuf::from("nonexistent-test-static"),
     );
@@ -86,7 +86,7 @@ async fn get(app: &axum::Router, path: &str, token: &str) -> (StatusCode, Value)
     )
 }
 
-const AUTHORIZE: &str = "/oauth/authorize?client_id=client&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcb&response_type=code&scope=activities%3Aread&state=s";
+const AUTHORIZE: &str = "/oauth/authorize?client_id=client&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcb&response_type=code&scope=activities%3Aread&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256";
 
 #[tokio::test]
 async fn new_users_default_to_pending_and_are_blocked_from_data_and_oauth() {
@@ -121,7 +121,11 @@ async fn approved_users_reach_data_and_oauth_while_rejected_and_suspended_do_not
         (StatusCode::OK, Some("Approved"))
     );
     assert_eq!(get(&app, "/api/v2/runs", &approved).await.0, StatusCode::OK);
-    assert!(get(&app, AUTHORIZE, &approved).await.0.is_redirection());
+    assert_eq!(
+        get(&app, AUTHORIZE, &approved).await.0,
+        StatusCode::OK,
+        "Approved users reach the consent page"
+    );
 
     for blocked in ["Rejected", "Suspended"] {
         let (_, token) = user_with_status(&pool, Some(blocked)).await;

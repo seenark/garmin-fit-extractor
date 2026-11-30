@@ -116,11 +116,27 @@ async fn list(
     uri: Uri,
 ) -> Result<Json<Value>, ApiError> {
     let (limit, offset, ascending) = pagination(&uri)?;
-    let owner = user_id.to_string();
-    let total:i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM runs_activities WHERE owner_id=$1)+(SELECT COUNT(*) FROM runs_legacy_summaries WHERE owner_id=$1)").bind(&owner).fetch_one(&state.db).await.map_err(database)?;
+    Ok(Json(
+        list_value(&state.db, user_id, limit, offset, ascending, (None, None)).await?,
+    ))
+}
+
+/// One page of the owner's Run Activities. `days` bounds the runner's local date, inclusive
+/// (`YYYY-MM-DD`; legacy summaries without a local date use their UTC start date).
+pub async fn list_value(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    limit: i64,
+    offset: i64,
+    ascending: bool,
+    days: (Option<&str>, Option<&str>),
+) -> Result<Value, ApiError> {
+    let owner = owner.to_string();
+    let (from, to) = (days.0.map(str::to_owned), days.1.map(str::to_owned));
+    let total:i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM runs_activities WHERE owner_id=$1 AND ($2::text IS NULL OR local_date>=$2::date) AND ($3::text IS NULL OR local_date<=$3::date))+(SELECT COUNT(*) FROM runs_legacy_summaries WHERE owner_id=$1 AND ($2::text IS NULL OR (start_order AT TIME ZONE 'UTC')::date>=$2::date) AND ($3::text IS NULL OR (start_order AT TIME ZONE 'UTC')::date<=$3::date))").bind(&owner).bind(&from).bind(&to).fetch_one(pool).await.map_err(database)?;
     let direction = if ascending { "ASC" } else { "DESC" };
     let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
-        "SELECT id,start_time,end_time,summary::text,processing_status,error_code,current_manifest_id,desired_generation,manifest_generation,source_unavailable,duplicate_evidence::text,history_status FROM (SELECT a.id,a.start_time,a.end_time,a.start_order,a.summary,a.processing_status,a.error_code,a.current_manifest_id,a.desired_generation,m.generation AS manifest_generation,false AS source_unavailable,a.duplicate_evidence,CASE WHEN m.versions->>'observationRule' IS DISTINCT FROM $4 THEN 'pending' WHEN h.id IS NOT NULL THEN 'ready' WHEN EXISTS(SELECT 1 FROM runs_jobs j WHERE j.owner_id=a.owner_id AND j.activity_id=a.id AND j.stage='history' AND j.desired_generation=a.history_generation AND j.status='failed') THEN 'failed' ELSE 'pending' END AS history_status FROM runs_activities a LEFT JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id LEFT JOIN runs_estimates h ON h.activity_id=a.id AND h.owner_id=a.owner_id AND h.generation=a.history_generation AND h.manifest_id=a.current_manifest_id AND m.versions->>'observationRule'=$4 WHERE a.owner_id=$1 UNION ALL SELECT id,start_time,end_time,start_order,summary,processing_status,error_code,NULL,0,NULL,true,'null'::jsonb,NULL FROM runs_legacy_summaries WHERE owner_id=$1) projected ORDER BY start_order ",
+        "SELECT id,start_time,end_time,summary::text,processing_status,error_code,current_manifest_id,desired_generation,manifest_generation,source_unavailable,duplicate_evidence::text,history_status FROM (SELECT a.id,a.start_time,a.end_time,a.start_order,a.summary,a.processing_status,a.error_code,a.current_manifest_id,a.desired_generation,m.generation AS manifest_generation,false AS source_unavailable,a.duplicate_evidence,CASE WHEN m.versions->>'observationRule' IS DISTINCT FROM $4 THEN 'pending' WHEN h.id IS NOT NULL THEN 'ready' WHEN EXISTS(SELECT 1 FROM runs_jobs j WHERE j.owner_id=a.owner_id AND j.activity_id=a.id AND j.stage='history' AND j.desired_generation=a.history_generation AND j.status='failed') THEN 'failed' ELSE 'pending' END AS history_status,a.local_date AS day FROM runs_activities a LEFT JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id LEFT JOIN runs_estimates h ON h.activity_id=a.id AND h.owner_id=a.owner_id AND h.generation=a.history_generation AND h.manifest_id=a.current_manifest_id AND m.versions->>'observationRule'=$4 WHERE a.owner_id=$1 UNION ALL SELECT id,start_time,end_time,start_order,summary,processing_status,error_code,NULL,0,NULL,true,'null'::jsonb,NULL,(start_order AT TIME ZONE 'UTC')::date FROM runs_legacy_summaries WHERE owner_id=$1) projected WHERE ($5::text IS NULL OR day>=$5::date) AND ($6::text IS NULL OR day<=$6::date) ORDER BY start_order ",
     );
     query
         .push(direction)
@@ -133,7 +149,9 @@ async fn list(
         .bind(limit)
         .bind(offset)
         .bind(OBSERVATION_RULE)
-        .fetch_all(&state.db)
+        .bind(&from)
+        .bind(&to)
+        .fetch_all(pool)
         .await
         .map_err(database)?;
     let items = rows
@@ -151,9 +169,7 @@ async fn list(
             Ok::<_, ApiError>(value)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(
-        json!({"items":items,"total":total,"limit":limit,"offset":offset}),
-    ))
+    Ok(json!({"items":items,"total":total,"limit":limit,"offset":offset}))
 }
 
 fn activity_row(row: &sqlx::postgres::PgRow) -> Result<Value, ApiError> {

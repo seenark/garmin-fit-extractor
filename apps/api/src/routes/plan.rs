@@ -128,23 +128,35 @@ async fn list(
     query: Result<Query<RangeQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let Query(range) = query.map_err(|_| invalid("from and to are required."))?;
-    let (from, to) = (date(&range.from)?, date(&range.to)?);
+    Ok(Json(
+        plan_range(&state.db, user_id, &range.from, &range.to).await?,
+    ))
+}
+
+/// Planned Workouts (with match state), Training Phases and weekly sums for `[from, to]`.
+pub async fn plan_range(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    from: &str,
+    to: &str,
+) -> Result<Value, ApiError> {
+    let (from, to) = (date(from)?, date(to)?);
     if from > to || (to - from).num_days() > 400 {
         return Err(invalid(
             "from must not be after to, and the range is at most 400 days.",
         ));
     }
-    let owner = user_id.to_string();
+    let owner = owner.to_string();
     let workouts = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{WORKOUT_SELECT} WHERE p.owner_id=$1 AND p.date BETWEEN $2::date AND $3::date ORDER BY p.date, p.created_at, p.id"
     )))
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
-    .fetch_all(&state.db).await.map_err(database)?;
+    .fetch_all(pool).await.map_err(database)?;
     let phases = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {PHASE_COLUMNS} FROM training_phases WHERE owner_id=$1 AND start_date <= $3::date AND end_date >= $2::date ORDER BY start_date, end_date, id"
     )))
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
-    .fetch_all(&state.db).await.map_err(database)?;
+    .fetch_all(pool).await.map_err(database)?;
     // Monday-start weeks touching [from,to]. Planned = Run workouts only (a missing target adds 0);
     // actual = live Run Activities by local_date, the same date rule plan matching uses.
     let weeks = sqlx::query("SELECT w.week::text AS week,
@@ -156,7 +168,7 @@ async fn list(
         (SELECT COALESCE(sum(COALESCE(a.summary->>'timerTimeSeconds', a.summary->>'elapsedTimeSeconds')::float8),0) FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id))::float8 AS actual_duration
         FROM (SELECT DISTINCT date_trunc('week', d)::date AS week FROM generate_series($2::date,$3::date,'1 day') d) w ORDER BY w.week")
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
-    .fetch_all(&state.db).await.map_err(database)?;
+    .fetch_all(pool).await.map_err(database)?;
     let weeks = weeks
         .iter()
         .map(|r| {
@@ -171,11 +183,11 @@ async fn list(
             })
         })
         .collect::<Vec<_>>();
-    Ok(Json(json!({
+    Ok(json!({
         "workouts": workouts.iter().map(workout_json).collect::<Vec<_>>(),
         "phases": phases.iter().map(phase_json).collect::<Vec<_>>(),
         "weeks": weeks,
-    })))
+    }))
 }
 
 #[derive(Deserialize)]

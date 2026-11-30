@@ -11,7 +11,6 @@ use futures_util::FutureExt;
 use garmin_fit_extractor_api::{
     app::{AppState, router},
     auth::{AuthState, hash_token},
-    config::OAuthClient,
     db,
 };
 use serde_json::{Value, json};
@@ -24,7 +23,6 @@ use uuid::Uuid;
 
 const TEST_TOKEN: &str = "http-test-session-token";
 const TEST_USER: Uuid = Uuid::from_u128(1);
-const TEST_OAUTH_CLIENT_ID: &str = "test-oauth-client";
 
 struct TestSchema {
     database_url: String,
@@ -143,11 +141,7 @@ async fn test_app_with_static_and_db(
     let app = router(
         AppState {
             db: db.clone(),
-            auth: Arc::new(AuthState::new(None).with_oauth_clients(vec![OAuthClient {
-                client_id: TEST_OAUTH_CLIENT_ID.to_owned(),
-                client_secret: "test-client-secret".to_owned(),
-                redirect_uri: "https://client.test/oauth/callback".to_owned(),
-            }])),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: Some("http://127.0.0.1:5173".to_owned()),
         },
         static_dir,
@@ -225,23 +219,6 @@ async fn response_json(response: axum::response::Response) -> Value {
         .expect("response body");
     serde_json::from_slice(&body).expect("JSON response")
 }
-async fn debug_login(app: &axum::Router, user: &str) -> String {
-    unsafe {
-        std::env::set_var("GARMIN_FIT_TEST_AUTH", "true");
-    }
-    let response = app
-        .clone()
-        .oneshot(
-            Request::get(format!("/api/v1/auth/test-login?user={user}"))
-                .body(Body::empty())
-                .expect("test login request"),
-        )
-        .await
-        .expect("test login response");
-    assert!(response.status().is_redirection());
-    session_cookie(&response)
-}
-
 async fn upload_fixture(
     app: &axum::Router,
     pool: &sqlx::PgPool,
@@ -289,48 +266,6 @@ async fn upload_fixture(
     id
 }
 
-async fn authorize_code(app: &axum::Router, cookie: &str, state_value: &str) -> String {
-    let response = app
-        .clone()
-        .oneshot(
-            Request::get(format!(
-                "/oauth/authorize?client_id={TEST_OAUTH_CLIENT_ID}&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback&response_type=code&scope=activities%3Aread&state={state_value}"
-            ))
-            .header(header::COOKIE, cookie)
-            .body(Body::empty())
-            .expect("authorize request"),
-        )
-        .await
-        .expect("authorize response");
-    assert!(response.status().is_redirection());
-    let location = response.headers()[header::LOCATION]
-        .to_str()
-        .expect("authorize location");
-    location
-        .split("code=")
-        .nth(1)
-        .and_then(|value| value.split('&').next())
-        .expect("authorization code")
-        .to_owned()
-}
-
-async fn exchange_code(app: &axum::Router, code: &str) -> Value {
-    let body = format!(
-        "grant_type=authorization_code&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&code={code}&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback"
-    );
-    let response = app
-        .clone()
-        .oneshot(
-            Request::post("/oauth/token")
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(body))
-                .expect("token request"),
-        )
-        .await
-        .expect("token response");
-    assert_eq!(response.status(), StatusCode::OK);
-    response_json(response).await
-}
 #[tokio::test]
 async fn rejects_unauthenticated_private_requests() {
     let (_schema, app) = test_app().await;
@@ -1270,141 +1205,6 @@ async fn retired_chatgpt_activities_api_is_not_found() {
                 "{path}"
             );
         }
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn oauth_validates_authorization_and_rotates_refresh_tokens() {
-    let (_schema, app) = test_app().await;
-    run_in_schema(_schema, async move { let alice = debug_login(&app, "alice").await;
-let invalid = app
-    .clone()
-    .oneshot(
-        Request::get("/oauth/authorize?client_id=wrong&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback&response_type=code&scope=activities%3Aread&state=x")
-            .body(Body::empty())
-            .expect("invalid authorize request"),
-    )
-    .await
-    .expect("invalid authorize response");
-assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
-assert_eq!(
-    response_json(invalid).await,
-    json!({"error": "invalid_request"})
-);
-
-let code = authorize_code(&app, &alice, "state-123").await;
-let tokens = exchange_code(&app, &code).await;
-let keys = tokens.as_object().expect("token object");
-assert_eq!(keys.len(), 5);
-for key in [
-    "access_token",
-    "token_type",
-    "expires_in",
-    "refresh_token",
-    "scope",
-] {
-    assert!(keys.contains_key(key));
-}
-assert_eq!(tokens["token_type"], "Bearer");
-assert_eq!(tokens["expires_in"], 3600);
-assert_eq!(tokens["scope"], "activities:read");
-
-let reuse = app
-    .clone()
-    .oneshot(
-        Request::post("/oauth/token")
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(format!(
-                "grant_type=authorization_code&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&code={code}&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback"
-            )))
-            .expect("reuse request"),
-    )
-    .await
-    .expect("reuse response");
-assert_eq!(reuse.status(), StatusCode::BAD_REQUEST);
-assert_eq!(response_json(reuse).await["error"], "invalid_grant");
-
-let refresh = tokens["refresh_token"].as_str().expect("refresh token");
-let rotated = app
-    .clone()
-    .oneshot(
-        Request::post("/oauth/token")
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(format!(
-                "grant_type=refresh_token&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&refresh_token={refresh}"
-            )))
-            .expect("refresh request"),
-    )
-    .await
-    .expect("refresh response");
-assert_eq!(rotated.status(), StatusCode::OK);
-let rotated = response_json(rotated).await;
-assert_ne!(rotated["refresh_token"], refresh);
-let revoked = app
-    .oneshot(
-        Request::post("/oauth/token")
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(format!(
-                "grant_type=refresh_token&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&refresh_token={refresh}"
-            )))
-            .expect("revoked refresh request"),
-    )
-    .await
-    .expect("revoked refresh response");
-assert_eq!(revoked.status(), StatusCode::BAD_REQUEST);
-assert_eq!(response_json(revoked).await["error"], "invalid_grant"); }).await;
-}
-#[tokio::test]
-async fn resumes_pending_oauth_login_after_a_valid_browser_session() {
-    let (_schema, app, pool) = test_app_with_static_and_db(PathBuf::from("apps/web/dist")).await;
-    run_in_schema(_schema, async move {
-        let cookie = debug_login(&app, "resume-user").await;
-        let user_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, b"resume-user");
-        db::insert_oauth_login_request(
-            &pool,
-            "resume-token",
-            TEST_OAUTH_CLIENT_ID,
-            "https://client.test/oauth/callback",
-            "resume-state",
-            "activities:read",
-            &db::timestamp_now(),
-            &db::timestamp_after(600),
-        )
-        .await
-        .expect("pending request should persist");
-
-        let response = app
-            .clone()
-            .oneshot(
-                Request::get("/oauth/authorize?resume=resume-token")
-                    .header(header::COOKIE, &cookie)
-                    .body(Body::empty())
-                    .expect("resume request"),
-            )
-            .await
-            .expect("resume response");
-        assert!(response.status().is_redirection());
-        let location = response.headers()[header::LOCATION]
-            .to_str()
-            .expect("resume callback location");
-        assert!(location.starts_with("https://client.test/oauth/callback?"));
-        assert!(location.contains("state=resume-state"));
-        let code = location
-            .split("code=")
-            .nth(1)
-            .and_then(|value| value.split('&').next())
-            .expect("resumed code");
-
-        let tokens = exchange_code(&app, code).await;
-        let access = tokens["access_token"].as_str().expect("access token");
-        let stored = db::find_access_token(&pool, access)
-            .await
-            .expect("access token lookup")
-            .expect("access token should exist");
-        assert_eq!(stored.client_id, TEST_OAUTH_CLIENT_ID);
-        assert_eq!(stored.user_id, user_id);
-        assert_eq!(stored.scope, "activities:read");
     })
     .await;
 }

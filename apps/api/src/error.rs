@@ -53,6 +53,10 @@ impl ApiError {
         self.code
     }
 
+    pub const fn message(&self) -> &'static str {
+        self.message
+    }
+
     pub const fn invalid_multipart() -> Self {
         Self::new(
             StatusCode::BAD_REQUEST,

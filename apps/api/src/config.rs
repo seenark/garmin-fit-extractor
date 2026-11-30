@@ -16,15 +16,6 @@ pub struct GoogleConfig {
     pub redirect_uri: String,
 }
 
-/// A registered OAuth client of this authorization server. No client is configured from the
-/// environment; the MCP dynamic-registration work will populate the registry.
-#[derive(Debug, Clone)]
-pub struct OAuthClient {
-    pub client_id: String,
-    pub client_secret: String,
-    pub redirect_uri: String,
-}
-
 pub const DEFAULT_GARMIN_BASE_URL: &str = "https://personal.connectapi.garmin.com";
 
 /// Garmin Personal API settings. `encryption_key` is None when the server secret is not set;

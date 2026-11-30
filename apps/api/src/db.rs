@@ -38,33 +38,38 @@ pub struct StoredExtraction {
     pub raw_json: Option<String>,
 }
 #[derive(Clone, Debug)]
+pub struct OAuthClient {
+    pub client_id: String,
+    pub client_name: String,
+    pub redirect_uris: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
 pub struct OAuthLoginRequest {
     pub client_id: String,
     pub redirect_uri: String,
     pub state: String,
     pub scope: String,
+    pub code_challenge: String,
+    pub resource: String,
+}
+
+/// What an authorization code, access token and refresh token each carry.
+#[derive(Clone, Debug)]
+pub struct OAuthGrant {
+    pub client_id: String,
+    pub user_id: Uuid,
+    /// Space-separated scopes.
+    pub scope: String,
+    /// Canonical MCP resource the token is bound to (RFC 8707).
+    pub resource: String,
 }
 
 #[derive(Clone, Debug)]
 pub struct OAuthAuthorizationCode {
-    pub client_id: String,
+    pub grant: OAuthGrant,
     pub redirect_uri: String,
-    pub user_id: Uuid,
-    pub scope: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct OAuthAccessToken {
-    pub client_id: String,
-    pub user_id: Uuid,
-    pub scope: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct OAuthRefreshToken {
-    pub client_id: String,
-    pub user_id: Uuid,
-    pub scope: String,
+    pub code_challenge: String,
 }
 pub async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {
     let options = PgConnectOptions::from_str(database_url)?;
@@ -337,32 +342,110 @@ pub async fn backfill_activities(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+pub async fn insert_oauth_client(
+    pool: &PgPool,
+    client_id: &str,
+    client_name: &str,
+    redirect_uris: &[String],
+) -> Result<(), sqlx::Error> {
+    // Claude registers a fresh client on every connection; drop old ones nothing refers to.
+    sqlx::query(
+        "DELETE FROM oauth_clients c
+         WHERE c.created_at < $1
+           AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r WHERE r.client_id = c.client_id)",
+    )
+    .bind(timestamp_after(-24 * 60 * 60))
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(client_id)
+    .bind(client_name)
+    .bind(redirect_uris)
+    .bind(timestamp_now())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn find_oauth_client(
+    pool: &PgPool,
+    client_id: &str,
+) -> Result<Option<OAuthClient>, sqlx::Error> {
+    sqlx::query_as::<_, (String, String, Vec<String>)>(
+        "SELECT client_id, client_name, redirect_uris FROM oauth_clients WHERE client_id = $1",
+    )
+    .bind(client_id)
+    .fetch_optional(pool)
+    .await
+    .map(|row| {
+        row.map(|(client_id, client_name, redirect_uris)| OAuthClient {
+            client_id,
+            client_name,
+            redirect_uris,
+        })
+    })
+}
+
 pub async fn insert_oauth_login_request(
     pool: &PgPool,
     request_token: &str,
-    client_id: &str,
-    redirect_uri: &str,
-    state: &str,
-    scope: &str,
+    request: &OAuthLoginRequest,
     created_at: &str,
     expires_at: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO oauth_login_requests
-            (request_hash, client_id, redirect_uri, state, scope, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            (request_hash, client_id, redirect_uri, state, scope, code_challenge, resource, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(hash_token(request_token))
-    .bind(client_id)
-    .bind(redirect_uri)
-    .bind(state)
-    .bind(scope)
+    .bind(&request.client_id)
+    .bind(&request.redirect_uri)
+    .bind(&request.state)
+    .bind(&request.scope)
+    .bind(&request.code_challenge)
+    .bind(&request.resource)
     .bind(created_at)
     .bind(expires_at)
     .execute(pool)
     .await?;
     Ok(())
+}
+
+const LOGIN_REQUEST_COLUMNS: &str =
+    "client_id, redirect_uri, state, scope, code_challenge, resource";
+
+type LoginRequestRow = (String, String, String, String, String, String);
+
+fn login_request(
+    (client_id, redirect_uri, state, scope, code_challenge, resource): LoginRequestRow,
+) -> OAuthLoginRequest {
+    OAuthLoginRequest {
+        client_id,
+        redirect_uri,
+        state,
+        scope,
+        code_challenge,
+        resource,
+    }
+}
+
+/// Reads a pending request without consuming it: the consent page shows it before approval.
+pub async fn find_oauth_login_request(
+    pool: &PgPool,
+    request_token: &str,
+) -> Result<Option<OAuthLoginRequest>, sqlx::Error> {
+    delete_expired_oauth_records(pool).await?;
+    sqlx::query_as::<_, LoginRequestRow>(sqlx::AssertSqlSafe(format!(
+        "SELECT {LOGIN_REQUEST_COLUMNS} FROM oauth_login_requests WHERE request_hash = $1"
+    )))
+    .bind(hash_token(request_token))
+    .fetch_optional(pool)
+    .await
+    .map(|row| row.map(login_request))
 }
 
 pub async fn consume_oauth_login_request(
@@ -370,50 +453,37 @@ pub async fn consume_oauth_login_request(
     request_token: &str,
 ) -> Result<Option<OAuthLoginRequest>, sqlx::Error> {
     delete_expired_oauth_records(pool).await?;
-    let now = timestamp_now();
-    sqlx::query_as::<_, (String, String, String, String)>(
+    sqlx::query_as::<_, LoginRequestRow>(sqlx::AssertSqlSafe(format!(
         "DELETE FROM oauth_login_requests
-         WHERE request_hash = $1
-           AND expires_at > $2
-         RETURNING client_id, redirect_uri, state, scope",
-    )
+         WHERE request_hash = $1 AND expires_at > $2
+         RETURNING {LOGIN_REQUEST_COLUMNS}"
+    )))
     .bind(hash_token(request_token))
-    .bind(now)
+    .bind(timestamp_now())
     .fetch_optional(pool)
     .await
-    .map(|row| {
-        row.map(
-            |(client_id, redirect_uri, state, scope)| OAuthLoginRequest {
-                client_id,
-                redirect_uri,
-                state,
-                scope,
-            },
-        )
-    })
+    .map(|row| row.map(login_request))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn insert_authorization_code(
     pool: &PgPool,
     code: &str,
-    client_id: &str,
-    redirect_uri: &str,
-    user_id: Uuid,
-    scope: &str,
+    issued: &OAuthAuthorizationCode,
     created_at: &str,
     expires_at: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO oauth_authorization_codes
-            (code_hash, client_id, redirect_uri, user_id, scope, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            (code_hash, client_id, redirect_uri, user_id, scope, code_challenge, resource, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(hash_token(code))
-    .bind(client_id)
-    .bind(redirect_uri)
-    .bind(user_id.to_string())
-    .bind(scope)
+    .bind(&issued.grant.client_id)
+    .bind(&issued.redirect_uri)
+    .bind(issued.grant.user_id.to_string())
+    .bind(&issued.grant.scope)
+    .bind(&issued.code_challenge)
+    .bind(&issued.grant.resource)
     .bind(created_at)
     .bind(expires_at)
     .execute(pool)
@@ -421,51 +491,49 @@ pub async fn insert_authorization_code(
     Ok(())
 }
 
+/// Single-use: the code is deleted even when the caller later rejects the PKCE verifier.
 pub async fn consume_authorization_code(
     pool: &PgPool,
     code: &str,
     client_id: &str,
     redirect_uri: &str,
-    scope: &str,
 ) -> Result<Option<OAuthAuthorizationCode>, sqlx::Error> {
     delete_expired_oauth_records(pool).await?;
-    let now = timestamp_now();
     sqlx::query_as::<_, (String, String, String, String)>(
         "DELETE FROM oauth_authorization_codes
          WHERE code_hash = $1
            AND client_id = $2
            AND redirect_uri = $3
-           AND scope = $4
-           AND expires_at > $5
+           AND expires_at > $4
            AND user_id IN (SELECT id FROM users WHERE status = 'Approved')
-         RETURNING client_id, redirect_uri, user_id, scope",
+         RETURNING user_id, scope, code_challenge, resource",
     )
     .bind(hash_token(code))
     .bind(client_id)
     .bind(redirect_uri)
-    .bind(scope)
-    .bind(now)
+    .bind(timestamp_now())
     .fetch_optional(pool)
     .await?
-    .map(|(client_id, redirect_uri, user_id, scope)| {
+    .map(|(user_id, scope, code_challenge, resource)| {
         Ok(OAuthAuthorizationCode {
-            client_id,
-            redirect_uri,
-            user_id: parse_uuid(&user_id, "authorization code user id")?,
-            scope,
+            grant: OAuthGrant {
+                client_id: client_id.to_owned(),
+                user_id: parse_uuid(&user_id, "authorization code user id")?,
+                scope,
+                resource,
+            },
+            redirect_uri: redirect_uri.to_owned(),
+            code_challenge,
         })
     })
     .transpose()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn insert_token_pair(
     pool: &PgPool,
     access_token: &str,
     refresh_token: &str,
-    client_id: &str,
-    user_id: Uuid,
-    scope: &str,
+    grant: &OAuthGrant,
     created_at: &str,
     access_expires_at: &str,
     refresh_expires_at: &str,
@@ -475,9 +543,7 @@ pub async fn insert_token_pair(
         &mut transaction,
         access_token,
         refresh_token,
-        client_id,
-        user_id,
-        scope,
+        grant,
         created_at,
         access_expires_at,
         refresh_expires_at,
@@ -487,101 +553,86 @@ pub async fn insert_token_pair(
     Ok(())
 }
 
+/// A live access token whose user is still Approved (suspension also deletes the tokens).
 pub async fn find_access_token(
     pool: &PgPool,
     token: &str,
-) -> Result<Option<OAuthAccessToken>, sqlx::Error> {
-    let now = timestamp_now();
-    sqlx::query(
-        "DELETE FROM oauth_access_tokens
-         WHERE expires_at <= $1",
-    )
-    .bind(&now)
-    .execute(pool)
-    .await?;
-    sqlx::query_as::<_, (String, String, String)>(
-        "SELECT client_id, user_id, scope
+) -> Result<Option<OAuthGrant>, sqlx::Error> {
+    delete_expired_oauth_records(pool).await?;
+    sqlx::query_as::<_, (String, String, String, String)>(
+        "SELECT client_id, user_id, scope, resource
          FROM oauth_access_tokens
          WHERE token_hash = $1
-           AND expires_at > $2",
+           AND expires_at > $2
+           AND user_id IN (SELECT id FROM users WHERE status = 'Approved')",
     )
     .bind(hash_token(token))
-    .bind(&now)
+    .bind(timestamp_now())
     .fetch_optional(pool)
     .await?
-    .map(|(client_id, user_id, scope)| {
-        Ok(OAuthAccessToken {
+    .map(|(client_id, user_id, scope, resource)| {
+        Ok(OAuthGrant {
             client_id,
             user_id: parse_uuid(&user_id, "access token user id")?,
             scope,
+            resource,
         })
     })
     .transpose()
 }
 
+/// Rotates a refresh token; scope and resource carry over from the old token.
 #[allow(clippy::too_many_arguments)]
 pub async fn rotate_refresh_token(
     pool: &PgPool,
     refresh_token: &str,
     client_id: &str,
-    scope: &str,
     access_token: &str,
     replacement_refresh_token: &str,
     created_at: &str,
     access_expires_at: &str,
     refresh_expires_at: &str,
-) -> Result<Option<Uuid>, sqlx::Error> {
+) -> Result<Option<OAuthGrant>, sqlx::Error> {
     let mut transaction = pool.begin().await?;
-    let old_hash = hash_token(refresh_token);
-    let now = timestamp_now();
-    let row = sqlx::query_as::<_, (String,)>(
-        "SELECT user_id
-         FROM oauth_refresh_tokens
+    // The revoke is the claim: a concurrent second rotation matches no row.
+    let row = sqlx::query_as::<_, (String, String, String)>(
+        "UPDATE oauth_refresh_tokens
+         SET revoked_at = $4
          WHERE token_hash = $1
            AND client_id = $2
-           AND scope = $3
            AND revoked_at IS NULL
-           AND expires_at > $4
-           AND user_id IN (SELECT id FROM users WHERE status = 'Approved')",
+           AND expires_at > $3
+           AND user_id IN (SELECT id FROM users WHERE status = 'Approved')
+         RETURNING user_id, scope, resource",
     )
-    .bind(&old_hash)
+    .bind(hash_token(refresh_token))
     .bind(client_id)
-    .bind(scope)
-    .bind(now)
+    .bind(timestamp_now())
+    .bind(created_at)
     .fetch_optional(&mut *transaction)
     .await?;
-    let Some((user_id,)) = row else {
+    let Some((user_id, scope, resource)) = row else {
         transaction.commit().await?;
         return Ok(None);
     };
-    let updated = sqlx::query(
-        "UPDATE oauth_refresh_tokens
-         SET revoked_at = $1
-         WHERE token_hash = $2 AND revoked_at IS NULL",
-    )
-    .bind(created_at)
-    .bind(&old_hash)
-    .execute(&mut *transaction)
-    .await?;
-    if updated.rows_affected() != 1 {
-        transaction.commit().await?;
-        return Ok(None);
-    }
-    let user_id = parse_uuid(&user_id, "refresh token user id")?;
+    let grant = OAuthGrant {
+        client_id: client_id.to_owned(),
+        user_id: parse_uuid(&user_id, "refresh token user id")?,
+        scope,
+        resource,
+    };
     insert_token_pair_in_transaction(
         &mut transaction,
         access_token,
         replacement_refresh_token,
-        client_id,
-        user_id,
-        scope,
+        &grant,
         created_at,
         access_expires_at,
         refresh_expires_at,
     )
     .await?;
     transaction.commit().await?;
-    Ok(Some(user_id))
+    Ok(Some(grant))
 }
 
 pub async fn delete_expired_oauth_records(pool: &PgPool) -> Result<(), sqlx::Error> {
@@ -627,44 +678,33 @@ pub fn timestamp_after(seconds: i64) -> String {
         .expect("fixed timestamp format is valid")
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn insert_token_pair_in_transaction(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     access_token: &str,
     refresh_token: &str,
-    client_id: &str,
-    user_id: Uuid,
-    scope: &str,
+    grant: &OAuthGrant,
     created_at: &str,
     access_expires_at: &str,
     refresh_expires_at: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO oauth_access_tokens
-            (token_hash, client_id, user_id, scope, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(hash_token(access_token))
-    .bind(client_id)
-    .bind(user_id.to_string())
-    .bind(scope)
-    .bind(created_at)
-    .bind(access_expires_at)
-    .execute(&mut **transaction)
-    .await?;
-    sqlx::query(
-        "INSERT INTO oauth_refresh_tokens
-            (token_hash, client_id, user_id, scope, created_at, expires_at, revoked_at)
-         VALUES ($1, $2, $3, $4, $5, $6, NULL)",
-    )
-    .bind(hash_token(refresh_token))
-    .bind(client_id)
-    .bind(user_id.to_string())
-    .bind(scope)
-    .bind(created_at)
-    .bind(refresh_expires_at)
-    .execute(&mut **transaction)
-    .await?;
+    for (table, token, expires_at) in [
+        ("oauth_access_tokens", access_token, access_expires_at),
+        ("oauth_refresh_tokens", refresh_token, refresh_expires_at),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {table} (token_hash, client_id, user_id, scope, resource, created_at, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)"
+        )))
+        .bind(hash_token(token))
+        .bind(&grant.client_id)
+        .bind(grant.user_id.to_string())
+        .bind(&grant.scope)
+        .bind(&grant.resource)
+        .bind(created_at)
+        .bind(expires_at)
+        .execute(&mut **transaction)
+        .await?;
+    }
     Ok(())
 }
 

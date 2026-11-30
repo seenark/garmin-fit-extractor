@@ -401,7 +401,7 @@ async fn runs(app: &axum::Router, cookie: &str) -> StatusCode {
 async fn seed_owned_rows(pool: &PgPool, id: Uuid) {
     let (uid, now) = (id.to_string(), db::created_at_now());
     for table in ["oauth_access_tokens", "oauth_refresh_tokens"] {
-        sqlx::query(AssertSqlSafe(format!("INSERT INTO {table}(token_hash,client_id,user_id,scope,created_at,expires_at) VALUES($1,'c',$2,'activities:read',$3,'2099-01-01T00:00:00.000Z')")))
+        sqlx::query(AssertSqlSafe(format!("INSERT INTO {table}(token_hash,client_id,user_id,scope,resource,created_at,expires_at) VALUES($1,'c',$2,'activities:read','r',$3,'2099-01-01T00:00:00.000Z')")))
             .bind(format!("{table}-{id}")).bind(&uid).bind(&now).execute(pool).await.unwrap();
     }
     sqlx::query("INSERT INTO user_hr_zones(owner_id,boundaries_bpm) VALUES($1,'{100,120,140}')")
@@ -437,7 +437,7 @@ async fn suspend_revokes_sessions_and_tokens_at_once_and_reactivate_needs_a_new_
     seed_owned_rows(&pool, id).await;
     let admin = admin_cookie(&app).await;
     let bearer = format!("{id}-bearer");
-    sqlx::query("INSERT INTO oauth_access_tokens(token_hash,client_id,user_id,scope,created_at,expires_at) VALUES($1,'c',$2,'s',$3,'2099-01-01T00:00:00.000Z')")
+    sqlx::query("INSERT INTO oauth_access_tokens(token_hash,client_id,user_id,scope,resource,created_at,expires_at) VALUES($1,'c',$2,'s','r',$3,'2099-01-01T00:00:00.000Z')")
         .bind(hash_token(&bearer)).bind(id.to_string()).bind(db::created_at_now()).execute(&pool).await.unwrap();
     assert!(
         db::find_access_token(&pool, &bearer)

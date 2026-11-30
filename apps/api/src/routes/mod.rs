@@ -3,6 +3,7 @@ pub mod auth;
 pub mod extractions;
 pub mod garmin;
 pub mod hr_zones;
+pub mod mcp;
 pub mod oauth;
 pub mod plan;
 pub mod runs;
@@ -12,6 +13,7 @@ pub fn router() -> axum::Router<crate::app::AppState> {
         .merge(admin::router())
         .merge(auth::router())
         .merge(oauth::router())
+        .merge(mcp::router())
         .merge(extractions::router())
         .merge(garmin::router())
         .merge(hr_zones::router())

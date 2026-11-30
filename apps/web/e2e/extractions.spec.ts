@@ -115,7 +115,7 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     expect(serverBytes.at(-1)).toBe(10);
     expect(snapshot.privacyOmissions).toEqual(JSON.parse(serverBytes.toString()).privacyOmissions);
     expect(JSON.parse(serverBytes.toString())).toMatchObject({
-      schemaVersion: "2.0.0", mode, selection: [activityId],
+      schemaVersion: mode === "coach" ? "2.1.0" : "2.0.0", mode, selection: [activityId],
       privacy: { includeLocation: false, includeDeviceIdentifiers: false },
     });
     await section.getByRole("button", { name: "ตรวจ snapshot ก่อน Copy" }).click();

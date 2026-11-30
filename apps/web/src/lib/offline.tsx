@@ -30,7 +30,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     if (!sw) return;
     const onMessage = (event: MessageEvent) => { if (event.data?.type === "rg-cache") setStale(event.data.stale); };
     // A waiting worker with an existing controller is an update; the very first install has no controller.
-    const watch = (registration: ServiceWorkerRegistration) => {
+    const watch = (registration: ServiceWorkerRegistration | undefined) => {
+      // Playwright's blocked service workers resolve register() with undefined.
+      if (!registration) return;
       if (registration.waiting && sw.controller) setWaiting(registration.waiting);
       registration.addEventListener("updatefound", () => {
         const next = registration.installing;
