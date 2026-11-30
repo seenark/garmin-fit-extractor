@@ -179,11 +179,12 @@ pub async fn access_token(state: &AppState, owner: &str) -> Result<String, Garmi
 
 /// Exchanges the stored key for a fresh token and caches it; used when Garmin answers 401.
 pub async fn renew_token(state: &AppState, owner: &str) -> Result<String, GarminError> {
-    let row = sqlx::query("SELECT key_ciphertext, key_nonce FROM garmin_connections WHERE owner_id=$1")
-        .bind(owner)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or(GarminError::NotConnected)?;
+    let row =
+        sqlx::query("SELECT key_ciphertext, key_nonce FROM garmin_connections WHERE owner_id=$1")
+            .bind(owner)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or(GarminError::NotConnected)?;
     let key = decrypt(
         state,
         owner,

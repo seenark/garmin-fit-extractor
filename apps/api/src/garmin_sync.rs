@@ -111,7 +111,9 @@ async fn reap_stale(state: &AppState, owner: &str) -> Result<(), sqlx::Error> {
 }
 
 async fn active_job(state: &AppState, owner: &str) -> Result<Option<Value>, sqlx::Error> {
-    sqlx::query(job_sql!("WHERE owner_id=$1 AND state IN ('queued','running')"))
+    sqlx::query(job_sql!(
+        "WHERE owner_id=$1 AND state IN ('queued','running')"
+    ))
     .bind(owner)
     .fetch_optional(&state.db)
     .await
@@ -141,7 +143,8 @@ pub async fn start_sync(
         Kind::Incremental => {
             // One day of overlap: Garmin filters on local dates; receipts absorb the repeats.
             let from = from.or_else(|| {
-                let last = NaiveDate::parse_from_str(last.as_deref()?.get(..10)?, "%Y-%m-%d").ok()?;
+                let last =
+                    NaiveDate::parse_from_str(last.as_deref()?.get(..10)?, "%Y-%m-%d").ok()?;
                 last.checked_sub_days(Days::new(1))
             });
             (from, to.unwrap_or(today))
@@ -187,17 +190,19 @@ pub async fn job_status(
 ) -> Result<Option<Value>, sqlx::Error> {
     reap_stale(state, owner).await?;
     sqlx::query(job_sql!("WHERE owner_id=$1 AND id=$2"))
-    .bind(owner)
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await
-    .map(|row| row.as_ref().map(job_json))
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await
+        .map(|row| row.as_ref().map(job_json))
 }
 
 /// The newest job plus when the last succeeded sync happened (null until the first one).
 pub async fn latest_job(state: &AppState, owner: &str) -> Result<Value, sqlx::Error> {
     reap_stale(state, owner).await?;
-    let job = sqlx::query(job_sql!("WHERE owner_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1"))
+    let job = sqlx::query(job_sql!(
+        "WHERE owner_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1"
+    ))
     .bind(owner)
     .fetch_optional(&state.db)
     .await?
@@ -312,7 +317,10 @@ impl Garmin<'_> {
         if !response.status().is_success() {
             return Err(GarminError::Unavailable);
         }
-        let bytes = response.bytes().await.map_err(|_| GarminError::Unavailable)?;
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|_| GarminError::Unavailable)?;
         serde_json::from_slice(&bytes).map_err(|_| GarminError::Unavailable)
     }
 }
@@ -366,14 +374,14 @@ async fn finish(
     .bind(fatal)
     .fetch_optional(&state.db)
     .await;
-    if success
-        && matches!(&finished, Ok(Some(row)) if row.get::<String, _>("state") == "succeeded")
+    if success && matches!(&finished, Ok(Some(row)) if row.get::<String, _>("state") == "succeeded")
     {
-        let _ = sqlx::query("UPDATE garmin_connections SET last_success_sync_at=$2 WHERE owner_id=$1")
-            .bind(owner)
-            .bind(started)
-            .execute(&state.db)
-            .await;
+        let _ =
+            sqlx::query("UPDATE garmin_connections SET last_success_sync_at=$2 WHERE owner_id=$1")
+                .bind(owner)
+                .bind(started)
+                .execute(&state.db)
+                .await;
     }
 }
 

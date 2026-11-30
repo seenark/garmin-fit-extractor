@@ -99,7 +99,12 @@ async fn stub(activities: Vec<Activity>) -> (String, Arc<Shared>) {
         Query(q): Query<HashMap<String, String>>,
         headers: HeaderMap,
     ) -> axum::response::Response {
-        assert!(headers[header::AUTHORIZATION].to_str().unwrap().starts_with("Bearer "));
+        assert!(
+            headers[header::AUTHORIZATION]
+                .to_str()
+                .unwrap()
+                .starts_with("Bearer ")
+        );
         if s.unauthorized_once
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
@@ -119,7 +124,8 @@ async fn stub(activities: Vec<Activity>) -> (String, Arc<Shared>) {
         s.searches.lock().unwrap().push((from.clone(), to.clone()));
         let delay = s.search_delay_ms.load(Ordering::SeqCst) as u64;
         tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-        let (start, limit): (usize, usize) = (q["start"].parse().unwrap(), q["limit"].parse().unwrap());
+        let (start, limit): (usize, usize) =
+            (q["start"].parse().unwrap(), q["limit"].parse().unwrap());
         let page: Vec<Value> = s
             .activities
             .lock()
@@ -132,7 +138,10 @@ async fn stub(activities: Vec<Activity>) -> (String, Arc<Shared>) {
             .collect();
         axum::Json(page).into_response()
     }
-    async fn download(State(s): State<Arc<Shared>>, Path(id): Path<i64>) -> axum::response::Response {
+    async fn download(
+        State(s): State<Arc<Shared>>,
+        Path(id): Path<i64>,
+    ) -> axum::response::Response {
         s.downloads.lock().unwrap().push(id);
         match s.activities.lock().unwrap().iter().find(|a| a.id == id) {
             Some(a) => a.zip.clone().into_response(),
@@ -140,9 +149,18 @@ async fn stub(activities: Vec<Activity>) -> (String, Arc<Shared>) {
         }
     }
     let app = Router::new()
-        .route("/personalapitoken-service/personal-api/personal-api-key/token", post(token))
-        .route("/activity-service/activity/activityTypes/simple", get(types))
-        .route("/activitylist-service/activities/search/activities", get(search))
+        .route(
+            "/personalapitoken-service/personal-api/personal-api-key/token",
+            post(token),
+        )
+        .route(
+            "/activity-service/activity/activityTypes/simple",
+            get(types),
+        )
+        .route(
+            "/activitylist-service/activities/search/activities",
+            get(search),
+        )
         .route("/download-service/files/activity/{id}", get(download))
         .with_state(shared.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -177,7 +195,14 @@ async fn app(base_url: &str) -> (Router, PgPool, Runner) {
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
         .bind(hash_token(&token)).bind(&id).bind(&now).execute(&pool).await.unwrap();
     let runner = Runner { id, token };
-    let (status, body) = send(&app, "PUT", "/api/v2/garmin/connection", &runner, Some(json!({"apiKey": KEY, "keyExpiresOn": day(90)}))).await;
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/v2/garmin/connection",
+        &runner,
+        Some(json!({"apiKey": KEY, "keyExpiresOn": day(90)})),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     (app, pool, runner)
 }
@@ -198,7 +223,13 @@ async fn send(
     }
     let response = app
         .clone()
-        .oneshot(request.body(Body::from(payload.map(|p| p.to_string()).unwrap_or_default())).unwrap())
+        .oneshot(
+            request
+                .body(Body::from(
+                    payload.map(|p| p.to_string()).unwrap_or_default(),
+                ))
+                .unwrap(),
+        )
         .await
         .unwrap();
     let status = response.status();
@@ -218,7 +249,8 @@ async fn sync(app: &Router, who: &Runner, payload: Value) -> (StatusCode, Value)
 /// Polls until the job leaves queued/running; returns the raw body so callers can scan for secrets.
 async fn finished(app: &Router, who: &Runner, id: &str) -> (Value, String) {
     for _ in 0..200 {
-        let (status, body) = send(app, "GET", &format!("/api/v2/garmin/sync/{id}"), who, None).await;
+        let (status, body) =
+            send(app, "GET", &format!("/api/v2/garmin/sync/{id}"), who, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let job = json_of(&body);
         if !matches!(job["state"].as_str(), Some("queued" | "running")) {
@@ -259,13 +291,25 @@ async fn first_sync_imports_runs_skips_cycling_and_second_sync_adds_nothing() {
     let (status, body) = sync(&app, &who, json!({"kind":"incremental"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
-    let (status, job) = sync(&app, &who, json!({"kind":"incremental","from":day(-10),"to":day(0)})).await;
+    let (status, job) = sync(
+        &app,
+        &who,
+        json!({"kind":"incremental","from":day(-10),"to":day(0)}),
+    )
+    .await;
     assert_eq!(status, StatusCode::ACCEPTED);
     let (job, raw) = finished(&app, &who, job["id"].as_str().unwrap()).await;
     assert_eq!(job["state"], "succeeded", "{raw}");
-    assert_eq!(job["counts"], json!({"imported":2,"duplicate":0,"unsupported":1,"failed":0}));
+    assert_eq!(
+        job["counts"],
+        json!({"imported":2,"duplicate":0,"unsupported":1,"failed":0})
+    );
     assert_eq!(job["found"], 3);
-    assert_eq!(*garmin.downloads.lock().unwrap(), vec![1001, 1002], "cycling is never downloaded");
+    assert_eq!(
+        *garmin.downloads.lock().unwrap(),
+        vec![1001, 1002],
+        "cycling is never downloaded"
+    );
     assert_eq!(run_count(&pool, &who).await, 2);
 
     let (_, latest) = send(&app, "GET", "/api/v2/garmin/sync/latest", &who, None).await;
@@ -284,13 +328,19 @@ async fn first_sync_imports_runs_skips_cycling_and_second_sync_adds_nothing() {
     // A wider backfill sees the same activities again: duplicates, no new rows, no new downloads.
     let (_, wide) = sync(&app, &who, range(-10)).await;
     let (wide, _) = finished(&app, &who, wide["id"].as_str().unwrap()).await;
-    assert_eq!(wide["counts"], json!({"imported":0,"duplicate":2,"unsupported":1,"failed":0}));
+    assert_eq!(
+        wide["counts"],
+        json!({"imported":0,"duplicate":2,"unsupported":1,"failed":0})
+    );
     assert_eq!(garmin.downloads.lock().unwrap().len(), 2);
     assert_eq!(run_count(&pool, &who).await, 2);
 
     let jwt = garmin.last_token.lock().unwrap().clone();
     for text in [&raw, &latest.to_string()] {
-        assert!(!text.contains(KEY) && !text.contains(&jwt), "secret leaked: {text}");
+        assert!(
+            !text.contains(KEY) && !text.contains(&jwt),
+            "secret leaked: {text}"
+        );
     }
     let receipt: String = sqlx::query_scalar("SELECT outcome FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=1003")
         .bind(&who.id).fetch_one(&pool).await.unwrap();
@@ -302,11 +352,21 @@ async fn deleted_run_activity_is_not_imported_again() {
     let (base, garmin) = stub(vec![run(2001, "running", RUN, -1)]).await;
     let (app, pool, who) = app(&base).await;
     let (_, job) = sync(&app, &who, range(-5)).await;
-    assert_eq!(finished(&app, &who, job["id"].as_str().unwrap()).await.0["counts"]["imported"], 1);
+    assert_eq!(
+        finished(&app, &who, job["id"].as_str().unwrap()).await.0["counts"]["imported"],
+        1
+    );
 
     let run_id: String = sqlx::query_scalar("SELECT run_activity_id FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=2001")
         .bind(&who.id).fetch_one(&pool).await.unwrap();
-    let (status, body) = send(&app, "DELETE", &format!("/api/v2/runs/{run_id}"), &who, None).await;
+    let (status, body) = send(
+        &app,
+        "DELETE",
+        &format!("/api/v2/runs/{run_id}"),
+        &who,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(run_count(&pool, &who).await, 0);
 
@@ -327,9 +387,15 @@ async fn concurrent_requests_share_one_job() {
     assert_eq!((s1, s2), (StatusCode::ACCEPTED, StatusCode::ACCEPTED));
     assert_eq!(a["id"], b["id"]);
     let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM garmin_sync_jobs WHERE owner_id=$1")
-        .bind(&who.id).fetch_one(&pool).await.unwrap();
+        .bind(&who.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(jobs, 1);
-    assert_eq!(finished(&app, &who, a["id"].as_str().unwrap()).await.0["state"], "succeeded");
+    assert_eq!(
+        finished(&app, &who, a["id"].as_str().unwrap()).await.0["state"],
+        "succeeded"
+    );
     // Once finished, a new request starts a new job.
     let (_, c) = sync(&app, &who, range(-5)).await;
     assert_ne!(c["id"], a["id"]);
@@ -361,7 +427,9 @@ async fn long_backfill_is_split_into_windows_and_throttling_backs_off() {
     let searches = garmin.searches.lock().unwrap().clone();
     assert!(searches.len() >= 3, "{searches:?}");
     for (from, to) in &searches {
-        let span = (to.parse::<chrono::NaiveDate>().unwrap() - from.parse::<chrono::NaiveDate>().unwrap()).num_days();
+        let span = (to.parse::<chrono::NaiveDate>().unwrap()
+            - from.parse::<chrono::NaiveDate>().unwrap())
+        .num_days();
         assert!(span < 28, "{from}..{to}");
     }
 }
@@ -387,7 +455,10 @@ async fn crashed_job_recovers_to_failed_and_unblocks_the_owner() {
     sqlx::query("INSERT INTO garmin_sync_jobs(id,owner_id,kind,range_from,range_to,state,heartbeat_at) VALUES($1,$2,'backfill',current_date,current_date,'running',now() - interval '10 minutes')")
         .bind(id).bind(&who.id).execute(&pool).await.unwrap();
     let (job, _) = finished(&app, &who, &id.to_string()).await;
-    assert_eq!((job["state"].as_str(), job["error"].as_str()), (Some("failed"), Some("SYNC_INTERRUPTED")));
+    assert_eq!(
+        (job["state"].as_str(), job["error"].as_str()),
+        (Some("failed"), Some("SYNC_INTERRUPTED"))
+    );
     let (status, next) = sync(&app, &who, range(-1)).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_ne!(next["id"], id.to_string());
@@ -409,7 +480,25 @@ async fn sync_requires_a_connection_and_is_owner_scoped() {
         .bind(&stranger).bind(format!("{stranger}@example.test")).bind(&now).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
         .bind(hash_token(&token)).bind(&stranger).bind(&now).execute(&pool).await.unwrap();
-    let stranger = Runner { id: stranger, token };
-    assert_eq!(send(&app, "GET", &format!("/api/v2/garmin/sync/{id}"), &stranger, None).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(sync(&app, &stranger, range(-1)).await.0, StatusCode::NOT_FOUND, "no connection");
+    let stranger = Runner {
+        id: stranger,
+        token,
+    };
+    assert_eq!(
+        send(
+            &app,
+            "GET",
+            &format!("/api/v2/garmin/sync/{id}"),
+            &stranger,
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        sync(&app, &stranger, range(-1)).await.0,
+        StatusCode::NOT_FOUND,
+        "no connection"
+    );
 }

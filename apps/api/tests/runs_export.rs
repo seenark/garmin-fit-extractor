@@ -145,19 +145,20 @@ async fn export_test_pool() -> (sqlx::PgPool, sqlx::PgPool, String) {
         .connect(&url)
         .await
         .unwrap();
-    for migration in [
-        include_str!("../migrations/0001_extractions.sql"),
-        include_str!("../migrations/0002_google_users_sessions_zip_history.sql"),
-        include_str!("../migrations/0003_fit_coach.sql"),
-        include_str!("../migrations/0004_transcript_entries.sql"),
-        include_str!("../migrations/0005_legacy_imports.sql"),
-        include_str!("../migrations/0006_runs.sql"),
-        include_str!("../migrations/0007_runs_legacy_summary.sql"),
-        include_str!("../migrations/0008_runs_physical_slots.sql"),
-        include_str!("../migrations/0009_drop_transcript_entries.sql"),
-        include_str!("../migrations/0011_user_status.sql"),
-    ] {
-        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+    // Every migration in order, so a new migration can never be silently missing from this schema.
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let mut migrations: Vec<_> = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .collect();
+    migrations.sort();
+    for migration in migrations {
+        let sql = std::fs::read_to_string(&migration).unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .unwrap();
     }
     (pool, admin, schema)
 }

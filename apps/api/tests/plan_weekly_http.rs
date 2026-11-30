@@ -147,7 +147,14 @@ async fn workout(app: &axum::Router, who: &Runner, body: Value) {
 }
 
 async fn weeks(app: &axum::Router, who: &Runner, from: &str, to: &str) -> Vec<Value> {
-    let (status, body) = send(app, "GET", &format!("/api/v2/plan?from={from}&to={to}"), who, None).await;
+    let (status, body) = send(
+        app,
+        "GET",
+        &format!("/api/v2/plan?from={from}&to={to}"),
+        who,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["weeks"].as_array().unwrap().clone()
 }
@@ -160,36 +167,104 @@ async fn weekly_sums_equal_week_rows_and_unplanned_weeks_show_actual_only() {
     import(&pool, &other).await;
     let (distance, duration): (f64, f64) = sqlx::query_as("SELECT (summary->>'distanceMeters')::float8, COALESCE(summary->>'timerTimeSeconds', summary->>'elapsedTimeSeconds')::float8 FROM runs_activities WHERE id=$1")
         .bind(&activity).fetch_one(&pool).await.unwrap();
-    let monday: String = sqlx::query_scalar("SELECT date_trunc('week', $1::date)::date::text").bind(&date).fetch_one(&pool).await.unwrap();
-    let day = |offset: i32| -> String { (chrono::NaiveDate::parse_from_str(&monday, "%Y-%m-%d").unwrap() + chrono::Duration::days(offset.into())).to_string() };
+    let monday: String = sqlx::query_scalar("SELECT date_trunc('week', $1::date)::date::text")
+        .bind(&date)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let day = |offset: i32| -> String {
+        (chrono::NaiveDate::parse_from_str(&monday, "%Y-%m-%d").unwrap()
+            + chrono::Duration::days(offset.into()))
+        .to_string()
+    };
 
     // Only-distance, only-duration, both; Strength and out-of-week rows must not leak in.
-    workout(&app, &me, json!({"date": day(0), "kind": "Run", "title": "d", "targetDistanceMeters": 5000})).await;
-    workout(&app, &me, json!({"date": day(2), "kind": "Run", "title": "t", "targetDurationSeconds": 1800})).await;
+    workout(
+        &app,
+        &me,
+        json!({"date": day(0), "kind": "Run", "title": "d", "targetDistanceMeters": 5000}),
+    )
+    .await;
+    workout(
+        &app,
+        &me,
+        json!({"date": day(2), "kind": "Run", "title": "t", "targetDurationSeconds": 1800}),
+    )
+    .await;
     workout(&app, &me, json!({"date": day(6), "kind": "Run", "title": "b", "targetDistanceMeters": 10000, "targetDurationSeconds": 3600})).await;
-    workout(&app, &me, json!({"date": day(1), "kind": "Strength", "title": "s", "targetDurationSeconds": 999})).await;
-    workout(&app, &me, json!({"date": day(7), "kind": "Run", "title": "next", "targetDistanceMeters": 2000})).await;
+    workout(
+        &app,
+        &me,
+        json!({"date": day(1), "kind": "Strength", "title": "s", "targetDurationSeconds": 999}),
+    )
+    .await;
+    workout(
+        &app,
+        &me,
+        json!({"date": day(7), "kind": "Run", "title": "next", "targetDistanceMeters": 2000}),
+    )
+    .await;
 
     let rows = weeks(&app, &me, &day(-7), &day(13)).await;
-    assert_eq!(rows.iter().map(|w| w["weekStart"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), [day(-7), day(0), day(7)]);
-    let [before, this, next] = &rows[..] else { panic!("{rows:?}") };
-    assert_eq!((before["plannedRuns"].as_i64(), before["actualRuns"].as_i64(), before["actualDistanceMeters"].as_f64()), (Some(0), Some(0), Some(0.0)));
+    assert_eq!(
+        rows.iter()
+            .map(|w| w["weekStart"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>(),
+        [day(-7), day(0), day(7)]
+    );
+    let [before, this, next] = &rows[..] else {
+        panic!("{rows:?}")
+    };
+    assert_eq!(
+        (
+            before["plannedRuns"].as_i64(),
+            before["actualRuns"].as_i64(),
+            before["actualDistanceMeters"].as_f64()
+        ),
+        (Some(0), Some(0), Some(0.0))
+    );
     assert_eq!(this["plannedRuns"], 3);
     assert_eq!(this["plannedDistanceMeters"], 15000.0);
     assert_eq!(this["plannedDurationSeconds"], 5400.0);
     assert_eq!(this["actualRuns"], 1);
     assert_eq!(this["actualDistanceMeters"], distance);
     assert_eq!(this["actualDurationSeconds"], duration);
-    assert_eq!((next["plannedDistanceMeters"].as_f64(), next["plannedDurationSeconds"].as_f64(), next["actualRuns"].as_i64()), (Some(2000.0), Some(0.0), Some(0)));
+    assert_eq!(
+        (
+            next["plannedDistanceMeters"].as_f64(),
+            next["plannedDurationSeconds"].as_f64(),
+            next["actualRuns"].as_i64()
+        ),
+        (Some(2000.0), Some(0.0), Some(0))
+    );
 
     // A week without any plan reports actual only; plans and activities are owner-scoped.
     let rows = weeks(&app, &other, &day(0), &day(6)).await;
     assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0]["plannedRuns"].as_i64(), rows[0]["plannedDistanceMeters"].as_f64()), (Some(0), Some(0.0)));
-    assert_eq!((rows[0]["actualRuns"].as_i64(), rows[0]["actualDistanceMeters"].as_f64()), (Some(1), Some(distance)));
+    assert_eq!(
+        (
+            rows[0]["plannedRuns"].as_i64(),
+            rows[0]["plannedDistanceMeters"].as_f64()
+        ),
+        (Some(0), Some(0.0))
+    );
+    assert_eq!(
+        (
+            rows[0]["actualRuns"].as_i64(),
+            rows[0]["actualDistanceMeters"].as_f64()
+        ),
+        (Some(1), Some(distance))
+    );
 
     // Deleting the activity drops it from the sums.
-    let (status, _) = send(&app, "DELETE", &format!("/api/v2/runs/{activity}"), &me, None).await;
+    let (status, _) = send(
+        &app,
+        "DELETE",
+        &format!("/api/v2/runs/{activity}"),
+        &me,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(weeks(&app, &me, &day(0), &day(6)).await[0]["actualRuns"], 0);
 }

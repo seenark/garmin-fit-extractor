@@ -157,15 +157,20 @@ async fn list(
         FROM (SELECT DISTINCT date_trunc('week', d)::date AS week FROM generate_series($2::date,$3::date,'1 day') d) w ORDER BY w.week")
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
     .fetch_all(&state.db).await.map_err(database)?;
-    let weeks = weeks.iter().map(|r| json!({
-        "weekStart": r.get::<String, _>("week"),
-        "plannedRuns": r.get::<i64, _>("planned_runs"),
-        "plannedDistanceMeters": r.get::<f64, _>("planned_distance"),
-        "plannedDurationSeconds": r.get::<f64, _>("planned_duration"),
-        "actualRuns": r.get::<i64, _>("actual_runs"),
-        "actualDistanceMeters": r.get::<f64, _>("actual_distance"),
-        "actualDurationSeconds": r.get::<f64, _>("actual_duration"),
-    })).collect::<Vec<_>>();
+    let weeks = weeks
+        .iter()
+        .map(|r| {
+            json!({
+                "weekStart": r.get::<String, _>("week"),
+                "plannedRuns": r.get::<i64, _>("planned_runs"),
+                "plannedDistanceMeters": r.get::<f64, _>("planned_distance"),
+                "plannedDurationSeconds": r.get::<f64, _>("planned_duration"),
+                "actualRuns": r.get::<i64, _>("actual_runs"),
+                "actualDistanceMeters": r.get::<f64, _>("actual_distance"),
+                "actualDurationSeconds": r.get::<f64, _>("actual_duration"),
+            })
+        })
+        .collect::<Vec<_>>();
     Ok(Json(json!({
         "workouts": workouts.iter().map(workout_json).collect::<Vec<_>>(),
         "phases": phases.iter().map(phase_json).collect::<Vec<_>>(),

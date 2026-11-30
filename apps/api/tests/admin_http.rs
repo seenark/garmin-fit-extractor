@@ -393,7 +393,9 @@ async fn admin_static_shell_falls_back_inside_admin_only() {
 }
 
 async fn runs(app: &axum::Router, cookie: &str) -> StatusCode {
-    send(app, "GET", "/api/v2/runs", Some(cookie), None, None).await.0
+    send(app, "GET", "/api/v2/runs", Some(cookie), None, None)
+        .await
+        .0
 }
 
 async fn seed_owned_rows(pool: &PgPool, id: Uuid) {
@@ -403,7 +405,10 @@ async fn seed_owned_rows(pool: &PgPool, id: Uuid) {
             .bind(format!("{table}-{id}")).bind(&uid).bind(&now).execute(pool).await.unwrap();
     }
     sqlx::query("INSERT INTO user_hr_zones(owner_id,boundaries_bpm) VALUES($1,'{100,120,140}')")
-        .bind(&uid).execute(pool).await.unwrap();
+        .bind(&uid)
+        .execute(pool)
+        .await
+        .unwrap();
     sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,title,author) VALUES($1,$2,'2026-01-01','Run','Easy','User')")
         .bind(Uuid::new_v4().to_string()).bind(&uid).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO runs_sources(id,owner_id,sha256,size_bytes,bytes,integrity) VALUES($1,$2,$3,1,'\\x00','verified')")
@@ -411,8 +416,13 @@ async fn seed_owned_rows(pool: &PgPool, id: Uuid) {
 }
 
 async fn count_for(pool: &PgPool, table: &str, column: &str, id: Uuid) -> i64 {
-    sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {table} WHERE {column} = $1")))
-        .bind(id.to_string()).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT count(*) FROM {table} WHERE {column} = $1"
+    )))
+    .bind(id.to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 async fn audit_of(pool: &PgPool, id: Uuid) -> Vec<(String, String, String)> {
@@ -429,31 +439,78 @@ async fn suspend_revokes_sessions_and_tokens_at_once_and_reactivate_needs_a_new_
     let bearer = format!("{id}-bearer");
     sqlx::query("INSERT INTO oauth_access_tokens(token_hash,client_id,user_id,scope,created_at,expires_at) VALUES($1,'c',$2,'s',$3,'2099-01-01T00:00:00.000Z')")
         .bind(hash_token(&bearer)).bind(id.to_string()).bind(db::created_at_now()).execute(&pool).await.unwrap();
-    assert!(db::find_access_token(&pool, &bearer).await.unwrap().is_some());
+    assert!(
+        db::find_access_token(&pool, &bearer)
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(runs(&app, &user_cookie).await, StatusCode::OK);
 
     let path = format!("/api/admin/users/{id}/suspend");
     let (status, _, body) = send(&app, "POST", &path, Some(&admin), None, None).await;
-    assert_eq!((status, body["status"].as_str()), (StatusCode::OK, Some("Suspended")));
-    assert_eq!(runs(&app, &user_cookie).await, StatusCode::UNAUTHORIZED, "session is gone");
-    assert!(db::find_access_token(&pool, &bearer).await.unwrap().is_none());
-    for table in ["sessions", "oauth_access_tokens", "oauth_refresh_tokens", "oauth_authorization_codes"] {
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (StatusCode::OK, Some("Suspended"))
+    );
+    assert_eq!(
+        runs(&app, &user_cookie).await,
+        StatusCode::UNAUTHORIZED,
+        "session is gone"
+    );
+    assert!(
+        db::find_access_token(&pool, &bearer)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    for table in [
+        "sessions",
+        "oauth_access_tokens",
+        "oauth_refresh_tokens",
+        "oauth_authorization_codes",
+    ] {
         assert_eq!(count_for(&pool, table, "user_id", id).await, 0, "{table}");
     }
-    assert_eq!(count_for(&pool, "user_hr_zones", "owner_id", id).await, 1, "data stays");
-    assert_eq!(send(&app, "POST", &path, Some(&admin), None, None).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        count_for(&pool, "user_hr_zones", "owner_id", id).await,
+        1,
+        "data stays"
+    );
+    assert_eq!(
+        send(&app, "POST", &path, Some(&admin), None, None).await.0,
+        StatusCode::CONFLICT
+    );
 
     let path = format!("/api/admin/users/{id}/reactivate");
     let (status, _, body) = send(&app, "POST", &path, Some(&admin), None, None).await;
-    assert_eq!((status, body["status"].as_str()), (StatusCode::OK, Some("Approved")));
-    assert_eq!(runs(&app, &user_cookie).await, StatusCode::UNAUTHORIZED, "old cookie stays dead");
-    assert!(db::find_access_token(&pool, &bearer).await.unwrap().is_none());
-    assert_eq!(send(&app, "POST", &path, Some(&admin), None, None).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (StatusCode::OK, Some("Approved"))
+    );
+    assert_eq!(
+        runs(&app, &user_cookie).await,
+        StatusCode::UNAUTHORIZED,
+        "old cookie stays dead"
+    );
+    assert!(
+        db::find_access_token(&pool, &bearer)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        send(&app, "POST", &path, Some(&admin), None, None).await.0,
+        StatusCode::CONFLICT
+    );
 
     let token = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
         .bind(hash_token(&token)).bind(id.to_string()).bind(db::created_at_now()).execute(&pool).await.unwrap();
-    assert_eq!(runs(&app, &format!("garmin_fit_session={token}")).await, StatusCode::OK);
+    assert_eq!(
+        runs(&app, &format!("garmin_fit_session={token}")).await,
+        StatusCode::OK
+    );
     assert_eq!(
         audit_of(&pool, id).await,
         vec![
@@ -473,10 +530,33 @@ async fn delete_needs_the_exact_email_and_leaves_no_row_in_any_user_table() {
     let admin = admin_cookie(&app).await;
     let path = format!("/api/admin/users/{id}");
 
-    let (status, _, body) = send(&app, "DELETE", &path, Some(&admin), None, Some(json!({"confirmEmail": "nope@example.test"}))).await;
-    assert_eq!((status, body["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("CONFIRM_EMAIL_MISMATCH")));
+    let (status, _, body) = send(
+        &app,
+        "DELETE",
+        &path,
+        Some(&admin),
+        None,
+        Some(json!({"confirmEmail": "nope@example.test"})),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("CONFIRM_EMAIL_MISMATCH"))
+    );
     assert_eq!(count_for(&pool, "users", "id", id).await, 1);
-    assert_eq!(send(&app, "DELETE", &path, None, None, Some(json!({"confirmEmail": "x"}))).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(
+            &app,
+            "DELETE",
+            &path,
+            None,
+            None,
+            Some(json!({"confirmEmail": "x"}))
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
 
     // Every table with an owner/user column must reference users with ON DELETE CASCADE,
     // so a future table without it fails here instead of leaking a deleted user's rows.
@@ -484,31 +564,64 @@ async fn delete_needs_the_exact_email_and_leaves_no_row_in_any_user_table() {
         "SELECT table_name, column_name FROM information_schema.columns
          WHERE table_schema = 'public' AND column_name IN ('owner_id', 'user_id')
            AND table_name <> 'admin_audit_log' ORDER BY 1",
-    ).fetch_all(&pool).await.unwrap();
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert!(columns.len() >= 15, "{columns:?}");
     // Composite FKs through runs_activities etc. cascade transitively, so close over the FK graph.
     let edges: Vec<(String, String)> = sqlx::query_as(
         "SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint
          WHERE contype = 'f' AND confdeltype = 'c'",
-    ).fetch_all(&pool).await.unwrap();
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     let mut covered = vec!["users".to_owned()];
-    while let Some((child, _)) = edges.iter().find(|(c, p)| covered.contains(p) && !covered.contains(c)) {
+    while let Some((child, _)) = edges
+        .iter()
+        .find(|(c, p)| covered.contains(p) && !covered.contains(c))
+    {
         covered.push(child.clone());
     }
     for (table, column) in &columns {
-        assert!(covered.contains(table), "{table}.{column} is not reachable from users by ON DELETE CASCADE");
+        assert!(
+            covered.contains(table),
+            "{table}.{column} is not reachable from users by ON DELETE CASCADE"
+        );
     }
 
     let upper = json!({"confirmEmail": format!("{id}@EXAMPLE.test")});
-    assert_eq!(send(&app, "DELETE", &path, Some(&admin), None, Some(upper)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&app, "DELETE", &path, Some(&admin), None, Some(upper))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
     for (table, column) in &columns {
-        assert_eq!(count_for(&pool, table, column, id).await, 0, "{table}.{column}");
+        assert_eq!(
+            count_for(&pool, table, column, id).await,
+            0,
+            "{table}.{column}"
+        );
     }
     assert_eq!(count_for(&pool, "users", "id", id).await, 0);
-    assert_eq!(count_for(&pool, "user_hr_zones", "owner_id", other).await, 1, "others untouched");
-    assert_eq!(audit_of(&pool, id).await, vec![("owner".into(), "Approved".into(), "Deleted".into())]);
+    assert_eq!(
+        count_for(&pool, "user_hr_zones", "owner_id", other).await,
+        1,
+        "others untouched"
+    );
+    assert_eq!(
+        audit_of(&pool, id).await,
+        vec![("owner".into(), "Approved".into(), "Deleted".into())]
+    );
     let again = json!({"confirmEmail": "x"});
-    assert_eq!(send(&app, "DELETE", &path, Some(&admin), None, Some(again)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        send(&app, "DELETE", &path, Some(&admin), None, Some(again))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]
@@ -519,27 +632,84 @@ async fn audit_pages_newest_first_and_exposes_no_run_data() {
     let admin = admin_cookie(&app).await;
     for action in ["approve", "suspend", "reactivate"] {
         let path = format!("/api/admin/users/{id}/{action}");
-        assert_eq!(send(&app, "POST", &path, Some(&admin), None, None).await.0, StatusCode::OK);
+        assert_eq!(
+            send(&app, "POST", &path, Some(&admin), None, None).await.0,
+            StatusCode::OK
+        );
     }
-    assert_eq!(send(&app, "GET", "/api/admin/audit", None, None, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&app, "GET", "/api/admin/audit", None, None, None)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
 
     // The audit table is shared with concurrent tests: page by id, then pick this user's rows.
-    let (status, _, page) = send(&app, "GET", "/api/admin/audit?limit=1", Some(&admin), None, None).await;
+    let (status, _, page) = send(
+        &app,
+        "GET",
+        "/api/admin/audit?limit=1",
+        Some(&admin),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page["entries"].as_array().unwrap().len(), 1);
     let before = page["nextBefore"].as_str().unwrap();
-    let (_, _, next) = send(&app, "GET", &format!("/api/admin/audit?limit=1&before={before}"), Some(&admin), None, None).await;
+    let (_, _, next) = send(
+        &app,
+        "GET",
+        &format!("/api/admin/audit?limit=1&before={before}"),
+        Some(&admin),
+        None,
+        None,
+    )
+    .await;
     assert!(next["entries"][0]["id"].as_str().unwrap() < before);
 
-    let (_, _, all) = send(&app, "GET", "/api/admin/audit?limit=200", Some(&admin), None, None).await;
-    let mine: Vec<_> = all["entries"].as_array().unwrap().iter().filter(|e| e["userId"] == id.to_string()).collect();
-    let steps: Vec<_> = mine.iter().map(|e| (e["fromStatus"].as_str().unwrap(), e["toStatus"].as_str().unwrap())).collect();
-    assert_eq!(steps, [("Suspended", "Approved"), ("Approved", "Suspended"), ("Pending", "Approved")]);
+    let (_, _, all) = send(
+        &app,
+        "GET",
+        "/api/admin/audit?limit=200",
+        Some(&admin),
+        None,
+        None,
+    )
+    .await;
+    let mine: Vec<_> = all["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["userId"] == id.to_string())
+        .collect();
+    let steps: Vec<_> = mine
+        .iter()
+        .map(|e| {
+            (
+                e["fromStatus"].as_str().unwrap(),
+                e["toStatus"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            ("Suspended", "Approved"),
+            ("Approved", "Suspended"),
+            ("Pending", "Approved")
+        ]
+    );
     assert_eq!(mine[0]["adminUsername"], "owner");
     assert!(mine[0]["createdAt"].is_string());
 
     let (_, _, users) = send(&app, "GET", "/api/admin/users", Some(&admin), None, None).await;
-    let mut keys: Vec<_> = users["users"][0].as_object().unwrap().keys().cloned().collect();
+    let mut keys: Vec<_> = users["users"][0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
     keys.sort();
     assert_eq!(keys, ["createdAt", "displayName", "email", "id", "status"]);
 }

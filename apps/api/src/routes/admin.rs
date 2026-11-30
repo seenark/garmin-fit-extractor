@@ -206,7 +206,14 @@ async fn approve(
     session: AdminSession,
     Path(id): Path<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
-    decide(state, session, id, UserStatus::Pending, UserStatus::Approved).await
+    decide(
+        state,
+        session,
+        id,
+        UserStatus::Pending,
+        UserStatus::Approved,
+    )
+    .await
 }
 
 async fn reject(
@@ -214,7 +221,14 @@ async fn reject(
     session: AdminSession,
     Path(id): Path<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
-    decide(state, session, id, UserStatus::Pending, UserStatus::Rejected).await
+    decide(
+        state,
+        session,
+        id,
+        UserStatus::Pending,
+        UserStatus::Rejected,
+    )
+    .await
 }
 
 async fn suspend(
@@ -222,7 +236,14 @@ async fn suspend(
     session: AdminSession,
     Path(id): Path<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
-    decide(state, session, id, UserStatus::Approved, UserStatus::Suspended).await
+    decide(
+        state,
+        session,
+        id,
+        UserStatus::Approved,
+        UserStatus::Suspended,
+    )
+    .await
 }
 
 async fn reactivate(
@@ -230,7 +251,14 @@ async fn reactivate(
     session: AdminSession,
     Path(id): Path<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
-    decide(state, session, id, UserStatus::Suspended, UserStatus::Approved).await
+    decide(
+        state,
+        session,
+        id,
+        UserStatus::Suspended,
+        UserStatus::Approved,
+    )
+    .await
 }
 
 fn parse_id(id: &str) -> Result<String, ApiError> {
@@ -312,9 +340,16 @@ async fn decide(
                 .map_err(unavailable)?;
         }
     }
-    audit_row(&mut tx, &session.username, (&user.id, &user.email), &current, &to_status, &now)
-        .await
-        .map_err(unavailable)?;
+    audit_row(
+        &mut tx,
+        &session.username,
+        (&user.id, &user.email),
+        &current,
+        &to_status,
+        &now,
+    )
+    .await
+    .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     Ok(Json(user))
 }
@@ -352,9 +387,16 @@ async fn delete_user(
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-    audit_row(&mut tx, &session.username, (&id, &email), &status, "Deleted", &db::timestamp_now())
-        .await
-        .map_err(unavailable)?;
+    audit_row(
+        &mut tx,
+        &session.username,
+        (&id, &email),
+        &status,
+        "Deleted",
+        &db::timestamp_now(),
+    )
+    .await
+    .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -406,5 +448,8 @@ async fn audit(
         entries.truncate(limit as usize);
         entries[limit as usize - 1].id.clone()
     });
-    Ok(Json(AuditPage { entries, next_before }))
+    Ok(Json(AuditPage {
+        entries,
+        next_before,
+    }))
 }

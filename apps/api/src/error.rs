@@ -260,9 +260,18 @@ impl ApiError {
     }
     pub fn user_wrong_status(required: UserStatus) -> Self {
         let (code, message) = match required {
-            UserStatus::Pending => ("USER_NOT_PENDING", "Only a Pending user can be approved or rejected."),
-            UserStatus::Approved => ("USER_NOT_APPROVED", "Only an Approved user can be suspended."),
-            _ => ("USER_NOT_SUSPENDED", "Only a Suspended user can be reactivated."),
+            UserStatus::Pending => (
+                "USER_NOT_PENDING",
+                "Only a Pending user can be approved or rejected.",
+            ),
+            UserStatus::Approved => (
+                "USER_NOT_APPROVED",
+                "Only an Approved user can be suspended.",
+            ),
+            _ => (
+                "USER_NOT_SUSPENDED",
+                "Only a Suspended user can be reactivated.",
+            ),
         };
         Self::new(StatusCode::CONFLICT, code, message)
     }
