@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased — Remote MCP for Claude
+
+- `POST /mcp` (Streamable HTTP, stateless JSON-RPC) with OAuth discovery (RFC 9728/8414), dynamic client registration limited to the Claude callback and loopback, PKCE S256, resource-bound tokens and a per-scope consent page (`activities:read` required; `plan:write`, `garmin:sync` optional). Migrations `0018`, `0019`, `0021`.
+- Tools: `list_activities`, `get_activity` (AI-coach JSON 2.1), `get_activity_samples` (1/5/10/30 s, half-open window, 1,200-row cap), `get_thresholds`, `get_plan`, plan write tools (AI-authored items; User items need `userConfirmed` to edit and are never deleted by AI), `sync_garmin` (incremental, once per 5 minutes) and `get_sync_status`.
+- Refresh-token replay revokes the token family; Google sign-in state is bound to the browser with a cookie.
+
+## Unreleased — Garmin Personal API sync
+
+- Store one encrypted Personal API key per user (AES-256-GCM, `GARMIN_FIT_KEY_ENCRYPTION_KEY`; migration `0015`); Settings shows status, expiry and a warning under 14 days, and asks for re-entry when the key can no longer be decrypted.
+- "ดึงจาก Garmin" pulls running activities incrementally or as a chunked backfill through the shared import pipeline; one job per account, receipts and deleted-run tombstones keep deleted activities from returning (migrations `0016`, `0017`).
+
+## Unreleased — Admin PWA
+
+- Separate admin identity (`ADMIN_USERNAME`, argon2id `ADMIN_PASSWORD_HASH`, `admin-hash` bin) and an installable Admin PWA at `/admin/` to approve, reject, suspend, reactivate and delete accounts, with an audit log (migrations `0014`, `0020`).
+- Admin login counts attempts before hashing, caps concurrent checks, trusts `CF-Connecting-IP` only from `GARMIN_FIT_TRUSTED_PROXIES`, and refuses cross-site writes. The app port is published on `127.0.0.1` only.
+
+## Unreleased — Coach JSON 2.1, charts, calendar and PWA
+
+- AI-coach JSON 2.1: per-interval min/max, lap statistics with Pace:HR decoupling, time in HR zone, the matched Planned Workout, data-quality distance check and per-section provenance.
+- Pace-per-lap and time-in-HR-zone charts (device zones, user override in Settings; migration `0012`); small-multiple metric charts on `@tanstack/charts` 1.5.
+- Plan matching by local date (migration `0013`), weekly planned vs actual Timer Time and distance on the calendar and home overview, Run Activities shown on calendar days.
+- Installable main-app PWA with offline viewing of opened runs and the calendar; editing is disabled offline.
+- Decoder accepts real Garmin session timestamps and no longer pauses the timer on HR alert events (normalizer `native-runs-stream.2`); `tools/decoder-verify` compares against `fitdecode`.
+- Migration `0022` drops the unused Fit Coach `activities` table.
+
 ## Unreleased — User approval status
 
 - Add `users.status` (`Pending`, `Approved`, `Rejected`, `Suspended`; migration `0011`). Existing users become `Approved`; new Google sign-ins start `Pending`.
