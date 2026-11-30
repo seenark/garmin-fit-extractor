@@ -1,50 +1,90 @@
-/* Catppuccin Latte · semantic palette for the FIT workbench */
+/* Single source of colour, font and space tokens. Hex/oklch literals live only in this file.
+   Latte (light) and Mocha (dark) are one light-dark() pair per token. `color-scheme` picks the side:
+   the OS preference by default, or `data-theme` on <html> once the Runner has chosen (inline script in
+   index.html sets it before first paint). Text tokens are >= 4.5:1 on every surface (src/lib/tokens.test.ts). */
 :root {
-  /* Catppuccin Latte: base, mantle, crust, and text hierarchy */
-  --color-paper: oklch(95.78% 0.0058 264.5);
-  --color-paper-2: oklch(93.35% 0.0087 264.5);
-  --color-paper-3: oklch(90.60% 0.0117 264.5);
-  --color-surface: oklch(96.70% 0.0050 264.5);
-  --color-surface-raised: oklch(97.80% 0.0040 264.5);
-  --color-ink: oklch(43.55% 0.0430 279.3);
-  --color-ink-2: oklch(49.20% 0.0385 279.3);
-  --color-muted: oklch(49.20% 0.0385 279.3);
-  --color-muted-2: oklch(54.71% 0.0343 279.1);
-  --color-rule: oklch(80.83% 0.0174 271.2);
-  --color-rule-strong: oklch(54.71% 0.0343 279.1);
+  color-scheme: light dark;
+}
+[data-theme="latte"] { color-scheme: light; }
+[data-theme="mocha"] { color-scheme: dark; }
 
-  /* Catppuccin Latte accents: mauve for action, blue for focus */
-  --color-accent: oklch(55.47% 0.2503 297.0);
-  --color-accent-strong: oklch(48.00% 0.2100 297.0);
-  --color-accent-soft: oklch(94.00% 0.0400 297.0);
-  --color-accent-ink: oklch(95.78% 0.0058 264.5);
-  --color-focus: oklch(55.86% 0.2255 262.1);
+:root {
+  /* Surfaces: Latte is white, Mocha is the base night */
+  --color-paper: light-dark(oklch(100% 0 90), oklch(24.3% 0.030 284));
+  --color-paper-2: light-dark(oklch(95.78% 0.0058 264.5), oklch(21.6% 0.025 284));
+  --color-paper-3: light-dark(oklch(90.6% 0.0117 264.5), oklch(18.3% 0.020 284));
+  --color-surface: light-dark(oklch(97.5% 0.004 264.5), oklch(27.5% 0.031 283));
+  --color-surface-raised: light-dark(oklch(98.8% 0.003 264.5), oklch(32.4% 0.032 282));
+  --color-ink: light-dark(oklch(43.55% 0.0430 279.3), oklch(87.9% 0.043 272));
+  --color-ink-2: light-dark(oklch(49.2% 0.0385 279.3), oklch(81.7% 0.040 273));
+  --color-muted: light-dark(oklch(49.2% 0.0385 279.3), oklch(75.1% 0.040 274));
+  --color-muted-2: light-dark(oklch(49.2% 0.0343 279.1), oklch(72% 0.037 275));
+  --color-rule: light-dark(oklch(80.83% 0.0174 271.2), oklch(40.4% 0.032 280));
+  --color-rule-strong: light-dark(oklch(54.71% 0.0343 279.1), oklch(55% 0.034 277));
 
-  /* Garmin-like intensity palette: gray → blue → green → yellow → orange → red → purple */
-  --color-zone-gray: oklch(55.00% 0.0250 264.5);
-  --color-zone-blue: oklch(57.00% 0.1800 255.0);
-  --color-zone-green: oklch(62.00% 0.1700 145.0);
-  --color-zone-yellow: oklch(76.00% 0.1650 92.0);
-  --color-zone-orange: oklch(66.00% 0.1900 55.0);
-  --color-zone-red: oklch(59.00% 0.2200 25.0);
-  --color-zone-purple: oklch(58.00% 0.1800 310.0);
+  /* Accent: mauve for action, blue for focus */
+  --color-accent: light-dark(oklch(55.47% 0.2503 297), oklch(78.7% 0.119 305));
+  --color-accent-strong: light-dark(oklch(48% 0.21 297), oklch(84% 0.10 305));
+  --color-accent-soft: light-dark(oklch(94% 0.04 297), oklch(32% 0.06 305));
+  --color-accent-ink: light-dark(oklch(98% 0.005 264.5), oklch(18.3% 0.020 284));
+  --color-focus: light-dark(oklch(55.86% 0.2255 262.1), oklch(76.6% 0.111 260));
 
-  /* Semantic status colors, tuned for readable text on soft surfaces */
-  --color-success: oklch(45.00% 0.1400 140.4);
-  --color-success-soft: oklch(95.00% 0.0350 140.4);
-  --color-danger: oklch(55.05% 0.2155 19.8);
-  --color-danger-soft: oklch(95.00% 0.0350 19.8);
-  --color-danger-ink: oklch(43.00% 0.1800 19.8);
+  /* Metric colours, text-safe: pace blue, HR red/pink, power peach, cadence teal, elevation green */
+  --color-pace: light-dark(oklch(51% 0.19 262), oklch(76.6% 0.111 260));
+  --color-hr: light-dark(oklch(51.5% 0.16 20), oklch(75.6% 0.130 3));
+  --color-power: light-dark(oklch(50% 0.13 50), oklch(82.4% 0.101 53));
+  --color-cadence: light-dark(oklch(48% 0.09 195), oklch(85.8% 0.079 183));
+  --color-elevation: light-dark(oklch(48% 0.16 140), oklch(85.8% 0.109 143));
 
-  /* Catppuccin dark base/text keep decoded JSON legible as a code surface */
+  /* Garmin-like intensity palette (fills, not text) */
+  --color-zone-gray: oklch(55% 0.025 264.5);
+  --color-zone-blue: oklch(57% 0.18 255);
+  --color-zone-green: oklch(62% 0.17 145);
+  --color-zone-yellow: oklch(76% 0.165 92);
+  --color-zone-orange: oklch(66% 0.19 55);
+  --color-zone-red: oklch(59% 0.22 25);
+  --color-zone-purple: oklch(58% 0.18 310);
+
+  /* Status colours */
+  --color-success: light-dark(oklch(45% 0.14 140.4), oklch(85.8% 0.109 143));
+  --color-success-soft: light-dark(oklch(95% 0.035 140.4), oklch(30% 0.04 143));
+  --color-danger: light-dark(oklch(52% 0.2155 19.8), oklch(75.6% 0.130 3));
+  --color-danger-soft: light-dark(oklch(95% 0.035 19.8), oklch(30% 0.05 3));
+  --color-danger-ink: light-dark(oklch(43% 0.18 19.8), oklch(85% 0.09 3));
+
+  /* Raw JSON stays a dark code surface in both themes */
   --color-code: oklch(24.29% 0.0304 283.9);
   --color-code-ink: oklch(87.87% 0.0426 272.3);
-  --color-overlay: oklch(43.55% 0.0430 279.3 / 0.42);
+  --color-overlay: light-dark(oklch(43.55% 0.043 279.3 / 0.42), oklch(18.3% 0.02 284 / 0.65));
+
+  /* Shadow inks */
+  --shadow-ink-10: light-dark(oklch(43.55% 0.043 279.3 / 0.10), oklch(10% 0.02 284 / 0.40));
+  --shadow-ink-14: light-dark(oklch(43.55% 0.043 279.3 / 0.14), oklch(10% 0.02 284 / 0.50));
+  --shadow-ink-20: light-dark(oklch(43.55% 0.043 279.3 / 0.20), oklch(10% 0.02 284 / 0.60));
+  --art-shadow: oklch(18.3% 0.02 284);
+  --art-glint: oklch(100% 0 90);
+
+  /* Paper-cut art (decorative, never text): Mocha pastels in both themes, themed sky and cloud */
+  --art-blue: oklch(76.6% 0.111 260);
+  --art-lav: oklch(81.7% 0.091 277);
+  --art-mauve: oklch(78.7% 0.119 305);
+  --art-pink: oklch(87% 0.075 336);
+  --art-rose: oklch(75.6% 0.130 3);
+  --art-peach: oklch(82.4% 0.101 53);
+  --art-yellow: oklch(91.9% 0.070 87);
+  --art-green: oklch(85.8% 0.109 143);
+  --art-green-d: oklch(71.1% 0.125 152);
+  --art-teal: oklch(85.8% 0.079 183);
+  --art-snow: oklch(96.9% 0.013 36);
+  --art-wood: oklch(62% 0.051 52);
+  --art-ink: oklch(24.3% 0.030 284);
+  --art-sky: light-dark(oklch(92.9% 0.034 264), oklch(21.6% 0.025 284));
+  --art-cloud: light-dark(oklch(100% 0 90), oklch(40.4% 0.032 280));
 
   /* Type pairing: display, body, and one technical register */
-  --font-display: "Bricolage Grotesque", "Avenir Next", ui-sans-serif, sans-serif;
-  --font-body: "IBM Plex Sans", "Avenir Next", ui-sans-serif, sans-serif;
-  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, monospace;
+  --font-display: var(--font-body);
+  --font-body: "IBM Plex Sans Thai Looped", "Thonburi", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Anuphan", "SFMono-Regular", ui-monospace, monospace;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
@@ -105,9 +145,9 @@
   --radius-pill: 999px;
 
   /* Named elevation and stacking levels */
-  --shadow-card: 0 1px 2px oklch(43.55% 0.0430 279.3 / 0.10);
-  --shadow-nav: 0 0.5rem 1.5rem oklch(43.55% 0.0430 279.3 / 0.14);
-  --shadow-dialog: 0 1.5rem 3rem oklch(43.55% 0.0430 279.3 / 0.20);
+  --shadow-card: 0 1px 2px var(--shadow-ink-10);
+  --shadow-nav: 0 0.5rem 1.5rem var(--shadow-ink-14);
+  --shadow-dialog: 0 1.5rem 3rem var(--shadow-ink-20);
   --z-base: 1;
   --z-raised: 10;
   --z-dropdown: 100;

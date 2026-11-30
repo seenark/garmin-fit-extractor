@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Design tokens, Latte/Mocha theme, app shell
+
+- `tokens.css` is now the single source of colour, font and space tokens (OKLCH via `light-dark()`), with metric colours (pace blue, HR red/pink, power peach, cadence teal, elevation green). `src/lib/tokens.test.ts` asserts every text token is at least 4.5:1 on every surface in both themes.
+- Latte (white) and Mocha themes follow the OS by default. The header toggle stores the choice in `localStorage` (`rg-theme`); an inline script in `index.html` sets `data-theme` before first paint, so there is no flash.
+- New app shell: Diorama paper-cut hero scene (hand-drawn SVG, SVG-filter shadows and paper grain, petals respect `prefers-reduced-motion`), floating header with nav and theme toggle. Fonts are now IBM Plex Sans Thai Looped and Geist Mono.
+- New paper-cut runner favicon (SVG, follows `prefers-color-scheme`) and `icon-192`, `icon-512`, `maskable-512`, `apple-touch-icon` PNGs rendered by `bun run icons` (`apps/web/scripts/render-icons.ts`).
+
 ## Unreleased — Subtract fixups
 
 - Remove the one-time `legacy-data-migrator` tool and `docs/postgresql-migration.md`; the production cutover is done. Legacy summaries stay readable in Postgres (`runs_legacy_summaries`).

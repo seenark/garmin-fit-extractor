@@ -1,10 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="logo-title logo-description">
-  <title id="logo-title">Runner’s Garage</title>
-  <desc id="logo-description">A running route inside a garage arch.</desc>
-  <rect x="2" y="2" width="60" height="60" rx="18" fill="#1e1e2e" />
-  <path d="M15.5 46.5V31a16.5 16.5 0 0 1 33 0v15.5" fill="none" stroke="#cba6f7" stroke-linecap="round" stroke-width="4" />
-  <path d="M13 47h38" fill="none" stroke="#45475a" stroke-linecap="round" stroke-width="3" />
-  <path d="M16 42h7l4-10 6 13 5-10 4 7h6" fill="none" stroke="#89b4fa" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5" />
-  <circle cx="16" cy="42" r="3" fill="#f9e2af" />
-  <circle cx="48" cy="42" r="2.5" fill="#cba6f7" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Runner’s Garage</title>
+  <style>
+    .bg { fill: #1e66f5; }
+    .fg { stroke: #ffffff; }
+    .dot { fill: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #89b4fa; }
+      .fg { stroke: #11111b; }
+      .dot { fill: #11111b; }
+    }
+  </style>
+  <rect class="bg" width="32" height="32" rx="7" />
+  <g id="runner" transform="translate(5 3) scale(.56)" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle class="dot" cx="26" cy="6" r="5.5" />
+    <path class="fg" d="M23 14 L17 28 M22 17 L29 23 L34 18 M21 18 L14 21 L10 16 M17 28 L26 34 L25 45 M17 28 L10 37 L2 34" />
+  </g>
 </svg>

@@ -6,7 +6,9 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
+import { HeroScene } from "../components/HeroScene";
 import { formatApiError } from "../lib/copy";
+import { currentTheme, setTheme, type Theme } from "../lib/theme";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
 
@@ -96,6 +98,25 @@ export function SignInScreen({
   );
 }
 
+function ThemeToggle() {
+  const [theme, setCurrent] = useState<Theme>(currentTheme);
+  const next: Theme = theme === "mocha" ? "latte" : "mocha";
+  return (
+    <button
+      className="quiet theme-toggle"
+      type="button"
+      data-testid="theme-toggle"
+      aria-label={`สลับเป็นธีม ${next === "mocha" ? "Mocha (มืด)" : "Latte (สว่าง)"}`}
+      onClick={() => {
+        setTheme(next);
+        setCurrent(next);
+      }}
+    >
+      {theme === "mocha" ? "Mocha" : "Latte"}
+    </button>
+  );
+}
+
 function RootLayout() {
   const currentUser = Route.useLoaderData();
   const user = currentUser.user;
@@ -103,7 +124,9 @@ function RootLayout() {
   const [busy, setBusy] = useState(false);
 
   return (
-    <div className="shell">
+    <>
+    <HeroScene />
+    <div className="shell has-scene">
       <header className="site-header">
         <Link className="brand" to="/" aria-label="Runner’s Garage กลับหน้าหลัก">
           <img className="brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
@@ -125,6 +148,7 @@ function RootLayout() {
           </Link>
         </nav>
         <div className="account-area">
+          <ThemeToggle />
           {user ? (
             <>
               <span className="account-name">{user.displayName ?? user.email}</span>
@@ -161,5 +185,6 @@ function RootLayout() {
         <Outlet />
       </main>
     </div>
+    </>
   );
 }

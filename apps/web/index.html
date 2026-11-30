@@ -4,8 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Runner’s Garage — พื้นที่เล็ก ๆ สำหรับข้อมูลการวิ่ง" />
-    <meta name="theme-color" content="#1e1e2e" />
+    <meta name="theme-color" content="#1e66f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Set the theme before first paint so there is no flash: stored choice, else the OS preference. -->
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("rg-theme");
+          if (t !== "latte" && t !== "mocha") t = matchMedia("(prefers-color-scheme: dark)").matches ? "mocha" : "latte";
+          document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
     <title>Runner’s Garage | by น้ำเน่ารันคลับ</title>
   </head>
   <body>
