@@ -145,9 +145,31 @@ async fn list(
     )))
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
     .fetch_all(&state.db).await.map_err(database)?;
+    // Monday-start weeks touching [from,to]. Planned = Run workouts only (a missing target adds 0);
+    // actual = live Run Activities by local_date, the same date rule plan matching uses.
+    let weeks = sqlx::query("SELECT w.week::text AS week,
+        (SELECT count(*) FROM planned_workouts p WHERE p.owner_id=$1 AND p.kind='Run' AND p.date >= w.week AND p.date < w.week + 7) AS planned_runs,
+        (SELECT COALESCE(sum(p.target_distance_meters),0) FROM planned_workouts p WHERE p.owner_id=$1 AND p.kind='Run' AND p.date >= w.week AND p.date < w.week + 7)::float8 AS planned_distance,
+        (SELECT COALESCE(sum(p.target_duration_seconds),0) FROM planned_workouts p WHERE p.owner_id=$1 AND p.kind='Run' AND p.date >= w.week AND p.date < w.week + 7)::float8 AS planned_duration,
+        (SELECT count(*) FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)) AS actual_runs,
+        (SELECT COALESCE(sum((a.summary->>'distanceMeters')::float8),0) FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id))::float8 AS actual_distance,
+        (SELECT COALESCE(sum(COALESCE(a.summary->>'timerTimeSeconds', a.summary->>'elapsedTimeSeconds')::float8),0) FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id))::float8 AS actual_duration
+        FROM (SELECT DISTINCT date_trunc('week', d)::date AS week FROM generate_series($2::date,$3::date,'1 day') d) w ORDER BY w.week")
+    .bind(&owner).bind(from.to_string()).bind(to.to_string())
+    .fetch_all(&state.db).await.map_err(database)?;
+    let weeks = weeks.iter().map(|r| json!({
+        "weekStart": r.get::<String, _>("week"),
+        "plannedRuns": r.get::<i64, _>("planned_runs"),
+        "plannedDistanceMeters": r.get::<f64, _>("planned_distance"),
+        "plannedDurationSeconds": r.get::<f64, _>("planned_duration"),
+        "actualRuns": r.get::<i64, _>("actual_runs"),
+        "actualDistanceMeters": r.get::<f64, _>("actual_distance"),
+        "actualDurationSeconds": r.get::<f64, _>("actual_duration"),
+    })).collect::<Vec<_>>();
     Ok(Json(json!({
         "workouts": workouts.iter().map(workout_json).collect::<Vec<_>>(),
         "phases": phases.iter().map(phase_json).collect::<Vec<_>>(),
+        "weeks": weeks,
     })))
 }
 

@@ -15,7 +15,7 @@ test("create, edit and delete a planned workout through the calendar dialog", as
     const id = pathname.split("/").at(-1)!;
     if (pathname === "/api/v2/plan") return route.fulfill({ json: { workouts: [...workouts.values()], phases: [
       { id: "phase-1", name: "ทดสอบ", startDate: "2026-12-07", endDate: "2026-12-13", notes: null, author: "User" },
-    ] } });
+    ], weeks: [] } });
     if (request.method() === "DELETE") { workouts.delete(id); return route.fulfill({ status: 204 }); }
     const saved = { ...request.postDataJSON(), id: request.method() === "POST" ? `w-${next++}` : id, author: "User", matchedRunActivityId: null, matchSource: "None" };
     workouts.set(saved.id, saved);
@@ -69,7 +69,7 @@ test("strength workout toggles done from the calendar and a run shows its match"
       Object.assign(strength, request.postDataJSON());
       return route.fulfill({ json: strength });
     }
-    return route.fulfill({ json: { workouts: [strength, run, plan], phases: [] } });
+    return route.fulfill({ json: { workouts: [strength, run, plan], phases: [], weeks: [] } });
   });
 
   await page.goto("/calendar?month=2026-12");
@@ -81,4 +81,35 @@ test("strength workout toggles done from the calendar and a run shows its match"
   await toggle.click();
   await expect(toggle).toBeChecked();
   expect(strength.completedManually).toBe(true);
+});
+
+test("weekly plan vs actual bars render and toggle between distance and time", async ({ page }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
+  } }));
+  // Stand-in for the plan API; the sums themselves are covered by apps/api/tests/plan_weekly_http.rs.
+  const week = (weekStart: string, plannedRuns: number, plannedKm: number, plannedMin: number, actualKm: number, actualMin: number) => ({
+    weekStart, plannedRuns, plannedDistanceMeters: plannedKm * 1000, plannedDurationSeconds: plannedMin * 60,
+    actualRuns: actualKm > 0 ? 1 : 0, actualDistanceMeters: actualKm * 1000, actualDurationSeconds: actualMin * 60,
+  });
+  await page.route("**/api/v2/plan**", route => route.fulfill({ json: { workouts: [], phases: [], weeks: [
+    week("2026-11-30", 2, 15, 90, 12, 70), week("2026-12-07", 0, 0, 0, 8, 50), week("2026-12-14", 1, 10, 0, 0, 0),
+    week("2026-12-21", 0, 0, 0, 0, 0), week("2026-12-28", 0, 0, 0, 0, 0),
+  ] } }));
+
+  await page.goto("/calendar?month=2026-12");
+  const chart = page.getByRole("region", { name: "แผนเทียบที่ทำจริงรายสัปดาห์" });
+  const values = chart.locator(".weekly-plan-values li");
+  await expect(chart.locator("svg rect").first()).toBeVisible();
+  await expect(values.nth(0)).toContainText("แผน 15.0 กม.");
+  await expect(values.nth(0)).toContainText("ทำจริง 12.0 กม.");
+  await expect(values.nth(1)).toContainText("ไม่มีแผน");
+  await expect(values.nth(1)).toContainText("ทำจริง 8.0 กม.");
+
+  await chart.getByRole("button", { name: "เวลา (นาที)" }).click();
+  await expect(chart.getByRole("button", { name: "เวลา (นาที)" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart.locator(".weekly-plan-chart")).toHaveAttribute("data-metric", "time");
+  await expect(values.nth(0)).toContainText("แผน 90 นาที");
+  await expect(values.nth(0)).toContainText("ทำจริง 70 นาที");
+  await expect(values.nth(1)).toContainText("ทำจริง 50 นาที");
 });

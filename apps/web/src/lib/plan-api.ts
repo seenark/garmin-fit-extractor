@@ -11,7 +11,11 @@ export interface PlannedWorkout {
   matchedActivity: { id: string; startTime: string | null; distanceMeters: number | null; durationSeconds: number | null } | null;
 }
 export interface TrainingPhase { id: string; name: string; startDate: string; endDate: string; notes: string | null; author: Author }
-export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[] }
+export interface PlanWeek {
+  weekStart: string; plannedRuns: number; plannedDistanceMeters: number; plannedDurationSeconds: number;
+  actualRuns: number; actualDistanceMeters: number; actualDurationSeconds: number;
+}
+export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[]; weeks: PlanWeek[] }
 export type WorkoutInput = Omit<PlannedWorkout, "id" | "author" | "matchedRunActivityId" | "matchSource" | "matchedActivity">;
 export type PhaseInput = Omit<TrainingPhase, "id" | "author">;
 

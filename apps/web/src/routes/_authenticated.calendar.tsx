@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
+import { WeeklyPlanChart } from "../components/weekly-plan-chart";
 import { PlanDialog, type PlanEditing } from "../components/plan-dialog";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
@@ -74,7 +75,7 @@ function CalendarPage() {
   const workoutsOn = (day: string) => plan?.workouts.filter(w => w.date === day) ?? [];
   const phasesOn = (day: string) => plan?.phases.filter(p => p.startDate <= day && day <= p.endDate) ?? [];
 
-  return <section className="card calendar" aria-labelledby="calendar-title">
+  return <div className="page-stack calendar-page"><section className="card calendar" aria-labelledby="calendar-title">
     <div className="section-heading">
       <h1 id="calendar-title">ปฏิทินซ้อม · {MONTHS[monthIndex - 1]} {year + 543}</h1>
       <div className="calendar-actions">
@@ -87,11 +88,11 @@ function CalendarPage() {
     {error ? <p className="error" role="alert">{error}</p> : null}
     <div className="calendar-grid" role="grid" aria-label="ปฏิทินซ้อมรายเดือน">
       <div className="calendar-row" role="row">{WEEKDAYS.map(d => <div key={d} className="calendar-weekday" role="columnheader">{d}</div>)}</div>
-      {Array.from({ length: days.length / 7 }, (_, week) => <div key={week} className="calendar-row" role="row">
+      {Array.from({ length: days.length / 7 }, (_, week) => <div key={week} className="calendar-row" role="row" data-tone={week % 2 ? "teal" : "pink"}>
         {days.slice(week * 7, week * 7 + 7).map((day, column) => {
           const phases = phasesOn(day);
           return <div key={day} className="calendar-day" role="gridcell" data-date={day} data-outside={day.slice(0, 7) !== month}>
-            <button className="calendar-add quiet" type="button" aria-label={`เพิ่มรายการวันที่ ${day}`} onClick={() => setEditing({ type: "workout", item: null, date: day })}>{Number(day.slice(8))}</button>
+            <button className="calendar-add quiet" type="button" aria-label={`เพิ่มรายการวันที่ ${day}`} onClick={() => setEditing({ type: "workout", item: null, date: day })}><span className="calendar-dow">{WEEKDAYS[column]} </span>{Number(day.slice(8))}</button>
             {phases.map(p => <button key={p.id} type="button" className="calendar-phase" aria-label={`ช่วงฝึก ${p.name}`} title={p.notes ?? undefined} onClick={() => setEditing({ type: "phase", item: p, date: day })}>
               {p.startDate === day || column === 0 ? p.name : "\u00a0"}
             </button>)}
@@ -111,5 +112,7 @@ function CalendarPage() {
     </div>
     {editing ? <PlanDialog editing={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} onDelete={() => setDeleting(editing)} /> : null}
     {deleting ? <ConfirmDeleteDialog title="ลบรายการนี้?" description={deleting.type === "workout" ? (deleting.item as PlannedWorkout).title : (deleting.item as TrainingPhase).name} confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} /> : null}
-  </section>;
+  </section>
+  {plan ? <WeeklyPlanChart weeks={plan.weeks} /> : null}
+  </div>;
 }
