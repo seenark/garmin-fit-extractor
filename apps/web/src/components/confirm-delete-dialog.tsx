@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { useOffline } from "../lib/offline";
+
 interface ConfirmDeleteDialogProps {
   title: string;
   description: string;
@@ -22,6 +24,7 @@ export function ConfirmDeleteDialog({
   onCancel,
 }: ConfirmDeleteDialogProps) {
   const [confirmation, setConfirmation] = useState("");
+  const { offline, reason } = useOffline();
   const requiresConfirmation = Boolean(confirmationPhrase);
 
   useEffect(() => {
@@ -58,7 +61,8 @@ export function ConfirmDeleteDialog({
           <button
             className="danger"
             type="button"
-            disabled={busy || (requiresConfirmation && !canConfirm)}
+            disabled={busy || offline || (requiresConfirmation && !canConfirm)}
+            title={reason}
             aria-busy={busy}
             onClick={onConfirm}
           >

@@ -9,6 +9,7 @@ import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
 import { GarminKeyBanner } from "../components/garmin-connection";
 import { HeroScene } from "../components/HeroScene";
 import { formatApiError } from "../lib/copy";
+import { OfflineBanner, clearApiCache } from "../lib/offline";
 import { currentTheme, setTheme, type Theme } from "../lib/theme";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
@@ -164,6 +165,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
                   setBusy(true);
                   try {
                     await logout();
+                    await clearApiCache();
                     await router.invalidate();
                   } finally {
                     setBusy(false);
@@ -185,6 +187,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
         </div>
       </header>
       <main className="page">
+        <OfflineBanner />
         {user ? <GarminKeyBanner /> : null}
         {children}
       </main>

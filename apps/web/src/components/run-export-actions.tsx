@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../lib/api";
+import { useOffline } from "../lib/offline";
 import { ClipboardExportError, createRunExportSession, ExportChangedError, ExportExpiredError } from "../lib/run-export";
 import type { RunExportPreview, RunExportSession } from "../lib/run-export";
 import type { RunExportMode, RunExportSnapshot } from "../lib/runs-types";
@@ -20,6 +21,7 @@ function exportError(error: unknown): string {
 }
 
 function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifiers, historyReady = true }: ModeProps) {
+  const { offline, reason } = useOffline();
   const session = useRef<RunExportSession | null>(null);
   const selectionKey = JSON.stringify(activityIds);
   const [snapshot, setSnapshot] = useState<RunExportSnapshot>();
@@ -78,7 +80,7 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
   return <section className="run-export-mode" aria-label={`ส่งออก ${mode === "coach" ? "Coach JSON" : "Full JSON"}`}>
     <h3>{mode === "coach" ? "Coach JSON" : "Full JSON"}</h3>
     <p>{mode === "coach" ? "ข้อมูลสำหรับโค้ช พร้อมการรวม samples ที่เปิดเผยไว้ในข้อมูลส่งออก" : "ข้อมูล decoded, normalized และผลวิเคราะห์ ตามส่วนที่ decoder รองรับ"}</p>
-    {!snapshot ? <button type="button" className="secondary" disabled={!!busy || activityIds.length === 0 || !historyReady} aria-busy={busy === "prepare"} onClick={() => perform("prepare")}>
+    {!snapshot ? <button type="button" className="secondary" disabled={!!busy || offline || activityIds.length === 0 || !historyReady} title={reason} aria-busy={busy === "prepare"} onClick={() => perform("prepare")}>
       {busy === "prepare" ? "กำลังสร้าง snapshot…" : `เตรียม ${mode === "coach" ? "Coach" : "Full"} JSON`}
     </button> : <>
       <dl className="run-export-metadata">
@@ -90,7 +92,7 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
       <p className="run-export-note">Snapshot ตรึง revisions และ generatedAt ไว้ Copy และ Download ใช้ snapshot เดียวกัน แม้ข้อมูลกิจกรรมจะประมวลผลใหม่</p>
       {!preview && <>
         <p className="muted">ตรวจ token ก่อน Copy โดยไม่โหลด JSON ทั้งหมด ดาวน์โหลดไฟล์เต็มได้จาก snapshot เดียวกัน</p>
-        <button type="button" className="secondary" disabled={!!busy || expired} aria-busy={busy === "preview"} onClick={() => perform("preview")}>
+        <button type="button" className="secondary" disabled={!!busy || offline || expired} title={reason} aria-busy={busy === "preview"} onClick={() => perform("preview")}>
           {busy === "preview" ? "กำลังตรวจ snapshot…" : "ตรวจ snapshot ก่อน Copy"}
         </button>
       </>}
@@ -102,10 +104,10 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
         </li>)}</ul>}
       </div>
       <div className="run-export-buttons">
-        <button type="button" className="secondary" disabled={!preview || !!busy || expired} aria-busy={busy === "copy"} data-state={completed === "copy" ? "success" : error ? "error" : undefined} onClick={() => perform("copy")}>
+        <button type="button" className="secondary" disabled={!preview || !!busy || offline || expired} title={reason} aria-busy={busy === "copy"} data-state={completed === "copy" ? "success" : error ? "error" : undefined} onClick={() => perform("copy")}>
           {busy === "copy" ? "กำลังคัดลอก…" : `Copy ${mode === "coach" ? "Coach" : "Full"} JSON`}
         </button>
-        <button type="button" className="secondary" disabled={!!busy || expired} aria-busy={busy === "download"} data-state={completed === "download" ? "success" : error ? "error" : undefined} onClick={() => perform("download")}>
+        <button type="button" className="secondary" disabled={!!busy || offline || expired} title={reason} aria-busy={busy === "download"} data-state={completed === "download" ? "success" : error ? "error" : undefined} onClick={() => perform("download")}>
           {busy === "download" ? "กำลังดาวน์โหลด…" : `Download ${mode === "coach" ? "Coach" : "Full"} JSON`}
         </button>
       </div>
@@ -117,6 +119,7 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
 }
 
 export function RunExportActions({ activityIds, historyReady = true }: ExportProps) {
+  const { offline, reason } = useOffline();
   const [includeLocation, setIncludeLocation] = useState(false);
   const [includeDeviceIdentifiers, setIncludeDeviceIdentifiers] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -134,6 +137,6 @@ export function RunExportActions({ activityIds, historyReady = true }: ExportPro
     <div key={key} className="run-export-modes">
       {(["coach", "full"] as const).map((mode) => <ModeExport key={mode} mode={mode} activityIds={activityIds} historyReady={historyReady} includeLocation={includeLocation} includeDeviceIdentifiers={includeDeviceIdentifiers} />)}
     </div>
-    <button type="button" className="quiet" disabled={activityIds.length === 0 || !historyReady} onClick={() => setGeneration((value) => value + 1)}>สร้าง snapshot ใหม่</button>
+    <button type="button" className="quiet" disabled={offline || activityIds.length === 0 || !historyReady} title={reason} onClick={() => setGeneration((value) => value + 1)}>สร้าง snapshot ใหม่</button>
   </section>;
 }

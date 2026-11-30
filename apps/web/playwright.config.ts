@@ -17,6 +17,8 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // page.route() cannot see requests a service worker handles; pwa.spec.ts opts back in.
+    serviceWorkers: "block",
   },
   projects: [
     {

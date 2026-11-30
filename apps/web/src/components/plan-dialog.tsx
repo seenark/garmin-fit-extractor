@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
+import { useOffline } from "../lib/offline";
 import { formatApiError } from "../lib/copy";
 import { listRuns } from "../lib/runs-api";
 import type { RunSummary } from "../lib/runs-types";
@@ -21,6 +22,7 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
   const [kind, setKind] = useState<WorkoutKind>(w?.kind ?? "Run");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { offline, reason } = useOffline();
 
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [pick, setPick] = useState("");
@@ -91,8 +93,8 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
             {runs.map(r => <option key={r.id} value={r.id}>{r.startTime ?? r.id}{r.summary.distanceMeters === null ? "" : ` · ${(r.summary.distanceMeters / 1000).toFixed(2)} กม.`}</option>)}
           </select>
           <div className="dialog-actions">
-            <button className="secondary" type="button" disabled={busy || !pick} onClick={() => void match(pick)}>จับคู่</button>
-            <button className="secondary" type="button" disabled={busy || !w.matchedActivity} onClick={() => void match(null)}>ยกเลิกการจับคู่</button>
+            <button className="secondary" type="button" disabled={busy || offline || !pick} title={reason} onClick={() => void match(pick)}>จับคู่</button>
+            <button className="secondary" type="button" disabled={busy || offline || !w.matchedActivity} title={reason} onClick={() => void match(null)}>ยกเลิกการจับคู่</button>
           </div>
         </fieldset> : null}
       </> : <>
@@ -104,9 +106,9 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
       </>}
       {error ? <p className="error" role="alert">{error}</p> : null}
       <div className="dialog-actions">
-        <button type="submit" disabled={busy} aria-busy={busy}>บันทึก</button>
+        <button type="submit" disabled={busy || offline} title={reason} aria-busy={busy}>บันทึก</button>
         <button className="secondary" type="button" disabled={busy} onClick={onClose}>ยกเลิก</button>
-        {isNew ? null : <button className="danger" type="button" disabled={busy} onClick={onDelete}>ลบ</button>}
+        {isNew ? null : <button className="danger" type="button" disabled={busy || offline} title={reason} onClick={onDelete}>ลบ</button>}
       </div>
     </form>
   </div>;

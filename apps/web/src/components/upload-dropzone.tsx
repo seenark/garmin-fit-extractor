@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { formatFileSize } from "../lib/formatters";
+import { useOffline } from "../lib/offline";
 import { validateFiles } from "../lib/upload-validation";
 
 interface UploadDropzoneProps {
@@ -17,6 +18,7 @@ export function UploadDropzone({
   onSubmit,
 }: UploadDropzoneProps) {
   const [dragging, setDragging] = useState(false);
+  const { offline, reason } = useOffline();
   const errors = files.length > 0 ? validateFiles(files) : [];
 
   function accept(incoming: FileList | File[]) {
@@ -52,7 +54,7 @@ export function UploadDropzone({
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          if (!disabled) accept(event.dataTransfer.files);
+          if (!disabled && !offline) accept(event.dataTransfer.files);
         }}
       >
         <input
@@ -61,7 +63,8 @@ export function UploadDropzone({
           type="file"
           accept=".fit,.FIT,.zip,.ZIP"
           multiple
-          disabled={disabled}
+          disabled={disabled || offline}
+          title={reason}
           onChange={(event) => {
             if (event.target.files) accept(event.target.files);
           }}
@@ -97,7 +100,8 @@ export function UploadDropzone({
                 className="remove-file"
                 type="button"
                 aria-label={`เอาไฟล์ ${file.name} ออก`}
-                disabled={disabled}
+                disabled={disabled || offline}
+          title={reason}
                 onClick={() =>
                   onFilesChange(files.filter((_, current) => current !== index))
                 }
@@ -125,7 +129,8 @@ export function UploadDropzone({
         <button
           type="button"
           data-testid="upload-submit"
-          disabled={disabled || files.length === 0 || errors.length > 0}
+          disabled={disabled || offline || files.length === 0 || errors.length > 0}
+          title={reason}
           aria-busy={disabled}
           onClick={onSubmit}
         >

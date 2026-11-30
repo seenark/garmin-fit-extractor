@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
+import { useOffline } from "../lib/offline";
 import {
   GARMIN_CHANGED_EVENT, GARMIN_KEY_URL, deleteGarminConnection, getGarminConnection, needsWarning,
   saveGarminConnection, warningText, type GarminConnection,
@@ -18,6 +19,7 @@ function datePlus(days: number) {
 export function GarminConnectionSettings() {
   const [connection, setConnection] = useState<GarminConnection | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { offline, reason } = useOffline();
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [expiresOn, setExpiresOn] = useState(() => datePlus(90));
@@ -69,13 +71,13 @@ export function GarminConnectionSettings() {
         <input type="date" required value={expiresOn} min={datePlus(0)} onChange={e => setExpiresOn(e.target.value)} />
       </label>
       <div className="dialog-actions">
-        <button type="submit" disabled={busy}>{connected ? "เปลี่ยน key" : "เชื่อมต่อ"}</button>
+        <button type="submit" disabled={busy || offline} title={reason}>{connected ? "เปลี่ยน key" : "เชื่อมต่อ"}</button>
         {editing ? <button type="button" className="quiet" onClick={() => setEditing(false)}>ยกเลิก</button> : null}
       </div>
     </form> : null}
     {connected && !editing ? <div className="dialog-actions">
-      <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(true)}>เปลี่ยน key</button>
-      <button type="button" className="quiet" disabled={busy}
+      <button type="button" className="secondary" disabled={busy || offline} title={reason} onClick={() => setEditing(true)}>เปลี่ยน key</button>
+      <button type="button" className="quiet" disabled={busy || offline} title={reason}
         onClick={() => { if (window.confirm("ลบ Garmin API key ที่บันทึกไว้?")) void run(deleteGarminConnection, "ลบ key ไม่สำเร็จ"); }}>ลบ key</button>
     </div> : null}
   </section>;

@@ -7,6 +7,7 @@ import { RunExportActions } from "../components/run-export-actions";
 import { RunProcessingStatus } from "../components/run-processing-status";
 import { ThresholdStatus } from "../components/threshold-status";
 import { ApiError } from "../lib/api";
+import { useOffline } from "../lib/offline";
 import { getRun, reprocessRun, validateHistorySearch } from "../lib/runs-api";
 import { formatApiError } from "../lib/copy";
 import { formatDateTime } from "../lib/formatters";
@@ -21,6 +22,7 @@ function ExtractionDetailPage() {
   const search = validateHistorySearch(useLocation().search);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const { offline, reason } = useOffline();
   const [error, setError] = useState<string | null>(null);
   const processing = detail.processing.status === "queued" || detail.processing.status === "processing";
   useEffect(() => {
@@ -43,7 +45,7 @@ function ExtractionDetailPage() {
   ];
   return <div className="page-stack">
     <header className="page-intro"><div><h1>กิจกรรมวิ่ง</h1><p className="page-lede">{formatDateTime(detail.startTime)}</p><p className="section-note">Revision {detail.revisionId ?? "ไม่มี coherent revision"}</p></div><Link className="button quiet" to="/history" search={search}>กลับไปประวัติ</Link></header>
-    <section className="card"><div className="actions"><RunProcessingStatus processing={detail.processing} sourceUnavailable={detail.sourceUnavailable} /><button type="button" className="secondary" disabled={busy || processing || detail.sourceUnavailable} aria-busy={busy} onClick={() => { void reprocess(); }}>{busy ? "กำลังส่งงาน…" : "ประมวลผลใหม่"}</button></div>
+    <section className="card"><div className="actions"><RunProcessingStatus processing={detail.processing} sourceUnavailable={detail.sourceUnavailable} /><button type="button" className="secondary" disabled={busy || offline || processing || detail.sourceUnavailable} title={reason} aria-busy={busy} onClick={() => { void reprocess(); }}>{busy ? "กำลังส่งงาน…" : "ประมวลผลใหม่"}</button></div>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {detail.fidelityWarnings?.length ? <p className="section-note">{detail.fidelityWarnings.join(" · ")}</p> : null}
       <dl className="runs-metrics">{metrics.map(metric => <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value} <span>{metric.unit}</span></dd></div>)}</dl>

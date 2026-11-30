@@ -5,6 +5,7 @@ import { WeeklyPlanChart } from "../components/weekly-plan-chart";
 import { PlanDialog, type PlanEditing } from "../components/plan-dialog";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
+import { useOffline } from "../lib/offline";
 import { deletePhase, deleteWorkout, getPlan, saveWorkout, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
 
 const WEEKDAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
@@ -45,6 +46,7 @@ function CalendarPage() {
   const [editing, setEditing] = useState<PlanEditing | null>(null);
   const [deleting, setDeleting] = useState<PlanEditing | null>(null);
   const [busy, setBusy] = useState(false);
+  const { offline, reason } = useOffline();
 
   const load = useCallback(async () => {
     try { setPlan(await getPlan(from, to)); setError(null); }
@@ -82,7 +84,7 @@ function CalendarPage() {
         <button className="secondary" type="button" onClick={() => go(shiftMonth(month, -1))}>เดือนก่อน</button>
         <button className="secondary" type="button" onClick={() => go(thisMonth())}>เดือนนี้</button>
         <button className="secondary" type="button" onClick={() => go(shiftMonth(month, 1))}>เดือนถัดไป</button>
-        <button type="button" onClick={() => setEditing({ type: "workout", item: null, date: `${month}-01` })}>เพิ่มรายการ</button>
+        <button type="button" disabled={offline} title={reason} onClick={() => setEditing({ type: "workout", item: null, date: `${month}-01` })}>เพิ่มรายการ</button>
       </div>
     </div>
     {error ? <p className="error" role="alert">{error}</p> : null}
@@ -92,19 +94,19 @@ function CalendarPage() {
         {days.slice(week * 7, week * 7 + 7).map((day, column) => {
           const phases = phasesOn(day);
           return <div key={day} className="calendar-day" role="gridcell" data-date={day} data-outside={day.slice(0, 7) !== month}>
-            <button className="calendar-add quiet" type="button" aria-label={`เพิ่มรายการวันที่ ${day}`} onClick={() => setEditing({ type: "workout", item: null, date: day })}><span className="calendar-dow">{WEEKDAYS[column]} </span>{Number(day.slice(8))}</button>
-            {phases.map(p => <button key={p.id} type="button" className="calendar-phase" aria-label={`ช่วงฝึก ${p.name}`} title={p.notes ?? undefined} onClick={() => setEditing({ type: "phase", item: p, date: day })}>
+            <button className="calendar-add quiet" type="button" disabled={offline} title={reason} aria-label={`เพิ่มรายการวันที่ ${day}`} onClick={() => setEditing({ type: "workout", item: null, date: day })}><span className="calendar-dow">{WEEKDAYS[column]} </span>{Number(day.slice(8))}</button>
+            {phases.map(p => <button key={p.id} type="button" className="calendar-phase" disabled={offline} title={offline ? reason : p.notes ?? undefined} aria-label={`ช่วงฝึก ${p.name}`} onClick={() => setEditing({ type: "phase", item: p, date: day })}>
               {p.startDate === day || column === 0 ? p.name : "\u00a0"}
             </button>)}
             <ul className="calendar-items">{workoutsOn(day).map(w => <li key={w.id}>
-              <button type="button" className="calendar-workout" data-kind={w.kind} onClick={() => setEditing({ type: "workout", item: w, date: day })}>
+              <button type="button" className="calendar-workout" data-kind={w.kind} disabled={offline} title={reason} onClick={() => setEditing({ type: "workout", item: w, date: day })}>
                 <span className="calendar-badges"><span>{KIND_LABEL[w.kind]}</span><span data-author={w.author}>{AUTHOR_LABEL[w.author]}</span>{w.slot ? <span>{w.slot}</span> : null}</span>
                 <span className="calendar-title">{w.title}</span>
               </button>
               {w.kind === "Run" ? <p className="section-note" data-done={w.matchedRunActivityId !== null}>
                 {w.matchedActivity ? `ทำแล้ว${w.matchedActivity.distanceMeters === null ? "" : ` · ${(w.matchedActivity.distanceMeters / 1000).toFixed(2)} กม.`}${w.matchSource === "Manual" ? " (จับคู่เอง)" : ""}` : "ยังไม่ได้ทำ"}
               </p> : null}
-              {w.kind === "Strength" ? <label className="runs-check"><input type="checkbox" checked={w.completedManually} onChange={() => void toggleCompleted(w)} /><span>ทำแล้ว</span></label> : null}
+              {w.kind === "Strength" ? <label className="runs-check"><input type="checkbox" checked={w.completedManually} disabled={offline} title={reason} onChange={() => void toggleCompleted(w)} /><span>ทำแล้ว</span></label> : null}
             </li>)}</ul>
           </div>;
         })}

@@ -1,11 +1,32 @@
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 const apiProxyTarget = process.env.GARMIN_FIT_API_PROXY ?? "http://127.0.0.1:3000";
 
+// Hand-written public/sw.js (no workbox: ~100 lines vs a large dependency); the build only injects the hashed asset list.
+function precache(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "rg-sw-precache",
+    apply: "build",
+    configResolved: config => { outDir = join(config.root, config.build.outDir); },
+    async writeBundle(_, bundle) {
+      const files = [...Object.keys(bundle).filter(name => !name.endsWith(".map")).map(name => `/${name}`),
+        "/favicon.svg", "/icon-192.png", "/icon-512.png", "/maskable-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"].sort();
+      const build = createHash("sha256").update(files.join()).digest("hex").slice(0, 12);
+      const path = join(outDir, "sw.js");
+      const source = (await readFile(path, "utf8")).replace("/*__PRECACHE__*/[]", JSON.stringify(files)).replace('/*__BUILD__*/"dev"', JSON.stringify(build));
+      await writeFile(path, source);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react()],
+  plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), precache()],
   server: {
     allowedHosts: ["garmin2.codesook.dev"],
     proxy: {
