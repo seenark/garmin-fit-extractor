@@ -5,6 +5,7 @@ test("connect, see status, get the expiry banner, replace and delete the Garmin 
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
     user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
   } }));
+  await page.route("**/api/v2/settings/hr-zones", route => route.fulfill({ json: { boundariesBpm: null } }));
   let connection: { status: string; keyExpiresOn: string | null; daysLeft: number | null } = { status: "none", keyExpiresOn: null, daysLeft: null };
   let saved: { apiKey: string; keyExpiresOn: string } | null = null;
   await page.route("**/api/v2/garmin/connection", async route => {

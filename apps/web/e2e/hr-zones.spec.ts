@@ -18,7 +18,7 @@ const deviceZones: RunHrZones = { source: "device", boundariesBpm: [120, 140, 16
   { index: 3, lowerBpm: 160, upperBpmExclusive: null, seconds: 0, deviceSeconds: 0 }] };
 
 async function open(page: Page, hrZones: RunHrZones) {
-  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U" }, isAdmin: false } }));
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
   await page.route(`**/api/v2/runs/${id}`, (route) => route.fulfill({ json: detail(hrZones) }));
   await page.goto(`/extractions/${id}`);
 }
