@@ -30,7 +30,7 @@ async fn async_main() -> Result<(), Box<dyn Error>> {
     let db = db::connect(&config.database_url).await?;
     garmin_fit_extractor_api::runs::jobs::start_worker(db.clone());
     let listener = TcpListener::bind(config.bind).await?;
-    let auth = Arc::new(AuthState::new(config.google).with_admin_emails(config.admin_emails));
+    let auth = Arc::new(AuthState::new(config.google));
 
     tracing::info!(address = %config.bind, "listening for Garmin FIT extractor requests");
     axum::serve(

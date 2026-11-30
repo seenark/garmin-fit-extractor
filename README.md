@@ -133,7 +133,6 @@ Copy `.env.example` to `.env` and replace placeholders with deployment values. N
 | `POSTGRES_USER` | required | PostgreSQL role |
 | `POSTGRES_PASSWORD` | required | PostgreSQL password |
 | `DATABASE_URL` | required | PostgreSQL URL used by Axum |
-| `ADMIN_EMAILS` | empty | Comma-separated verified Google emails; sets `isAdmin` in `/api/v1/auth/me` (no admin feature uses it yet) |
 | `GARMIN_FIT_APP_ORIGIN` | unset | Browser-visible HTTP(S) origin; path/query/fragment values are invalid (currently unused by any route) |
 | `GARMIN_FIT_IMAGE` | `hadesgod/garmin-fit-extractor` | Docker image repository used by Compose |
 | `GARMIN_FIT_TAG` | `latest` | Docker image tag used by Compose |
@@ -146,7 +145,7 @@ Copy `.env.example` to `.env` and replace placeholders with deployment values. N
 | `GARMIN_FIT_TEST_AUTH` | unset | Debug-only test login switch; ignored by release builds |
 | `RUST_LOG` | `info` | tracing filter |
 
-The three Google variables are all-or-none. If none are set, the service starts but Google login returns `AUTH_NOT_CONFIGURED`; a partial group is a configuration error. Sessions use a fixed 30-day lifetime. The development callback is `http://127.0.0.1:5173/api/v1/auth/callback` through the Vite proxy.
+The three Google variables are all-or-none. If none are set, the service starts but Google login returns `AUTH_NOT_CONFIGURED`; a partial group is a configuration error. Sessions use a fixed 30-day lifetime. New Google users start `Pending` and every data API (and OAuth authorize/token) returns `403 ACCOUNT_NOT_APPROVED` until their `users.status` is `Approved`; `/api/v1/auth/me` reports `status` for any user. The development callback is `http://127.0.0.1:5173/api/v1/auth/callback` through the Vite proxy.
 
 ## Local Docker deployment
 

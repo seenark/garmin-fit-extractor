@@ -79,7 +79,7 @@ const rows = Array.from({ length: 51 }, (_, index) => ({
 
 async function authenticate(page: Page) {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
-    user: { id: "runner", email: "runner@example.test", displayName: "Runner" }, isAdmin: false,
+    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" },
   } }));
   await page.route("**/api/v2/runs/thresholds/latest", route => route.fulfill({ json: {
     evidenceCutoff: null, latestAttempt: null, lastAvailable: { lt1: null, lt2: null },
@@ -98,10 +98,10 @@ async function history(page: Page) {
 
 test("pending ascending history keeps current URL order when opening an existing detail link", async ({ page }) => {
   await authenticate(page);
-  let currentUser: { id: string; email: string; displayName: string } | null = {
-    id: "runner", email: "runner@example.test", displayName: "Runner",
+  let currentUser: { id: string; email: string; displayName: string; status: string } | null = {
+    id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved",
   };
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: currentUser, isAdmin: false } }));
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: currentUser } }));
   await page.route("**/api/v1/auth/logout", route => {
     currentUser = null;
     return route.fulfill({ status: 204 });
@@ -146,7 +146,7 @@ test("pending ascending history keeps current URL order when opening an existing
     detailPending = true;
     await page.getByTestId("history-table").getByRole("link", { name: "เปิดดู" }).click();
     await expect(page.getByRole("link", { name: "กลับไปประวัติ", exact: true })).toBeVisible();
-    currentUser = { id: "next-runner", email: "next@example.test", displayName: "Next Runner" };
+    currentUser = { id: "next-runner", email: "next@example.test", displayName: "Next Runner", status: "Approved" };
     await expect(page.getByText("Next Runner", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
     await expect(selectedRun).not.toBeChecked();

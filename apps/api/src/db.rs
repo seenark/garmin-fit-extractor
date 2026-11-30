@@ -156,6 +156,7 @@ pub async fn insert_failure(
             code: value.error_code,
             message: value.error_message,
             file_name: None,
+            status: None,
         }),
         created_at: created_at_now(),
     };
@@ -277,6 +278,7 @@ fn summary_from_row(row: &PgRow) -> Result<ExtractionSummary, sqlx::Error> {
             code,
             message,
             file_name: Some(file_name.clone()),
+            status: None,
         }),
         _ => return Err(protocol_error("extraction error columns are inconsistent")),
     };
@@ -435,6 +437,7 @@ pub async fn consume_authorization_code(
            AND redirect_uri = $3
            AND scope = $4
            AND expires_at > $5
+           AND user_id IN (SELECT id FROM users WHERE status = 'Approved')
          RETURNING client_id, redirect_uri, user_id, scope",
     )
     .bind(hash_token(code))
@@ -538,7 +541,8 @@ pub async fn rotate_refresh_token(
            AND client_id = $2
            AND scope = $3
            AND revoked_at IS NULL
-           AND expires_at > $4",
+           AND expires_at > $4
+           AND user_id IN (SELECT id FROM users WHERE status = 'Approved')",
     )
     .bind(&old_hash)
     .bind(client_id)

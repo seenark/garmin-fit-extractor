@@ -1,5 +1,5 @@
 use garmin_fit_extractor_api::model::{
-    Analysis, Calories, CurrentUserResponse, Metric, Source, UserProfile,
+    Analysis, Calories, CurrentUserResponse, Metric, Source, UserProfile, UserStatus,
 };
 
 #[test]
@@ -80,8 +80,8 @@ fn current_user_serializes_with_camel_case_profile_fields() {
             id: uuid::Uuid::from_u128(1),
             email: "alice@example.test".into(),
             display_name: Some("Alice".into()),
+            status: UserStatus::Approved,
         }),
-        is_admin: true,
     };
 
     assert_eq!(
@@ -90,9 +90,9 @@ fn current_user_serializes_with_camel_case_profile_fields() {
             "user": {
                 "id": "00000000-0000-0000-0000-000000000001",
                 "email": "alice@example.test",
-                "displayName": "Alice"
-            },
-            "isAdmin": true
+                "displayName": "Alice",
+                "status": "Approved"
+            }
         })
     );
 }

@@ -25,7 +25,7 @@ const detail: RunDetail = {
   normalized, analysis: { schemaVersion: "2.0.0", quality: {}, segments, thresholds: {}, transformations: [] }, historicalThresholds: null,
 };
 async function openRun(page: Page, run: RunDetail = detail) {
-  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "chart-user", email: "chart@example.test", displayName: "Chart test" }, isAdmin: false } }));
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "chart-user", email: "chart@example.test", displayName: "Chart test", status: "Approved" } } }));
   await page.route(`**/api/v2/runs/${activityId}`, (route) => route.fulfill({ json: run }));
   await page.goto(`/extractions/${activityId}`);
   await expect(page.locator(".runs-charts")).toBeVisible();

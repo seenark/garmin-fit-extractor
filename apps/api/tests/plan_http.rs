@@ -17,7 +17,7 @@ async fn user(pool: &PgPool) -> String {
     let id = Uuid::new_v4();
     let token = Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO users(id,google_subject,email,created_at,updated_at) VALUES($1,$2,$3,$4,$4)",
+        "INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$2,$3,$4,$4,'Approved')",
     )
     .bind(id.to_string())
     .bind(format!("plan-http:{id}"))

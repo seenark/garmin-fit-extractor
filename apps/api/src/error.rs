@@ -5,7 +5,7 @@ use axum::{
 };
 use thiserror::Error;
 
-use crate::model::{ApiErrorBody, ApiErrorDetail};
+use crate::model::{ApiErrorBody, ApiErrorDetail, UserStatus};
 
 #[derive(Debug, Error)]
 #[error("FIT payload is invalid")]
@@ -30,6 +30,7 @@ pub struct ApiError {
     code: &'static str,
     message: &'static str,
     file_name: Option<String>,
+    account_status: Option<UserStatus>,
 }
 
 impl ApiError {
@@ -39,6 +40,7 @@ impl ApiError {
             code,
             message,
             file_name: None,
+            account_status: None,
         }
     }
 
@@ -185,6 +187,18 @@ impl ApiError {
         )
     }
 }
+
+impl ApiError {
+    pub const fn account_not_approved(status: UserStatus) -> Self {
+        let mut error = Self::new(
+            StatusCode::FORBIDDEN,
+            "ACCOUNT_NOT_APPROVED",
+            "This account is not approved yet.",
+        );
+        error.account_status = Some(status);
+        error
+    }
+}
 impl ApiError {
     pub const fn auth_required() -> Self {
         Self::new(
@@ -217,6 +231,7 @@ impl IntoResponse for ApiError {
                     code: self.code.to_owned(),
                     message: self.message.to_owned(),
                     file_name: self.file_name,
+                    status: self.account_status,
                 },
             }),
         )

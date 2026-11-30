@@ -22,7 +22,7 @@ export const Route = createRootRoute({
       return await getCurrentUser();
     } catch (error) {
       if (error instanceof ApiError && error.code === "AUTH_REQUIRED") {
-        return { user: null, isAdmin: false };
+        return { user: null };
       }
       throw error;
     }

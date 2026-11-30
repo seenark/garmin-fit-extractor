@@ -117,8 +117,8 @@ async fn test_app_with_static_and_db(
         .await
         .expect("owned test schema migrates");
     sqlx::query(
-        "INSERT INTO users (id, google_subject, email, display_name, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO users (id, google_subject, email, display_name, created_at, updated_at, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'Approved')",
     )
     .bind(TEST_USER.to_string())
     .bind("test:http")

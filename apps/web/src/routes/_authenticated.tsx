@@ -1,6 +1,7 @@
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import { RunSelectionProvider } from "../components/run-selection";
 
+import type { UserStatus } from "../lib/api-types";
 import { Route as RootRoute, SignInScreen } from "./__root";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -29,5 +30,26 @@ function AuthenticatedLayout() {
     );
   }
 
+  if (user && user.status !== "Approved") {
+    return <AccountStatusScreen status={user.status} />;
+  }
+
   return user ? <RunSelectionProvider key={user.id}><Outlet /></RunSelectionProvider> : <Outlet />;
+}
+
+function AccountStatusScreen({ status }: { status: Exclude<UserStatus, "Approved"> }) {
+  const pending = status === "Pending";
+  return (
+    <section className="card auth-card" aria-labelledby="account-status-title" data-testid="account-status">
+      <h1 id="account-status-title">{pending ? "รออนุมัติ" : "บัญชีนี้ใช้งานไม่ได้"}</h1>
+      <p className="auth-card-description">
+        {pending
+          ? "บัญชีของคุณอยู่ระหว่างรอผู้ดูแลอนุมัติ เมื่ออนุมัติแล้วจะเข้าใช้งานได้ทันที"
+          : status === "Rejected"
+            ? "คำขอใช้งานบัญชีนี้ไม่ได้รับการอนุมัติ"
+            : "บัญชีนี้ถูกระงับการใช้งาน"}{" "}
+        คุณสามารถออกจากระบบได้จากปุ่มด้านบน
+      </p>
+    </section>
+  );
 }

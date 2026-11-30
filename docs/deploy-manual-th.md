@@ -61,7 +61,6 @@ POSTGRES_DB=garmin_fit_extractor
 POSTGRES_USER=garmin_fit_extractor
 POSTGRES_PASSWORD=REPLACE_WITH_URL_SAFE_PASSWORD
 DATABASE_URL=postgresql://garmin_fit_extractor:REPLACE_WITH_URL_SAFE_PASSWORD@postgres:5432/garmin_fit_extractor
-ADMIN_EMAILS=
 GARMIN_FIT_APP_ORIGIN=https://runner-garage.codesook.dev
 GARMIN_FIT_IMAGE=hadesgod/garmin-fit-extractor
 GARMIN_FIT_TAG=latest

@@ -1,4 +1,4 @@
-use std::{collections::HashSet, env, net::SocketAddr, path::PathBuf, str::FromStr};
+use std::{env, net::SocketAddr, path::PathBuf, str::FromStr};
 
 use sqlx::postgres::PgConnectOptions;
 use thiserror::Error;
@@ -31,7 +31,6 @@ pub struct Config {
     pub static_dir: PathBuf,
     pub app_origin: Option<String>,
     pub google: Option<GoogleConfig>,
-    pub admin_emails: HashSet<String>,
 }
 
 #[derive(Debug, Error)]
@@ -65,9 +64,6 @@ impl Config {
             .map_err(|_| ConfigError::InvalidBind(bind.clone()))?;
         validate_database_url(&database_url)
             .map_err(|_| ConfigError::InvalidDatabaseUrl(database_url.clone()))?;
-        let admin_value = env::var("ADMIN_EMAILS").ok();
-        let admin_emails = parse_admin_emails(admin_value.as_deref());
-
         let google_values = [
             nonempty_env("GARMIN_FIT_GOOGLE_CLIENT_ID"),
             nonempty_env("GARMIN_FIT_GOOGLE_CLIENT_SECRET"),
@@ -88,7 +84,6 @@ impl Config {
             database_url,
             static_dir,
             google,
-            admin_emails,
             app_origin,
         })
     }
@@ -124,19 +119,9 @@ fn validate_database_url(value: &str) -> Result<(), ()> {
     Ok(())
 }
 
-fn parse_admin_emails(value: Option<&str>) -> HashSet<String> {
-    value
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|email| !email.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{parse_admin_emails, parse_app_origin, validate_database_url};
+    use super::{parse_app_origin, validate_database_url};
 
     #[test]
     fn accepts_postgres_url_schemes_only() {
@@ -145,19 +130,6 @@ mod tests {
         assert!(validate_database_url("sqlite://data/test.sqlite").is_err());
         assert!(validate_database_url("mysql://user:pass@localhost/db").is_err());
         assert!(validate_database_url("not a database url").is_err());
-    }
-
-    #[test]
-    fn parses_admin_emails_as_trimmed_ascii_lowercase_allowlist() {
-        assert_eq!(
-            parse_admin_emails(Some(" Admin@Example.COM,second@example.com ")),
-            ["admin@example.com", "second@example.com"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
-        );
-        assert!(parse_admin_emails(None).is_empty());
-        assert!(parse_admin_emails(Some(" ,  ")).is_empty());
     }
 
     #[test]

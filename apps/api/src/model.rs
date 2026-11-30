@@ -1,18 +1,38 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UserStatus {
+    Pending,
+    Approved,
+    Rejected,
+    Suspended,
+}
+
+impl UserStatus {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "Pending" => Some(Self::Pending),
+            "Approved" => Some(Self::Approved),
+            "Rejected" => Some(Self::Rejected),
+            "Suspended" => Some(Self::Suspended),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {
     pub id: Uuid,
     pub email: String,
     pub display_name: Option<String>,
+    pub status: UserStatus,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurrentUserResponse {
     pub user: Option<UserProfile>,
-    pub is_admin: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -374,6 +394,8 @@ pub struct ApiErrorDetail {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<UserStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

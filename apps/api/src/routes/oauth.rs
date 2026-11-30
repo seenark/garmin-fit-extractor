@@ -15,6 +15,7 @@ use crate::{
     auth::{SESSION_COOKIE, session_user},
     config::OAuthClient,
     db,
+    model::UserStatus,
 };
 
 const SCOPE: &str = "activities:read";
@@ -299,10 +300,15 @@ async fn valid_session_user(
     else {
         return Ok(None);
     };
-    session_user(&state.db, &token)
+    let user = session_user(&state.db, &token)
         .await
-        .map(|user| user.map(|user| user.id))
-        .map_err(|_| OAuthProtocolError("server_error"))
+        .map_err(|_| OAuthProtocolError("server_error"))?;
+    match user {
+        Some(user) if user.status != UserStatus::Approved => {
+            Err(OAuthProtocolError("access_denied"))
+        }
+        user => Ok(user.map(|user| user.id)),
+    }
 }
 
 fn token_response(access_token: String, refresh_token: String) -> TokenResponse {

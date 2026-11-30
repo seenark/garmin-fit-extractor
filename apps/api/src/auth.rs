@@ -7,7 +7,7 @@ use openidconnect::{
 use reqwest::Client;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use std::{collections::HashSet, time::Duration as StdDuration};
+use std::time::Duration as StdDuration;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ use crate::{
     config::{GoogleConfig, OAuthClient},
     db,
     error::ApiError,
-    model::UserProfile,
+    model::{UserProfile, UserStatus},
 };
 
 type GoogleClient = CoreClient<
@@ -36,7 +36,6 @@ pub struct AuthState {
     pub oauth_clients: Vec<OAuthClient>,
     pub client: Client,
     pub oidc_client: OnceCell<GoogleClient>,
-    pub admin_emails: HashSet<String>,
 }
 
 impl AuthState {
@@ -52,30 +51,12 @@ impl AuthState {
             oauth_clients: Vec::new(),
             client,
             oidc_client: OnceCell::new(),
-            admin_emails: HashSet::new(),
         }
     }
 
     pub fn with_oauth_clients(mut self, clients: Vec<OAuthClient>) -> Self {
         self.oauth_clients = clients;
         self
-    }
-
-    pub fn with_admin_emails<I>(mut self, emails: I) -> Self
-    where
-        I: IntoIterator<Item = String>,
-    {
-        self.admin_emails = emails
-            .into_iter()
-            .map(|email| email.trim().to_ascii_lowercase())
-            .filter(|email| !email.is_empty())
-            .collect();
-        self
-    }
-
-    pub fn is_admin_email(&self, email: &str) -> bool {
-        self.admin_emails
-            .contains(&email.trim().to_ascii_lowercase())
     }
 
     pub async fn oidc_client(&self) -> Result<&GoogleClient, ApiError> {
@@ -137,6 +118,9 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         let Some(user) = session_user(&state.db, &token).await? else {
             return Err(ApiError::auth_required());
         };
+        if user.status != UserStatus::Approved {
+            return Err(ApiError::account_not_approved(user.status));
+        }
         Ok(Self {
             user_id: user.id,
             email: user.email,
@@ -156,8 +140,8 @@ pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<UserProfi
     .await
     .map_err(|_| ApiError::service_unavailable())?;
 
-    let row = sqlx::query_as::<_, (String, String, Option<String>)>(
-        "SELECT u.id, u.email, u.display_name
+    let row = sqlx::query_as::<_, (String, String, Option<String>, String)>(
+        "SELECT u.id, u.email, u.display_name, u.status
          FROM sessions AS s
          JOIN users AS u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -169,14 +153,13 @@ pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<UserProfi
     .await
     .map_err(|_| ApiError::service_unavailable())?;
 
-    row.map(|(id, email, display_name)| {
-        Uuid::parse_str(&id)
-            .map(|id| UserProfile {
-                id,
-                email,
-                display_name,
-            })
-            .map_err(|_| ApiError::service_unavailable())
+    row.map(|(id, email, display_name, status)| {
+        Ok(UserProfile {
+            id: Uuid::parse_str(&id).map_err(|_| ApiError::service_unavailable())?,
+            email,
+            display_name,
+            status: UserStatus::parse(&status).ok_or_else(ApiError::service_unavailable)?,
+        })
     })
     .transpose()
 }
@@ -186,18 +169,4 @@ pub fn hash_token(value: &str) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::AuthState;
-
-    #[test]
-    fn admin_allowlist_matches_trimmed_ascii_lowercase_emails() {
-        let auth = AuthState::new(None).with_admin_emails([" ADMIN@Example.COM ".to_owned()]);
-        assert!(auth.is_admin_email("admin@example.com"));
-        assert!(auth.is_admin_email(" ADMIN@EXAMPLE.COM "));
-        assert!(!auth.is_admin_email("other@example.com"));
-        assert!(!AuthState::new(None).is_admin_email("admin@example.com"));
-    }
 }

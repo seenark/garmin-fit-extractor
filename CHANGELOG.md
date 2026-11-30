@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — User approval status
+
+- Add `users.status` (`Pending`, `Approved`, `Rejected`, `Suspended`; migration `0011`). Existing users become `Approved`; new Google sign-ins start `Pending`.
+- Every data API (via the session extractor) returns `403 ACCOUNT_NOT_APPROVED` with the user's `status` for non-approved users; `/oauth/authorize` and OAuth token exchange/refresh refuse them. `/api/v1/auth/me` still works and now returns `user.status`.
+- Remove `ADMIN_EMAILS` and `isAdmin` from `/api/v1/auth/me`; a separate admin identity replaces them.
+- Web shows a "รออนุมัติ" page for pending users and a notice for rejected or suspended ones; sign-out stays in the header.
+- Debug-only `/api/v1/auth/test-login` accepts `status=` (default `Approved`).
+
 ## Unreleased — Calendar and manual plan CRUD
 
 - Add `planned_workouts` and `training_phases` (migration `0010`) with owner-scoped REST under `/api/v2/plan`: `GET ?from&to` lists workouts and overlapping phases; `POST`/`PUT`/`DELETE` on `/workouts` and `/phases`. Another owner's rows return `404`; invalid input returns `INVALID_PLAN_REQUEST`. Author is always `User` here. Match columns exist but matching is not implemented yet.

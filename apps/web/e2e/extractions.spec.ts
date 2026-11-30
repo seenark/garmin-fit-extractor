@@ -169,3 +169,11 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     contentType: "text/plain",
   });
 });
+
+test("pending user sees the pending page and can sign out", async ({ page }) => {
+  await page.goto("/api/v1/auth/test-login?user=pending-user&status=Pending");
+  await expect(page.getByRole("heading", { name: "รออนุมัติ" })).toBeVisible();
+  await expect(page.getByTestId("upload-dropzone")).toHaveCount(0);
+  await page.getByRole("button", { name: "ออกจากระบบ" }).click();
+  await expect(page.getByRole("heading", { name: "รออนุมัติ" })).toHaveCount(0);
+});

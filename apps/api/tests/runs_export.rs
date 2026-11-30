@@ -155,6 +155,7 @@ async fn export_test_pool() -> (sqlx::PgPool, sqlx::PgPool, String) {
         include_str!("../migrations/0007_runs_legacy_summary.sql"),
         include_str!("../migrations/0008_runs_physical_slots.sql"),
         include_str!("../migrations/0009_drop_transcript_entries.sql"),
+        include_str!("../migrations/0011_user_status.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&pool).await.unwrap();
     }
@@ -432,7 +433,7 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
     let owner = Uuid::new_v4();
     let id = Uuid::new_v4();
     let source = Uuid::new_v4();
-    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at) VALUES($1,$1,'export-test@example.test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')").bind(owner.to_string()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$1,'export-test@example.test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','Approved')").bind(owner.to_string()).execute(&pool).await.unwrap();
     let bytes = include_bytes!("fixtures/runs/native_export_consumers.fit");
     let legacy = garmin_fit_extractor_api::fit::normalize::normalize(
         &garmin_fit_extractor_api::fit::raw::decode_raw(bytes).unwrap(),
@@ -832,7 +833,7 @@ async fn deleting_during_first_snapshot_chunk_returns_unavailable_and_rolls_back
     let id = Uuid::new_v4();
     let source = Uuid::new_v4();
     let session = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at) VALUES($1,$1,'cancel-export-test@example.test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$1,'cancel-export-test@example.test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','Approved')")
         .bind(owner.to_string()).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,'2026-01-01T00:00:00Z','2099-01-01T00:00:00Z')")
         .bind(hash_token(&session)).bind(owner.to_string()).execute(&pool).await.unwrap();
@@ -1124,7 +1125,7 @@ async fn stored_native_exports_reject_old_observation_readiness_preserve_pins_an
     use std::{path::PathBuf, sync::Arc};
     let (pool, admin, schema) = export_test_pool().await;
     let owner = Uuid::new_v4();
-    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at) VALUES($1,$1,'legacy-export-test@example.test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$1,'legacy-export-test@example.test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','Approved')")
         .bind(owner.to_string()).execute(&pool).await.unwrap();
     let session = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,'2026-01-01T00:00:00Z','2099-01-01T00:00:00Z')")

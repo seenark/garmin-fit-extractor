@@ -22,7 +22,7 @@ use crate::{
     auth::{SESSION_COOKIE, SESSION_TTL_SECONDS, hash_token, session_user},
     db,
     error::ApiError,
-    model::CurrentUserResponse,
+    model::{CurrentUserResponse, UserStatus},
 };
 use url::form_urlencoded;
 
@@ -373,10 +373,7 @@ async fn me(
             None
         }
     };
-    let is_admin = user
-        .as_ref()
-        .is_some_and(|profile| state.auth.is_admin_email(&profile.email));
-    Ok(Json(CurrentUserResponse { user, is_admin }))
+    Ok(Json(CurrentUserResponse { user }))
 }
 
 async fn logout(
@@ -401,6 +398,7 @@ async fn logout(
 #[derive(Debug, Deserialize)]
 struct TestLoginQuery {
     user: Option<String>,
+    status: Option<String>,
 }
 
 async fn test_login(
@@ -413,22 +411,28 @@ async fn test_login(
         return Err(ApiError::api_route_not_found());
     }
     let slug = query.user.unwrap_or_else(|| "default".to_owned());
+    let status = match query.status.as_deref() {
+        None => UserStatus::Approved,
+        Some(value) => UserStatus::parse(value).ok_or_else(ApiError::invalid_view)?,
+    };
     let user_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, slug.as_bytes());
     let now = timestamp_now();
     let google_subject = format!("test:{slug}");
     sqlx::query(
         "INSERT INTO users
-            (id, google_subject, email, display_name, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+            (id, google_subject, email, display_name, status, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (google_subject) DO UPDATE SET
             email = excluded.email,
             display_name = excluded.display_name,
+            status = excluded.status,
             updated_at = excluded.updated_at",
     )
     .bind(user_id.to_string())
     .bind(google_subject)
     .bind(format!("{slug}@example.test"))
     .bind(&slug)
+    .bind(format!("{status:?}"))
     .bind(&now)
     .bind(&now)
     .execute(&state.db)

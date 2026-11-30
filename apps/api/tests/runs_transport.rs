@@ -55,7 +55,7 @@ async fn fixture_with_fit(fit: &[u8]) -> (PgPool, PgPool, String, Uuid, Uuid, St
     sqlx::migrate!().run(&pool).await.unwrap();
     let owner = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO users(id,google_subject,email,created_at,updated_at) VALUES($1,$1,$2,$3,$3)",
+        "INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$1,$2,$3,$3,'Approved')",
     )
     .bind(owner.to_string())
     .bind(format!("{owner}@example.test"))
