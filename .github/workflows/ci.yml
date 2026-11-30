@@ -65,6 +65,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install Playwright browser and system libraries
+        working-directory: apps/web
         run: bunx --no-install playwright install --with-deps chromium
 
       - name: Verify test database identity
