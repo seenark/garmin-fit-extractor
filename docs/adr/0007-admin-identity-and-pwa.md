@@ -1,0 +1,17 @@
+---
+status: accepted
+---
+
+# Admin เป็นตัวตนจาก env และ PWA แยกที่ /admin/
+
+Admin ไม่ใช่ผู้ใช้ Google ตั้งค่าด้วย `ADMIN_USERNAME` และ `ADMIN_PASSWORD_HASH` (argon2id PHC สร้างด้วย `admin-hash` ที่อ่านรหัสผ่านจาก stdin แบบไม่ echo) ถ้าขาดตัวใดตัวหนึ่ง `/api/admin/*` ทุกเส้นตอบ `503 ADMIN_NOT_CONFIGURED` hash ที่อ่านไม่ได้ทำให้ API ไม่ start การตรวจรหัสผ่านทำเสมอแม้ username ผิด และ username เทียบแบบ constant-time จึงตอบ `ADMIN_INVALID_CREDENTIALS` เหมือนกัน
+
+Session อยู่ใน `admin_sessions` (เก็บ SHA-256 ของ token, หมดอายุ 12 ชั่วโมง) cookie ชื่อ `garmin_fit_admin` ต่างจาก cookie ผู้ใช้ ตั้ง `HttpOnly`, `SameSite=Strict`, `Secure` ตามกฎเดียวกับ cookie ผู้ใช้ (redirect URI ของ Google เป็น https) และ **`Path=/api/admin`** เบราว์เซอร์จึงส่ง cookie นี้เฉพาะ admin API ไม่ส่งไป API ของแอปหลักหรือ shell ของ `/admin/` ซึ่งเป็น static ไม่มีข้อมูล ไม่ต้องใช้ cookie สองใบ API ฝั่ง admin อ่านเฉพาะ cookie นี้ และ API ผู้ใช้ไม่อ่านมัน
+
+Login ผิด 5 ครั้งใน 15 นาทีจาก IP เดียวกันถูกล็อก 15 นาที (`429 ADMIN_LOCKED`) นับใน `admin_login_attempts` ล็อกแล้วไม่ตรวจรหัสผ่านแม้ถูก login สำเร็จล้างตัวนับ IP ของ client: แอปรันหลัง cloudflared บน localhost จึงเชื่อ `CF-Connecting-IP` เฉพาะเมื่อ peer ของ TCP เป็น loopback ไม่เช่นนั้นใช้ที่อยู่ peer เอง (ปลอม header เพื่อเลี่ยงการล็อกไม่ได้) เมื่อไม่มี peer จะรวมเป็นกลุ่ม `unknown` การทำงานนี้ต้องให้ `main` ใช้ `into_make_service_with_connect_info`
+
+Approve/reject ทำได้เฉพาะผู้ใช้ `Pending` ในธุรกรรมเดียวกับการเขียน `admin_audit_log` (ใคร เมื่อไร จาก/เป็นสถานะใด) ตารางนี้ไม่มี FK ไป users เพื่อให้ประวัติอยู่หลังลบ account
+
+Admin PWA คือ Vite app แยก `apps/admin` ใช้ `tokens.css` และ font ร่วมกับแอปหลัก แต่ accent เป็น Mauve build ลง `<static>/admin` API เสิร์ฟด้วย `nest_service("/admin")` และ SPA fallback อยู่ใน `/admin` เท่านั้น manifest มี `id`, `scope`, `start_url` เป็น `/admin/` และ icon ของตัวเอง แอปหลักไม่ประกาศ `/admin/` ใน manifest ของมัน
+
+ยังไม่ได้ทดสอบการติดตั้งคู่กันบน iOS และ desktop จริง `id` กับ `scope` ที่ต่างกันทำให้เบราว์เซอร์ถือเป็นสองแอป [INFERENCE] ถ้า iOS ติดตั้งสองแอปจาก origin เดียวกันไม่ได้ ให้ย้าย admin ไป subdomain แล้วอัปเดต ADR นี้

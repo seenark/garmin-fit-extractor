@@ -30,9 +30,14 @@ async fn async_main() -> Result<(), Box<dyn Error>> {
     let db = db::connect(&config.database_url).await?;
     garmin_fit_extractor_api::runs::jobs::start_worker(db.clone());
     let listener = TcpListener::bind(config.bind).await?;
-    let auth = Arc::new(AuthState::new(config.google).with_garmin(config.garmin));
+    let auth = Arc::new(
+        AuthState::new(config.google)
+            .with_garmin(config.garmin)
+            .with_admin(config.admin),
+    );
 
     tracing::info!(address = %config.bind, "listening for Garmin FIT extractor requests");
+    // Connect info gives the admin login lockout the peer address (see routes/admin.rs).
     axum::serve(
         listener,
         router(
@@ -42,7 +47,8 @@ async fn async_main() -> Result<(), Box<dyn Error>> {
                 app_origin: config.app_origin,
             },
             config.static_dir,
-        ),
+        )
+        .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;

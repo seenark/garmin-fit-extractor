@@ -142,8 +142,12 @@ Copy `.env.example` to `.env` and replace placeholders with deployment values. N
 | `GARMIN_FIT_GOOGLE_CLIENT_ID` | unset | Google OAuth client ID |
 | `GARMIN_FIT_GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret |
 | `GARMIN_FIT_GOOGLE_REDIRECT_URI` | unset | Exact browser-visible OAuth callback URL |
+| `ADMIN_USERNAME` | unset | Admin PWA username. With `ADMIN_PASSWORD_HASH`; if either is unset every `/api/admin/*` returns `503 ADMIN_NOT_CONFIGURED` |
+| `ADMIN_PASSWORD_HASH` | unset | argon2id PHC hash from the `admin-hash` binary (password read from stdin, no echo). Escape `$` as `$$` in `.env` for Compose |
 | `GARMIN_FIT_TEST_AUTH` | unset | Debug-only test login switch; ignored by release builds |
 | `RUST_LOG` | `info` | tracing filter |
+
+The admin app is served at `/admin/` from `<GARMIN_FIT_STATIC_DIR>/admin`. Make the hash with `docker compose run --rm -it --entrypoint admin-hash garmin-fit-extractor`. See `docs/adr/0007-admin-identity-and-pwa.md`.
 
 The three Google variables are all-or-none. If none are set, the service starts but Google login returns `AUTH_NOT_CONFIGURED`; a partial group is a configuration error. Sessions use a fixed 30-day lifetime. New Google users start `Pending` and every data API (and OAuth authorize/token) returns `403 ACCOUNT_NOT_APPROVED` until their `users.status` is `Approved`; `/api/v1/auth/me` reports `status` for any user. The development callback is `http://127.0.0.1:5173/api/v1/auth/callback` through the Vite proxy.
 

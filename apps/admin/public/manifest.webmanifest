@@ -1,0 +1,17 @@
+{
+  "id": "/admin/",
+  "name": "Runner’s Garage Admin",
+  "short_name": "RG Admin",
+  "description": "อนุมัติหรือปฏิเสธผู้ใช้ใหม่ของ Runner’s Garage",
+  "lang": "th",
+  "start_url": "/admin/",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#eff1f5",
+  "theme_color": "#8839ef",
+  "icons": [
+    { "src": "/admin/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/admin/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/admin/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

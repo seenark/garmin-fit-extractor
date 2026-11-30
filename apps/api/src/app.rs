@@ -28,8 +28,16 @@ pub fn router(state: AppState, static_dir: PathBuf) -> Router {
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-cache"),
     );
+    // The admin PWA is its own build, copied to <static_dir>/admin; its SPA fallback stays inside /admin.
+    let admin_dir = static_dir.join("admin");
+    let admin_files = SetResponseHeader::overriding(
+        ServeDir::new(admin_dir.clone()).fallback(ServeFile::new(admin_dir.join("index.html"))),
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache"),
+    );
     Router::new()
         .merge(routes::router())
+        .nest_service("/admin", admin_files)
         .route("/healthz", get(health))
         .fallback_service(static_files)
         .layer(TraceLayer::new_for_http())

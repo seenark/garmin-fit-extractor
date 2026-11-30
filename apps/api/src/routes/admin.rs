@@ -1,0 +1,267 @@
+use std::net::{IpAddr, SocketAddr};
+
+use axum::{
+    Router,
+    extract::{ConnectInfo, Path, Query, State},
+    http::{HeaderMap, StatusCode, request::Parts},
+    response::Json,
+    routing::{any, get, post},
+};
+use axum_extra::extract::{
+    CookieJar,
+    cookie::{Cookie, SameSite},
+};
+use serde::{Deserialize, Serialize};
+use time::Duration;
+use uuid::Uuid;
+
+use crate::{
+    admin::{
+        ADMIN_COOKIE, ADMIN_SESSION_TTL_SECONDS, AdminSession, Configured, clear_failures,
+        is_locked, record_failure,
+    },
+    app::AppState,
+    auth::hash_token,
+    db,
+    error::ApiError,
+    model::UserStatus,
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/admin/login", post(login))
+        .route("/api/admin/logout", post(logout))
+        .route("/api/admin/me", get(me))
+        .route("/api/admin/users", get(list_users))
+        .route("/api/admin/users/{id}/approve", post(approve))
+        .route("/api/admin/users/{id}/reject", post(reject))
+        .route("/api/admin/{*path}", any(unknown))
+}
+
+/// The app runs behind cloudflared on localhost: only a loopback peer may name the real client
+/// through CF-Connecting-IP. Any other peer is keyed by its own address, so the header cannot be
+/// used to dodge the lockout.
+fn client_ip(headers: &HeaderMap, parts: &Parts) -> String {
+    let Some(ConnectInfo(peer)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() else {
+        return "unknown".to_owned();
+    };
+    if peer.ip().is_loopback()
+        && let Some(forwarded) = headers
+            .get("cf-connecting-ip")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<IpAddr>().ok())
+    {
+        return forwarded.to_string();
+    }
+    peer.ip().to_string()
+}
+
+async fn unknown(_configured: Configured) -> ApiError {
+    ApiError::api_route_not_found()
+}
+
+#[derive(Deserialize)]
+struct LoginBody {
+    username: String,
+    password: String,
+}
+
+async fn login(
+    Configured(admin): Configured,
+    State(state): State<AppState>,
+    parts: Parts,
+    jar: CookieJar,
+    Json(body): Json<LoginBody>,
+) -> Result<(CookieJar, StatusCode), ApiError> {
+    let ip = client_ip(&parts.headers, &parts);
+    let unavailable = |_| ApiError::service_unavailable();
+    if is_locked(&state.db, &ip).await.map_err(unavailable)? {
+        return Err(ApiError::admin_locked());
+    }
+    let ok = tokio::task::spawn_blocking(move || admin.verify(&body.username, &body.password))
+        .await
+        .map_err(|_| ApiError::service_unavailable())?;
+    if !ok {
+        record_failure(&state.db, &ip).await.map_err(unavailable)?;
+        return Err(ApiError::admin_invalid_credentials());
+    }
+    clear_failures(&state.db, &ip).await.map_err(unavailable)?;
+
+    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    sqlx::query("DELETE FROM admin_sessions WHERE expires_at <= $1")
+        .bind(db::timestamp_now())
+        .execute(&state.db)
+        .await
+        .map_err(unavailable)?;
+    sqlx::query(
+        "INSERT INTO admin_sessions (token_hash, created_at, expires_at) VALUES ($1, $2, $3)",
+    )
+    .bind(hash_token(&token))
+    .bind(db::timestamp_now())
+    .bind(db::timestamp_after(ADMIN_SESSION_TTL_SECONDS))
+    .execute(&state.db)
+    .await
+    .map_err(unavailable)?;
+    let mut cookie = admin_cookie(token, &state);
+    cookie.set_max_age(Duration::seconds(ADMIN_SESSION_TTL_SECONDS));
+    Ok((jar.add(cookie), StatusCode::NO_CONTENT))
+}
+
+async fn logout(
+    _configured: Configured,
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<(CookieJar, StatusCode), ApiError> {
+    if let Some(cookie) = jar.get(ADMIN_COOKIE) {
+        sqlx::query("DELETE FROM admin_sessions WHERE token_hash = $1")
+            .bind(hash_token(cookie.value()))
+            .execute(&state.db)
+            .await
+            .map_err(|_| ApiError::service_unavailable())?;
+    }
+    let mut expired = admin_cookie(String::new(), &state);
+    expired.set_max_age(Duration::seconds(0));
+    Ok((jar.add(expired), StatusCode::NO_CONTENT))
+}
+
+/// Path=/api/admin: the browser sends this cookie to admin API calls only, never to the main app's
+/// APIs or to the static /admin/ shell (which holds no data). The user cookie is a different name.
+fn admin_cookie(value: String, state: &AppState) -> Cookie<'static> {
+    let secure = state
+        .auth
+        .google
+        .as_ref()
+        .is_some_and(|config| config.redirect_uri.starts_with("https://"));
+    let mut cookie = Cookie::new(ADMIN_COOKIE, value);
+    cookie.set_http_only(true);
+    cookie.set_same_site(SameSite::Strict);
+    cookie.set_path("/api/admin");
+    cookie.set_secure(secure);
+    cookie
+}
+
+#[derive(Serialize)]
+struct Me {
+    username: String,
+}
+
+async fn me(session: AdminSession) -> Json<Me> {
+    Json(Me {
+        username: session.username,
+    })
+}
+
+/// The only user fields an admin may see. Never add runs, plans or keys here.
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct AdminUser {
+    id: String,
+    email: String,
+    display_name: Option<String>,
+    status: String,
+    created_at: String,
+}
+
+#[derive(Serialize)]
+struct UserList {
+    users: Vec<AdminUser>,
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    status: Option<String>,
+}
+
+async fn list_users(
+    State(state): State<AppState>,
+    _session: AdminSession,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<UserList>, ApiError> {
+    let status = match query.status.as_deref() {
+        None | Some("") => None,
+        Some(value) => Some(UserStatus::parse(value).ok_or(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "INVALID_STATUS",
+            "status must be Pending, Approved, Rejected or Suspended.",
+        ))?),
+    };
+    let users = sqlx::query_as::<_, AdminUser>(
+        "SELECT id, email, display_name, status, created_at FROM users
+         WHERE $1::text IS NULL OR status = $1
+         ORDER BY created_at DESC, id",
+    )
+    .bind(status.map(|status| format!("{status:?}")))
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::service_unavailable())?;
+    Ok(Json(UserList { users }))
+}
+
+async fn approve(
+    state: State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+) -> Result<Json<AdminUser>, ApiError> {
+    decide(state, session, id, UserStatus::Approved).await
+}
+
+async fn reject(
+    state: State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+) -> Result<Json<AdminUser>, ApiError> {
+    decide(state, session, id, UserStatus::Rejected).await
+}
+
+/// Pending -> Approved/Rejected plus its audit row, atomically.
+async fn decide(
+    State(state): State<AppState>,
+    session: AdminSession,
+    id: String,
+    to: UserStatus,
+) -> Result<Json<AdminUser>, ApiError> {
+    let unavailable = |_| ApiError::service_unavailable();
+    let id = Uuid::parse_str(&id)
+        .map_err(|_| ApiError::user_not_found())?
+        .to_string();
+    let mut tx = state.db.begin().await.map_err(unavailable)?;
+    let current =
+        sqlx::query_scalar::<_, String>("SELECT status FROM users WHERE id = $1 FOR UPDATE")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?
+            .ok_or_else(ApiError::user_not_found)?;
+    if current != "Pending" {
+        return Err(ApiError::user_not_pending());
+    }
+    let now = db::timestamp_now();
+    let to_status = format!("{to:?}");
+    let user = sqlx::query_as::<_, AdminUser>(
+        "UPDATE users SET status = $2, updated_at = $3 WHERE id = $1
+         RETURNING id, email, display_name, status, created_at",
+    )
+    .bind(&id)
+    .bind(&to_status)
+    .bind(&now)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    sqlx::query(
+        "INSERT INTO admin_audit_log
+            (id, admin_username, user_id, user_email, from_status, to_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(&session.username)
+    .bind(&user.id)
+    .bind(&user.email)
+    .bind(&current)
+    .bind(&to_status)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(Json(user))
+}

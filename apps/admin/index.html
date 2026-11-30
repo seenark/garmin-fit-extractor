@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#8839ef" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)" />
+    <link rel="manifest" href="/admin/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/admin/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/admin/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/admin/icon-512.png" />
+    <link rel="apple-touch-icon" href="/admin/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="RG Admin" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("rg-theme");
+          if (t !== "latte" && t !== "mocha") t = matchMedia("(prefers-color-scheme: dark)").matches ? "mocha" : "latte";
+          document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
+    <title>Runner’s Garage Admin</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

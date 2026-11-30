@@ -12,6 +12,7 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::{
+    admin::AdminConfig,
     app::AppState,
     config::{GarminConfig, GoogleConfig, OAuthClient},
     db,
@@ -35,6 +36,7 @@ pub struct AuthState {
     pub google: Option<GoogleConfig>,
     pub oauth_clients: Vec<OAuthClient>,
     pub garmin: GarminConfig,
+    pub admin: Option<AdminConfig>,
     pub client: Client,
     pub oidc_client: OnceCell<GoogleClient>,
 }
@@ -51,6 +53,7 @@ impl AuthState {
             google,
             oauth_clients: Vec::new(),
             garmin: GarminConfig::default(),
+            admin: None,
             client,
             oidc_client: OnceCell::new(),
         }
@@ -63,6 +66,11 @@ impl AuthState {
 
     pub fn with_garmin(mut self, garmin: GarminConfig) -> Self {
         self.garmin = garmin;
+        self
+    }
+
+    pub fn with_admin(mut self, admin: Option<AdminConfig>) -> Self {
+        self.admin = admin;
         self
     }
 

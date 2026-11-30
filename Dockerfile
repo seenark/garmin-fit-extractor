@@ -3,6 +3,7 @@ WORKDIR /app
 
 COPY package.json bun.lock ./
 COPY apps/web/package.json ./apps/web/package.json
+COPY apps/admin/package.json ./apps/admin/package.json
 COPY packages/cli/package.json ./packages/cli/package.json
 
 RUN bun install --frozen-lockfile
@@ -13,6 +14,14 @@ COPY tokens.css ./tokens.css
 COPY apps/web ./apps/web
 
 WORKDIR /app/apps/web
+RUN bun run build
+
+FROM bun-deps AS admin-build
+
+COPY tokens.css ./tokens.css
+COPY apps/admin ./apps/admin
+
+WORKDIR /app/apps/admin
 RUN bun run build
 
 FROM rust:1.94-bookworm AS rust-build
@@ -40,7 +49,9 @@ RUN groupadd --gid 10001 garmin-fit \
 
 COPY --from=rust-build /app/target/release/garmin-fit-extractor-api /usr/local/bin/garmin-fit-extractor-api
 COPY --from=rust-build /app/target/release/runs-reset /usr/local/bin/runs-reset
+COPY --from=rust-build /app/target/release/admin-hash /usr/local/bin/admin-hash
 COPY --from=web-build /app/apps/web/dist /app/public
+COPY --from=admin-build /app/apps/admin/dist /app/public/admin
 
 USER 10001:10001
 

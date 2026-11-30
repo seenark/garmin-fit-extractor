@@ -222,6 +222,50 @@ impl ApiError {
         )
     }
 }
+impl ApiError {
+    pub const fn admin_not_configured() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ADMIN_NOT_CONFIGURED",
+            "Admin access is not configured.",
+        )
+    }
+    pub const fn admin_auth_required() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "ADMIN_AUTH_REQUIRED",
+            "Sign in as admin to continue.",
+        )
+    }
+    pub const fn admin_invalid_credentials() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "ADMIN_INVALID_CREDENTIALS",
+            "Username or password is incorrect.",
+        )
+    }
+    pub const fn admin_locked() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "ADMIN_LOCKED",
+            "Too many failed sign-in attempts. Try again later.",
+        )
+    }
+    pub const fn user_not_found() -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "USER_NOT_FOUND",
+            "User was not found.",
+        )
+    }
+    pub const fn user_not_pending() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "USER_NOT_PENDING",
+            "Only a Pending user can be approved or rejected.",
+        )
+    }
+}
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (

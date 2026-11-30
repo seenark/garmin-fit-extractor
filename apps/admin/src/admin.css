@@ -1,0 +1,67 @@
+/* Shared tokens and fonts with the main app. The accent is Catppuccin Mauve so this is visibly the admin app. */
+@import "../../../tokens.css";
+@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;600&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600;700&display=swap");
+
+:root {
+  --color-accent: light-dark(oklch(48% 0.2 303), oklch(78.7% 0.119 305));
+  --color-accent-strong: light-dark(oklch(41% 0.19 303), oklch(84% 0.1 305));
+  --color-accent-soft: light-dark(oklch(94% 0.035 303), oklch(32% 0.06 305));
+  --color-accent-ink: light-dark(oklch(98% 0.005 264.5), oklch(18.3% 0.02 284));
+  --color-focus: var(--color-accent);
+  color: var(--color-ink);
+  background: var(--color-paper);
+  font-family: var(--font-body);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; min-width: 20rem; background: var(--color-paper); }
+/* Paper grain, as in the main app. */
+body::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E");
+  content: ""; inset: 0; opacity: 0.06; pointer-events: none; position: fixed; z-index: var(--z-tooltip);
+}
+
+.shell { max-width: 48rem; margin: 0 auto; padding: var(--space-md) var(--space-md) var(--space-2xl); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding-block: var(--space-sm); border-bottom: var(--rule-emphasis) solid var(--color-accent); margin-bottom: var(--space-lg); }
+.top-actions { display: flex; gap: var(--space-xs); }
+.brand { display: inline-flex; align-items: center; gap: var(--space-xs); font-weight: var(--font-weight-semibold); }
+.brand b { color: var(--color-accent-strong); }
+.brand-mark { width: 1.25rem; height: 1.25rem; border-radius: var(--radius-badge); background: var(--color-accent); transform: rotate(-6deg); }
+h1 { font-size: var(--text-lg); letter-spacing: var(--tracking-heading); margin: 0; }
+.muted { color: var(--color-muted); font-size: var(--text-sm); margin: 0; }
+.mono { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.error { color: var(--color-danger-ink); background: var(--color-danger-soft); border-radius: var(--radius-control); padding: var(--space-xs) var(--space-sm); margin: 0; }
+
+/* Paper-cut card: a hard offset shadow like a stacked sheet. */
+.card { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-card); box-shadow: 0.25rem 0.25rem 0 var(--color-accent-soft); padding: var(--space-md); }
+.login { display: grid; gap: var(--space-sm); max-width: 24rem; margin: var(--space-xl) auto 0; }
+label { display: grid; gap: var(--space-2xs); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
+input, select { font: inherit; min-height: 2.75rem; padding: var(--space-xs) var(--space-sm); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-control); background: var(--color-paper); color: var(--color-ink); }
+select { padding-block: var(--space-2xs); }
+
+button { font: inherit; min-height: 2.75rem; padding: var(--space-xs) var(--space-md); border: var(--rule-thin) solid transparent; border-radius: var(--radius-control); background: var(--color-accent); color: var(--color-accent-ink); font-weight: var(--font-weight-semibold); cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+button:hover:not(:disabled) { background: var(--color-accent-strong); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: 0.56; cursor: not-allowed; }
+button.secondary { background: var(--color-surface); color: var(--color-ink); border-color: var(--color-rule-strong); }
+button.secondary:hover:not(:disabled) { background: var(--color-accent-soft); }
+button.danger { background: var(--color-danger-soft); color: var(--color-danger-ink); border-color: var(--color-danger); }
+button.danger:hover:not(:disabled) { background: var(--color-danger); color: var(--color-paper); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: end; margin-block: var(--space-sm) var(--space-md); }
+.filter { margin-left: auto; }
+.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md); }
+.row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-sm); align-items: center; }
+.who { display: grid; gap: var(--space-3xs); }
+.decide { grid-column: 1 / -1; display: flex; gap: var(--space-xs); }
+.decide button { flex: 1; }
+.badge { justify-self: end; font-size: var(--text-xs); font-weight: var(--font-weight-semibold); padding: var(--space-3xs) var(--space-xs); border-radius: var(--radius-badge); background: var(--color-accent-soft); color: var(--color-ink); }
+.badge.approved { background: var(--color-success-soft); color: var(--color-success); }
+.badge.rejected, .badge.suspended { background: var(--color-danger-soft); color: var(--color-danger-ink); }
+
+@media (min-width: 40rem) {
+  .row { grid-template-columns: 1fr auto auto; }
+  .decide { grid-column: auto; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }

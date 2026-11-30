@@ -1,5 +1,6 @@
 use std::{env, net::SocketAddr, path::PathBuf, str::FromStr};
 
+use crate::admin::AdminConfig;
 use sqlx::postgres::PgConnectOptions;
 use thiserror::Error;
 use url::Url;
@@ -54,6 +55,7 @@ impl std::fmt::Debug for GarminConfig {
 
 #[derive(Debug, Clone)]
 pub struct Config {
+    pub admin: Option<AdminConfig>,
     pub bind: SocketAddr,
     pub database_url: String,
     pub static_dir: PathBuf,
@@ -76,6 +78,8 @@ pub enum ConfigError {
     InvalidKeyEncryptionKey,
     #[error("GARMIN_FIT_GARMIN_BASE_URL must be an HTTP(S) URL")]
     InvalidGarminBaseUrl,
+    #[error("ADMIN_PASSWORD_HASH must be an argon2id PHC string (see the admin-hash binary)")]
+    InvalidAdminPasswordHash,
 }
 
 impl Config {
@@ -122,11 +126,24 @@ impl Config {
             return Err(ConfigError::InvalidGarminBaseUrl);
         }
 
+        // Both values or neither: a half-configured admin stays off (every /api/admin/* is 503).
+        let admin = match (
+            nonempty_env("ADMIN_USERNAME"),
+            nonempty_env("ADMIN_PASSWORD_HASH"),
+        ) {
+            (Some(username), Some(hash)) => Some(
+                AdminConfig::new(username, hash)
+                    .map_err(|_| ConfigError::InvalidAdminPasswordHash)?,
+            ),
+            _ => None,
+        };
+
         Ok(Self {
             garmin: GarminConfig {
                 encryption_key,
                 base_url,
             },
+            admin,
             bind,
             database_url,
             static_dir,

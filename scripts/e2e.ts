@@ -7,6 +7,10 @@ const bunx = Bun.which("bunx") ?? "bunx";
 const cargo = Bun.which("cargo") ?? "cargo";
 const apiAddress = "127.0.0.1:3000";
 const webAddress = "127.0.0.1:5173";
+const adminAddress = "127.0.0.1:5174";
+// Test-only admin credentials (password: e2e-admin-password); apps/admin/e2e/admin.spec.ts signs in with them.
+const e2eAdminHash =
+  "$argon2id$v=19$m=19456,t=2,p=1$GcOFWYSWZF9hx4ydD49W4A$6caQTJoa4e71gliCEx7BstI7D3V5ZU8xlGnz9MNkn1k";
 const healthUrl = `http://${webAddress}/healthz`;
 const readinessTimeoutMs = 60_000;
 
@@ -126,6 +130,21 @@ async function waitForHealth(api: ManagedProcess, web: ManagedProcess): Promise<
   throw new Error(`Timed out waiting for ${healthUrl}: ${lastFailure}`);
 }
 
+async function waitForAdmin(admin: ManagedProcess): Promise<void> {
+  const url = `http://${adminAddress}/admin/`;
+  const deadline = Date.now() + readinessTimeoutMs;
+  while (Date.now() < deadline) {
+    if (admin.child.exitCode !== null) throw new Error("admin server exited before readiness.");
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
 async function run(): Promise<void> {
   const { databaseUrl, pgdata } = testDatabaseConfiguration();
   await verifyTestDatabase(databaseUrl, pgdata);
@@ -134,6 +153,8 @@ async function run(): Promise<void> {
     GARMIN_FIT_BIND: apiAddress,
     DATABASE_URL: databaseUrl,
     GARMIN_FIT_TEST_AUTH: "true",
+    ADMIN_USERNAME: "e2e-admin",
+    ADMIN_PASSWORD_HASH: e2eAdminHash,
   };
   const testMode = process.argv.slice(2).includes("--test");
   const started: ManagedProcess[] = [];
@@ -212,7 +233,16 @@ async function run(): Promise<void> {
     );
     started.push(web);
 
+    const admin = startProcess(
+      "admin server",
+      [bunx, "--no-env-file", "--no-install", "vite", "--host", "127.0.0.1", "--port", "5174", "--strictPort"],
+      environment,
+      resolve(repositoryRoot, "apps/admin"),
+    );
+    started.push(admin);
+
     await waitForHealth(api, web);
+    await waitForAdmin(admin);
 
     const playwright = startProcess(
       "Playwright",
@@ -235,6 +265,18 @@ async function run(): Promise<void> {
     const exitCode = await playwright.child.exited;
     if (exitCode !== 0) {
       throw new Error(`Playwright exited with code ${exitCode}.`);
+    }
+
+    const adminPlaywright = startProcess(
+      "Playwright (admin)",
+      [bunx, "--no-env-file", "--no-install", "playwright", "test", "--config=playwright.config.ts"],
+      { ...environment, PLAYWRIGHT_BASE_URL: `http://${adminAddress}` },
+      resolve(repositoryRoot, "apps/admin"),
+    );
+    started.push(adminPlaywright);
+    const adminExitCode = await adminPlaywright.child.exited;
+    if (adminExitCode !== 0) {
+      throw new Error(`Admin Playwright exited with code ${adminExitCode}.`);
     }
   } catch (error) {
     failure = error;
