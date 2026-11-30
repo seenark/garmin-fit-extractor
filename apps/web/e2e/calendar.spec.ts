@@ -52,3 +52,33 @@ test("create, edit and delete a planned workout through the calendar dialog", as
   await expect(cell.getByRole("button", { name: /Easy 40/ })).toHaveCount(0);
   expect(workouts.size).toBe(0);
 });
+
+test("strength workout toggles done from the calendar and a run shows its match", async ({ page }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
+  } }));
+  // Stand-in for the plan API; matching itself is covered by apps/api/tests/plan_match_http.rs.
+  const base = { date: "2026-12-02", slot: null, targetDurationSeconds: null, targetDistanceMeters: null, intensity: null, notes: null, author: "User", matchSource: "None" };
+  const strength = { ...base, id: "s", kind: "Strength", title: "เวทขา", completedManually: false, matchedRunActivityId: null, matchedActivity: null };
+  const run = { ...base, id: "r", kind: "Run", title: "Easy", completedManually: false, matchSource: "Auto", matchedRunActivityId: "a1",
+    matchedActivity: { id: "a1", startTime: "2026-12-02T06:00:00Z", distanceMeters: 5000, durationSeconds: 1800 } };
+  const plan = { ...base, id: "r2", kind: "Run", title: "Tempo", date: "2026-12-03", completedManually: false, matchedRunActivityId: null, matchedActivity: null };
+  await page.route("**/api/v2/plan**", async route => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      Object.assign(strength, request.postDataJSON());
+      return route.fulfill({ json: strength });
+    }
+    return route.fulfill({ json: { workouts: [strength, run, plan], phases: [] } });
+  });
+
+  await page.goto("/calendar?month=2026-12");
+  const day = page.locator('[data-date="2026-12-02"]');
+  await expect(day.getByText("ทำแล้ว · 5.00 กม.")).toBeVisible();
+  await expect(page.locator('[data-date="2026-12-03"]').getByText("ยังไม่ได้ทำ")).toBeVisible();
+  const toggle = day.getByRole("checkbox", { name: "ทำแล้ว" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(strength.completedManually).toBe(true);
+});

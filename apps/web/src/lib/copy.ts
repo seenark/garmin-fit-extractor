@@ -24,6 +24,10 @@ const apiErrorMessages: Record<string, string> = {
   AUTH_NOT_CONFIGURED: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย Google",
   AUTH_PROVIDER_UNAVAILABLE: "การเข้าสู่ระบบด้วย Google ใช้งานไม่ได้ชั่วคราว",
   INVALID_PLAN_REQUEST: "ข้อมูลตารางซ้อมไม่ถูกต้อง ตรวจวันที่ ชื่อ และตัวเลขเป้าหมายอีกครั้ง",
+  INVALID_GARMIN_REQUEST: "ข้อมูล Garmin key ไม่ถูกต้อง ตรวจ key และวันหมดอายุอีกครั้ง",
+  GARMIN_KEY_REJECTED: "Garmin ไม่ยอมรับ key นี้ ตรวจว่า key ถูกต้องและยังไม่หมดอายุ",
+  GARMIN_NOT_CONFIGURED: "เซิร์ฟเวอร์ยังไม่ได้ตั้งค่าการเชื่อมต่อ Garmin",
+  GARMIN_UNAVAILABLE: "ติดต่อ Garmin ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง",
   NO_FIT_FILES: "ใน ZIP นี้ไม่พบไฟล์ FIT",
 };
 

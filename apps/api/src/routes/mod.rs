@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod extractions;
+pub mod garmin;
 pub mod oauth;
 pub mod plan;
 pub mod runs;
@@ -9,6 +10,7 @@ pub fn router() -> axum::Router<crate::app::AppState> {
         .merge(auth::router())
         .merge(oauth::router())
         .merge(extractions::router())
+        .merge(garmin::router())
         .merge(plan::router())
         .merge(runs::router())
         // Keep unknown API paths out of the SPA fallback.

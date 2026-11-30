@@ -2617,3 +2617,8 @@ td {
 .workbench-grid { align-items: start; }
 .download-guide-steps li { border-radius: var(--radius-card); border-width: var(--rule-emphasis); grid-template-columns: 1fr; }
 .download-guide-step-number { border-radius: var(--radius-pill); width: fit-content; }
+
+/* Garmin connection (settings section + site-wide expiry banner) */
+.garmin-settings { display: grid; gap: var(--space-sm); max-width: 40rem; }
+.garmin-form { display: grid; gap: var(--space-sm); }
+.garmin-banner { margin-bottom: var(--space-md); }

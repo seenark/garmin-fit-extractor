@@ -68,8 +68,11 @@ GARMIN_FIT_PORT=8100
 GARMIN_FIT_GOOGLE_CLIENT_ID=REPLACE_WITH_GOOGLE_CLIENT_ID
 GARMIN_FIT_GOOGLE_CLIENT_SECRET=REPLACE_WITH_GOOGLE_CLIENT_SECRET
 GARMIN_FIT_GOOGLE_REDIRECT_URI=https://runner-garage.codesook.dev/api/v1/auth/callback
+GARMIN_FIT_KEY_ENCRYPTION_KEY=REPLACE_WITH_OPENSSL_RAND_BASE64_32
 RUST_LOG=info
 ```
+
+`GARMIN_FIT_KEY_ENCRYPTION_KEY` ใช้เข้ารหัส Garmin Personal API key ของผู้ใช้ในฐานข้อมูล สร้างบน server ด้วย `openssl rand -base64 32` (ต้องได้ 32 ไบต์หลังถอด base64) แล้วใส่ใน `.env` โดยไม่แสดงค่าออกมา ถ้าไม่ตั้งค่า endpoint ของ Garmin จะตอบ 503 และส่วนอื่นของแอปยังใช้งานได้ ห้ามเปลี่ยนหรือทำค่านี้หาย: key ที่บันทึกไว้จะถอดรหัสไม่ได้และผู้ใช้ต้องใส่ใหม่ `GARMIN_FIT_GARMIN_BASE_URL` เป็นค่าเสริมสำหรับทดสอบ (ค่าเริ่มต้นคือ host จริงของ Garmin)
 
 `chmod 600 .env` และอย่า commit หรือแปะค่าจริงใน issue/chat
 

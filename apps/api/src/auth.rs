@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     app::AppState,
-    config::{GoogleConfig, OAuthClient},
+    config::{GarminConfig, GoogleConfig, OAuthClient},
     db,
     error::ApiError,
     model::{UserProfile, UserStatus},
@@ -34,6 +34,7 @@ pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 pub struct AuthState {
     pub google: Option<GoogleConfig>,
     pub oauth_clients: Vec<OAuthClient>,
+    pub garmin: GarminConfig,
     pub client: Client,
     pub oidc_client: OnceCell<GoogleClient>,
 }
@@ -49,6 +50,7 @@ impl AuthState {
         Self {
             google,
             oauth_clients: Vec::new(),
+            garmin: GarminConfig::default(),
             client,
             oidc_client: OnceCell::new(),
         }
@@ -56,6 +58,11 @@ impl AuthState {
 
     pub fn with_oauth_clients(mut self, clients: Vec<OAuthClient>) -> Self {
         self.oauth_clients = clients;
+        self
+    }
+
+    pub fn with_garmin(mut self, garmin: GarminConfig) -> Self {
+        self.garmin = garmin;
         self
     }
 

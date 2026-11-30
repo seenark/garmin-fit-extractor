@@ -24,6 +24,34 @@ pub struct OAuthClient {
     pub redirect_uri: String,
 }
 
+pub const DEFAULT_GARMIN_BASE_URL: &str = "https://personal.connectapi.garmin.com";
+
+/// Garmin Personal API settings. `encryption_key` is None when the server secret is not set;
+/// the Garmin endpoints then answer 503 and the rest of the app works.
+#[derive(Clone)]
+pub struct GarminConfig {
+    pub encryption_key: Option<[u8; 32]>,
+    pub base_url: String,
+}
+
+impl Default for GarminConfig {
+    fn default() -> Self {
+        Self {
+            encryption_key: None,
+            base_url: DEFAULT_GARMIN_BASE_URL.to_owned(),
+        }
+    }
+}
+
+impl std::fmt::Debug for GarminConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GarminConfig")
+            .field("encryption_key", &self.encryption_key.map(|_| "<redacted>"))
+            .field("base_url", &self.base_url)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub bind: SocketAddr,
@@ -31,6 +59,7 @@ pub struct Config {
     pub static_dir: PathBuf,
     pub app_origin: Option<String>,
     pub google: Option<GoogleConfig>,
+    pub garmin: GarminConfig,
 }
 
 #[derive(Debug, Error)]
@@ -43,6 +72,10 @@ pub enum ConfigError {
     InvalidDatabaseUrl(String),
     #[error("Google OAuth configuration must set all three variables")]
     InvalidGoogleConfig,
+    #[error("GARMIN_FIT_KEY_ENCRYPTION_KEY must be 32 bytes, base64-encoded")]
+    InvalidKeyEncryptionKey,
+    #[error("GARMIN_FIT_GARMIN_BASE_URL must be an HTTP(S) URL")]
+    InvalidGarminBaseUrl,
 }
 
 impl Config {
@@ -79,7 +112,21 @@ impl Config {
             _ => return Err(ConfigError::InvalidGoogleConfig),
         };
 
+        let encryption_key = nonempty_env("GARMIN_FIT_KEY_ENCRYPTION_KEY")
+            .map(|value| parse_encryption_key(&value))
+            .transpose()?;
+        let mut base_url = nonempty_env("GARMIN_FIT_GARMIN_BASE_URL")
+            .unwrap_or_else(|| DEFAULT_GARMIN_BASE_URL.to_owned());
+        base_url.truncate(base_url.trim_end_matches('/').len());
+        if !Url::parse(&base_url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+            return Err(ConfigError::InvalidGarminBaseUrl);
+        }
+
         Ok(Self {
+            garmin: GarminConfig {
+                encryption_key,
+                base_url,
+            },
             bind,
             database_url,
             static_dir,
@@ -91,6 +138,15 @@ impl Config {
 
 fn nonempty_env(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+fn parse_encryption_key(value: &str) -> Result<[u8; 32], ConfigError> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    STANDARD
+        .decode(value.trim())
+        .ok()
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .ok_or(ConfigError::InvalidKeyEncryptionKey)
 }
 
 fn parse_app_origin(value: &str) -> Result<String, ()> {
@@ -121,7 +177,14 @@ fn validate_database_url(value: &str) -> Result<(), ()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_app_origin, validate_database_url};
+    use super::{parse_app_origin, parse_encryption_key, validate_database_url};
+
+    #[test]
+    fn encryption_key_must_be_32_base64_bytes() {
+        assert!(parse_encryption_key(&format!("{}=", "A".repeat(43))).is_ok());
+        assert!(parse_encryption_key("c2hvcnQ=").is_err());
+        assert!(parse_encryption_key("not base64!").is_err());
+    }
 
     #[test]
     fn accepts_postgres_url_schemes_only() {

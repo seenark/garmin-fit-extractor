@@ -1,0 +1,157 @@
+use crate::{
+    app::AppState,
+    auth::AuthenticatedUser,
+    error::ApiError,
+    garmin::{self, GarminError, status},
+};
+use axum::{
+    Json, Router,
+    extract::{State, rejection::JsonRejection},
+    http::StatusCode,
+    routing::get,
+};
+use chrono::{NaiveDate, Utc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::Row;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v2/garmin/connection",
+            get(show).put(save).delete(remove),
+        )
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, no-store"),
+        ))
+}
+
+fn invalid(message: &'static str) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "INVALID_GARMIN_REQUEST", message)
+}
+
+impl From<GarminError> for ApiError {
+    fn from(error: GarminError) -> Self {
+        match error {
+            GarminError::NotConfigured => ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "GARMIN_NOT_CONFIGURED",
+                "Garmin connection is not configured on this server.",
+            ),
+            GarminError::KeyRejected => ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "GARMIN_KEY_REJECTED",
+                "Garmin rejected this API key.",
+            ),
+            GarminError::NotConnected => ApiError::new(
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+                "No Garmin connection exists.",
+            ),
+            GarminError::Unavailable => ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "GARMIN_UNAVAILABLE",
+                "Garmin could not be reached.",
+            ),
+            GarminError::Database => ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "DATABASE_ERROR",
+                "The Garmin connection could not be saved.",
+            ),
+        }
+    }
+}
+
+fn require_configured(state: &AppState) -> Result<(), ApiError> {
+    if state.auth.garmin.encryption_key.is_none() {
+        return Err(GarminError::NotConfigured.into());
+    }
+    Ok(())
+}
+
+async fn show(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+) -> Result<Json<Value>, ApiError> {
+    require_configured(&state)?;
+    connection_json(&state, &user_id.to_string()).await.map(Json)
+}
+
+async fn connection_json(state: &AppState, owner: &str) -> Result<Value, ApiError> {
+    let row = sqlx::query("SELECT key_expires_on::text AS key_expires_on FROM garmin_connections WHERE owner_id=$1")
+        .bind(owner)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(GarminError::from)?;
+    let Some(row) = row else {
+        return Ok(json!({ "status": "none", "keyExpiresOn": null, "daysLeft": null }));
+    };
+    let expires: NaiveDate = row
+        .get::<String, _>("key_expires_on")
+        .parse()
+        .map_err(|_| GarminError::Database)?;
+    let (status, days_left) = status(expires, Utc::now().date_naive());
+    Ok(json!({ "status": status, "keyExpiresOn": expires.to_string(), "daysLeft": days_left }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveBody {
+    api_key: String,
+    key_expires_on: String,
+}
+
+async fn save(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    body: Result<Json<SaveBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    require_configured(&state)?;
+    let Json(body) = body.map_err(|_| invalid("apiKey and keyExpiresOn are required."))?;
+    let api_key = body.api_key.trim();
+    if api_key.is_empty() || api_key.len() > 512 || !api_key.is_ascii() {
+        return Err(invalid("apiKey is not valid."));
+    }
+    let expires = NaiveDate::parse_from_str(&body.key_expires_on, "%Y-%m-%d")
+        .map_err(|_| invalid("keyExpiresOn must be a valid YYYY-MM-DD date."))?;
+    let today = Utc::now().date_naive();
+    if expires < today || (expires - today).num_days() > 400 {
+        return Err(invalid("keyExpiresOn must be between today and 400 days ahead."));
+    }
+
+    // A real exchange proves the key; on failure nothing is stored.
+    let (token, token_exp) = garmin::exchange(&state, api_key).await?;
+    let owner = user_id.to_string();
+    let (ciphertext, nonce) = garmin::encrypt(&state, &owner, api_key)?;
+    let now = crate::db::created_at_now();
+    sqlx::query(
+        "INSERT INTO garmin_connections(owner_id,key_ciphertext,key_nonce,key_expires_on,created_at,updated_at) \
+         VALUES($1,$2,$3,$4::date,$5,$5) \
+         ON CONFLICT(owner_id) DO UPDATE SET key_ciphertext=$2, key_nonce=$3, key_expires_on=$4::date, \
+         token_ciphertext=NULL, token_nonce=NULL, token_expires_at=NULL, updated_at=$5",
+    )
+    .bind(&owner)
+    .bind(ciphertext)
+    .bind(nonce)
+    .bind(expires.to_string())
+    .bind(now)
+    .execute(&state.db)
+    .await
+    .map_err(GarminError::from)?;
+    garmin::cache_token(&state, &owner, &token, token_exp).await?;
+    connection_json(&state, &owner).await.map(Json)
+}
+
+async fn remove(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+) -> Result<StatusCode, ApiError> {
+    require_configured(&state)?;
+    sqlx::query("DELETE FROM garmin_connections WHERE owner_id=$1")
+        .bind(user_id.to_string())
+        .execute(&state.db)
+        .await
+        .map_err(GarminError::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}

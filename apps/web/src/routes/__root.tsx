@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
+import { GarminKeyBanner } from "../components/garmin-connection";
 import { HeroScene } from "../components/HeroScene";
 import { formatApiError } from "../lib/copy";
 import { currentTheme, setTheme, type Theme } from "../lib/theme";
@@ -144,6 +145,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
             Runs
           </Link>
           <Link to="/calendar" search={{}}>ปฏิทิน</Link>
+          <Link to="/settings">ตั้งค่า</Link>
           <Link className="nav-add-run" to="/upload">
             เพิ่มข้อมูลวิ่ง
           </Link>
@@ -183,6 +185,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
         </div>
       </header>
       <main className="page">
+        {user ? <GarminKeyBanner /> : null}
         {children}
       </main>
     </div>

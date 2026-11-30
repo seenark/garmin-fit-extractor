@@ -4,6 +4,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod fit;
+pub mod garmin;
 pub mod model;
 pub mod routes;
 pub mod runs;

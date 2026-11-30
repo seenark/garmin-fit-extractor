@@ -1,0 +1,177 @@
+//! Garmin Personal API credentials: encrypted key storage and the key -> access-token exchange.
+//! Ticket .19 calls `access_token` for data requests. Nothing here may log or return the key or a token.
+use aes_gcm::{
+    Aes256Gcm, KeyInit,
+    aead::{Aead, Payload},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::NaiveDate;
+use serde::Serialize;
+use sqlx::Row;
+
+use crate::app::AppState;
+
+/// Tokens are refreshed this long before their `exp`.
+const TOKEN_REFRESH_MARGIN_SECONDS: i64 = 5 * 60;
+pub const EXPIRING_WITHIN_DAYS: i64 = 14;
+const TOKEN_PATH: &str = "/personalapitoken-service/personal-api/personal-api-key/token";
+
+#[derive(Debug)]
+pub enum GarminError {
+    /// Encryption secret is not configured.
+    NotConfigured,
+    /// Garmin refused the key (4xx).
+    KeyRejected,
+    /// No stored connection for this user.
+    NotConnected,
+    /// Network failure, 5xx or an unreadable token.
+    Unavailable,
+    Database,
+}
+
+impl From<sqlx::Error> for GarminError {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Database
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectionStatus {
+    Connected,
+    Expiring,
+    Expired,
+}
+
+/// Key stays usable through its expiry date; `days_left` is negative once it has passed.
+pub fn status(key_expires_on: NaiveDate, today: NaiveDate) -> (ConnectionStatus, i64) {
+    let days_left = (key_expires_on - today).num_days();
+    let status = if days_left < 0 {
+        ConnectionStatus::Expired
+    } else if days_left < EXPIRING_WITHIN_DAYS {
+        ConnectionStatus::Expiring
+    } else {
+        ConnectionStatus::Connected
+    };
+    (status, days_left)
+}
+
+fn cipher(state: &AppState) -> Result<Aes256Gcm, GarminError> {
+    let key = state
+        .auth
+        .garmin
+        .encryption_key
+        .ok_or(GarminError::NotConfigured)?;
+    Ok(Aes256Gcm::new(&key.into()))
+}
+
+/// Returns (ciphertext, nonce). Fresh random nonce per call; AAD binds the value to its owner.
+pub fn encrypt(state: &AppState, owner: &str, plaintext: &str) -> Result<(Vec<u8>, Vec<u8>), GarminError> {
+    let nonce: [u8; 12] = rand::random();
+    let ciphertext = cipher(state)?
+        .encrypt(
+            &nonce.into(),
+            Payload { msg: plaintext.as_bytes(), aad: owner.as_bytes() },
+        )
+        .map_err(|_| GarminError::Unavailable)?;
+    Ok((ciphertext, nonce.to_vec()))
+}
+
+pub fn decrypt(state: &AppState, owner: &str, ciphertext: &[u8], nonce: &[u8]) -> Result<String, GarminError> {
+    let nonce = <[u8; 12]>::try_from(nonce).map_err(|_| GarminError::Unavailable)?;
+    let plain = cipher(state)?
+        .decrypt(&nonce.into(), Payload { msg: ciphertext, aad: owner.as_bytes() })
+        .map_err(|_| GarminError::Unavailable)?;
+    String::from_utf8(plain).map_err(|_| GarminError::Unavailable)
+}
+
+/// Exchanges a Personal API key for an access token (raw JWT); returns it with its `exp` (epoch seconds).
+pub async fn exchange(state: &AppState, api_key: &str) -> Result<(String, i64), GarminError> {
+    let response = state
+        .auth
+        .client
+        .post(format!("{}{TOKEN_PATH}", state.auth.garmin.base_url))
+        .header(reqwest::header::AUTHORIZATION, format!("ApiKey {api_key}"))
+        .send()
+        .await
+        .map_err(|_| GarminError::Unavailable)?;
+    let code = response.status();
+    if code.is_client_error() {
+        return Err(GarminError::KeyRejected);
+    }
+    if !code.is_success() {
+        return Err(GarminError::Unavailable);
+    }
+    let token = response.text().await.map_err(|_| GarminError::Unavailable)?.trim().to_owned();
+    let exp = jwt_exp(&token).ok_or(GarminError::Unavailable)?;
+    Ok((token, exp))
+}
+
+/// Reads `exp` without verifying the signature; Garmin is the only issuer we call.
+fn jwt_exp(token: &str) -> Option<i64> {
+    let payload = URL_SAFE_NO_PAD.decode(token.split('.').nth(1)?).ok()?;
+    serde_json::from_slice::<serde_json::Value>(&payload).ok()?["exp"].as_i64()
+}
+
+fn now_epoch() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+/// Stores `token` as the user's cached access token.
+pub async fn cache_token(state: &AppState, owner: &str, token: &str, exp: i64) -> Result<(), GarminError> {
+    let (ciphertext, nonce) = encrypt(state, owner, token)?;
+    sqlx::query("UPDATE garmin_connections SET token_ciphertext=$2, token_nonce=$3, token_expires_at=$4 WHERE owner_id=$1")
+        .bind(owner)
+        .bind(ciphertext)
+        .bind(nonce)
+        .bind(exp)
+        .execute(&state.db)
+        .await?;
+    Ok(())
+}
+
+/// A valid access token for the user: the cached one until 5 minutes before its `exp`, else a fresh exchange.
+pub async fn access_token(state: &AppState, owner: &str) -> Result<String, GarminError> {
+    let row = sqlx::query("SELECT key_ciphertext, key_nonce, token_ciphertext, token_nonce, token_expires_at FROM garmin_connections WHERE owner_id=$1")
+        .bind(owner)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(GarminError::NotConnected)?;
+    if let (Some(ciphertext), Some(nonce), Some(exp)) = (
+        row.get::<Option<Vec<u8>>, _>("token_ciphertext"),
+        row.get::<Option<Vec<u8>>, _>("token_nonce"),
+        row.get::<Option<i64>, _>("token_expires_at"),
+    ) && exp - TOKEN_REFRESH_MARGIN_SECONDS > now_epoch()
+        && let Ok(token) = decrypt(state, owner, &ciphertext, &nonce)
+    {
+        return Ok(token);
+    }
+    let key = decrypt(
+        state,
+        owner,
+        &row.get::<Vec<u8>, _>("key_ciphertext"),
+        &row.get::<Vec<u8>, _>("key_nonce"),
+    )?;
+    let (token, exp) = exchange(state, &key).await?;
+    cache_token(state, owner, &token, exp).await?;
+    Ok(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn status_boundaries() {
+        let today = d("2026-12-01");
+        assert_eq!(status(d("2026-12-31"), today), (ConnectionStatus::Connected, 30));
+        assert_eq!(status(d("2026-12-15"), today), (ConnectionStatus::Connected, 14));
+        assert_eq!(status(d("2026-12-14"), today), (ConnectionStatus::Expiring, 13));
+        assert_eq!(status(d("2026-12-01"), today), (ConnectionStatus::Expiring, 0));
+        assert_eq!(status(d("2026-11-30"), today), (ConnectionStatus::Expired, -1));
+    }
+}
