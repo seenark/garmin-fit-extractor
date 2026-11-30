@@ -69,7 +69,9 @@ async fn authenticate(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| {
             let (scheme, token) = value.split_once(' ')?;
-            scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
+            scheme
+                .eq_ignore_ascii_case("bearer")
+                .then_some(token.trim())
         })
         .ok_or_else(|| unauthorized(None))?;
     db::find_access_token(&state.db, token)
@@ -87,7 +89,9 @@ fn rpc(id: &Value, result: Value) -> Response {
 fn rpc_error(status: StatusCode, id: &Value, code: i32, message: &str) -> Response {
     (
         status,
-        axum::Json(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})),
+        axum::Json(
+            json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+        ),
     )
         .into_response()
 }
@@ -143,12 +147,7 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or("");
             let Some(tool) = tools().into_iter().find(|tool| tool["name"] == name) else {
-                return rpc_error(
-                    StatusCode::OK,
-                    id,
-                    -32602,
-                    &format!("Unknown tool: {name}"),
-                );
+                return rpc_error(StatusCode::OK, id, -32602, &format!("Unknown tool: {name}"));
             };
             if !granted(tool["_scope"].as_str().unwrap_or("")) {
                 return denied(StatusCode::FORBIDDEN, origin, Some("insufficient_scope"));
@@ -167,9 +166,8 @@ fn without_scope(mut tool: Value) -> Value {
 
 /// Success carries the JSON twice (text for the model, `structuredContent` for clients that use it).
 fn tool_result(outcome: Result<Value, String>) -> Value {
-    let failure = |message: String| {
-        json!({"content": [{"type": "text", "text": message}], "isError": true})
-    };
+    let failure =
+        |message: String| json!({"content": [{"type": "text", "text": message}], "isError": true});
     match outcome {
         Err(message) => failure(message),
         Ok(value) => {
@@ -190,8 +188,12 @@ fn tool_error(error: crate::error::ApiError) -> String {
 }
 
 fn arguments<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
-    serde_json::from_value(if value.is_null() { json!({}) } else { value.clone() })
-        .map_err(|error| format!("Invalid arguments: {error}"))
+    serde_json::from_value(if value.is_null() {
+        json!({})
+    } else {
+        value.clone()
+    })
+    .map_err(|error| format!("Invalid arguments: {error}"))
 }
 
 fn day(text: &str) -> Result<&str, String> {
@@ -260,7 +262,13 @@ async fn call(state: &AppState, owner: Uuid, name: &str, args: &Value) -> Result
     }
 }
 
-fn tool(name: &str, title: &str, description: String, properties: Value, required: &[&str]) -> Value {
+fn tool(
+    name: &str,
+    title: &str,
+    description: String,
+    properties: Value,
+    required: &[&str],
+) -> Value {
     json!({
         "name": name,
         "title": title,

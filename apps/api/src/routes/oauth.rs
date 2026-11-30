@@ -129,10 +129,13 @@ pub fn mcp_resource(origin: &str) -> String {
 
 /// RFC 8707 audience comparison on the canonical form (case-normalised host, no trailing slash).
 fn is_mcp_resource(origin: &str, candidate: &str) -> bool {
-    Url::parse(candidate).is_ok_and(|url| url.as_str().trim_end_matches('/') == mcp_resource(origin))
+    Url::parse(candidate)
+        .is_ok_and(|url| url.as_str().trim_end_matches('/') == mcp_resource(origin))
 }
 
-async fn protected_resource(State(state): State<AppState>) -> Result<Json<Value>, OAuthProtocolError> {
+async fn protected_resource(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, OAuthProtocolError> {
     let origin = origin(&state)?;
     Ok(Json(json!({
         "resource": mcp_resource(origin),
@@ -215,9 +218,11 @@ async fn register(
     // Only public PKCE clients exist here.
     let only = |key: &str, allowed: &[&str]| {
         body[key].is_null()
-            || body[key]
-                .as_array()
-                .is_some_and(|items| items.iter().all(|i| i.as_str().is_some_and(|i| allowed.contains(&i))))
+            || body[key].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|i| i.as_str().is_some_and(|i| allowed.contains(&i)))
+            })
     };
     if !(body["token_endpoint_auth_method"].is_null()
         || body["token_endpoint_auth_method"] == "none")

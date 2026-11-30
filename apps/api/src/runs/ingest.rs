@@ -50,12 +50,18 @@ pub async fn import_staged(
                     .bind(user_id.to_string()).bind(&hash).fetch_one(&state.db).await.map_err(store::database_error)?
             } else {
                 sqlx::query("DELETE FROM runs_deleted_sources WHERE owner_id=$1 AND sha256=$2")
-                    .bind(user_id.to_string()).bind(&hash).execute(&state.db).await.map_err(store::database_error)?;
+                    .bind(user_id.to_string())
+                    .bind(&hash)
+                    .execute(&state.db)
+                    .await
+                    .map_err(store::database_error)?;
                 false
             };
             if tombstoned {
                 status = "duplicate";
-            } else if let Some(duplicate) = store::find_duplicate(&state.db, user_id, &bytes).await? {
+            } else if let Some(duplicate) =
+                store::find_duplicate(&state.db, user_id, &bytes).await?
+            {
                 activity_id = Some(duplicate.activity_id);
                 status = "duplicate";
             } else {

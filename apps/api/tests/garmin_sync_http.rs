@@ -549,13 +549,26 @@ async fn manually_uploaded_then_deleted_run_is_not_pulled_by_sync_but_can_be_reu
 
     let report = upload(&app, &who, &zip).await;
     assert_eq!(report["counts"]["imported"], 1, "{report}");
-    let run_id = report["items"][0]["activityId"].as_str().unwrap().to_owned();
-    let (status, body) = send(&app, "DELETE", &format!("/api/v2/runs/{run_id}"), &who, None).await;
+    let run_id = report["items"][0]["activityId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, body) = send(
+        &app,
+        "DELETE",
+        &format!("/api/v2/runs/{run_id}"),
+        &who,
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 
     let (_, job) = sync(&app, &who, range(-5)).await;
     let (job, _) = finished(&app, &who, job["id"].as_str().unwrap()).await;
-    assert_eq!(job["counts"], json!({"imported":0,"duplicate":1,"unsupported":0,"failed":0}));
+    assert_eq!(
+        job["counts"],
+        json!({"imported":0,"duplicate":1,"unsupported":0,"failed":0})
+    );
     assert_eq!(run_count(&pool, &who).await, 0);
     assert_eq!(garmin.downloads.lock().unwrap().len(), 1);
 

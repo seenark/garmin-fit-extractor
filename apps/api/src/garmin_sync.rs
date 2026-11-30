@@ -520,9 +520,16 @@ async fn import_with_admission(
         match jobs::import_admission(&state.db).await {
             Ok(mut admission) => {
                 let (_keep_open, cancellation) = tokio::sync::watch::channel(false);
-                return ingest::import_staged(state, user, staged, &mut admission, cancellation, true)
-                    .await
-                    .ok();
+                return ingest::import_staged(
+                    state,
+                    user,
+                    staged,
+                    &mut admission,
+                    cancellation,
+                    true,
+                )
+                .await
+                .ok();
             }
             Err(error) if error.code() == "IMPORT_BUSY" => {
                 tokio::time::sleep(Duration::from_secs(1)).await

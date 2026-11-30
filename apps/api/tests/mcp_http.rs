@@ -131,7 +131,10 @@ async fn authorize(app: &axum::Router, who: &Runner, client_id: &str, resource: 
     .await;
     assert_eq!(status, StatusCode::OK);
     let page = String::from_utf8(page).unwrap();
-    assert!(page.contains("อนุญาต") && page.contains("activities:read"), "Thai consent");
+    assert!(
+        page.contains("อนุญาต") && page.contains("activities:read"),
+        "Thai consent"
+    );
     let token = page
         .split("name=\"request\" value=\"")
         .nth(1)
@@ -267,7 +270,9 @@ async fn mcp_requires_a_bearer_token_and_advertises_where_to_get_one() {
         let (status, headers, _) = send(
             &app,
             request
-                .body(Body::from(json!({"jsonrpc":"2.0","id":1,"method":"ping"}).to_string()))
+                .body(Body::from(
+                    json!({"jsonrpc":"2.0","id":1,"method":"ping"}).to_string(),
+                ))
                 .unwrap(),
         )
         .await;
@@ -320,8 +325,14 @@ async fn discovery_documents_name_the_canonical_resource_and_issuer() {
     let document = json_of(&body);
     assert_eq!(status, StatusCode::OK);
     assert_eq!(document["issuer"], ORIGIN);
-    assert_eq!(document["code_challenge_methods_supported"], json!(["S256"]));
-    assert_eq!(document["registration_endpoint"], format!("{ORIGIN}/oauth/register"));
+    assert_eq!(
+        document["code_challenge_methods_supported"],
+        json!(["S256"])
+    );
+    assert_eq!(
+        document["registration_endpoint"],
+        format!("{ORIGIN}/oauth/register")
+    );
     assert_eq!(document["token_endpoint"], format!("{ORIGIN}/oauth/token"));
     assert_eq!(
         document["token_endpoint_auth_methods_supported"],
@@ -403,10 +414,10 @@ async fn authorization_enforces_pkce_resource_status_and_single_use() {
     // An unregistered redirect URI is never redirected to.
     let (status, _, _) = send(
         &app,
-        Request::get(authorize_url(client_id, RESOURCE, "activities:read").replace(
-            "claude.ai%2Fapi%2Fmcp%2Fauth_callback",
-            "evil.example%2Fcb",
-        ))
+        Request::get(
+            authorize_url(client_id, RESOURCE, "activities:read")
+                .replace("claude.ai%2Fapi%2Fmcp%2Fauth_callback", "evil.example%2Fcb"),
+        )
         .header(header::COOKIE, &alice.cookie)
         .body(Body::empty())
         .unwrap(),
@@ -418,7 +429,10 @@ async fn authorization_enforces_pkce_resource_status_and_single_use() {
     let code = authorize(&app, &alice, client_id, RESOURCE).await;
     let wrong = "A".repeat(43);
     let (status, error) = token_request(&app, code_body(client_id, &code, &wrong, "")).await;
-    assert_eq!((status, &error["error"]), (StatusCode::BAD_REQUEST, &json!("invalid_grant")));
+    assert_eq!(
+        (status, &error["error"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_grant"))
+    );
     let (status, _) = token_request(&app, code_body(client_id, &code, VERIFIER, "")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "code is single use");
 
@@ -426,10 +440,18 @@ async fn authorization_enforces_pkce_resource_status_and_single_use() {
     let code = authorize(&app, &alice, client_id, RESOURCE).await;
     let (status, error) = token_request(
         &app,
-        code_body(client_id, &code, VERIFIER, "&resource=https%3A%2F%2Felsewhere.test%2Fmcp"),
+        code_body(
+            client_id,
+            &code,
+            VERIFIER,
+            "&resource=https%3A%2F%2Felsewhere.test%2Fmcp",
+        ),
     )
     .await;
-    assert_eq!((status, &error["error"]), (StatusCode::BAD_REQUEST, &json!("invalid_target")));
+    assert_eq!(
+        (status, &error["error"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_target"))
+    );
 
     // Pending users cannot authorize; denial goes back as access_denied.
     let pending = runner(&pool, "Pending").await;
@@ -457,7 +479,10 @@ async fn refresh_rotation_invalidates_the_old_refresh_token() {
     assert_eq!(status, StatusCode::OK);
     assert_ne!(rotated["refresh_token"], tokens["refresh_token"]);
     let (status, error) = token_request(&app, body).await;
-    assert_eq!((status, &error["error"]), (StatusCode::BAD_REQUEST, &json!("invalid_grant")));
+    assert_eq!(
+        (status, &error["error"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_grant"))
+    );
     // The rotated access token still reaches MCP, and the old one is still valid until it expires.
     let (status, _, _) = rpc(
         &app,
@@ -488,7 +513,10 @@ async fn refresh_rotation_invalidates_the_old_refresh_token() {
         ),
     )
     .await;
-    assert_eq!((status, &error["error"]), (StatusCode::BAD_REQUEST, &json!("invalid_grant")));
+    assert_eq!(
+        (status, &error["error"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid_grant"))
+    );
 }
 
 #[tokio::test]
@@ -524,7 +552,9 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         Request::post("/api/v2/plan/workouts")
             .header(header::COOKIE, &alice.cookie)
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(json!({"date":date,"kind":"Run","title":"Easy"}).to_string()))
+            .body(Body::from(
+                json!({"date":date,"kind":"Run","title":"Easy"}).to_string(),
+            ))
             .unwrap(),
     )
     .await;
@@ -543,7 +573,12 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("application/json"));
+    assert!(
+        headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("application/json")
+    );
     assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
     assert!(init["result"]["capabilities"]["tools"].is_object());
     let (_, _, init) = rpc(
@@ -557,16 +592,31 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         &app,
         Request::post("/mcp")
             .header(header::AUTHORIZATION, format!("Bearer {a}"))
-            .body(Body::from(json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string()))
+            .body(Body::from(
+                json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string(),
+            ))
             .unwrap(),
     )
     .await;
     assert_eq!((status, empty.len()), (StatusCode::ACCEPTED, 0));
 
-    let (_, _, listed) = rpc(&app, a, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await;
+    let (_, _, listed) = rpc(
+        &app,
+        a,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
     let tools = listed["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["list_activities", "get_activity", "get_thresholds", "get_plan"]);
+    assert_eq!(
+        names,
+        [
+            "list_activities",
+            "get_activity",
+            "get_thresholds",
+            "get_plan"
+        ]
+    );
     for tool in tools {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         assert_eq!(tool["inputSchema"]["type"], "object");
@@ -582,8 +632,14 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     assert_eq!(outside["activities"], json!([]));
     let theirs = payload(&call(&app, b, "list_activities", json!({})).await);
     assert_eq!(theirs["activities"], json!([]));
-    assert_eq!(call(&app, a, "list_activities", json!({"limit":0})).await["isError"], true);
-    assert_eq!(call(&app, a, "list_activities", json!({"userId":"x"})).await["isError"], true);
+    assert_eq!(
+        call(&app, a, "list_activities", json!({"limit":0})).await["isError"],
+        true
+    );
+    assert_eq!(
+        call(&app, a, "list_activities", json!({"userId":"x"})).await["isError"],
+        true
+    );
 
     // get_activity: schema 2.1.0, samples only on request, never someone else's run.
     let lean = payload(&call(&app, a, "get_activity", json!({"activityId":activity})).await);
@@ -592,9 +648,19 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     assert!(lean["activities"][0].get("samples").is_none());
     assert!(lean["activities"][0]["laps"].is_array());
     let full = payload(
-        &call(&app, a, "get_activity", json!({"activityId":activity,"includeSamples":true})).await,
+        &call(
+            &app,
+            a,
+            "get_activity",
+            json!({"activityId":activity,"includeSamples":true}),
+        )
+        .await,
     );
-    assert!(full["activities"][0]["samples"].as_array().is_some_and(|s| !s.is_empty()));
+    assert!(
+        full["activities"][0]["samples"]
+            .as_array()
+            .is_some_and(|s| !s.is_empty())
+    );
     let denied = call(&app, b, "get_activity", json!({"activityId":activity})).await;
     assert_eq!(denied["isError"], true);
     assert!(!denied.to_string().contains("schemaVersion"));
@@ -609,7 +675,10 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     let others_plan = payload(&call(&app, b, "get_plan", json!({"from":date,"to":date})).await);
     assert_eq!(others_plan["workouts"], json!([]));
     assert_eq!(others_plan["weeks"][0]["actualRuns"], 0);
-    assert_eq!(call(&app, a, "get_plan", json!({"from":date})).await["isError"], true);
+    assert_eq!(
+        call(&app, a, "get_plan", json!({"from":date})).await["isError"],
+        true
+    );
 
     // Protocol errors
     let (_, _, unknown) = rpc(
@@ -619,6 +688,11 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     )
     .await;
     assert_eq!(unknown["error"]["code"], -32602);
-    let (_, _, method) = rpc(&app, a, json!({"jsonrpc":"2.0","id":4,"method":"resources/list"})).await;
+    let (_, _, method) = rpc(
+        &app,
+        a,
+        json!({"jsonrpc":"2.0","id":4,"method":"resources/list"}),
+    )
+    .await;
     assert_eq!(method["error"]["code"], -32601);
 }

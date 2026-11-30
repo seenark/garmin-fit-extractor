@@ -475,11 +475,21 @@ async fn oauth_values_are_hashed_and_refresh_rotation_revokes_old_token() {
             scope: "activities:read".into(),
             resource: "https://runner.test/mcp".into(),
         };
-        db::insert_token_pair(&pool, "access-one", "refresh-one", &grant, &now, &future, &future)
-            .await
-            .expect("token pair should persist");
+        db::insert_token_pair(
+            &pool,
+            "access-one",
+            "refresh-one",
+            &grant,
+            &now,
+            &future,
+            &future,
+        )
+        .await
+        .expect("token pair should persist");
         let rotate = |old: &'static str, access: &'static str, refresh: &'static str| {
-            db::rotate_refresh_token(&pool, old, "client", access, refresh, &now, &future, &future)
+            db::rotate_refresh_token(
+                &pool, old, "client", access, refresh, &now, &future, &future,
+            )
         };
         let replacement = rotate("refresh-one", "access-two", "refresh-two")
             .await
