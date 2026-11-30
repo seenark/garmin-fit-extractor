@@ -2,7 +2,7 @@ use crate::{
     app::AppState,
     auth::AuthenticatedUser,
     error::ApiError,
-    runs::{export, history, import, jobs, legacy, store, stream::OBSERVATION_RULE},
+    runs::{export, history, import, ingest, jobs, legacy, store, stream::OBSERVATION_RULE},
 };
 use axum::{
     Json, Router,
@@ -78,105 +78,12 @@ async fn import_inner(
     state: AppState,
     user_id: Uuid,
     multipart: Multipart,
-    mut cancellation: tokio::sync::watch::Receiver<bool>,
+    cancellation: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let mut admission = jobs::import_admission(&state.db).await?;
     let staged = import::parse(multipart).await?;
-    let batch = Uuid::now_v7();
-    let mut items = Vec::with_capacity(staged.len());
-    let mut counts = json!({"imported":0,"duplicate":0,"unsupported":0,"failed":0});
-    for (index, item) in staged.into_iter().enumerate() {
-        if admission.is_cancelled() || *cancellation.borrow() || cancellation.has_changed().is_err()
-        {
-            return Err(ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "IMPORT_LEASE_LOST",
-                "Import admission expired.",
-            ));
-        }
-        let mut status = match item.status {
-            import::InputStatus::Ready => "imported",
-            import::InputStatus::Unsupported => "unsupported",
-            import::InputStatus::Failed => "failed",
-        };
-        let mut reason = item.reason.map(str::to_owned);
-        let mut activity_id = None;
-        let warnings = item.warnings;
-        if let Some(bytes) = item.bytes {
-            if let Some(duplicate) = store::find_duplicate(&state.db, user_id, &bytes).await? {
-                activity_id = Some(duplicate.activity_id);
-                status = "duplicate";
-            } else {
-                let decoder_capacity = admission.decoder_hold()?;
-                let decoded = jobs::decode_import(
-                    &state.db,
-                    &bytes,
-                    async {
-                        tokio::select! {
-                            _ = admission.cancelled() => {},
-                            _ = jobs::cancelled(&mut cancellation) => {},
-                        }
-                    },
-                    Some(decoder_capacity),
-                )
-                .await;
-                if admission.is_cancelled()
-                    || *cancellation.borrow()
-                    || cancellation.has_changed().is_err()
-                {
-                    return Err(ApiError::new(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "IMPORT_LEASE_LOST",
-                        "Import admission expired.",
-                    ));
-                }
-                match decoded {
-                    Ok(mut document) => {
-                        document.protect_cpu(&admission);
-                        match store::accept_spool(
-                            &state.db,
-                            user_id,
-                            &bytes,
-                            document,
-                            admission.holder(),
-                        )
-                        .await
-                        {
-                            Ok(accepted) => {
-                                activity_id = Some(accepted.activity_id);
-                                if accepted.duplicate {
-                                    status = "duplicate";
-                                }
-                            }
-                            Err(error) => {
-                                reason = Some(error.code().to_owned());
-                                status = "failed";
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        reason = Some(error.code().to_owned());
-                        status = if error.code().starts_with("UNSUPPORTED_") {
-                            "unsupported"
-                        } else {
-                            "failed"
-                        };
-                    }
-                }
-            }
-        }
-        counts[status] = json!(counts[status].as_u64().unwrap_or(0) + 1);
-        items.push(json!({"index":index,"name":item.name,"status":status,"reason":reason,"activityId":activity_id,"warnings":warnings}));
-    }
-    if admission.is_cancelled() || *cancellation.borrow() || cancellation.has_changed().is_err() {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "IMPORT_LEASE_LOST",
-            "Import admission expired.",
-        ));
-    }
-    let mut response = json!({"batchId":batch,"items":items,"counts":counts});
-    crate::runs::persist_import_report(&state.db, user_id, &mut response).await?;
+    let response =
+        ingest::import_staged(&state, user_id, staged, &mut admission, cancellation).await?;
     Ok((StatusCode::CREATED, Json(response)))
 }
 

@@ -1,5 +1,5 @@
 //! Garmin Personal API credentials: encrypted key storage and the key -> access-token exchange.
-//! Ticket .19 calls `access_token` for data requests. Nothing here may log or return the key or a token.
+//! `garmin_sync` calls `access_token` for data requests. Nothing here may log or return the key or a token.
 use aes_gcm::{
     Aes256Gcm, KeyInit,
     aead::{Aead, Payload},
@@ -174,6 +174,16 @@ pub async fn access_token(state: &AppState, owner: &str) -> Result<String, Garmi
     {
         return Ok(token);
     }
+    renew_token(state, owner).await
+}
+
+/// Exchanges the stored key for a fresh token and caches it; used when Garmin answers 401.
+pub async fn renew_token(state: &AppState, owner: &str) -> Result<String, GarminError> {
+    let row = sqlx::query("SELECT key_ciphertext, key_nonce FROM garmin_connections WHERE owner_id=$1")
+        .bind(owner)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(GarminError::NotConnected)?;
     let key = decrypt(
         state,
         owner,

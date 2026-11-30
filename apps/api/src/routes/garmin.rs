@@ -3,17 +3,19 @@ use crate::{
     auth::AuthenticatedUser,
     error::ApiError,
     garmin::{self, GarminError, status},
+    garmin_sync::{self, Kind, SyncError},
 };
 use axum::{
     Json, Router,
-    extract::{State, rejection::JsonRejection},
+    extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
 };
 use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
+use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -21,6 +23,9 @@ pub fn router() -> Router<AppState> {
             "/api/v2/garmin/connection",
             get(show).put(save).delete(remove),
         )
+        .route("/api/v2/garmin/sync", post(start_sync))
+        .route("/api/v2/garmin/sync/latest", get(latest_sync))
+        .route("/api/v2/garmin/sync/{id}", get(sync_status))
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
             axum::http::header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("private, no-store"),
@@ -160,4 +165,70 @@ async fn remove(
         .await
         .map_err(GarminError::from)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+impl From<SyncError> for ApiError {
+    fn from(error: SyncError) -> Self {
+        match error {
+            SyncError::Garmin(error) => error.into(),
+            SyncError::Invalid(message) => {
+                ApiError::new(StatusCode::BAD_REQUEST, "INVALID_GARMIN_SYNC", message)
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncBody {
+    kind: Kind,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+fn date(text: Option<String>) -> Result<Option<NaiveDate>, ApiError> {
+    text.map(|t| NaiveDate::parse_from_str(&t, "%Y-%m-%d"))
+        .transpose()
+        .map_err(|_| invalid("from and to must be valid YYYY-MM-DD dates."))
+}
+
+async fn start_sync(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    body: Result<Json<SyncBody>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let Json(body) = body.map_err(|_| invalid("kind must be incremental or backfill."))?;
+    let job = garmin_sync::start_sync(
+        &state,
+        &user_id.to_string(),
+        body.kind,
+        date(body.from)?,
+        date(body.to)?,
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+async fn sync_status(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found())?;
+    garmin_sync::job_status(&state, &user_id.to_string(), id)
+        .await
+        .map_err(|_| GarminError::Database)?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+async fn latest_sync(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(
+        garmin_sync::latest_job(&state, &user_id.to_string())
+            .await
+            .map_err(|_| GarminError::Database)?,
+    ))
 }

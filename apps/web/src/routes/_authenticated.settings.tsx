@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { GarminConnectionSettings } from "../components/garmin-connection";
+import { GarminSyncPanel } from "../components/garmin-sync";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
@@ -27,6 +28,7 @@ function SettingsPage() {
   return <div className="page-stack">
     <header className="page-intro"><div><h1>ตั้งค่า</h1></div></header>
     <GarminConnectionSettings />
+    <GarminSyncPanel />
     <section className="card" aria-labelledby="hr-zones-title">
       <h2 id="hr-zones-title">ขอบเขต HR Zone</h2>
       <p className="muted">ถ้ากำหนดเอง จะใช้แทนค่าที่นาฬิกาบันทึกในไฟล์ FIT ทุกกิจกรรม ถ้าไม่ใส่ จะใช้ค่าจากนาฬิกา และถ้าไฟล์ไม่มี จะแสดงว่าไม่ทราบ</p>

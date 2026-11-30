@@ -6,6 +6,7 @@ pub mod db;
 pub mod error;
 pub mod fit;
 pub mod garmin;
+pub mod garmin_sync;
 pub mod model;
 pub mod plan_match;
 pub mod routes;

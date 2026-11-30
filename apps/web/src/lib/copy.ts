@@ -28,6 +28,9 @@ const apiErrorMessages: Record<string, string> = {
   GARMIN_KEY_REJECTED: "Garmin ไม่ยอมรับ key นี้ ตรวจว่า key ถูกต้องและยังไม่หมดอายุ",
   GARMIN_NOT_CONFIGURED: "เซิร์ฟเวอร์ยังไม่ได้ตั้งค่าการเชื่อมต่อ Garmin",
   GARMIN_UNAVAILABLE: "ติดต่อ Garmin ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง",
+  INVALID_GARMIN_SYNC: "ช่วงวันที่ที่เลือกไม่ถูกต้อง ตรวจวันที่เริ่มและวันที่สิ้นสุดอีกครั้ง",
+  SYNC_INTERRUPTED: "การดึงข้อมูลหยุดกลางคัน ลองดึงใหม่อีกครั้ง",
+  GARMIN_NOT_CONNECTED: "ยังไม่ได้เชื่อมต่อ Garmin ไปที่หน้าตั้งค่าก่อน",
   NO_FIT_FILES: "ใน ZIP นี้ไม่พบไฟล์ FIT",
 };
 

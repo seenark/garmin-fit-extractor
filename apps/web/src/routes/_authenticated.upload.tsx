@@ -2,6 +2,7 @@ import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { BatchResults } from "../components/batch-results";
+import { GarminSyncPanel } from "../components/garmin-sync";
 import { UploadDropzone } from "../components/upload-dropzone";
 import { ApiError, startGoogleLogin } from "../lib/api";
 import { importRuns } from "../lib/runs-api";
@@ -149,6 +150,8 @@ function UploadPage() {
           </p>
         </div>
       </section>
+
+      <GarminSyncPanel />
 
       <div className="workbench-grid">
         {user ? (

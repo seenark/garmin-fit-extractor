@@ -2,6 +2,7 @@ pub mod analysis;
 pub mod export;
 pub mod history;
 pub mod import;
+pub mod ingest;
 pub mod jobs;
 pub mod legacy;
 pub mod privacy;
