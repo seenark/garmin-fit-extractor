@@ -65,3 +65,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: var(-
   .decide { grid-column: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }
+
+.scrim { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--space-md); background: color-mix(in oklab, var(--color-ink) 45%, transparent); z-index: var(--z-modal, 100); }
+.dialog { display: grid; gap: var(--space-sm); width: min(28rem, 100%); }

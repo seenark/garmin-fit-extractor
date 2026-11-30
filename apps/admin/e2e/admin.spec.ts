@@ -34,6 +34,43 @@ test("admin signs in, approves a pending user, and that user can use the API at 
   await runner.dispose();
 });
 
+test("admin suspends, reactivates and deletes a user behind a typed-email confirmation, all in the audit log", async ({ page, playwright, baseURL }) => {
+  const slug = `lifecycle-${Date.now()}`;
+  const email = `${slug}@example.test`;
+  const runner = await playwright.request.newContext({ baseURL });
+  await runner.get(`/api/v1/auth/test-login?user=${slug}&status=Approved`, { maxRedirects: 0 });
+  expect((await runner.get("/api/v2/runs")).status()).toBe(200);
+
+  await page.goto("/admin/");
+  await page.getByLabel("ชื่อผู้ใช้").fill(username);
+  await page.getByLabel("รหัสผ่าน").fill(password);
+  await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+  await page.getByRole("tab", { name: "ผู้ใช้ทั้งหมด" }).click();
+  const row = page.getByTestId("user-row").filter({ hasText: email });
+
+  await row.getByRole("button", { name: "ระงับ" }).click();
+  await expect(row).toContainText("ระงับ");
+  expect((await runner.get("/api/v2/runs")).status()).toBe(401);
+  await row.getByRole("button", { name: "เปิดใช้ใหม่" }).click();
+  await expect(row).toContainText("อนุมัติแล้ว");
+
+  await row.getByRole("button", { name: "ลบ account" }).click();
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "ลบถาวร" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel("พิมพ์อีเมลเพื่อยืนยัน").fill("someone-else@example.test");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel("พิมพ์อีเมลเพื่อยืนยัน").fill(email.toUpperCase());
+  await confirm.click();
+  await expect(row).toBeHidden();
+
+  await page.getByRole("tab", { name: "บันทึกการเปลี่ยนแปลง" }).click();
+  const entries = page.getByTestId("audit-row").filter({ hasText: email });
+  await expect(entries).toHaveCount(3);
+  await expect(entries.first()).toContainText("ลบ account แล้ว");
+  await runner.dispose();
+});
+
 test("the admin app ships its own manifest scoped to /admin/", async ({ request }) => {
   const manifest = await (await request.get("/admin/manifest.webmanifest")).json();
   expect(manifest).toMatchObject({ id: "/admin/", scope: "/admin/", start_url: "/admin/" });

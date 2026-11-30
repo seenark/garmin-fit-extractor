@@ -5,7 +5,7 @@ use axum::{
     extract::{ConnectInfo, Path, Query, State},
     http::{HeaderMap, StatusCode, request::Parts},
     response::Json,
-    routing::{any, get, post},
+    routing::{any, delete, get, post},
 };
 use axum_extra::extract::{
     CookieJar,
@@ -35,6 +35,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/admin/users", get(list_users))
         .route("/api/admin/users/{id}/approve", post(approve))
         .route("/api/admin/users/{id}/reject", post(reject))
+        .route("/api/admin/users/{id}/suspend", post(suspend))
+        .route("/api/admin/users/{id}/reactivate", post(reactivate))
+        .route("/api/admin/users/{id}", delete(delete_user))
+        .route("/api/admin/audit", get(audit))
         .route("/api/admin/{*path}", any(unknown))
 }
 
@@ -202,7 +206,7 @@ async fn approve(
     session: AdminSession,
     Path(id): Path<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
-    decide(state, session, id, UserStatus::Approved).await
+    decide(state, session, id, UserStatus::Pending, UserStatus::Approved).await
 }
 
 async fn reject(
@@ -210,20 +214,67 @@ async fn reject(
     session: AdminSession,
     Path(id): Path<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
-    decide(state, session, id, UserStatus::Rejected).await
+    decide(state, session, id, UserStatus::Pending, UserStatus::Rejected).await
 }
 
-/// Pending -> Approved/Rejected plus its audit row, atomically.
+async fn suspend(
+    state: State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+) -> Result<Json<AdminUser>, ApiError> {
+    decide(state, session, id, UserStatus::Approved, UserStatus::Suspended).await
+}
+
+async fn reactivate(
+    state: State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+) -> Result<Json<AdminUser>, ApiError> {
+    decide(state, session, id, UserStatus::Suspended, UserStatus::Approved).await
+}
+
+fn parse_id(id: &str) -> Result<String, ApiError> {
+    Ok(Uuid::parse_str(id)
+        .map_err(|_| ApiError::user_not_found())?
+        .to_string())
+}
+
+async fn audit_row(
+    tx: &mut sqlx::PgConnection,
+    admin: &str,
+    user: (&str, &str),
+    from: &str,
+    to: &str,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO admin_audit_log
+            (id, admin_username, user_id, user_email, from_status, to_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(admin)
+    .bind(user.0)
+    .bind(user.1)
+    .bind(from)
+    .bind(to)
+    .bind(now)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// `from` -> `to` plus its audit row, atomically. Leaving Approved for Suspended revokes every
+/// session and OAuth token in the same transaction; the user's data stays.
 async fn decide(
     State(state): State<AppState>,
     session: AdminSession,
     id: String,
+    from: UserStatus,
     to: UserStatus,
 ) -> Result<Json<AdminUser>, ApiError> {
     let unavailable = |_| ApiError::service_unavailable();
-    let id = Uuid::parse_str(&id)
-        .map_err(|_| ApiError::user_not_found())?
-        .to_string();
+    let id = parse_id(&id)?;
     let mut tx = state.db.begin().await.map_err(unavailable)?;
     let current =
         sqlx::query_scalar::<_, String>("SELECT status FROM users WHERE id = $1 FOR UPDATE")
@@ -232,8 +283,8 @@ async fn decide(
             .await
             .map_err(unavailable)?
             .ok_or_else(ApiError::user_not_found)?;
-    if current != "Pending" {
-        return Err(ApiError::user_not_pending());
+    if current != format!("{from:?}") {
+        return Err(ApiError::user_wrong_status(from));
     }
     let now = db::timestamp_now();
     let to_status = format!("{to:?}");
@@ -247,21 +298,113 @@ async fn decide(
     .fetch_one(&mut *tx)
     .await
     .map_err(unavailable)?;
-    sqlx::query(
-        "INSERT INTO admin_audit_log
-            (id, admin_username, user_id, user_email, from_status, to_status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(Uuid::now_v7().to_string())
-    .bind(&session.username)
-    .bind(&user.id)
-    .bind(&user.email)
-    .bind(&current)
-    .bind(&to_status)
-    .bind(&now)
-    .execute(&mut *tx)
-    .await
-    .map_err(unavailable)?;
+    if to == UserStatus::Suspended {
+        for sql in [
+            "DELETE FROM sessions WHERE user_id = $1",
+            "DELETE FROM oauth_access_tokens WHERE user_id = $1",
+            "DELETE FROM oauth_refresh_tokens WHERE user_id = $1",
+            "DELETE FROM oauth_authorization_codes WHERE user_id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        }
+    }
+    audit_row(&mut tx, &session.username, (&user.id, &user.email), &current, &to_status, &now)
+        .await
+        .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     Ok(Json(user))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteBody {
+    confirm_email: String,
+}
+
+/// Removes the user row; every owned row goes with it through ON DELETE CASCADE (a test
+/// enumerates the schema so a new table without it fails). Audit rows have no FK and survive.
+async fn delete_user(
+    State(state): State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+    Json(body): Json<DeleteBody>,
+) -> Result<StatusCode, ApiError> {
+    let unavailable = |_| ApiError::service_unavailable();
+    let id = parse_id(&id)?;
+    let mut tx = state.db.begin().await.map_err(unavailable)?;
+    let (email, status) = sqlx::query_as::<_, (String, String)>(
+        "SELECT email, status FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(unavailable)?
+    .ok_or_else(ApiError::user_not_found)?;
+    if !email.eq_ignore_ascii_case(&body.confirm_email) {
+        return Err(ApiError::confirm_email_mismatch());
+    }
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    audit_row(&mut tx, &session.username, (&id, &email), &status, "Deleted", &db::timestamp_now())
+        .await
+        .map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct AuditEntry {
+    id: String,
+    admin_username: String,
+    user_id: String,
+    user_email: String,
+    from_status: String,
+    to_status: String,
+    created_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AuditPage {
+    entries: Vec<AuditEntry>,
+    /// Pass as `before` for the next page; absent on the last page.
+    next_before: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AuditQuery {
+    limit: Option<i64>,
+    before: Option<String>,
+}
+
+/// Newest first. Ids are UUIDv7, so id order is time order and a stable cursor.
+async fn audit(
+    State(state): State<AppState>,
+    _session: AdminSession,
+    Query(query): Query<AuditQuery>,
+) -> Result<Json<AuditPage>, ApiError> {
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let mut entries = sqlx::query_as::<_, AuditEntry>(
+        "SELECT id, admin_username, user_id, user_email, from_status, to_status, created_at
+         FROM admin_audit_log WHERE $1::text IS NULL OR id < $1
+         ORDER BY id DESC LIMIT $2",
+    )
+    .bind(query.before.filter(|before| !before.is_empty()))
+    .bind(limit + 1)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| ApiError::service_unavailable())?;
+    let next_before = (entries.len() as i64 > limit).then(|| {
+        entries.truncate(limit as usize);
+        entries[limit as usize - 1].id.clone()
+    });
+    Ok(Json(AuditPage { entries, next_before }))
 }
