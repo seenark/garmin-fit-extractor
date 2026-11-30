@@ -31,6 +31,7 @@ out=$(ssh "$HOST" bash -s -- "$REPO_DIR" "$sha" "$short" "$tag" "$IMAGE_REPO" "$
 set -euo pipefail
 cd "$1"; sha=$2; short=$3; tag=$4; repo=$5; svc=$6
 [ -z "$(git status --porcelain)" ] || { echo "deploy: server repo has uncommitted changes" >&2; exit 1; }
+echo "PREV_SHA=$(git rev-parse HEAD)"
 git fetch origin --quiet
 git checkout --detach --quiet "$sha"
 
@@ -47,6 +48,8 @@ trap 'rm -f "$dump"' ERR
 [ -s "$dump" ] || { echo "deploy: pg_dump produced an empty file" >&2; exit 1; }
 chmod 600 "$dump"
 trap - ERR
+# secrets travel with the dump: a restored DB is useless without the key that decrypts its Garmin keys
+( umask 077; cp .env "${dump%.dump}.env" )
 echo "DUMP=$PWD/$dump"
 
 export GARMIN_FIT_IMAGE=$repo GARMIN_FIT_TAG=$tag
@@ -59,6 +62,7 @@ REMOTE
 ) || die "server step failed"
 echo "$out"
 prev=$(sed -n 's/^PREV_IMAGE=//p' <<<"$out")
+prev_sha=$(sed -n 's/^PREV_SHA=//p' <<<"$out")
 dump=$(sed -n 's/^DUMP=//p' <<<"$out")
 [ -n "$dump" ] && grep -qx "DEPLOYED=$IMAGE_REPO:$tag" <<<"$out" || die "server step did not complete (no dump or image mismatch)"
 
@@ -79,7 +83,7 @@ if ! healthy; then
   echo "deploy: health check failed for $tag" >&2
   if [ -n "$prev" ]; then
     echo "deploy: rolling back to $prev" >&2
-    remote "export GARMIN_FIT_IMAGE='${prev%:*}' GARMIN_FIT_TAG='${prev##*:}'; docker compose up -d $SVC" >&2 || true
+    remote "git checkout --detach --quiet '$prev_sha' && export GARMIN_FIT_IMAGE='${prev%:*}' GARMIN_FIT_TAG='${prev##*:}' && docker compose up -d $SVC < /dev/null" >&2 || true
   fi
   echo "deploy: DB dump at $HOST:$dump" >&2
   echo "deploy: schema migrations from $short may have run; if the old image fails on the new schema, restore with pg_restore --clean --if-exists from that dump" >&2
