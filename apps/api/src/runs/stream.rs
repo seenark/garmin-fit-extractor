@@ -2619,7 +2619,7 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
     };
     let analysis_path = directory.join("analysis-input.stage.json");
     let mut output = HashFile::create(&analysis_path, WORKSPACE_BYTES - source_length)?;
-    let mut keep = |path: &[String]| !matches!(path,[key] if !matches!(key.as_str(),"schemaVersion"|"startTime"|"endTime"|"sport"|"subtype"|"summary"|"samples"|"laps"|"timerEvents"|"sensors"|"rr"));
+    let mut keep = |path: &[String]| !matches!(path,[key] if !matches!(key.as_str(),"schemaVersion"|"startTime"|"endTime"|"sport"|"subtype"|"summary"|"samples"|"laps"|"timerEvents"|"sensors"|"zones"|"rr"));
     let mut project = |path: &[String], mut value: Value| -> Result<Option<Value>, ApiError> {
         validation.row(path, &value)?;
         // RR provenance is used by the engine. Other repeated source identities
@@ -2672,12 +2672,14 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
     metadata["projectionVersion"] = json!(PROJECTION_VERSION);
     metadata["normalizedSha256"] = json!(normalized.sha256);
     metadata["fullDocumentBytes"] = json!(normalized.byte_length);
-    let local_utc_offset_seconds = metadata["session"]["localUtcOffsetSeconds"].as_f64().map_or(0, |v| v.round() as i32);
+    let local_utc_offset_seconds = metadata["session"]["localUtcOffsetSeconds"]
+        .as_f64()
+        .map_or(0, |v| v.round() as i32);
     metadata
         .as_object_mut()
         .ok_or_else(invalid)?
         .remove("session");
-    let analysis_input=output.finish(analysis_path,json!({"projectionVersion":PROJECTION_VERSION,"counts":projection_counts,"omittedMetadata":["sourceReferences","extensions","warnings","session","zones","deviceReportedThresholds","unknown-root-fields"],"retainedResolution":"all-original-samples-and-rr"}))?;
+    let analysis_input=output.finish(analysis_path,json!({"projectionVersion":PROJECTION_VERSION,"counts":projection_counts,"omittedMetadata":["sourceReferences","extensions","warnings","session","deviceReportedThresholds","unknown-root-fields"],"retainedResolution":"all-original-samples-and-rr"}))?;
     metadata["analysisInputSha256"] = json!(analysis_input.sha256);
     metadata["analysisInputBytes"] = json!(analysis_input.byte_length);
     Ok(StagedRun {

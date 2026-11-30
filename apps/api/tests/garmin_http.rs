@@ -44,7 +44,10 @@ async fn stub() -> Stub {
         headers: HeaderMap,
     ) -> (StatusCode, String) {
         let n = calls.fetch_add(1, Ordering::SeqCst);
-        let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let auth = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
         if auth != format!("ApiKey {GOOD_KEY}") && auth != format!("ApiKey {OTHER_KEY}") {
             return (StatusCode::UNAUTHORIZED, "bad key".into());
         }
@@ -55,12 +58,19 @@ async fn stub() -> Stub {
         (StatusCode::OK, jwt)
     }
     let app = Router::new()
-        .route("/personalapitoken-service/personal-api/personal-api-key/token", post(token))
+        .route(
+            "/personalapitoken-service/personal-api/personal-api-key/token",
+            post(token),
+        )
         .with_state((calls.clone(), last_token.clone()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    Stub { base_url, calls, last_token }
+    Stub {
+        base_url,
+        calls,
+        last_token,
+    }
 }
 
 async fn setup(configured: bool, base_url: &str) -> (Router, AppState, PgPool) {
@@ -75,7 +85,11 @@ async fn setup(configured: bool, base_url: &str) -> (Router, AppState, PgPool) {
         auth: Arc::new(AuthState::new(None).with_garmin(garmin)),
         app_origin: None,
     };
-    (router(state.clone(), PathBuf::from("nonexistent-test-static")), state, pool)
+    (
+        router(state.clone(), PathBuf::from("nonexistent-test-static")),
+        state,
+        pool,
+    )
 }
 
 async fn user(pool: &PgPool, status: &str) -> (String, String) {
@@ -91,7 +105,12 @@ async fn user(pool: &PgPool, status: &str) -> (String, String) {
 }
 
 /// Returns status and the raw body so tests can assert no secret leaks.
-async fn send(app: &Router, method: &str, token: &str, payload: Option<Value>) -> (StatusCode, String) {
+async fn send(
+    app: &Router,
+    method: &str,
+    token: &str,
+    payload: Option<Value>,
+) -> (StatusCode, String) {
     let mut request = Request::builder()
         .method(method)
         .uri("/api/v2/garmin/connection")
@@ -101,7 +120,13 @@ async fn send(app: &Router, method: &str, token: &str, payload: Option<Value>) -
     }
     let response = app
         .clone()
-        .oneshot(request.body(Body::from(payload.map(|p| p.to_string()).unwrap_or_default())).unwrap())
+        .oneshot(
+            request
+                .body(Body::from(
+                    payload.map(|p| p.to_string()).unwrap_or_default(),
+                ))
+                .unwrap(),
+        )
         .await
         .unwrap();
     let status = response.status();
@@ -140,31 +165,62 @@ async fn valid_key_is_saved_encrypted_and_never_echoed_or_logged() {
     let logs = LogBuffer::default();
     // current-thread test runtime: the guard covers every task spawned by oneshot.
     let _guard = tracing::subscriber::set_default(
-        tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_writer(logs.clone()).finish(),
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(logs.clone())
+            .finish(),
     );
     let stub = stub().await;
     let (app, state, pool) = setup(true, &stub.base_url).await;
     let (id, token) = user(&pool, "Approved").await;
 
-    assert_eq!(send(&app, "GET", &token, None).await.1, r#"{"daysLeft":null,"keyExpiresOn":null,"status":"none"}"#);
+    assert_eq!(
+        send(&app, "GET", &token, None).await.1,
+        r#"{"daysLeft":null,"keyExpiresOn":null,"status":"none"}"#
+    );
 
     let (status, body) = send(&app, "PUT", &token, put(GOOD_KEY, 90)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let json: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!((json["status"].as_str(), json["daysLeft"].as_i64()), (Some("connected"), Some(90)));
+    assert_eq!(
+        (json["status"].as_str(), json["daysLeft"].as_i64()),
+        (Some("connected"), Some(90))
+    );
     let (status, get_body) = send(&app, "GET", &token, None).await;
     assert_eq!(status, StatusCode::OK);
 
     let jwt = stub.last_token.lock().unwrap().clone();
-    for text in [&body, &get_body, &String::from_utf8(logs.0.lock().unwrap().clone()).unwrap()] {
-        assert!(!text.contains(GOOD_KEY) && !text.contains(&jwt), "secret leaked: {text}");
+    for text in [
+        &body,
+        &get_body,
+        &String::from_utf8(logs.0.lock().unwrap().clone()).unwrap(),
+    ] {
+        assert!(
+            !text.contains(GOOD_KEY) && !text.contains(&jwt),
+            "secret leaked: {text}"
+        );
     }
 
-    let row: (Vec<u8>, Vec<u8>) = sqlx::query_as("SELECT key_ciphertext, key_nonce FROM garmin_connections WHERE owner_id=$1")
-        .bind(&id).fetch_one(&pool).await.unwrap();
-    assert!(!row.0.windows(GOOD_KEY.len()).any(|w| w == GOOD_KEY.as_bytes()));
-    assert_eq!(garmin::decrypt(&state, &id, &row.0, &row.1).unwrap(), GOOD_KEY);
-    assert!(garmin::decrypt(&state, "someone-else", &row.0, &row.1).is_err(), "AAD binds to the owner");
+    let row: (Vec<u8>, Vec<u8>) = sqlx::query_as(
+        "SELECT key_ciphertext, key_nonce FROM garmin_connections WHERE owner_id=$1",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !row.0
+            .windows(GOOD_KEY.len())
+            .any(|w| w == GOOD_KEY.as_bytes())
+    );
+    assert_eq!(
+        garmin::decrypt(&state, &id, &row.0, &row.1).unwrap(),
+        GOOD_KEY
+    );
+    assert!(
+        garmin::decrypt(&state, "someone-else", &row.0, &row.1).is_err(),
+        "AAD binds to the owner"
+    );
 
     // Saving cached the token; access_token reuses it without another exchange.
     let calls = stub.calls.load(Ordering::SeqCst);
@@ -172,7 +228,11 @@ async fn valid_key_is_saved_encrypted_and_never_echoed_or_logged() {
     assert_eq!(stub.calls.load(Ordering::SeqCst), calls);
     // A stale cache (inside the 5 minute margin) triggers a fresh exchange.
     sqlx::query("UPDATE garmin_connections SET token_expires_at=$2 WHERE owner_id=$1")
-        .bind(&id).bind(Utc::now().timestamp() + 60).execute(&pool).await.unwrap();
+        .bind(&id)
+        .bind(Utc::now().timestamp() + 60)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_ne!(garmin::access_token(&state, &id).await.unwrap(), jwt);
     assert_eq!(stub.calls.load(Ordering::SeqCst), calls + 1);
 }
@@ -187,12 +247,23 @@ async fn rejected_key_returns_400_and_changes_nothing() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.contains("GARMIN_KEY_REJECTED") && !body.contains("wrong-key-value-abcdef"));
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM garmin_connections WHERE owner_id=$1")
-        .bind(&id).fetch_one(&pool).await.unwrap();
+        .bind(&id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(rows, 0);
 
     // A rejected replacement leaves the existing connection untouched.
-    assert_eq!(send(&app, "PUT", &token, put(GOOD_KEY, 90)).await.0, StatusCode::OK);
-    assert_eq!(send(&app, "PUT", &token, put("wrong-key-value-abcdef", 30)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        send(&app, "PUT", &token, put(GOOD_KEY, 90)).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(&app, "PUT", &token, put("wrong-key-value-abcdef", 30))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
     let json: Value = serde_json::from_str(&send(&app, "GET", &token, None).await.1).unwrap();
     assert_eq!(json["daysLeft"], 90);
 }
@@ -207,12 +278,23 @@ async fn replace_expiry_status_and_delete() {
         let (status, body) = send(&app, "PUT", &token, put(GOOD_KEY, days)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let json: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!((json["status"].as_str(), json["daysLeft"].as_i64()), (Some(expected), Some(days)));
+        assert_eq!(
+            (json["status"].as_str(), json["daysLeft"].as_i64()),
+            (Some(expected), Some(days))
+        );
     }
     // Replace with a different key; the expired state is reached when the stored date passes.
-    assert_eq!(send(&app, "PUT", &token, put(OTHER_KEY, 30)).await.0, StatusCode::OK);
-    sqlx::query("UPDATE garmin_connections SET key_expires_on = current_date - 1 WHERE owner_id=$1")
-        .bind(&id).execute(&pool).await.unwrap();
+    assert_eq!(
+        send(&app, "PUT", &token, put(OTHER_KEY, 30)).await.0,
+        StatusCode::OK
+    );
+    sqlx::query(
+        "UPDATE garmin_connections SET key_expires_on = current_date - 1 WHERE owner_id=$1",
+    )
+    .bind(&id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let json: Value = serde_json::from_str(&send(&app, "GET", &token, None).await.1).unwrap();
     assert_eq!(json["status"], "expired");
 
@@ -222,10 +304,16 @@ async fn replace_expiry_status_and_delete() {
         Some(json!({ "apiKey": "  ", "keyExpiresOn": in_days(30) })),
         Some(json!({ "apiKey": GOOD_KEY })),
     ] {
-        assert_eq!(send(&app, "PUT", &token, bad).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            send(&app, "PUT", &token, bad).await.0,
+            StatusCode::BAD_REQUEST
+        );
     }
 
-    assert_eq!(send(&app, "DELETE", &token, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&app, "DELETE", &token, None).await.0,
+        StatusCode::NO_CONTENT
+    );
     assert!(send(&app, "GET", &token, None).await.1.contains("\"none\""));
 }
 
@@ -237,17 +325,31 @@ async fn owners_are_isolated_and_unapproved_users_refused() {
     let (_, bob) = user(&pool, "Approved").await;
     let (_, pending) = user(&pool, "Pending").await;
 
-    assert_eq!(send(&app, "PUT", &alice, put(GOOD_KEY, 90)).await.0, StatusCode::OK);
+    assert_eq!(
+        send(&app, "PUT", &alice, put(GOOD_KEY, 90)).await.0,
+        StatusCode::OK
+    );
     assert!(send(&app, "GET", &bob, None).await.1.contains("\"none\""));
-    assert_eq!(send(&app, "DELETE", &bob, None).await.0, StatusCode::NO_CONTENT);
-    assert!(send(&app, "GET", &alice, None).await.1.contains("\"connected\""));
+    assert_eq!(
+        send(&app, "DELETE", &bob, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        send(&app, "GET", &alice, None)
+            .await
+            .1
+            .contains("\"connected\"")
+    );
 
     for method in ["GET", "PUT", "DELETE"] {
         let (status, body) = send(&app, method, &pending, put(GOOD_KEY, 90)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method}");
         assert!(body.contains("ACCOUNT_NOT_APPROVED"));
     }
-    assert_eq!(send(&app, "GET", "no-such-session", None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&app, "GET", "no-such-session", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]

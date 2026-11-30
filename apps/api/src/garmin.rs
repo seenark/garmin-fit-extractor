@@ -66,21 +66,39 @@ fn cipher(state: &AppState) -> Result<Aes256Gcm, GarminError> {
 }
 
 /// Returns (ciphertext, nonce). Fresh random nonce per call; AAD binds the value to its owner.
-pub fn encrypt(state: &AppState, owner: &str, plaintext: &str) -> Result<(Vec<u8>, Vec<u8>), GarminError> {
+pub fn encrypt(
+    state: &AppState,
+    owner: &str,
+    plaintext: &str,
+) -> Result<(Vec<u8>, Vec<u8>), GarminError> {
     let nonce: [u8; 12] = rand::random();
     let ciphertext = cipher(state)?
         .encrypt(
             &nonce.into(),
-            Payload { msg: plaintext.as_bytes(), aad: owner.as_bytes() },
+            Payload {
+                msg: plaintext.as_bytes(),
+                aad: owner.as_bytes(),
+            },
         )
         .map_err(|_| GarminError::Unavailable)?;
     Ok((ciphertext, nonce.to_vec()))
 }
 
-pub fn decrypt(state: &AppState, owner: &str, ciphertext: &[u8], nonce: &[u8]) -> Result<String, GarminError> {
+pub fn decrypt(
+    state: &AppState,
+    owner: &str,
+    ciphertext: &[u8],
+    nonce: &[u8],
+) -> Result<String, GarminError> {
     let nonce = <[u8; 12]>::try_from(nonce).map_err(|_| GarminError::Unavailable)?;
     let plain = cipher(state)?
-        .decrypt(&nonce.into(), Payload { msg: ciphertext, aad: owner.as_bytes() })
+        .decrypt(
+            &nonce.into(),
+            Payload {
+                msg: ciphertext,
+                aad: owner.as_bytes(),
+            },
+        )
         .map_err(|_| GarminError::Unavailable)?;
     String::from_utf8(plain).map_err(|_| GarminError::Unavailable)
 }
@@ -102,7 +120,12 @@ pub async fn exchange(state: &AppState, api_key: &str) -> Result<(String, i64), 
     if !code.is_success() {
         return Err(GarminError::Unavailable);
     }
-    let token = response.text().await.map_err(|_| GarminError::Unavailable)?.trim().to_owned();
+    let token = response
+        .text()
+        .await
+        .map_err(|_| GarminError::Unavailable)?
+        .trim()
+        .to_owned();
     let exp = jwt_exp(&token).ok_or(GarminError::Unavailable)?;
     Ok((token, exp))
 }
@@ -118,7 +141,12 @@ fn now_epoch() -> i64 {
 }
 
 /// Stores `token` as the user's cached access token.
-pub async fn cache_token(state: &AppState, owner: &str, token: &str, exp: i64) -> Result<(), GarminError> {
+pub async fn cache_token(
+    state: &AppState,
+    owner: &str,
+    token: &str,
+    exp: i64,
+) -> Result<(), GarminError> {
     let (ciphertext, nonce) = encrypt(state, owner, token)?;
     sqlx::query("UPDATE garmin_connections SET token_ciphertext=$2, token_nonce=$3, token_expires_at=$4 WHERE owner_id=$1")
         .bind(owner)
@@ -168,10 +196,25 @@ mod tests {
     #[test]
     fn status_boundaries() {
         let today = d("2026-12-01");
-        assert_eq!(status(d("2026-12-31"), today), (ConnectionStatus::Connected, 30));
-        assert_eq!(status(d("2026-12-15"), today), (ConnectionStatus::Connected, 14));
-        assert_eq!(status(d("2026-12-14"), today), (ConnectionStatus::Expiring, 13));
-        assert_eq!(status(d("2026-12-01"), today), (ConnectionStatus::Expiring, 0));
-        assert_eq!(status(d("2026-11-30"), today), (ConnectionStatus::Expired, -1));
+        assert_eq!(
+            status(d("2026-12-31"), today),
+            (ConnectionStatus::Connected, 30)
+        );
+        assert_eq!(
+            status(d("2026-12-15"), today),
+            (ConnectionStatus::Connected, 14)
+        );
+        assert_eq!(
+            status(d("2026-12-14"), today),
+            (ConnectionStatus::Expiring, 13)
+        );
+        assert_eq!(
+            status(d("2026-12-01"), today),
+            (ConnectionStatus::Expiring, 0)
+        );
+        assert_eq!(
+            status(d("2026-11-30"), today),
+            (ConnectionStatus::Expired, -1)
+        );
     }
 }

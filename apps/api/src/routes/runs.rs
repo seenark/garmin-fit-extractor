@@ -286,6 +286,12 @@ async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Resul
             .map(|text| serde_json::from_str(&text).map_err(|_| ApiError::database_error()))
             .transpose()?
             .unwrap_or(Value::Null);
+        detail["hrZones"] = if detail["analysis"].is_object() {
+            let user = super::hr_zones::user_edges(pool, &owner.to_string()).await?;
+            super::hr_zones::resolve(user, &detail["analysis"])
+        } else {
+            Value::Null
+        };
         let manifest: Option<String> = row.try_get("current_manifest_id").map_err(database)?;
         let generation: i64 = row.try_get("history_generation").map_err(database)?;
         detail["historicalThresholds"] =
@@ -311,7 +317,7 @@ async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Resul
     let row=sqlx::query("SELECT id,start_time,end_time,summary::text,processing_status,error_code FROM runs_legacy_summaries WHERE owner_id=$1 AND id=$2")
         .bind(owner.to_string()).bind(activity.to_string()).fetch_optional(pool).await.map_err(database)?.ok_or_else(ApiError::not_found)?;
     let mut detail = legacy::row_json(&row)?;
-    for field in ["normalized", "analysis", "historicalThresholds"] {
+    for field in ["normalized", "analysis", "historicalThresholds", "hrZones"] {
         detail[field] = Value::Null;
     }
     Ok(detail)

@@ -1,6 +1,7 @@
 import { Link, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { RunCharts } from "../components/run-charts";
+import { HrZoneChart, LapPaceChart } from "../components/run-zone-charts";
 import { RunShareCard } from "../components/run-share-card";
 import { RunExportActions } from "../components/run-export-actions";
 import { RunProcessingStatus } from "../components/run-processing-status";
@@ -48,6 +49,8 @@ function ExtractionDetailPage() {
       <dl className="runs-metrics">{metrics.map(metric => <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value} <span>{metric.unit}</span></dd></div>)}</dl>
     </section>
     {detail.normalized ? <RunCharts key={`${detail.id}:${detail.revisionId}`} normalized={detail.normalized} segments={detail.analysis?.segments ?? []} /> : <section className="card"><h2>ข้อมูลกราฟ</h2><p>{detail.sourceUnavailable ? "ข้อมูลเดิมไม่มี normalized streams ที่ผ่าน Runs v2 จึงไม่สร้างกราฟหรือข้อมูลที่ขาดขึ้นเอง" : processing ? "กราฟพร้อมเมื่อ coherent revision ประมวลผลสำเร็จ" : "ยังไม่มี normalized streams สำหรับกิจกรรมนี้"}</p></section>}
+    {detail.normalized ? <LapPaceChart laps={detail.normalized.laps} /> : null}
+    {detail.analysis ? <HrZoneChart zones={detail.hrZones} /> : null}
     <ThresholdStatus result={detail.historicalThresholds} recorded={detail.normalized?.deviceReportedThresholds} processing={detail.processing} />
     {detail.analysis ? <section className="card"><h2>คุณภาพข้อมูลและข้อจำกัด</h2><details><summary>ตรวจคุณภาพและ transformations</summary><pre className="raw-json">{JSON.stringify({ quality: detail.analysis.quality, transformations: detail.analysis.transformations, warnings: detail.normalized?.warnings }, null, 2)}</pre></details></section> : null}
     <RunExportActions activityIds={[detail.id]} historyReady={detail.sourceUnavailable || !detail.processing.historyStatus || detail.processing.historyStatus === "ready"} />

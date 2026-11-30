@@ -75,15 +75,19 @@ async fn show(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
 ) -> Result<Json<Value>, ApiError> {
     require_configured(&state)?;
-    connection_json(&state, &user_id.to_string()).await.map(Json)
+    connection_json(&state, &user_id.to_string())
+        .await
+        .map(Json)
 }
 
 async fn connection_json(state: &AppState, owner: &str) -> Result<Value, ApiError> {
-    let row = sqlx::query("SELECT key_expires_on::text AS key_expires_on FROM garmin_connections WHERE owner_id=$1")
-        .bind(owner)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(GarminError::from)?;
+    let row = sqlx::query(
+        "SELECT key_expires_on::text AS key_expires_on FROM garmin_connections WHERE owner_id=$1",
+    )
+    .bind(owner)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(GarminError::from)?;
     let Some(row) = row else {
         return Ok(json!({ "status": "none", "keyExpiresOn": null, "daysLeft": null }));
     };
@@ -117,7 +121,9 @@ async fn save(
         .map_err(|_| invalid("keyExpiresOn must be a valid YYYY-MM-DD date."))?;
     let today = Utc::now().date_naive();
     if expires < today || (expires - today).num_days() > 400 {
-        return Err(invalid("keyExpiresOn must be between today and 400 days ahead."));
+        return Err(invalid(
+            "keyExpiresOn must be between today and 400 days ahead.",
+        ));
     }
 
     // A real exchange proves the key; on failure nothing is stored.

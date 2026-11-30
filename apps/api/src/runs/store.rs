@@ -26,7 +26,7 @@ pub fn versions() -> Value {
             )
         );
         let decoder = crate::fit::runs::decoder_metadata();
-        let mut desired = json!({"schema":crate::fit::runs::NORMALIZED_SCHEMA_VERSION,"analysis":crate::runs::analysis::VERSION,"method":crate::runs::thresholds::METHOD_VERSION,"config":config,"history":crate::runs::history::VERSION,"historySourceHash":crate::runs::history::source_hash(),"observationRule":super::stream::OBSERVATION_RULE,"projectionVersion":crate::runs::thresholds::PROJECTION_VERSION});
+        let mut desired = json!({"schema":crate::fit::runs::NORMALIZED_SCHEMA_VERSION,"analysis":crate::runs::analysis::VERSION,"hrZones":"hr-zones-1","method":crate::runs::thresholds::METHOD_VERSION,"config":config,"history":crate::runs::history::VERSION,"historySourceHash":crate::runs::history::source_hash(),"observationRule":super::stream::OBSERVATION_RULE,"projectionVersion":crate::runs::thresholds::PROJECTION_VERSION});
         desired["decoder"] = decoder;
         desired
     });
@@ -274,7 +274,9 @@ async fn accept_staged(
     )
     .await
     .map_err(database_error)?;
-    crate::plan_match::reconcile(&mut tx, &owner).await.map_err(database_error)?;
+    crate::plan_match::reconcile(&mut tx, &owner)
+        .await
+        .map_err(database_error)?;
     admission_fence(&mut tx, admission_holder).await?;
     tx.commit().await.map_err(database_error)?;
     Ok(Imported {
@@ -591,7 +593,9 @@ async fn delete_final(pool: &PgPool, owner: &str, id: &str) -> Result<bool, ApiE
         .await
         .map_err(database_error)?;
     sqlx::query("DELETE FROM runs_sources WHERE owner_id=$1 AND id=$2 AND NOT EXISTS(SELECT 1 FROM runs_activities WHERE source_id=$2)").bind(owner).bind(source).execute(&mut *tx).await.map_err(database_error)?;
-    crate::plan_match::reconcile(&mut tx, owner).await.map_err(database_error)?;
+    crate::plan_match::reconcile(&mut tx, owner)
+        .await
+        .map_err(database_error)?;
     invalidate_cutoffs(&mut tx, owner, end)
         .await
         .map_err(database_error)?;

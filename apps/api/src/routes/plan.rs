@@ -19,7 +19,10 @@ pub fn router() -> Router<AppState> {
             "/api/v2/plan/workouts/{id}",
             axum::routing::put(update_workout).delete(delete_workout),
         )
-        .route("/api/v2/plan/workouts/{id}/match", axum::routing::put(set_match))
+        .route(
+            "/api/v2/plan/workouts/{id}/match",
+            axum::routing::put(set_match),
+        )
         .route("/api/v2/plan/phases", post(create_phase))
         .route(
             "/api/v2/plan/phases/{id}",
@@ -224,8 +227,11 @@ async fn fetch_workout(
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{WORKOUT_SELECT} WHERE p.id=$1 AND p.owner_id=$2"
     )))
-    .bind(item).bind(owner)
-    .fetch_optional(conn).await.map_err(database)?;
+    .bind(item)
+    .bind(owner)
+    .fetch_optional(conn)
+    .await
+    .map_err(database)?;
     Ok(row.as_ref().map(workout_json))
 }
 
@@ -242,8 +248,12 @@ async fn create_workout(
         .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
         .bind(w.intensity).bind(w.notes).bind(w.completed)
         .execute(&mut *tx).await.map_err(database)?;
-    crate::plan_match::reconcile(&mut tx, &owner).await.map_err(database)?;
-    let created = fetch_workout(&mut tx, &owner, &item).await?.ok_or_else(not_found)?;
+    crate::plan_match::reconcile(&mut tx, &owner)
+        .await
+        .map_err(database)?;
+    let created = fetch_workout(&mut tx, &owner, &item)
+        .await?
+        .ok_or_else(not_found)?;
     tx.commit().await.map_err(database)?;
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -266,8 +276,12 @@ async fn update_workout(
     if done.rows_affected() == 0 {
         return Err(not_found());
     }
-    crate::plan_match::reconcile(&mut tx, &owner).await.map_err(database)?;
-    let updated = fetch_workout(&mut tx, &owner, &item).await?.ok_or_else(not_found)?;
+    crate::plan_match::reconcile(&mut tx, &owner)
+        .await
+        .map_err(database)?;
+    let updated = fetch_workout(&mut tx, &owner, &item)
+        .await?
+        .ok_or_else(not_found)?;
     tx.commit().await.map_err(database)?;
     Ok(Json(updated))
 }
@@ -286,13 +300,21 @@ async fn set_match(
     payload: Result<Json<MatchBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let item = id(&item)?.to_string();
-    let activity = body(payload)?.activity_id.map(|a| id(&a).map(|u| u.to_string())).transpose()?;
+    let activity = body(payload)?
+        .activity_id
+        .map(|a| id(&a).map(|u| u.to_string()))
+        .transpose()?;
     let owner = user_id.to_string();
     let mut tx = state.db.begin().await.map_err(database)?;
-    let kind: String = sqlx::query_scalar("SELECT kind FROM planned_workouts WHERE id=$1 AND owner_id=$2 FOR UPDATE")
-        .bind(&item).bind(&owner)
-        .fetch_optional(&mut *tx).await.map_err(database)?
-        .ok_or_else(not_found)?;
+    let kind: String = sqlx::query_scalar(
+        "SELECT kind FROM planned_workouts WHERE id=$1 AND owner_id=$2 FOR UPDATE",
+    )
+    .bind(&item)
+    .bind(&owner)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database)?
+    .ok_or_else(not_found)?;
     if kind != "Run" {
         return Err(invalid("Only Run workouts can match a Run Activity."));
     }
@@ -309,7 +331,9 @@ async fn set_match(
         .map_err(|e| if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
             ApiError::new(StatusCode::CONFLICT, "ACTIVITY_ALREADY_MATCHED", "That Run Activity is already matched to another workout.")
         } else { database(e) })?;
-    let updated = fetch_workout(&mut tx, &owner, &item).await?.ok_or_else(not_found)?;
+    let updated = fetch_workout(&mut tx, &owner, &item)
+        .await?
+        .ok_or_else(not_found)?;
     tx.commit().await.map_err(database)?;
     Ok(Json(updated))
 }

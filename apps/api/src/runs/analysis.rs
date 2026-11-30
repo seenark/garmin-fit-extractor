@@ -213,6 +213,68 @@ fn metrics(samples: &[&Value], start: f64, end: f64) -> Value {
             "power":if duration>0.0 {supported("powerWatts")/duration} else {0.0}}})
 }
 
+/// Device-recorded HR zone edges from the session `time_in_zone` message. Never derived from thresholds.
+fn device_hr_zones(normalized: &Value) -> Value {
+    for row in normalized["zones"].as_array().into_iter().flatten() {
+        if row["globalMessageNumber"] != 216 {
+            continue;
+        }
+        let field = |name: &str| {
+            row["fields"]
+                .as_array()?
+                .iter()
+                .find(|f| f["name"] == name)
+                .map(|f| &f["value"])
+        };
+        if field("reference_mesg").is_none_or(|v| v != "session") {
+            continue;
+        }
+        let edges: Vec<i64> = field("hr_zone_high_boundary")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_i64).collect())
+            .unwrap_or_default();
+        if edges.len() < 2 || !valid_hr_edges(&edges) {
+            continue;
+        }
+        let seconds = field("time_in_hr_zone")
+            .and_then(Value::as_array)
+            .filter(|a| a.len() == edges.len() + 1 && a.iter().all(|v| v.as_f64().is_some()));
+        return json!({"boundariesBpm":edges,"secondsPerBucket":seconds});
+    }
+    Value::Null
+}
+
+pub(crate) fn valid_hr_edges(edges: &[i64]) -> bool {
+    (2..=8).contains(&edges.len())
+        && edges.iter().all(|e| (30..=240).contains(e))
+        && edges.windows(2).all(|p| p[0] < p[1])
+}
+
+/// Seconds at each whole bpm over record pairs that are contiguous (<= MAX_SAMPLE_GAP)
+/// and outside timer pauses; each pair is credited to its first record's HR.
+fn hr_histogram(timeline: &[&Value], timer: Option<&TimerTimeline>) -> Value {
+    let Some(timer) = timer else {
+        return Value::Null;
+    };
+    let mut seconds = std::collections::BTreeMap::<i64, f64>::new();
+    for pair in timeline.windows(2) {
+        let (Some(a), Some(b)) = (
+            number(pair[0], "elapsedSeconds"),
+            number(pair[1], "elapsedSeconds"),
+        ) else {
+            continue;
+        };
+        if let Some(bpm) = signal_number(pair[0], "heartRateBpm")
+            && b > a
+            && b - a <= MAX_SAMPLE_GAP
+            && !timer.overlaps_pause(a, b)
+        {
+            *seconds.entry(bpm.round() as i64).or_default() += b - a;
+        }
+    }
+    json!(seconds.into_iter().collect::<Vec<_>>())
+}
+
 /// Observe workload, never workout intent. All features use original-resolution samples.
 pub fn analyze(normalized: &Value) -> Value {
     let empty = Vec::new();
@@ -453,7 +515,8 @@ pub fn analyze(normalized: &Value) -> Value {
             json!(surge_bounds.len() >= 2 && surge_count > 0);
     }
     let targets = thresholds::estimate_activity(normalized, &segments);
-    json!({"schemaVersion":"2.0.0","version":VERSION,"quality":{"sampleCount":samples.len(),"elapsedSeconds":duration,
+    let heart_rate_zones = json!({"device":device_hr_zones(normalized),"secondsAtBpm":hr_histogram(&timeline,timer.as_ref().ok()),"basis":"timerRunningRecordPairs"});
+    json!({"schemaVersion":"2.0.0","heartRateZones":heart_rate_zones,"version":VERSION,"quality":{"sampleCount":samples.len(),"elapsedSeconds":duration,
         "coverage":{"heartRate":if duration>0.0 {coverage[0]/duration} else {0.0},"speed":if duration>0.0 {coverage[1]/duration} else {0.0},"power":if duration>0.0 {coverage[2]/duration} else {0.0}},
         "gaps":gaps,"duplicateTimestamps":duplicate_timestamps,"outOfOrder":out_of_order,"invalidTimes":invalid_times,
         "artifacts":artifacts,"pausedSeconds":paused_seconds,"pauseTimeBasis":"observedTimerStateUnion",
