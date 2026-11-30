@@ -1003,27 +1003,6 @@ async fn returns_json_404_for_unknown_api_route() {
 }
 
 #[tokio::test]
-async fn removed_transcript_admin_routes_are_not_found() {
-    let (_schema, app) = test_app_with_index().await;
-    run_in_schema(_schema, async move {
-        let response = app
-            .oneshot(
-                Request::get("/api/admin/transcript-entries")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert_eq!(
-            response_json(response).await,
-            json!({"error": {"code": "NOT_FOUND", "message": "API route was not found."}})
-        );
-    })
-    .await;
-}
-
-#[tokio::test]
 async fn serves_index_for_non_api_client_routes() {
     let static_dir =
         std::env::temp_dir().join(format!("garmin-fit-extractor-static-{}", Uuid::now_v7()));

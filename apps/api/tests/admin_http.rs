@@ -128,6 +128,19 @@ async fn unconfigured_admin_answers_503_everywhere() {
 }
 
 #[tokio::test]
+async fn removed_transcript_routes_are_json_404_when_admin_is_configured() {
+    let (app, _) = app(true).await;
+    for (method, path) in [
+        ("GET", "/api/admin/transcript-entries"),
+        ("DELETE", "/api/admin/transcript-entries/x"),
+    ] {
+        let (status, _, body) = send(&app, method, path, None, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(body["error"]["code"], "NOT_FOUND", "{path}");
+    }
+}
+
+#[tokio::test]
 async fn login_sets_a_scoped_httponly_cookie_that_opens_the_admin_api() {
     let (app, _) = app(true).await;
     let (status, headers, _) = login(&app, &fresh_ip(), PASSWORD).await;
