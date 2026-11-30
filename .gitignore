@@ -13,6 +13,9 @@ playwright-report/
 test-results/
 apps/api/tests/fixtures/activity.fit
 !apps/api/tests/fixtures/activity.fit
+!apps/api/tests/fixtures/runs/native_export_consumers.fit
+!apps/api/tests/fixtures/runs/legacy_native_good_wire.fit
+!apps/api/tests/fixtures/runs/legacy_native_wrong_wire.fit
 db-data/
 migration-artifacts/
 *.dump
@@ -22,3 +25,5 @@ migration-artifacts/
 *.sqlite-*
 *.sqlite3
 *.sqlite3-*
+sample-sources/
+backups/

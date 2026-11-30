@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-VERSION = 1
+VERSION = 2
 SEED = "runs-synthetic-v1"
 T = 1_000_000_000
 U8, U16, U32, BYTE = 2, 0x84, 0x86, 0x0D
@@ -531,6 +531,138 @@ def archive_cases():
              "zip_timestamp": "1980-01-01T00:00:00", "compression": "DEFLATE level9"})
 
 
+def native_wire_cases():
+    fixtures = [
+        ("native_export_consumers.fit", "native_export_consumers.json",
+         "59aa24242c81d343ceff3562f7d53b7feed56d6ac06dc5145d602b6f83d0a344",
+         "bfc9a198e38cd0eec559d22a82cd2134c74e85340a2f0745d2a61e42f94492e3", 693),
+        ("legacy_native_good_wire.fit", "legacy_native_good_wire.json",
+         "1e889b74ceaf3f89c088e655bf39c77be7cbc1d93d41e77b6c8c22a2bce9e18e",
+         "d7c6029d0ed0d5389b747a4784983b8cd030ae709fcbd901366dc1a3da304fb5", 715),
+        ("legacy_native_wrong_wire.fit", "legacy_native_wrong_wire.json",
+         "5e1763ba952ffad2018fbc8546ce1e6ac956a267485983121e5a2532a1f78da1",
+         "b80c3d3f35316e36cc82a74ccae19d02a911d34c59e2cd7eca4be66da74d3136", 757),
+    ]
+    formats = {
+        0: ("B", 1, 0xff), 1: ("b", 1, 0x7f), 2: ("B", 1, 0xff),
+        132: ("H", 2, 0xffff), 133: ("i", 4, 0x7fffffff),
+        134: ("I", 4, 0xffffffff), 137: ("d", 8, 0xffffffffffffffff),
+        140: ("I", 4, 0), 143: ("Q", 8, 0xffffffffffffffff),
+    }
+
+    def write_at(data, written, offset, payload, label):
+        if offset < 0 or offset + len(payload) > len(data):
+            raise ValueError(f"{label} is outside the pinned FIT source")
+        for position, byte in enumerate(payload, offset):
+            if written[position] and data[position] != byte:
+                raise ValueError(f"{label} conflicts at source byte {position}")
+            data[position] = byte
+            written[position] = True
+
+    def encode_field(base_type, size, raw_value, validity):
+        if base_type == 7:
+            payload = b"" if raw_value is None else str(raw_value).encode("utf-8")
+            if len(payload) > size:
+                raise ValueError("archived string exceeds its FIT field width")
+            return payload.ljust(size, b"\0")
+        if base_type not in formats:
+            raise ValueError(f"unsupported pinned native FIT base type: {base_type}")
+        format_code, width, invalid = formats[base_type]
+        if raw_value is None:
+            if validity != "invalid":
+                raise ValueError("null archived raw value lacks invalid-field provenance")
+            return invalid.to_bytes(size, "little") if width > 1 else bytes([invalid]) * size
+        values = raw_value if isinstance(raw_value, list) else [raw_value]
+        if width * len(values) != size:
+            raise ValueError("archived raw value does not match its FIT field width")
+        values = [float(value) if format_code == "d" else int(value) for value in values]
+        return struct.pack("<" + format_code * len(values), *values)
+
+    native_wire_inputs = []
+    for output_name, archive_name, archive_sha, wire_sha, wire_size in fixtures:
+        archive_path = ROOT / archive_name
+        archive_bytes = archive_path.read_bytes()
+        actual_archive_sha = hashlib.sha256(archive_bytes).hexdigest()
+        if actual_archive_sha != archive_sha:
+            raise ValueError(f"{archive_name} does not match its pinned CC0 archive SHA-256")
+        archive = json.loads(archive_bytes)
+        decoded = archive["decoded"]
+        decoder = decoded["decoder"]
+        if decoder["sourceSha256"] != wire_sha or decoder["sourceByteLength"] != wire_size:
+            raise ValueError(f"{archive_name} does not match its pinned source FIT identity")
+
+        data = bytearray(wire_size)
+        written = bytearray(wire_size)
+        header = bytearray(FILES["garmin_run.fit"][0][:14])
+        if header[0] != 14 or header[8:12] != b".FIT":
+            raise ValueError("the pinned source FIT header is not the expected 14-byte format")
+        header[4:8] = (wire_size - len(header) - 2).to_bytes(4, "little")
+        header[12:14] = crc(header[:12]).to_bytes(2, "little")
+        write_at(data, written, 0, header, "FIT header")
+
+        definitions = decoded["definitions"]
+        for definition in definitions:
+            source = definition["sourceReference"]
+            developer_fields = definition.get("developerFields") or []
+            local = definition["localMessageNumber"]
+            block = bytearray([0x40 | (0x20 if developer_fields else 0) | local, 0, 0])
+            block.extend(struct.pack("<H", definition["globalMessageNumber"]))
+            block.append(len(definition["fields"]))
+            for field in definition["fields"]:
+                block.extend((field["fieldNumber"], field["size"], field["baseType"]))
+            if developer_fields:
+                block.append(len(developer_fields))
+                for field in developer_fields:
+                    block.extend((field["fieldNumber"], field["size"], field["developerDataIndex"]))
+            if len(block) != source["byteLength"]:
+                raise ValueError("archived FIT definition does not match its source byte span")
+            write_at(data, written, source["byteOffset"], block, f"definition {definition['index']}")
+
+        for message in decoded["messages"]:
+            source = message["sourceReference"]
+            definition = definitions[message["definitionReference"]]
+            expected_payload_size = sum(field["size"] for field in definition["fields"])
+            if source["byteLength"] != expected_payload_size + 1:
+                raise ValueError("compressed or noncanonical native FIT message needs explicit wire data")
+            write_at(data, written, source["byteOffset"],
+                     bytes([message["localMessageNumber"]]), f"message {message['index']} header")
+            for spec in definition["fields"]:
+                candidates = [field for field in message["fields"]
+                    if field["fieldNumber"] == spec["fieldNumber"]
+                    and field["baseType"] == spec["baseType"]
+                    and field["byteSize"] == spec["size"]
+                    and "componentParent" not in field.get("sourceReference", {})]
+                if len(candidates) != 1:
+                    raise ValueError("archived native FIT field does not have one wire-value source")
+                field = candidates[0]
+                field_source = field["sourceReference"]
+                if field_source["messageIndex"] != message["index"]:
+                    raise ValueError("archived native FIT field points to another message")
+                payload = encode_field(spec["baseType"], spec["size"],
+                                       field["rawValue"], field["validity"])
+                if len(payload) != field_source["byteLength"]:
+                    raise ValueError("encoded native FIT field does not match its source byte span")
+                write_at(data, written, field_source["byteOffset"], payload,
+                         f"message {message['index']} field {spec['fieldNumber']}")
+
+        if not all(written[:-2]):
+            raise ValueError("native FIT reconstruction left source bytes unspecified")
+        data[-2:] = crc(data[:-2]).to_bytes(2, "little")
+        content = bytes(data)
+        if hashlib.sha256(content).hexdigest() != wire_sha:
+            raise ValueError(f"reconstructed {output_name} failed its pinned source SHA-256")
+        add(output_name, content, ["native_wire_archive", "exact_source_sha256"],
+            {"source_archive": archive_name, "source_archive_sha256": archive_sha,
+             "source_wire_sha256": wire_sha, "source_wire_byte_length": wire_size,
+             "reconstruction": "Rebuilt at archived source offsets; exact source SHA-256 verified."})
+        native_wire_inputs.append({
+            "name": archive_name, "sha256": archive_sha, "bytes": len(archive_bytes),
+            "license": "CC0-1.0",
+            "provenance": "Frozen synthetic native archive; used to reconstruct original FIT wire bytes at source offsets.",
+        })
+    return native_wire_inputs
+
+
 FIELD_DICTIONARY = {
     "FIT_header": {"0": "header_size uint8: declared length at least12", "1": "protocol_version uint8",
                    "2-3": "profile_version uint16 little-endian", "4-7": "data_size uint32 little-endian",
@@ -566,6 +698,7 @@ def main():
         amplitude=6,
     )
     archive_cases()
+    native_wire_inputs = native_wire_cases()
     # CRC known check from standard CRC-16/ARC catalogue; independent literal.
     assert crc(b"123456789") == 0xBB3D
     assert pack12(1024, 2048) == bytes.fromhex("000480")
@@ -576,8 +709,13 @@ def main():
             assert content[8:12] == b".FIT" and crc(content) == 0
             assert len(content) == content[0] + int.from_bytes(content[4:8], "little") + 2
         (ROOT / name).write_bytes(content)
+        origin = (
+            "Reconstructed from the SHA-256-pinned CC0 archive listed in expected."
+            if "native_wire_archive" in features
+            else "Original literal synthetic bytes generated by generate.py; no imported activity."
+        )
         entries.append({"name": name, "bytes": len(content), "sha256": hashlib.sha256(content).hexdigest(),
-                        "license": "CC0-1.0", "origin": "Original literal synthetic bytes generated by generate.py; no imported activity.",
+                        "license": "CC0-1.0", "origin": origin,
                         "features": features, "expected": expected})
     manifest = {"schema_version": 1, "generator": "generate.py", "generator_version": VERSION,
                 "generator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -599,7 +737,8 @@ def main():
                            {"name": "progressive_rr_positive_oracle.json", "license": "CC0-1.0",
                             "sha256": hashlib.sha256((ROOT / "progressive_rr_positive_oracle.json").read_bytes()).hexdigest(),
                             "bytes": (ROOT / "progressive_rr_positive_oracle.json").stat().st_size,
-                            "provenance": "Independent frozen encoded-input nolds/SciPy oracle with one admissible candidate per LT1 and LT2, no extrapolation."}],
+                            "provenance": "Independent frozen encoded-input nolds/SciPy oracle with one admissible candidate per LT1 and LT2, no extrapolation."},
+                           *native_wire_inputs],
                 "source_references": [
                     {"source": "fitparser 0.11.0 src/profile/decode.rs and field_types.rs", "license": "MIT", "url": "https://docs.rs/crate/fitparser/0.11.0/source/src/profile/", "use": "Field numbers, scalar scales and enum values inspected only; no source or recorded fixture copied."},
                     {"source": "FIT protocol public documentation", "url": "https://developer.garmin.com/fit/protocol/", "use": "Binary definition headers, little-endian payloads, timestamps, CRC and component packing."},
