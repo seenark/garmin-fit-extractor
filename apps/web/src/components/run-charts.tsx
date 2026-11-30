@@ -1,15 +1,18 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { defineChart, lineY, rect, ruleX, type ChartRenderContext } from "@tanstack/charts";
 import { Chart } from "@tanstack/charts/react";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
+import "../charts.css";
 import type { NormalizedRun, RunLap, RunSegment } from "../lib/runs-types";
 import { buildRunChartData, inspectRunSample, type RunChartData, type RunChartMetric, type RunChartRow } from "../lib/run-chart-data";
 import { formatDuration, formatHeartRate, formatNumber, formatPace, formatPaceTick, formatPower } from "../lib/formatters";
 
 const metrics: { key: RunChartMetric; label: string; unit: string; color: string }[] = [
-  { key: "pace", label: "Pace", unit: "นาที/กม.", color: "var(--color-accent)" },
-  { key: "heartRate", label: "HR", unit: "bpm", color: "var(--color-danger)" },
-  { key: "power", label: "Power", unit: "W", color: "var(--color-focus)" },
+  { key: "pace", label: "Pace", unit: "นาที/กม.", color: "var(--color-pace)" },
+  { key: "heartRate", label: "HR", unit: "bpm", color: "var(--color-hr)" },
+  { key: "power", label: "Power", unit: "W", color: "var(--color-power)" },
+  { key: "cadence", label: "Cadence", unit: "ก้าว/นาที", color: "var(--color-cadence)" },
+  { key: "elevation", label: "Elevation", unit: "ม.", color: "var(--color-elevation)" },
 ];
 const clock = (seconds: number) => {
   const value = Math.max(0, Math.round(seconds));
@@ -40,7 +43,7 @@ function Timeline({ data, metric, domain, selected, laps, segments, onInspect, o
     }
     if (!Number.isFinite(minimum)) { minimum = 0; maximum = 1; }
     const padding = Math.max((maximum - minimum) * 0.08, 1);
-    const low = Math.max(0, minimum - padding);
+    const low = metric.key === "elevation" ? minimum - padding : Math.max(0, minimum - padding);
     const high = maximum + padding;
     return defineChart({
       marks: [
@@ -75,10 +78,10 @@ function Timeline({ data, metric, domain, selected, laps, segments, onInspect, o
     if (sample) onInspect(sample.index);
   };
   const hasData = rows.some((row) => row[metric.key] !== null);
-  return <section className="runs-chart-plot" aria-label={`${metric.label} timeline`}>
+  return <section className="runs-chart-plot" style={{ "--metric-color": metric.color } as CSSProperties} data-cursor-seconds={selected ?? ""} aria-label={`${metric.label} timeline`}>
     <div className="runs-chart-heading"><h3>{metric.label}</h3><span className="muted">{metric.unit}</span></div>
     <div className="runs-chart-interaction" tabIndex={0} role="group" aria-label={`ตรวจ ${metric.label} ตามเวลาที่ผ่านไป`} aria-description="ลูกศรซ้าย/ขวาเลือกค่าต้นฉบับ เครื่องหมายบวก/ลบซูม ปุ่ม R คืนช่วงทั้งหมด" onKeyDown={onKeyDown} onPointerMove={inspectPointer} onPointerDown={inspectPointer}>
-      {hasData ? <Chart definition={definition} ariaLabel={`${metric.label} · เวลาที่ผ่านไป`} ariaDescription="เส้นประคือ Garmin Lap พื้นสีคือช่วงที่ระบบตรวจพบ ช่องว่างไม่ถูกเชื่อมเส้น" height={180} tabIndex={-1} onRender={(context) => { rendered.current = context; }} /> : <p className="muted runs-chart-empty">ไม่มีข้อมูล {metric.label} ในช่วงนี้ ไม่แทนค่าที่ขาดด้วยศูนย์</p>}
+      {hasData ? <Chart definition={definition} ariaLabel={`${metric.label} · เวลาที่ผ่านไป`} ariaDescription="เส้นประคือ Garmin Lap พื้นสีคือช่วงที่ระบบตรวจพบ ช่องว่างไม่ถูกเชื่อมเส้น" height={130} tabIndex={-1} onRender={(context) => { rendered.current = context; }} /> : <p className="muted runs-chart-empty">ไม่มีข้อมูล {metric.label} ในช่วงนี้ ไม่แทนค่าที่ขาดด้วยศูนย์</p>}
     </div>
   </section>;
 }
@@ -142,7 +145,7 @@ export function RunCharts({ normalized, segments }: RunChartsProps) {
     </> : <p className="runs-chart-empty">ไม่มี sample ที่ทราบเวลา จึงไม่สร้างกราฟจากค่าเฉลี่ยหรือ Garmin Laps</p>}
     {sample && <div className="runs-chart-inspector" role="status" aria-live="polite" aria-atomic="true">
       <h3>จุดต้นฉบับ {sample.index} · {clock(seconds!)} <span className="muted">({exact(seconds, "s")})</span></h3>
-      <dl><div><dt>Pace</dt><dd>{formatPace(sample.paceSecondsPerKm)} <small>{exact(sample.paceSecondsPerKm, "s/km")}</small></dd></div><div><dt>HR</dt><dd>{exact(sample.heartRateBpm, "bpm")}</dd></div><div><dt>Power</dt><dd>{exact(sample.powerWatts, "W")}</dd></div><div><dt>Speed</dt><dd>{exact(sample.speedMps, "m/s")}</dd></div></dl>
+      <dl><div><dt>Pace</dt><dd>{formatPace(sample.paceSecondsPerKm)} <small>{exact(sample.paceSecondsPerKm, "s/km")}</small></dd></div><div><dt>HR</dt><dd>{exact(sample.heartRateBpm, "bpm")}</dd></div><div><dt>Power</dt><dd>{exact(sample.powerWatts, "W")}</dd></div><div><dt>Cadence</dt><dd>{exact(sample.cadenceStepsPerMinute, "spm")}</dd></div><div><dt>Elevation</dt><dd>{exact(sample.altitudeMeters, "m")}</dd></div><div><dt>Speed</dt><dd>{exact(sample.speedMps, "m/s")}</dd></div></dl>
       {sample.timerRunning === false && <p>Timer หยุด: ค่าต้นฉบับยังตรวจได้ แต่ไม่เชื่อมเส้นกราฟผ่านช่วงหยุด</p>}
       <details><summary>ที่มาของค่าจุดนี้</summary><p>{sample.timestamp ?? "ไม่มี timestamp"}</p><pre>{JSON.stringify(sample.sourceReferences, null, 2)}</pre></details>
       {inSegments.map((segment) => <p key={segment.index}>Detected Segment {segment.index + 1}: {segment.kind} · LT1 {segment.eligibility.lt1.accepted ? "ผ่าน" : "ไม่ผ่าน"}: {segment.eligibility.lt1.reasons.join(", ") || "ไม่มีเหตุผลเพิ่มเติม"} · LT2 {segment.eligibility.lt2.accepted ? "ผ่าน" : "ไม่ผ่าน"}: {segment.eligibility.lt2.reasons.join(", ") || "ไม่มีเหตุผลเพิ่มเติม"}</p>)}

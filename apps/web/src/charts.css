@@ -1,0 +1,5 @@
+/* Small multiples: one metric per chart, stacked on a shared time axis and cursor. */
+.runs-chart-timelines { gap: var(--space-sm); }
+.runs-chart-plot { padding-block: var(--space-xs); border-top: var(--rule-thin) solid var(--color-rule); }
+.runs-chart-heading h3 { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); }
+.runs-chart-heading h3::before { content: ''; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--metric-color); }

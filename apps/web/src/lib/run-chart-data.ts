@@ -1,11 +1,14 @@
 import type { NormalizedRun, RunSample, RunSegment } from "./runs-types";
 
-export type RunChartMetric = "pace" | "heartRate" | "power";
+export type RunChartMetric = "pace" | "heartRate" | "power" | "cadence" | "elevation";
+export const runChartMetrics = ["pace", "heartRate", "power", "cadence", "elevation"] as const;
 export interface RunChartRow {
   seconds: number;
   pace: number | null;
   heartRate: number | null;
   power: number | null;
+  cadence: number | null;
+  elevation: number | null;
   sourcePosition: number | null;
 }
 export interface RunChartData {
@@ -51,7 +54,7 @@ export function buildRunChartData(
       else timerRunning = null;
     }
     if (rows.length && (crossedPause || previous === null || seconds <= previous || seconds - previous > gapSeconds)) {
-      rows.push({ seconds, pace: null, heartRate: null, power: null, sourcePosition: null });
+      rows.push({ seconds, pace: null, heartRate: null, power: null, cadence: null, elevation: null, sourcePosition: null });
     }
     const paused = sample.timerRunning === false || (sample.timerRunning == null && timerRunning === false);
     rows.push({
@@ -59,6 +62,8 @@ export function buildRunChartData(
       pace: paused || (finite(sample.speedMps) && sample.speedMps <= 0) ? null : positive(sample.paceSecondsPerKm),
       heartRate: paused ? null : positive(sample.heartRateBpm),
       power: !paused && finite(sample.powerWatts) && sample.powerWatts >= 0 ? sample.powerWatts : null,
+      cadence: !paused && finite(sample.cadenceStepsPerMinute) && sample.cadenceStepsPerMinute >= 0 ? sample.cadenceStepsPerMinute : null,
+      elevation: !paused && finite(sample.altitudeMeters) ? sample.altitudeMeters : null,
       sourcePosition,
     });
     previous = seconds;
@@ -74,7 +79,7 @@ export function buildRunChartData(
       const left = rows[index - 1]!;
       const right = rows[index]!;
       if (left.sourcePosition === null || right.sourcePosition === null ||
-          (["pace", "heartRate", "power"] as const).some((metric) => (left[metric] === null) !== (right[metric] === null))) {
+          runChartMetrics.some((metric) => (left[metric] === null) !== (right[metric] === null))) {
         kept.add(index - 1);
         kept.add(index);
       }
@@ -102,7 +107,7 @@ export function buildRunChartData(
       const end = Math.min(rows.length, start + bucketSize);
       kept.add(start);
       kept.add(end - 1);
-      for (const metric of ["pace", "heartRate", "power"] as const) {
+      for (const metric of runChartMetrics) {
         let minimum = -1;
         let maximum = -1;
         for (let index = start; index < end; index++) {
@@ -140,7 +145,7 @@ export function inspectRunSample(data: RunChartData, seconds: number, metric?: R
   const nearestIndex = seconds - samples[beforeIndex]!.elapsedSeconds! <= samples[afterIndex]!.elapsedSeconds! - seconds ? beforeIndex : afterIndex;
   const nearest = samples[nearestIndex]!;
   if (!metric || value === undefined || !Number.isFinite(value)) return nearest;
-  const field = metric === "pace" ? "paceSecondsPerKm" : metric === "heartRate" ? "heartRateBpm" : "powerWatts";
+  const field = ({ pace: "paceSecondsPerKm", heartRate: "heartRateBpm", power: "powerWatts", cadence: "cadenceStepsPerMinute", elevation: "altitudeMeters" } as const)[metric];
   let first = nearestIndex;
   while (first > 0 && samples[first - 1]!.elapsedSeconds === nearest.elapsedSeconds) first--;
   let selected = nearest;

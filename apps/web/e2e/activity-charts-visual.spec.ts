@@ -9,7 +9,7 @@ const normalized: NormalizedRun = {
   samples: Array.from({ length: 1600 }, (_, index) => ({
     index, timestamp: null, elapsedSeconds: index + (index >= 100 ? 30 : 0), speedMps: index === 56 ? 0 : 4, paceSecondsPerKm: index === 56 ? null : 250,
     heartRateBpm: index === 54 ? null : 150, powerWatts: index === 42 ? 999 : index === 55 ? 0 : 300.125,
-    cadenceStepsPerMinute: null, altitudeMeters: null, distanceMeters: null, timerRunning: index === 57 ? false : true,
+    cadenceStepsPerMinute: 170, altitudeMeters: 100 + (index % 7), distanceMeters: null, timerRunning: index === 57 ? false : true,
     sourceReferences: { powerWatts: { messageIndex: index, globalMessageNumber: 20, fieldNumber: 7 } },
   })),
   laps: [{ index: 0, startTime: "2026-08-31T06:00:00Z", endTime: null, startElapsedSeconds: 0, endElapsedSeconds: 37.5, summary: { ...summary, distanceMeters: 150, timerTimeSeconds: 37.5 }, sourceReferences: [] }],
@@ -37,11 +37,13 @@ test("actual normalized timelines keep gaps and exact original inspection linked
   await openRun(page);
   const charts = page.locator(".runs-charts");
   const plots = charts.locator(".runs-chart-plot");
-  await expect(plots).toHaveCount(3);
+  await expect(plots).toHaveCount(5);
   // Metric-specific missing values and shared pause/gap must remain separate rendered paths.
   await expect(plots.nth(0).locator("svg .ts-chart__line path")).toHaveCount(3);
   await expect(plots.nth(1).locator("svg .ts-chart__line path")).toHaveCount(4);
   await expect(plots.nth(2).locator("svg .ts-chart__line path")).toHaveCount(3);
+  await expect(plots.nth(3).locator("svg .ts-chart__line path")).toHaveCount(3);
+  await expect(plots.nth(4).locator("svg .ts-chart__line path")).toHaveCount(3);
   const sourceSlider = charts.locator('input[type="range"]');
   await sourceSlider.fill("45");
   const inspector = charts.locator(".runs-chart-inspector");
@@ -54,6 +56,9 @@ test("actual normalized timelines keep gaps and exact original inspection linked
   await controls.first().focus();
   await page.keyboard.press("ArrowRight");
   await expect(sourceSlider).toHaveValue("46");
+  // Small multiples share one cursor: stepping from one chart moves every chart to the same time.
+  await expect(plots.nth(0)).toHaveAttribute("data-cursor-seconds", "46");
+  for (const index of [1, 2, 3, 4]) await expect(plots.nth(index)).toHaveAttribute("data-cursor-seconds", "46");
   await page.keyboard.press("+");
   await expect(charts.getByRole("button", { name: "คืนช่วงทั้งหมด", exact: true })).toBeEnabled();
   await page.keyboard.press("r");

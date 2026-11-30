@@ -21,6 +21,12 @@ describe("normalized run chart consumer", () => {
       [0, 250, 150, 300], [1, 250, null, 0], [2, null, 150, 300],
       [3, null, null, null], [4, 250, 150, 300], [30, null, null, null], [30, 250, 150, 300],
     ]);
+    // cadence/elevation break at the same pause and gap separators; a zero cadence stays a value.
+    expect(buildRunChartData(run([
+      sample(0, { cadenceStepsPerMinute: 0, altitudeMeters: -3 }),
+      sample(1, { timerRunning: false, cadenceStepsPerMinute: 170, altitudeMeters: 5 }),
+      sample(30, { cadenceStepsPerMinute: 170, altitudeMeters: 5 }),
+    ])).rows.map((row) => [row.seconds, row.cadence, row.elevation])).toEqual([[0, 0, -3], [1, null, null], [30, null, null], [30, 170, 5]]);
     expect(inspectRunSample(chart, 1)).toBe(source.samples[1]);
     expect(inspectRunSample(chart, 30)?.index).toBe(5);
     expect(source.samples[3]?.heartRateBpm).toBe(150);

@@ -4,7 +4,7 @@ status: accepted
 
 # ใช้ chart library เดิมและ browser Canvas สำหรับ numeric PNG
 
-Runs v2 ใช้ `@tanstack/charts` 0.16.0 ที่มีอยู่เดิมสำหรับกราฟ Pace, HR และ Power ที่ใช้แกนเวลาเดียวกัน มีจุดตรวจข้อมูลจาก samples ความละเอียดต้นฉบับ การซูมและคืนช่วงเวลา พร้อมเส้น Garmin laps และ overlays ของ detected segments ที่แยกกันอย่างชัดเจน ข้อมูลที่ขาด timer pause และช่องว่างเกิน 10 วินาทีทำให้เส้นกราฟขาด ไม่เชื่อมเส้นหรือเติมศูนย์แทนข้อมูลที่ไม่ทราบ
+Runs v2 ใช้ `@tanstack/charts` 1.5.0 (อัปเกรดจาก 0.16.0 โดยไม่ต้องแก้ API ที่ใช้) แสดงกราฟแบบ small multiples คือ Pace, HR, Power, Cadence และ Elevation อย่างละหนึ่งกราฟ แต่ละกราฟมีแกน y และสีของตัวเองจาก metric tokens (`--color-pace`, `--color-hr`, `--color-power`, `--color-cadence`, `--color-elevation`) ใช้แกนเวลาและ cursor เดียวกัน การชี้หรือกดลูกศรบนกราฟใดกราฟหนึ่งย้าย cursor ของทุกกราฟไปเวลาเดียวกัน มีจุดตรวจข้อมูลจาก samples ความละเอียดต้นฉบับ การซูมและคืนช่วงเวลา พร้อมเส้น Garmin laps และ overlays ของ detected segments ที่แยกกันอย่างชัดเจน ข้อมูลที่ขาด timer pause และช่องว่างเกิน 10 วินาทีทำให้เส้นกราฟขาด ไม่เชื่อมเส้นหรือเติมศูนย์แทนข้อมูลที่ไม่ทราบ
 
 การลดจุดทำเฉพาะการวาดด้วย boundary-preserving min/max buckets พร้อม original/display count และชื่อวิธีบนหน้าจอ จุดตรวจข้อมูลอ่าน samples ต้นฉบับ ไม่ใช้จุดที่ลดแล้วแทน numerical inputs หรือ Full JSON ขอบเขต lap, segment, timer event และการเปลี่ยนจากค่าที่ทราบเป็นค่าที่ขาดต้องยังอยู่ แม้ทำให้จำนวนจุดเกินเป้าหมายการวาด
 
