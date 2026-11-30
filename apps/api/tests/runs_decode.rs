@@ -509,3 +509,21 @@ fn both_native_progressive_rr_fixtures_match_independent_quantized_beat_bounds()
         }
     }
 }
+
+// Real Garmin files write session/lap `timestamp` equal to the start. Regression: these were
+// rejected as UNSUPPORTED_SESSION_LAYOUT; an hr_high_alert stop also wrongly paused the timer.
+#[test]
+fn summary_timestamp_equal_to_start_uses_elapsed_and_alert_events_do_not_pause_the_timer() {
+    let run = decode_run(include_bytes!("fixtures/runs/garmin_device_timestamps.fit")).unwrap();
+    let n = &run.normalized;
+    assert_eq!(n["endTime"], "2021-09-08T01:52:40Z"); // start + 360 s elapsed, not the stamped start
+    assert_eq!(n["laps"][0]["endElapsedSeconds"], 180.0);
+    assert_eq!(n["laps"][1]["endElapsedSeconds"], 360.0);
+    let hr = n["summary"]["derived"]["averageHeartRateBpm"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (hr - (120.0 * 10.0 + 130.0 * 20.0) / 30.0).abs() < 1e-9,
+        "{hr}"
+    );
+}

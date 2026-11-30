@@ -565,8 +565,12 @@ pub(super) fn decode_run_to_writer(input: &[u8], out: &mut dyn Write) -> Result<
     let mut normalized_laps = Vec::new();
     for message in &laps {
         let lap_start = field_time(message, 2).ok_or_else(layout_error)?;
-        let lap_end = field_time(message, 253).ok_or_else(layout_error)?;
-        if lap_start < start || lap_end > end || lap_end < lap_start || lap_start < previous_lap_end
+        // start_time has 1 s resolution, so start + elapsed can overshoot the next lap/session by up to 1 s.
+        let lap_end = end_time(message, lap_start)?.min(end);
+        if lap_start < start
+            || lap_end > end
+            || lap_end < lap_start
+            || lap_start + 1.0 < previous_lap_end
         {
             return Err(layout_error());
         }
