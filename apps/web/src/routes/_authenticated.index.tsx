@@ -1,16 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 
-import { catalog } from "../data/catalog";
-import { ShoeImage } from "../features/shoes/ShoeImage";
-
 export const Route = createFileRoute("/_authenticated/")({ component: HomePage });
-
-const featuredShoe =
-  catalog.shoes.find(({ id }) => id === "asics-gel-kayano-33") ?? catalog.shoes[0]!;
-const targetShoe = catalog.shoes.find(
-  ({ id }) => id === "new-balance-fuelcell-supercomp-elite-v6",
-);
-const referenceShoe = catalog.shoes.find(({ id }) => id === "asics-novablast-6");
 
 function HomePage() {
   return (
@@ -20,20 +10,16 @@ function HomePage() {
           <p className="garage-wordmark">Runner’s Garage</p>
           <h1 id="home-title">เรื่องวิ่งของคุณ มีอะไรให้ดูมากกว่าที่คิด</h1>
           <p className="garage-hero-lede">
-            พื้นที่รวมของเล่นสำหรับคนวิ่ง แกะข้อมูลจากนาฬิกา ดูตัวเลขที่ซ่อนอยู่
-            และใช้ประสบการณ์ของนักวิ่งคนอื่นช่วยเทียบไซซ์รองเท้า
+            พื้นที่รวมของเล่นสำหรับคนวิ่ง แกะข้อมูลจากนาฬิกาและดูตัวเลขที่ซ่อนอยู่
           </p>
           <div className="garage-actions" aria-label="เลือกพื้นที่ทำงาน">
             <Link className="button" data-testid="home-runs-cta" to="/history" search={{ offset: 0, order: "desc" }}>
               ดู Runs
             </Link>
-            <Link className="button quiet" data-testid="home-shoes-cta" to="/shoes">
-              ดูเรื่องรองเท้า
-            </Link>
           </div>
         </div>
 
-        <div className="garage-hero-workbench" aria-label="Run data และ Shoe size">
+        <div className="garage-hero-workbench" aria-label="Run data">
           <section className="garage-readout garage-readout--runs" aria-labelledby="hero-runs-title">
             <div className="garage-readout-topline">
               <span id="hero-runs-title">RUN DATA</span>
@@ -57,24 +43,6 @@ function HomePage() {
               </div>
             </div>
             <p className="garage-readout-note">ดูสิ่งที่ Garmin FIT เก็บไว้ ก่อนค่อยถามคำถามต่อ</p>
-          </section>
-
-          <section className="garage-readout garage-readout--shoes" aria-labelledby="hero-shoes-title">
-            <div className="garage-readout-topline">
-              <span id="hero-shoes-title">SHOE SIZE</span>
-              <code>compare</code>
-            </div>
-            <div className="garage-shoe-object">
-              <ShoeImage
-                alt={`${featuredShoe.brand} ${featuredShoe.model}`}
-                imageUrl={featuredShoe.imageUrl}
-                priority
-              />
-            </div>
-            <div className="garage-shoe-caption">
-              <strong>{featuredShoe.brand} {featuredShoe.model}</strong>
-              <span>reviews · size chart · comparison</span>
-            </div>
           </section>
         </div>
       </section>
@@ -107,43 +75,16 @@ function HomePage() {
               ดู Runs <span aria-hidden="true">↗</span>
             </Link>
           </article>
-
-          <article className="garage-area garage-area--shoes" aria-labelledby="shoes-area-title">
-            <div className="garage-area-header">
-              <span className="garage-area-index">02</span>
-              <span className="garage-area-type">SHOE SIZE</span>
-            </div>
-            <div className="garage-area-copy">
-              <h3 id="shoes-area-title">ไซซ์เดียวกัน ไม่ได้แปลว่าฟิตเหมือนกัน</h3>
-              <p className="garage-area-product">Running Shoe Library</p>
-              <p>
-                รองเท้าสองคู่ที่เขียนไซซ์เท่ากัน อาจเหลือพื้นที่หน้าเท้าไม่เท่ากันเลย
-                เริ่มจากคู่ที่คุณรู้ไซซ์ แล้วดู reviewer ที่เคยใส่ทั้งสองรุ่น
-              </p>
-              <ul className="garage-list">
-                <li>ค้นหาจากแบรนด์และรุ่น</li>
-                <li>อ่านชื่อ reviewer และแหล่งข้อมูลต้นทาง</li>
-                <li>เทียบกับคู่ที่คุณมีเมื่อมี bridge รองรับ</li>
-              </ul>
-            </div>
-            <Link
-              className="garage-arrow-link"
-              to="/shoes/$shoeId"
-              params={{ shoeId: "new-balance-fuelcell-supercomp-elite-v6" }}
-            >
-              เทียบไซซ์รองเท้า <span aria-hidden="true">↗</span>
-            </Link>
-          </article>
         </div>
       </section>
 
       <section className="garage-note" aria-labelledby="garage-note-title">
         <p className="garage-note-mark" aria-hidden="true">✳</p>
         <div>
-          <h2 id="garage-note-title">Built from curiosity, mileage, and too many tabs about shoes.</h2>
+          <h2 id="garage-note-title">Built from curiosity, mileage, and a lot of watch data.</h2>
           <p>
-            ที่นี่ไม่ต้องรีบสรุปทุกอย่างให้เป็นคำตอบเดียว บางวันเราอยากแกะข้อมูลจาก Run
-            บางวันเราอยากเปิดตารางไซซ์ของรองเท้าคู่หนึ่ง แล้วค่อยตัดสินใจด้วยข้อมูลที่มี
+            ที่นี่ไม่ต้องรีบสรุปทุกอย่างให้เป็นคำตอบเดียว แกะข้อมูลจาก Run
+            แล้วค่อยตัดสินใจด้วยข้อมูลที่มี
           </p>
         </div>
       </section>
@@ -176,38 +117,6 @@ function HomePage() {
         </div>
       </section>
 
-      <section className="garage-section garage-shoe-detail" aria-labelledby="shoe-detail-title">
-        <div className="garage-section-heading garage-section-heading--split">
-          <div>
-            <p className="garage-section-kicker">SHOE SIZE</p>
-            <h2 id="shoe-detail-title">ไซซ์ที่ดีควรอธิบายได้ว่ามาจากไหน</h2>
-          </div>
-          <p>
-            ตารางไซซ์ช่วยแปลป้ายไซซ์ ส่วน reviewer bridge ช่วยบอกความสัมพันธ์จากคนที่เคยใส่ทั้งสองรุ่น
-            ถ้าไม่มีข้อมูลตรง เราจะบอกว่าไม่มี
-          </p>
-        </div>
-        <div className="garage-shoe-proof-grid">
-          <article className="garage-proof-card">
-            <span className="garage-proof-label">EVIDENCE FIRST</span>
-            <h3>{referenceShoe ? `${referenceShoe.brand} ${referenceShoe.model}` : "Reference shoe"}</h3>
-            <p>เลือกคู่ที่คุณรู้ไซซ์อยู่แล้ว แล้วดูว่ามี reviewer คนไหนเชื่อมไปยังคู่เป้าหมายได้บ้าง</p>
-          </article>
-          <article className="garage-proof-card garage-proof-card--accent">
-            <span className="garage-proof-label">KNOWN TARGET</span>
-            <h3>{targetShoe ? `${targetShoe.brand} ${targetShoe.model}` : "Target shoe"}</h3>
-            <p>ผลลัพธ์จะบอกระบบไซซ์ ค่าที่แนะนำ และจำนวนเสียงที่รองรับ ไม่ทำเป็นคะแนนความมั่นใจลอย ๆ</p>
-          </article>
-        </div>
-        <div className="garage-shoe-detail-footer">
-          <ShoeImage alt={`${featuredShoe.brand} ${featuredShoe.model}`} imageUrl={featuredShoe.imageUrl} compact />
-          <div>
-            <p>เปิดรุ่นที่สนใจ แล้วเริ่มจากคำถามเรื่องไซซ์ได้เลย</p>
-            <Link className="garage-arrow-link" to="/shoes">เปิดคลังรองเท้า <span aria-hidden="true">↗</span></Link>
-          </div>
-        </div>
-      </section>
-
       <section className="garage-section garage-ai" aria-labelledby="ai-title">
         <div className="garage-ai-copy">
           <p className="garage-section-kicker">OPTIONAL HANDOFF</p>
@@ -232,7 +141,7 @@ function HomePage() {
           <strong>Runner’s Garage</strong>
           <span>by น้ำเน่ารันคลับ</span>
         </div>
-        <p>สองพื้นที่ทำงานสำหรับเรื่องวิ่งที่อยากเก็บไว้ใช้จริง</p>
+        <p>พื้นที่ทำงานสำหรับเรื่องวิ่งที่อยากเก็บไว้ใช้จริง</p>
       </footer>
     </div>
   );

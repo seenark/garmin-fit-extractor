@@ -11,5 +11,4 @@ pub fn router() -> axum::Router<crate::app::AppState> {
         .merge(activities::router())
         .merge(extractions::router())
         .merge(runs::router())
-        .merge(crate::admin::router())
 }

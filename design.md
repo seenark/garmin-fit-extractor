@@ -1,9 +1,8 @@
 # Design — Runner’s Garage
 
-A shared Hallmark design system for the Runner’s Garage surfaces. Runs and Shoes
-are separate product areas inside one practical garage, so they share type,
-color, spacing, navigation, and interaction rules without pretending their jobs
-are the same.
+A shared Hallmark design system for the Runner’s Garage surfaces. Runs is the
+one product area inside the practical garage, so it owns type, color, spacing,
+navigation, and interaction rules.
 
 ## Genre
 
@@ -15,19 +14,12 @@ blue reserved for focus.
 ## Macrostructure family
 
 - Homepage: **Garage Entrance**. The homepage names Runner’s Garage in one
-  memorable frame, then lets the visitor choose independently between the Runs
-  workspace and the Shoes library. It proves the actual product paths without
-  inventing metrics, testimonials, or a story that links unrelated jobs.
+  memorable frame and leads to the Runs workspace. It proves the actual product
+  path without inventing metrics, testimonials, or a story that links unrelated
+  jobs.
 - Runs pages: **Workbench**. Upload is action-led with a primary intake surface
   and a factual constraints panel. History is data-led with a live record
   count, order control, destructive clear action, and a responsive data surface.
-- Shoes pages: **Evidence Workbench**. Catalog pages help a runner find a shoe;
-  detail pages lead with the reference comparison task, then expose the evidence
-  and chart used to interpret it.
-
-The shared system keeps the shell calm and recognizable. Each product area can
-vary its composition within its own task, but neither is allowed to borrow
-claims from the other.
 
 ## Theme
 
@@ -105,10 +97,10 @@ Motion is functional and quiet.
 
 ## CTA voice
 
-Primary actions use short, concrete verbs: `เพิ่มข้อมูลวิ่ง`, `Open`, `Compare sizes`,
+Primary actions use short, concrete verbs: `เพิ่มข้อมูลวิ่ง`, `Open`,
 `Delete`, and `Clear history`. Secondary actions use equally direct labels:
 `Choose files`, `Previous`, `Next`, and `Cancel`. Navigation is intentionally
-short: `Runs`, `Shoes`, and `เพิ่มข้อมูลวิ่ง`. Avoid hype, invented metrics, and
+short: `Runs` and `เพิ่มข้อมูลวิ่ง`. Avoid hype, invented metrics, and
 generic success language.
 
 ## Navigation and app chrome
@@ -116,7 +108,7 @@ generic success language.
 The shared shell uses an N5-inspired detached floating pill: the Runner’s
 Garage wordmark and byline, short navigation links, signed-in identity, and
 sign-out action stay in one compact shared bar. The primary navigation is
-`Runs`, `Shoes`, and `เพิ่มข้อมูลวิ่ง`; there is no separate Home or Garmin/FIT brand
+`Runs` and `เพิ่มข้อมูลวิ่ง`; there is no separate Home or Garmin/FIT brand
 link. At touch widths the bar becomes a two-row grid so labels remain
 single-line while all existing functions remain available.
 
@@ -124,12 +116,10 @@ single-line while all existing functions remain available.
 
 The system is mobile-first and verified at 320, 375, 414, and 768px. Root
 `html` and `body` use `overflow-x: clip`. The homepage collapses its garage
-workbench and independent product areas into one readable column while keeping
-both routes visible. Upload work surfaces collapse from primary surface +
+workbench into one readable column. Upload work surfaces collapse from primary surface +
 constraints panel to a single column. History keeps a real `table` and real
 `td` order in the DOM, then presents each row as a readable stacked card below
-the content breakpoint. Shoe detail keeps the size task above evidence and
-charts; table cells use `min-width: 0` and long names can break inside their
+the content breakpoint. Table cells use `min-width: 0` and long names can break inside their
 content without making the document scroll.
 
 App pages may use cards, bordered data surfaces, semantic status badges, and

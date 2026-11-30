@@ -154,6 +154,7 @@ async fn export_test_pool() -> (sqlx::PgPool, sqlx::PgPool, String) {
         include_str!("../migrations/0006_runs.sql"),
         include_str!("../migrations/0007_runs_legacy_summary.sql"),
         include_str!("../migrations/0008_runs_physical_slots.sql"),
+        include_str!("../migrations/0009_drop_transcript_entries.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&pool).await.unwrap();
     }

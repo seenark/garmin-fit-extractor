@@ -10,7 +10,7 @@ setup; normal Compose targets persistent storage.
 ## 1. Freeze and archive
 
 1. Schedule a no-write window and stop both old application stacks.
-2. Inspect the complete Garmin and running-shoe volumes, including WAL/SHM and adjacent files. If Garmin records refer to persisted FIT/upload files, migrate those files separately before cutover.
+2. Inspect the complete Garmin volume, including WAL/SHM and adjacent files. If Garmin records refer to persisted FIT/upload files, migrate those files separately before cutover.
 3. Create a private staging directory and restrict it to the operator:
 
 ```bash
@@ -22,8 +22,6 @@ install -d -m 0700 migration-artifacts/raw migration-artifacts/snapshots migrati
 ```bash
 docker run --rm -v garmin_fit_data:/source:ro alpine:3.22 tar -C /source -cf - . \
   > migration-artifacts/raw/garmin-volume.tar
-docker run --rm -v running-shoe-size-advisor-admin-data:/source:ro alpine:3.22 tar -C /source -cf - . \
-  > migration-artifacts/raw/running-shoe-intake-volume.tar
 sha256sum migration-artifacts/raw/*.tar > migration-artifacts/raw/SHA256SUMS
 chmod 0400 migration-artifacts/raw/*.tar migration-artifacts/raw/SHA256SUMS
 ```
@@ -65,7 +63,7 @@ docker compose up -d postgres
 docker compose ps postgres
 ```
 
-Run the PostgreSQL migration set against a host-reachable URL. The command refuses SQLite URLs and creates the clean baseline, transcript queue, and import ledger:
+Run the PostgreSQL migration set against a host-reachable URL. The command refuses SQLite URLs and creates the clean baseline and import ledger:
 
 ```bash
 cargo run -p legacy-data-migrator -- prepare-target \
@@ -91,7 +89,7 @@ cargo run -p legacy-data-migrator -- import \
   --report migration-artifacts/reports/import-dry-run.json
 ```
 
-Review only counts and digests. The report must include every Garmin table from migrations `0001`–`0003`, empty OAuth transient tables, `transcript_entries`, and no row contents. Investigate any count mismatch; do not edit the importer to suppress it.
+Review only counts and digests. The report must include every Garmin table from migrations `0001`–`0003`, empty OAuth transient tables, and no row contents. Investigate any count mismatch; do not edit the importer to suppress it.
 
 After the dry run is accepted, apply the exact same snapshots:
 
@@ -123,11 +121,8 @@ sha256sum migration-artifacts/post-import.dump > migration-artifacts/post-import
 Before allowing mutating traffic:
 
 - `docker compose ps` reports healthy PostgreSQL and application services.
-- `/healthz`, `/shoes`, a known shoe detail route, and SPA deep links work.
+- `/healthz` and SPA deep links work.
 - Garmin `/`, `/upload`, `/history`, and `/extractions/{id}` retain session behavior.
-- Public requests cannot read transcript entries.
-- An unauthenticated admin API request returns `401`; an authenticated non-allowlisted user returns `403`.
-- The allowlisted operator can list and edit the preserved transcript row, including its historical ID.
 - Imported legacy history retains expected IDs and safe summaries. Source-less rows show `sourceUnavailable` and `LEGACY_SOURCE_UNAVAILABLE`, with null strict-v2 detail/revisions, `409 SOURCE_UNAVAILABLE` on reprocess, and `422 LEGACY_EXPORT_UNSUPPORTED` on export. Do not invent FIT or reinterpret successful legacy storage as strict-v2 readiness.
 - New Garmin-running import/detail/export and the preserved FIT Coach OAuth projection work together after Core is merged and the integrated cutover is verified; obsolete `/api/v1/extractions` APIs return `410 RUNS_ENDPOINT_RETIRED`.
 - PostgreSQL uses the intended intranet firewall policy for the published `5432` port.

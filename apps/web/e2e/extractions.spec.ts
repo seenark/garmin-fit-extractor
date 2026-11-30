@@ -23,10 +23,6 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     "href",
     "/history?offset=0&order=desc",
   );
-  await expect(page.getByRole("link", { name: "Shoes", exact: true })).toHaveAttribute(
-    "href",
-    "/shoes",
-  );
   await expect(
     page
       .getByRole("navigation", { name: "เมนูหลัก" })
@@ -40,23 +36,9 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     "href",
     "/history?offset=0&order=desc",
   );
-  await expect(page.getByTestId("home-shoes-cta")).toHaveAttribute("href", "/shoes");
   await expect(page.getByTestId("home-run-visualization")).toBeVisible();
   await expect(page.getByRole("heading", { name: "หยิบใช้ทีละเรื่อง ไม่ต้องเปิดทุกอย่างพร้อมกัน" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "เก็บข้อมูลของเราเอง ดูให้ลึกขึ้น" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "ไซซ์เดียวกัน ไม่ได้แปลว่าฟิตเหมือนกัน" })).toBeVisible();
-  await page.goto("/shoes/new-balance-fuelcell-supercomp-elite-v6");
-  await expect(page.getByRole("heading", { name: "FuelCell SuperComp Elite v6" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "กำลังหาว่าคู่นี้ควรใส่ไซซ์อะไร?" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "รองเท้าที่คุณใส่อยู่" })).toBeVisible();
-  await expect(page.getByLabel("ระบบไซซ์")).toHaveValue("US_M");
-  await expect(page.getByRole("radio", { name: "พอดี" })).toBeChecked();
-  await page.getByRole("button", { name: "เทียบไซซ์" }).click();
-  await expect(page.getByTestId("shoe-size-result")).toContainText("US Men’s 9.5");
-  await expect(page.getByTestId("shoe-size-result")).toContainText("1 direct bridge");
-  await expect(page.getByTestId("shoe-size-result")).toContainText("Papziza");
-  await expect(page.getByTestId("shoe-size-result")).toContainText("ไซซ์ที่ผู้รีวิวใส่จริง");
-  await expect(page.getByRole("heading", { name: "ตารางไซซ์ทางการ" })).toBeVisible();
   await page.goto("/history");
   await expect(
     page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" }),
@@ -186,20 +168,4 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     body: page.url(),
     contentType: "text/plain",
   });
-});
-
-test("fails closed when a shoe pair has no reviewer bridge", async ({ page }) => {
-  await page.goto("/shoes/puma-deviate-pure-nitro");
-  await expect(page.getByRole("heading", { name: "Deviate Pure NITRO" })).toBeVisible();
-
-  const referenceShoes = page.getByRole("combobox", { name: "รองเท้าที่คุณใส่อยู่" });
-  await referenceShoes.click();
-  await referenceShoes.fill("Camel Carbon 5K");
-  await page.getByRole("option", { name: /Carbon 5K/i }).click();
-  await page.getByRole("button", { name: "เทียบไซซ์" }).click();
-
-  const result = page.getByTestId("shoe-size-result");
-  await expect(result).toContainText("ยังไม่มีข้อมูลตรงพอให้เทียบคู่นี้");
-  await expect(result).toContainText("จะไม่เดา");
-  await expect(page.getByTestId("shoe-size-evidence")).toContainText("ไม่มี reviewer bridge");
 });

@@ -120,17 +120,9 @@ function RootLayout() {
           >
             Runs
           </Link>
-          <Link to="/shoes" activeProps={{ "aria-current": "page" }}>
-            Shoes
-          </Link>
           <Link className="nav-add-run" to="/upload">
             เพิ่มข้อมูลวิ่ง
           </Link>
-          {currentUser.isAdmin ? (
-            <Link to="/admin/transcripts" activeProps={{ "aria-current": "page" }}>
-              Admin queue
-            </Link>
-          ) : null}
         </nav>
         <div className="account-area">
           {user ? (

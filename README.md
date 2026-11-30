@@ -1,19 +1,14 @@
 # Runner’s Garage
 
-Runner’s Garage is the single workspace for runners, with two clear
-areas:
-
-- `Runs`, the Garmin FIT workflow for importing immutable activity sources,
-  inspecting complete normalized/raw evidence, and keeping private history.
-- `Shoes`, a public running-shoe library with reviewer evidence, size charts,
-  and conservative cross-shoe comparison.
+Runner’s Garage is the single workspace for runners. Its one area, `Runs`, is
+the Garmin FIT workflow for importing immutable activity sources, inspecting
+complete normalized/raw evidence, and keeping private history.
 
 The repository still contains `@garmin-fit-extractor/cli`, the preserved
 `garmin-coach analyze` CLI. The TanStack Router React web UI and Axum +
-PostgreSQL API serve both product areas; Google authentication protects Runs
-and transcript administration, while the catalog remains static frontend data.
+PostgreSQL API serve Runs; Google authentication protects it.
 
-The public shoe catalog is checked-in frontend data and images. It has no database tables or API. Runs retains immutable original FIT bytes and decoded/normalized/analysis revisions in owner-scoped PostgreSQL storage. Original ZIP/FIT bytes, temporary upload files, client paths, and transcription content are never copied into public/static data. Share-card photos remain local to the browser.
+Runs retains immutable original FIT bytes and decoded/normalized/analysis revisions in owner-scoped PostgreSQL storage. Original ZIP/FIT bytes, temporary upload files, and client paths are never copied into public/static data. Share-card photos remain local to the browser.
 
 ## Requirements
 
@@ -69,15 +64,11 @@ The Axum API listens on `GARMIN_FIT_BIND` (default `0.0.0.0:3000`) and exposes:
 - `POST /api/v2/runs/exports` with an explicit Coach/Full selection and independent privacy consents.
 - `GET` and `HEAD /api/v2/runs/exports/{token}` for owner-scoped pinned transport.
 - `GET /api/v1/activities/latest`, `/api/v1/activities`, and `/api/v1/activities/{id}` for FIT Coach OAuth clients.
-- `GET|POST|DELETE /api/admin/transcript-entries` and `GET|PUT|DELETE /api/admin/transcript-entries/{id}` for allowlisted Garmin sessions. Collection deletion requires `{ "confirmation": "DELETE_ALL" }`.
 - `GET /healthz` (public).
 
-The web routes `/` and `/shoes` are public product entry points. `/upload`,
-`/history`, and `/extractions/{id}` retain their Google-session behavior. The
-Shoes routes `/shoes` and `/shoes/{shoeId}` are public static catalog routes.
-`/admin/transcripts` is presented in the authenticated shell, but API
-authorization remains authoritative. See [`docs/admin-transcripts.md`](docs/admin-transcripts.md)
-for the complete admin workflow and API contract.
+The web routes `/`, `/upload`, `/history`, and `/extractions/{id}` are the
+product entry points; `/upload`, `/history`, and `/extractions/{id}` retain
+their Google-session behavior.
 
 Runs accepts direct FIT and ZIP content with bounded archive inspection and
 ordered per-item outcomes. Unsupported or failed members do not erase valid
@@ -133,7 +124,6 @@ formatting/migration failures remain recorded, not hidden. หลักฐาน
 Combined current-source review ไม่พบ findings แต่ไม่แทน AT-34 หรือ current Full runtime
 ดู runtime contract สำหรับ exact identities/scopes และ scientific reference gates ที่ยังแยกอยู่
 
-Transcript responses are never public. Admin requests require a valid Garmin session and an email normalized with trim plus ASCII lowercase to match `ADMIN_EMAILS`; a missing or empty allowlist denies every request. The allowlisted account receives the `Admin queue` navigation entry. Mutating admin transcript requests additionally require an exact `Origin` match with the configured `GARMIN_FIT_APP_ORIGIN`; an unset origin denies every mutation. Duplicate `video_id` values return `409 Conflict`. The admin form accepts channel name, YouTube URL, and transcription; the server derives and validates `video_id` from the URL.
 
 ## Configuration
 
@@ -144,8 +134,8 @@ Copy `.env.example` to `.env` and replace placeholders with deployment values. N
 | `POSTGRES_USER` | required | PostgreSQL role |
 | `POSTGRES_PASSWORD` | required | PostgreSQL password |
 | `DATABASE_URL` | required | PostgreSQL URL used by Axum |
-| `ADMIN_EMAILS` | empty | Comma-separated verified Google emails; empty denies all admin access |
-| `GARMIN_FIT_APP_ORIGIN` | unset | Browser-visible HTTP(S) origin required by admin transcript mutations; path/query/fragment values are invalid, and unset denies mutations |
+| `ADMIN_EMAILS` | empty | Comma-separated verified Google emails; sets `isAdmin` in `/api/v1/auth/me` (no admin feature uses it yet) |
+| `GARMIN_FIT_APP_ORIGIN` | unset | Browser-visible HTTP(S) origin; path/query/fragment values are invalid (currently unused by any route) |
 | `GARMIN_FIT_IMAGE` | `hadesgod/garmin-fit-extractor` | Docker image repository used by Compose |
 | `GARMIN_FIT_TAG` | `latest` | Docker image tag used by Compose |
 | `GARMIN_FIT_PORT` | `8100` | Host port published by Compose |

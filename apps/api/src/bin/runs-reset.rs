@@ -34,7 +34,6 @@ const REQUIRED: &[&str] = &[
     "oauth_authorization_codes",
     "oauth_access_tokens",
     "oauth_refresh_tokens",
-    "transcript_entries",
     "legacy_imports",
     "_sqlx_migrations",
     "runs_slots",

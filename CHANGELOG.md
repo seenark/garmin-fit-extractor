@@ -2,6 +2,14 @@
 
 ## Unreleased — Runs cutover integration
 
+### Removed
+
+- Remove the running-shoe feature: the `/shoes` catalog and detail routes, the
+  static catalog, images and size-recommendation logic, the home-page shoe
+  sections, the `Shoes` navigation link, and the `/admin/transcripts` queue UI.
+- Remove the `/api/admin/transcript-entries` API. Migration `0009` drops the
+  `transcript_entries` table, which deletes any stored transcript rows.
+
 บันทึกนี้เป็นงาน integration branch ไม่ใช่ production release Unchanged check/test/build
 ล่าสุดผ่าน 643.58 s: Bun 109, CLI TAP 8 และ Rust 221 ใน 25 groups, 0 fail,
 3 existing ignored ตามเดิม; unchanged e2e ผ่าน 90.36 s โดย failed tests เป็น `[]`
