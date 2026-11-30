@@ -3778,3 +3778,22 @@ pre {
 .run-export-actions button[data-state="error"] { border-color: var(--color-danger); }
 .run-export-actions button[data-state="success"] { border-color: var(--color-success); }
 @media (max-width: 48rem) { .run-export-modes { grid-template-columns: minmax(0, 1fr); } }
+
+/* Calendar (ticket 11). Markup is semantic; the design-system ticket restyles. */
+.calendar-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.calendar-grid { display: grid; gap: var(--space-3xs); margin-top: var(--space-md); overflow-x: auto; }
+.calendar-row { display: grid; gap: var(--space-3xs); grid-template-columns: repeat(7, minmax(7rem, 1fr)); }
+.calendar-weekday { color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-xs); padding: var(--space-2xs); text-align: center; }
+.calendar-day { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule); display: flex; flex-direction: column; gap: var(--space-2xs); min-height: 7rem; padding: var(--space-2xs); }
+.calendar-day[data-outside="true"] { opacity: 0.55; }
+.calendar-add { align-self: flex-start; min-height: 1.75rem; padding: 0 var(--space-xs); }
+.calendar-phase { background: var(--color-accent-soft); border: 0; border-radius: var(--radius-control); color: var(--color-ink); font-size: var(--text-xs); min-height: 1.25rem; padding: 0 var(--space-2xs); text-align: left; }
+.calendar-items { display: grid; gap: var(--space-2xs); list-style: none; margin: 0; padding: 0; }
+.calendar-workout { background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule); color: var(--color-ink); display: grid; gap: var(--space-3xs); min-height: 0; padding: var(--space-2xs); text-align: left; width: 100%; }
+.calendar-workout[data-kind="Rest"] { background: transparent; }
+.calendar-badges { display: flex; flex-wrap: wrap; font-size: var(--text-2xs); gap: var(--space-3xs); }
+.calendar-badges span { background: var(--color-paper-3); border-radius: var(--radius-control); padding: 0 var(--space-2xs); }
+.calendar-badges [data-author="AI"] { background: var(--color-accent); color: var(--color-accent-ink); }
+.calendar-title { font-size: var(--text-xs); font-weight: var(--font-weight-semibold); }
+.plan-form { display: grid; gap: var(--space-sm); max-height: 90vh; overflow-y: auto; }
+.plan-form input:not([type="checkbox"]), .plan-form textarea { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-control); color: var(--color-ink); font-family: var(--font-body); min-height: 2.75rem; padding: var(--space-xs) var(--space-sm); text-transform: none; width: 100%; }

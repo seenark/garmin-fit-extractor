@@ -23,6 +23,7 @@ const apiErrorMessages: Record<string, string> = {
   AUTH_REQUIRED: "กรุณาเข้าสู่ระบบด้วย Google ก่อน",
   AUTH_NOT_CONFIGURED: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย Google",
   AUTH_PROVIDER_UNAVAILABLE: "การเข้าสู่ระบบด้วย Google ใช้งานไม่ได้ชั่วคราว",
+  INVALID_PLAN_REQUEST: "ข้อมูลตารางซ้อมไม่ถูกต้อง ตรวจวันที่ ชื่อ และตัวเลขเป้าหมายอีกครั้ง",
   NO_FIT_FILES: "ใน ZIP นี้ไม่พบไฟล์ FIT",
 };
 

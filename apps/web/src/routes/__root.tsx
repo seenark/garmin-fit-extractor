@@ -143,6 +143,7 @@ function RootLayout() {
           >
             Runs
           </Link>
+          <Link to="/calendar" search={{}}>ปฏิทิน</Link>
           <Link className="nav-add-run" to="/upload">
             เพิ่มข้อมูลวิ่ง
           </Link>

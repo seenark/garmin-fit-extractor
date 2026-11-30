@@ -1,0 +1,104 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
+import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
+import { PlanDialog, type PlanEditing } from "../components/plan-dialog";
+import { ApiError } from "../lib/api";
+import { formatApiError } from "../lib/copy";
+import { deletePhase, deleteWorkout, getPlan, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
+
+const WEEKDAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
+const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+const KIND_LABEL = { Run: "วิ่ง", Strength: "เวท", Rest: "พัก" } as const;
+const AUTHOR_LABEL = { User: "ผู้ใช้", AI: "AI" } as const;
+
+// Dates are plain YYYY-MM-DD strings; arithmetic runs in UTC so the viewer's timezone never shifts a day.
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const utc = (s: string) => new Date(`${s}T00:00:00Z`);
+function thisMonth() { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`; }
+function validateSearch(search: Record<string, unknown>): { month?: string } {
+  return { month: typeof search.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(search.month) ? search.month : undefined };
+}
+function shiftMonth(month: string, delta: number) {
+  const d = utc(`${month}-01`); d.setUTCMonth(d.getUTCMonth() + delta); return iso(d).slice(0, 7);
+}
+function gridDays(month: string): string[] {
+  const first = utc(`${month}-01`);
+  const start = new Date(first); start.setUTCDate(1 - ((first.getUTCDay() + 6) % 7));
+  const last = new Date(first); last.setUTCMonth(last.getUTCMonth() + 1); last.setUTCDate(0);
+  const weeks = Math.ceil(((last.getTime() - start.getTime()) / 86_400_000 + 1) / 7);
+  return Array.from({ length: weeks * 7 }, (_, i) => { const d = new Date(start); d.setUTCDate(start.getUTCDate() + i); return iso(d); });
+}
+
+export const Route = createFileRoute("/_authenticated/calendar")({
+  validateSearch,
+  component: CalendarPage,
+});
+
+function CalendarPage() {
+  const month = Route.useSearch().month ?? thisMonth();
+  const navigate = Route.useNavigate();
+  const days = gridDays(month);
+  const [from, to] = [days[0], days[days.length - 1]];
+  const [plan, setPlan] = useState<PlanRange | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<PlanEditing | null>(null);
+  const [deleting, setDeleting] = useState<PlanEditing | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try { setPlan(await getPlan(from, to)); setError(null); }
+    catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "โหลดตารางซ้อมไม่สำเร็จ"); }
+  }, [from, to]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setBusy(true);
+    try {
+      if (deleting.type === "workout" && deleting.item) await deleteWorkout(deleting.item.id);
+      if (deleting.type === "phase" && deleting.item) await deletePhase(deleting.item.id);
+      setDeleting(null); setEditing(null); await load();
+    } catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "ลบรายการไม่สำเร็จ"); setDeleting(null); }
+    finally { setBusy(false); }
+  }
+
+  const go = (m: string) => navigate({ search: { month: m } });
+  const [year, monthIndex] = month.split("-").map(Number);
+  const workoutsOn = (day: string) => plan?.workouts.filter(w => w.date === day) ?? [];
+  const phasesOn = (day: string) => plan?.phases.filter(p => p.startDate <= day && day <= p.endDate) ?? [];
+
+  return <section className="card calendar" aria-labelledby="calendar-title">
+    <div className="section-heading">
+      <h1 id="calendar-title">ปฏิทินซ้อม · {MONTHS[monthIndex - 1]} {year + 543}</h1>
+      <div className="calendar-actions">
+        <button className="secondary" type="button" onClick={() => go(shiftMonth(month, -1))}>เดือนก่อน</button>
+        <button className="secondary" type="button" onClick={() => go(thisMonth())}>เดือนนี้</button>
+        <button className="secondary" type="button" onClick={() => go(shiftMonth(month, 1))}>เดือนถัดไป</button>
+        <button type="button" onClick={() => setEditing({ type: "workout", item: null, date: `${month}-01` })}>เพิ่มรายการ</button>
+      </div>
+    </div>
+    {error ? <p className="error" role="alert">{error}</p> : null}
+    <div className="calendar-grid" role="grid" aria-label="ปฏิทินซ้อมรายเดือน">
+      <div className="calendar-row" role="row">{WEEKDAYS.map(d => <div key={d} className="calendar-weekday" role="columnheader">{d}</div>)}</div>
+      {Array.from({ length: days.length / 7 }, (_, week) => <div key={week} className="calendar-row" role="row">
+        {days.slice(week * 7, week * 7 + 7).map((day, column) => {
+          const phases = phasesOn(day);
+          return <div key={day} className="calendar-day" role="gridcell" data-date={day} data-outside={day.slice(0, 7) !== month}>
+            <button className="calendar-add quiet" type="button" aria-label={`เพิ่มรายการวันที่ ${day}`} onClick={() => setEditing({ type: "workout", item: null, date: day })}>{Number(day.slice(8))}</button>
+            {phases.map(p => <button key={p.id} type="button" className="calendar-phase" aria-label={`ช่วงฝึก ${p.name}`} title={p.notes ?? undefined} onClick={() => setEditing({ type: "phase", item: p, date: day })}>
+              {p.startDate === day || column === 0 ? p.name : "\u00a0"}
+            </button>)}
+            <ul className="calendar-items">{workoutsOn(day).map(w => <li key={w.id}>
+              <button type="button" className="calendar-workout" data-kind={w.kind} onClick={() => setEditing({ type: "workout", item: w, date: day })}>
+                <span className="calendar-badges"><span>{KIND_LABEL[w.kind]}</span><span data-author={w.author}>{AUTHOR_LABEL[w.author]}</span>{w.slot ? <span>{w.slot}</span> : null}</span>
+                <span className="calendar-title">{w.title}</span>
+              </button>
+            </li>)}</ul>
+          </div>;
+        })}
+      </div>)}
+    </div>
+    {editing ? <PlanDialog editing={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} onDelete={() => setDeleting(editing)} /> : null}
+    {deleting ? <ConfirmDeleteDialog title="ลบรายการนี้?" description={deleting.type === "workout" ? (deleting.item as PlannedWorkout).title : (deleting.item as TrainingPhase).name} confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} /> : null}
+  </section>;
+}

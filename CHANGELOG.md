@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Calendar and manual plan CRUD
+
+- Add `planned_workouts` and `training_phases` (migration `0010`) with owner-scoped REST under `/api/v2/plan`: `GET ?from&to` lists workouts and overlapping phases; `POST`/`PUT`/`DELETE` on `/workouts` and `/phases`. Another owner's rows return `404`; invalid input returns `INVALID_PLAN_REQUEST`. Author is always `User` here. Match columns exist but matching is not implemented yet.
+- Add the `/calendar` page: Monday-first month grid, Training Phase bands, several workouts per day with slot, kind and author badges, and a create/edit/delete dialog.
+
 ## Unreleased — Design tokens, Latte/Mocha theme, app shell
 
 - `tokens.css` is now the single source of colour, font and space tokens (OKLCH via `light-dark()`), with metric colours (pace blue, HR red/pink, power peach, cadence teal, elevation green). `src/lib/tokens.test.ts` asserts every text token is at least 4.5:1 on every surface in both themes.

@@ -1,0 +1,341 @@
+use crate::{app::AppState, auth::AuthenticatedUser, error::ApiError};
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State, rejection::JsonRejection},
+    http::StatusCode,
+    routing::{get, post},
+};
+use chrono::NaiveDate;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v2/plan", get(list))
+        .route("/api/v2/plan/workouts", post(create_workout))
+        .route(
+            "/api/v2/plan/workouts/{id}",
+            axum::routing::put(update_workout).delete(delete_workout),
+        )
+        .route("/api/v2/plan/phases", post(create_phase))
+        .route(
+            "/api/v2/plan/phases/{id}",
+            axum::routing::put(update_phase).delete(delete_phase),
+        )
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, no-store"),
+        ))
+}
+
+const WORKOUT_COLUMNS: &str = "id, date::text AS date, kind, slot, title, target_duration_seconds, target_distance_meters, intensity, notes, author, completed_manually, matched_run_activity_id, match_source";
+const PHASE_COLUMNS: &str =
+    "id, name, start_date::text AS start_date, end_date::text AS end_date, notes, author";
+
+fn invalid(message: &'static str) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PLAN_REQUEST", message)
+}
+fn not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "NOT_FOUND",
+        "Plan item was not found.",
+    )
+}
+fn database(_: sqlx::Error) -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "DATABASE_ERROR",
+        "The plan could not be saved.",
+    )
+}
+fn id(text: &str) -> Result<Uuid, ApiError> {
+    Uuid::parse_str(text).map_err(|_| not_found())
+}
+fn body<T>(result: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
+    result
+        .map(|Json(value)| value)
+        .map_err(|_| invalid("Request body is not valid for this plan item."))
+}
+fn date(text: &str) -> Result<NaiveDate, ApiError> {
+    NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        .map_err(|_| invalid("Dates must be valid YYYY-MM-DD."))
+}
+fn text(
+    value: Option<String>,
+    max: usize,
+    message: &'static str,
+) -> Result<Option<String>, ApiError> {
+    let value = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    match value {
+        Some(v) if v.chars().count() > max => Err(invalid(message)),
+        other => Ok(other),
+    }
+}
+fn required(value: String, max: usize, message: &'static str) -> Result<String, ApiError> {
+    text(Some(value), max, message)?.ok_or_else(|| invalid(message))
+}
+
+fn workout_json(row: &sqlx::postgres::PgRow) -> Value {
+    json!({
+        "id": row.get::<String, _>("id"),
+        "date": row.get::<String, _>("date"),
+        "kind": row.get::<String, _>("kind"),
+        "slot": row.get::<Option<String>, _>("slot"),
+        "title": row.get::<String, _>("title"),
+        "targetDurationSeconds": row.get::<Option<i32>, _>("target_duration_seconds"),
+        "targetDistanceMeters": row.get::<Option<i32>, _>("target_distance_meters"),
+        "intensity": row.get::<Option<String>, _>("intensity"),
+        "notes": row.get::<Option<String>, _>("notes"),
+        "author": row.get::<String, _>("author"),
+        "completedManually": row.get::<bool, _>("completed_manually"),
+        "matchedRunActivityId": row.get::<Option<String>, _>("matched_run_activity_id"),
+        "matchSource": row.get::<String, _>("match_source"),
+    })
+}
+fn phase_json(row: &sqlx::postgres::PgRow) -> Value {
+    json!({
+        "id": row.get::<String, _>("id"),
+        "name": row.get::<String, _>("name"),
+        "startDate": row.get::<String, _>("start_date"),
+        "endDate": row.get::<String, _>("end_date"),
+        "notes": row.get::<Option<String>, _>("notes"),
+        "author": row.get::<String, _>("author"),
+    })
+}
+
+#[derive(Deserialize)]
+struct RangeQuery {
+    from: String,
+    to: String,
+}
+
+async fn list(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    query: Result<Query<RangeQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Query(range) = query.map_err(|_| invalid("from and to are required."))?;
+    let (from, to) = (date(&range.from)?, date(&range.to)?);
+    if from > to || (to - from).num_days() > 400 {
+        return Err(invalid(
+            "from must not be after to, and the range is at most 400 days.",
+        ));
+    }
+    let owner = user_id.to_string();
+    let workouts = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {WORKOUT_COLUMNS} FROM planned_workouts WHERE owner_id=$1 AND date BETWEEN $2::date AND $3::date ORDER BY date, created_at, id"
+    )))
+    .bind(&owner).bind(from.to_string()).bind(to.to_string())
+    .fetch_all(&state.db).await.map_err(database)?;
+    let phases = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {PHASE_COLUMNS} FROM training_phases WHERE owner_id=$1 AND start_date <= $3::date AND end_date >= $2::date ORDER BY start_date, end_date, id"
+    )))
+    .bind(&owner).bind(from.to_string()).bind(to.to_string())
+    .fetch_all(&state.db).await.map_err(database)?;
+    Ok(Json(json!({
+        "workouts": workouts.iter().map(workout_json).collect::<Vec<_>>(),
+        "phases": phases.iter().map(phase_json).collect::<Vec<_>>(),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct WorkoutBody {
+    date: String,
+    kind: Kind,
+    slot: Option<String>,
+    title: String,
+    target_duration_seconds: Option<i32>,
+    target_distance_meters: Option<i32>,
+    intensity: Option<String>,
+    notes: Option<String>,
+    #[serde(default)]
+    completed_manually: bool,
+}
+#[derive(Deserialize, Clone, Copy)]
+enum Kind {
+    Run,
+    Strength,
+    Rest,
+}
+impl Kind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Kind::Run => "Run",
+            Kind::Strength => "Strength",
+            Kind::Rest => "Rest",
+        }
+    }
+}
+
+struct Workout {
+    date: String,
+    kind: &'static str,
+    slot: Option<String>,
+    title: String,
+    duration: Option<i32>,
+    distance: Option<i32>,
+    intensity: Option<String>,
+    notes: Option<String>,
+    completed: bool,
+}
+fn validate_workout(b: WorkoutBody) -> Result<Workout, ApiError> {
+    if b.target_duration_seconds
+        .is_some_and(|v| !(1..=86_400).contains(&v))
+    {
+        return Err(invalid("targetDurationSeconds must be 1–86400."));
+    }
+    if b.target_distance_meters
+        .is_some_and(|v| !(1..=1_000_000).contains(&v))
+    {
+        return Err(invalid("targetDistanceMeters must be 1–1000000."));
+    }
+    if b.completed_manually && !matches!(b.kind, Kind::Strength) {
+        return Err(invalid("completedManually applies to Strength only."));
+    }
+    Ok(Workout {
+        date: date(&b.date)?.to_string(),
+        kind: b.kind.as_str(),
+        slot: text(b.slot, 100, "slot is at most 100 characters.")?,
+        title: required(b.title, 200, "title is required, at most 200 characters.")?,
+        duration: b.target_duration_seconds,
+        distance: b.target_distance_meters,
+        intensity: text(b.intensity, 100, "intensity is at most 100 characters.")?,
+        notes: text(b.notes, 2000, "notes is at most 2000 characters.")?,
+        completed: b.completed_manually,
+    })
+}
+
+async fn create_workout(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    payload: Result<Json<WorkoutBody>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let w = validate_workout(body(payload)?)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,'User',$11) RETURNING {WORKOUT_COLUMNS}"
+    )))
+    .bind(Uuid::now_v7().to_string()).bind(user_id.to_string())
+    .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+    .bind(w.intensity).bind(w.notes).bind(w.completed)
+    .fetch_one(&state.db).await.map_err(database)?;
+    Ok((StatusCode::CREATED, Json(workout_json(&row))))
+}
+
+async fn update_workout(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(item): Path<String>,
+    payload: Result<Json<WorkoutBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let item = id(&item)?;
+    let w = validate_workout(body(payload)?)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING {WORKOUT_COLUMNS}"
+    )))
+    .bind(item.to_string()).bind(user_id.to_string())
+    .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+    .bind(w.intensity).bind(w.notes).bind(w.completed)
+    .fetch_optional(&state.db).await.map_err(database)?
+    .ok_or_else(not_found)?;
+    Ok(Json(workout_json(&row)))
+}
+
+async fn delete_workout(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(item): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    delete_from("planned_workouts", &state, user_id, &item).await
+}
+
+async fn delete_from(
+    table: &'static str,
+    state: &AppState,
+    user_id: Uuid,
+    item: &str,
+) -> Result<StatusCode, ApiError> {
+    let done = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {table} WHERE id=$1 AND owner_id=$2"
+    )))
+    .bind(id(item)?.to_string())
+    .bind(user_id.to_string())
+    .execute(&state.db)
+    .await
+    .map_err(database)?;
+    if done.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct PhaseBody {
+    name: String,
+    start_date: String,
+    end_date: String,
+    notes: Option<String>,
+}
+struct Phase {
+    name: String,
+    start: String,
+    end: String,
+    notes: Option<String>,
+}
+fn validate_phase(b: PhaseBody) -> Result<Phase, ApiError> {
+    let (start, end) = (date(&b.start_date)?, date(&b.end_date)?);
+    if start > end {
+        return Err(invalid("startDate must not be after endDate."));
+    }
+    Ok(Phase {
+        name: required(b.name, 100, "name is required, at most 100 characters.")?,
+        start: start.to_string(),
+        end: end.to_string(),
+        notes: text(b.notes, 2000, "notes is at most 2000 characters.")?,
+    })
+}
+
+async fn create_phase(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    payload: Result<Json<PhaseBody>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let p = validate_phase(body(payload)?)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO training_phases(id,owner_id,name,start_date,end_date,notes,author) VALUES($1,$2,$3,$4::date,$5::date,$6,'User') RETURNING {PHASE_COLUMNS}"
+    )))
+    .bind(Uuid::now_v7().to_string()).bind(user_id.to_string())
+    .bind(p.name).bind(p.start).bind(p.end).bind(p.notes)
+    .fetch_one(&state.db).await.map_err(database)?;
+    Ok((StatusCode::CREATED, Json(phase_json(&row))))
+}
+
+async fn update_phase(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(item): Path<String>,
+    payload: Result<Json<PhaseBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let item = id(&item)?;
+    let p = validate_phase(body(payload)?)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE training_phases SET name=$3,start_date=$4::date,end_date=$5::date,notes=$6,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING {PHASE_COLUMNS}"
+    )))
+    .bind(item.to_string()).bind(user_id.to_string())
+    .bind(p.name).bind(p.start).bind(p.end).bind(p.notes)
+    .fetch_optional(&state.db).await.map_err(database)?
+    .ok_or_else(not_found)?;
+    Ok(Json(phase_json(&row)))
+}
+
+async fn delete_phase(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(item): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    delete_from("training_phases", &state, user_id, &item).await
+}
