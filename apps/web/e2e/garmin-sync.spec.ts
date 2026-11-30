@@ -50,3 +50,20 @@ test("first sync asks for a range, shows progress and Import Result counts, then
   await expect.poll(() => posts.length).toBe(3);
   expect(posts[2]).toEqual({ kind: "backfill", from: "2026-01-01", to: "2026-03-11" });
 });
+
+test("start and backfill are disabled with a reason while offline", async ({ page, context }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
+  } }));
+  await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: { status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 } }));
+  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { job: null, lastSuccessSyncAt: "2026-11-30T10:00:00.000Z" } }));
+  await page.goto("/upload");
+  const panel = page.getByTestId("garmin-sync");
+  const start = panel.getByRole("button", { name: "ดึงจาก Garmin" });
+  await expect(start).toBeEnabled();
+  await context.setOffline(true);
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
+  await panel.getByText("ดึงย้อนหลังเป็นช่วงวันที่").click();
+  await expect(panel.getByRole("button", { name: "ดึงย้อนหลัง" })).toBeDisabled();
+});

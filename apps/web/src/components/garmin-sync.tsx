@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
+import { useOffline } from "../lib/offline";
 import {
   getLatestSync, isSyncActive, startGarminSync, syncSummary, type SyncJob, type SyncLatest,
 } from "../lib/garmin-api";
@@ -17,6 +18,7 @@ function datePlus(days: number) {
 
 /** "ดึงจาก Garmin": incremental from the last success (first time asks for a range) or an explicit backfill range. */
 export function GarminSyncPanel() {
+  const { offline, reason } = useOffline();
   const [latest, setLatest] = useState<SyncLatest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,16 +66,16 @@ export function GarminSyncPanel() {
       ? <form className="garmin-form" onSubmit={submit("incremental", true)}>
         <p className="muted">ยังไม่เคยดึงสำเร็จ เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก</p>
         {rangeFields}
-        <div className="dialog-actions"><button type="submit" disabled={busy || active}>ดึงจาก Garmin</button></div>
+        <div className="dialog-actions"><button type="submit" disabled={busy || active || offline} title={reason}>ดึงจาก Garmin</button></div>
       </form>
       : <div className="dialog-actions">
-        <button type="button" disabled={busy || active || latest === null} onClick={() => void start("incremental", false)}>ดึงจาก Garmin</button>
+        <button type="button" disabled={busy || active || offline || latest === null} title={reason} onClick={() => void start("incremental", false)}>ดึงจาก Garmin</button>
       </div>}
     {!firstTime && latest ? <details className="garmin-backfill">
       <summary>ดึงย้อนหลังเป็นช่วงวันที่</summary>
       <form className="garmin-form" onSubmit={submit("backfill", true)}>
         {rangeFields}
-        <div className="dialog-actions"><button type="submit" className="secondary" disabled={busy || active}>ดึงย้อนหลัง</button></div>
+        <div className="dialog-actions"><button type="submit" className="secondary" disabled={busy || active || offline} title={reason}>ดึงย้อนหลัง</button></div>
       </form>
     </details> : null}
     {error ? <p className="error" role="alert">{error}</p> : null}

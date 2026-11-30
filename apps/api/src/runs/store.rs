@@ -572,6 +572,12 @@ async fn delete_final(pool: &PgPool, owner: &str, id: &str) -> Result<bool, ApiE
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
+    sqlx::query("INSERT INTO runs_deleted_sources(owner_id,sha256) SELECT owner_id,sha256 FROM runs_sources WHERE owner_id=$1 AND id=$2 ON CONFLICT DO NOTHING")
+        .bind(owner)
+        .bind(source)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
     sqlx::query("DELETE FROM runs_exports WHERE owner_id=$1 AND (revoked OR activity_ids @> ARRAY[$2]::text[]) AND COALESCE(meta->'activeReads','[]'::jsonb)='[]'::jsonb").bind(owner).bind(id).execute(&mut *tx).await.map_err(database_error)?;
     sqlx::query("UPDATE runs_activities SET current_manifest_id=NULL,desired_generation=desired_generation+1 WHERE id=$1").bind(id).execute(&mut *tx).await.map_err(database_error)?;
     sqlx::query("DELETE FROM runs_estimates WHERE owner_id=$1 AND (id IN (SELECT estimate_id FROM runs_estimate_dependencies WHERE activity_id=$2) OR evidence_cutoff::timestamptz BETWEEN $3::timestamptz AND $3::timestamptz+interval '7 days')").bind(owner).bind(id).bind(end).execute(&mut *tx).await.map_err(database_error)?;

@@ -83,7 +83,7 @@ async fn import_inner(
     let mut admission = jobs::import_admission(&state.db).await?;
     let staged = import::parse(multipart).await?;
     let response =
-        ingest::import_staged(&state, user_id, staged, &mut admission, cancellation).await?;
+        ingest::import_staged(&state, user_id, staged, &mut admission, cancellation, false).await?;
     Ok((StatusCode::CREATED, Json(response)))
 }
 

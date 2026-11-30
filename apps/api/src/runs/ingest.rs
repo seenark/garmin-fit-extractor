@@ -6,6 +6,7 @@ use crate::{
 };
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 fn lease_lost() -> ApiError {
@@ -23,6 +24,7 @@ pub async fn import_staged(
     staged: Vec<import::InputItem>,
     admission: &mut jobs::LeaseGuard,
     mut cancellation: tokio::sync::watch::Receiver<bool>,
+    from_sync: bool,
 ) -> Result<Value, ApiError> {
     let batch = Uuid::now_v7();
     let mut items = Vec::with_capacity(staged.len());
@@ -41,7 +43,19 @@ pub async fn import_staged(
         let mut activity_id = None;
         let warnings = item.warnings;
         if let Some(bytes) = item.bytes {
-            if let Some(duplicate) = store::find_duplicate(&state.db, user_id, &bytes).await? {
+            // Sync must not resurrect a deleted Run Activity; a manual upload is explicit owner intent and clears the tombstone.
+            let hash = Sha256::digest(&bytes).to_vec();
+            let tombstoned = if from_sync {
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_deleted_sources WHERE owner_id=$1 AND sha256=$2)")
+                    .bind(user_id.to_string()).bind(&hash).fetch_one(&state.db).await.map_err(store::database_error)?
+            } else {
+                sqlx::query("DELETE FROM runs_deleted_sources WHERE owner_id=$1 AND sha256=$2")
+                    .bind(user_id.to_string()).bind(&hash).execute(&state.db).await.map_err(store::database_error)?;
+                false
+            };
+            if tombstoned {
+                status = "duplicate";
+            } else if let Some(duplicate) = store::find_duplicate(&state.db, user_id, &bytes).await? {
                 activity_id = Some(duplicate.activity_id);
                 status = "duplicate";
             } else {

@@ -502,3 +502,64 @@ async fn sync_requires_a_connection_and_is_owner_scoped() {
         "no connection"
     );
 }
+
+fn multipart(name: &str, zip: &[u8]) -> (String, Vec<u8>) {
+    let boundary = "XBOUNDARYX";
+    let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\nContent-Type: application/zip\r\n\r\n").into_bytes();
+    body.extend_from_slice(zip);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+async fn upload(app: &Router, who: &Runner, zip: &[u8]) -> Value {
+    // The staging slot is global, so parallel tests can make it busy.
+    for _ in 0..50 {
+        let (content_type, body) = multipart("3001.zip", zip);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v2/runs/imports")
+                    .header(header::COOKIE, format!("garmin_fit_session={}", who.token))
+                    .header(header::CONTENT_TYPE, content_type)
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            continue;
+        }
+        assert_eq!(status, StatusCode::CREATED, "{text}");
+        return json_of(&text);
+    }
+    panic!("import stayed busy");
+}
+
+#[tokio::test]
+async fn manually_uploaded_then_deleted_run_is_not_pulled_by_sync_but_can_be_reuploaded() {
+    let zip = zipped("3001_ACTIVITY.fit", RUN);
+    let (base, garmin) = stub(vec![run(3001, "running", RUN, -1)]).await;
+    let (app, pool, who) = app(&base).await;
+
+    let report = upload(&app, &who, &zip).await;
+    assert_eq!(report["counts"]["imported"], 1, "{report}");
+    let run_id = report["items"][0]["activityId"].as_str().unwrap().to_owned();
+    let (status, body) = send(&app, "DELETE", &format!("/api/v2/runs/{run_id}"), &who, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (_, job) = sync(&app, &who, range(-5)).await;
+    let (job, _) = finished(&app, &who, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["counts"], json!({"imported":0,"duplicate":1,"unsupported":0,"failed":0}));
+    assert_eq!(run_count(&pool, &who).await, 0);
+    assert_eq!(garmin.downloads.lock().unwrap().len(), 1);
+
+    let report = upload(&app, &who, &zip).await;
+    assert_eq!(report["counts"]["imported"], 1, "{report}");
+    assert_eq!(run_count(&pool, &who).await, 1);
+}

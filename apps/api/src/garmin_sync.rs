@@ -520,7 +520,7 @@ async fn import_with_admission(
         match jobs::import_admission(&state.db).await {
             Ok(mut admission) => {
                 let (_keep_open, cancellation) = tokio::sync::watch::channel(false);
-                return ingest::import_staged(state, user, staged, &mut admission, cancellation)
+                return ingest::import_staged(state, user, staged, &mut admission, cancellation, true)
                     .await
                     .ok();
             }
