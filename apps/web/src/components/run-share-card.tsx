@@ -83,7 +83,7 @@ export function RunShareCard({ run }: { run: RunShareInput }) {
     }
   }
 
-  return <section className="runs-share" aria-label="สร้างภาพ PNG" data-testid="run-share-card">
+  return <section className="card runs-share" aria-label="สร้างภาพ PNG" data-testid="run-share-card">
     <header className="runs-share-heading"><h2>แชร์ตัวเลขการวิ่ง</h2><p>ภาพ PNG ไม่มีกราฟ เส้นทาง หรือข้อมูลบัญชี ภาพพื้นหลังใช้ในเบราว์เซอร์เท่านั้น</p></header>
     {!sameRevision && <p role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button className="secondary" type="button" disabled={downloading} onClick={() => setPinned(pinRunShareInput(run))}>ใช้ revision ล่าสุด</button></p>}
     <div className="runs-share-workspace">

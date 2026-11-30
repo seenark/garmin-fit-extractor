@@ -96,7 +96,7 @@ export function ThresholdStatus({ result, recorded, processing }: {
   processing?: RunProcessing;
 }) {
   return (
-    <section className="threshold-status" aria-label="ผล threshold ย้อนหลัง">
+    <section className="card threshold-status" aria-label="ผล threshold ย้อนหลัง">
       <h3>LT1 / LT2 · ผลระบบย้อนหลัง</h3>
       <p className="muted">ค่าระบบเป็น VT proxy ไม่ใช่ผลตรวจ lactate ที่ผ่านการยืนยัน และแยกจากค่าที่อุปกรณ์บันทึก</p>
       {processing && <dl className="threshold-metadata" aria-label="สถานะงานประมวลผล">
@@ -128,7 +128,7 @@ export function LatestThresholds({ latest, trend }: { latest: RunLatestThreshold
     return Number.isFinite(leftTime) && Number.isFinite(rightTime) ? leftTime - rightTime : 0;
   });
   return (
-    <section className="threshold-latest" aria-label="ผล threshold ล่าสุดและแนวโน้ม">
+    <section className="card threshold-latest" aria-label="ผล threshold ล่าสุดและแนวโน้ม">
       <h2>LT1 / LT2 · ผลล่าสุดและแนวโน้ม</h2>
       <dl className="threshold-metadata">
         <div><dt>วันตัดหลักฐานที่ขอล่าสุด</dt><dd><DataValue value={latest.evidenceCutoff} /></dd></div>

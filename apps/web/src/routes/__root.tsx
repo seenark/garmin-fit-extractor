@@ -4,7 +4,7 @@ import {
   createRootRoute,
   useRouter,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
 import { HeroScene } from "../components/HeroScene";
 import { formatApiError } from "../lib/copy";
@@ -28,24 +28,23 @@ export const Route = createRootRoute({
     }
   },
   component: RootLayout,
-  errorComponent: ({ error }) =>
-    error instanceof ApiError && error.code === "AUTH_REQUIRED" ? (
-      <SignInScreen />
-    ) : (
-      <main className="shell page">
-        <section className="card error">
-          <div>
-            <h1>เกิดข้อผิดพลาด</h1>
-            <p>
-              {error instanceof ApiError
-                ? formatApiError(error)
-                : "โหลดหน้านี้ไม่สำเร็จ ลองใหม่อีกครั้ง"}
-            </p>
-            <Link to="/">กลับหน้าหลัก</Link>
-          </div>
+  errorComponent: ({ error }) => (
+    <SiteShell user={null}>
+      {error instanceof ApiError && error.code === "AUTH_REQUIRED" ? (
+        <SignInScreen />
+      ) : (
+        <section className="card error-screen" role="alert">
+          <h1>เกิดข้อผิดพลาด</h1>
+          <p>
+            {error instanceof ApiError
+              ? formatApiError(error)
+              : "โหลดหน้านี้ไม่สำเร็จ ลองใหม่อีกครั้ง"}
+          </p>
+          <Link className="button secondary" to="/">กลับหน้าหลัก</Link>
         </section>
-      </main>
-    ),
+      )}
+    </SiteShell>
+  ),
 });
 
 interface SignInScreenProps {
@@ -62,7 +61,7 @@ export function SignInScreen({
   description = "เข้าสู่ระบบเพื่อเพิ่มข้อมูลวิ่งและกลับไปดูข้อมูลที่บันทึกไว้",
 }: SignInScreenProps) {
   return (
-    <main className="shell auth-shell">
+    <div className="auth-shell">
       <div className="auth-gate">
         <div className="auth-context">
           <p className="auth-eyebrow">{eyebrow}</p>
@@ -94,7 +93,7 @@ export function SignInScreen({
           </div>
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -117,9 +116,10 @@ function ThemeToggle() {
   );
 }
 
-function RootLayout() {
-  const currentUser = Route.useLoaderData();
-  const user = currentUser.user;
+type ShellUser = { displayName: string | null; email: string } | null;
+
+// Hero scene, header and page frame. Shared by the app and its error screens so both always carry the theme toggle.
+function SiteShell({ user, children }: { user: ShellUser; children: ReactNode }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -183,9 +183,18 @@ function RootLayout() {
         </div>
       </header>
       <main className="page">
-        <Outlet />
+        {children}
       </main>
     </div>
     </>
+  );
+}
+
+function RootLayout() {
+  const { user } = Route.useLoaderData();
+  return (
+    <SiteShell user={user}>
+      <Outlet />
+    </SiteShell>
   );
 }

@@ -121,7 +121,7 @@ export function RunExportActions({ activityIds, historyReady = true }: ExportPro
   const [includeDeviceIdentifiers, setIncludeDeviceIdentifiers] = useState(false);
   const [generation, setGeneration] = useState(0);
   const key = JSON.stringify([activityIds, includeLocation, includeDeviceIdentifiers, generation]);
-  return <section className="run-export-actions" aria-label="ส่งออกกิจกรรมที่เลือก">
+  return <section className="card run-export-actions" aria-label="ส่งออกกิจกรรมที่เลือก">
     <div className="section-heading"><h2>ส่งออก JSON</h2><span className="muted">เลือกไว้ {activityIds.length.toLocaleString("th-TH")} กิจกรรม</span></div>
     {activityIds.length === 0 && <p>เลือกกิจกรรมอย่างน้อย 1 รายการเพื่อส่งออก ไม่มีการเลือกทั้งหมดให้อัตโนมัติ</p>}
     {!historyReady && <p role="status">ผลวิเคราะห์ประวัติของรายการที่เลือกยังไม่พร้อมสำหรับ snapshot ใหม่ ต้องรอให้การประมวลผลประวัติพร้อมก่อน ไม่ใช่สถานะข้อมูลไม่พอประเมิน LT รายการที่เลือกยังอยู่ครบ และ snapshot ที่เตรียมไว้ยังคง revisions และ generatedAt เดิม</p>}
