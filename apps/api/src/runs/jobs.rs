@@ -274,7 +274,10 @@ async fn acquire_slot(
     holder: &str,
 ) -> Result<Option<Arc<PhysicalSlot>>, ApiError> {
     let mut tx = pool.begin().await.map_err(store::database_error)?;
-    let row = sqlx::query("SELECT lease_owner,physical_owner,physical_scope FROM runs_slots WHERE stage=$1 AND slot=1 AND (lease_owner IS NULL OR lease_until<clock_timestamp()) FOR UPDATE SKIP LOCKED")
+    // A live lease is not exclusive evidence by itself: its holder may have been dropped without
+    // releasing (runtime shutdown, aborted task). The physical lock is the authority, so a row is
+    // claimable whenever that lock can be taken, which no live holder or inherited decoder allows.
+    let row = sqlx::query("SELECT lease_owner,physical_owner,physical_scope FROM runs_slots WHERE stage=$1 AND slot=1 FOR UPDATE SKIP LOCKED")
         .bind(stage).fetch_optional(&mut *tx).await.map_err(store::database_error)?;
     let Some(row) = row else {
         return Ok(None);
@@ -314,26 +317,38 @@ async fn acquire_slot(
     Ok(Some(physical))
 }
 
+async fn slot_owned(
+    pool: &PgPool,
+    stage: &str,
+    holder: &str,
+    identity: &PhysicalIdentity,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_slots WHERE stage=$1 AND lease_owner=$2 AND physical_owner=$3)")
+        .bind(stage).bind(holder).bind(serde_json::to_value(identity).map_err(|_| lost())?)
+        .fetch_one(pool).await.map_err(store::database_error)
+}
+
 async fn release_slot(
     pool: &PgPool,
     stage: &str,
     holder: &str,
     identity: &PhysicalIdentity,
 ) -> Result<(), ApiError> {
-    let owned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_slots WHERE stage=$1 AND lease_owner=$2 AND physical_owner=$3)")
-        .bind(stage).bind(holder).bind(serde_json::to_value(identity).map_err(|_| lost())?)
-        .fetch_one(pool).await.map_err(store::database_error)?;
-    if !owned {
-        return Ok(());
-    }
     // Closing a parent descriptor is not completion: its child can still own
     // the same open-file description. Never use LOCK_UN or unlink this marker.
+    // Another owner may reclaim the orphaned row while we wait; then there is nothing to release.
     let completed = loop {
         if let Some(completed) = PhysicalSlot::reopen(identity)? {
             break completed;
         }
         sleep(Duration::from_millis(10)).await;
+        if !slot_owned(pool, stage, holder, identity).await? {
+            return Ok(());
+        }
     };
+    if !slot_owned(pool, stage, holder, identity).await? {
+        return Ok(());
+    }
     sqlx::query("UPDATE runs_slots SET lease_owner=NULL,lease_until=NULL,physical_owner=NULL WHERE stage=$1 AND lease_owner=$2 AND physical_owner=$3")
         .bind(stage).bind(holder).bind(serde_json::to_value(&completed.identity).map_err(|_| lost())?)
         .execute(pool).await.map_err(store::database_error)?;
