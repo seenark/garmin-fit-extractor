@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
-import { savePhase, saveWorkout, type PlannedWorkout, type TrainingPhase, type WorkoutKind } from "../lib/plan-api";
+import { listRuns } from "../lib/runs-api";
+import type { RunSummary } from "../lib/runs-types";
+import { savePhase, saveWorkout, setWorkoutMatch, type PlannedWorkout, type TrainingPhase, type WorkoutKind } from "../lib/plan-api";
 
 export type PlanEditing =
   | { type: "workout"; item: PlannedWorkout | null; date: string }
@@ -19,6 +21,19 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
   const [kind, setKind] = useState<WorkoutKind>(w?.kind ?? "Run");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [pick, setPick] = useState("");
+  useEffect(() => {
+    if (w?.kind === "Run") listRuns({ limit: 50 }).then(page => setRuns(page.items), () => setRuns([]));
+  }, [w?.kind]);
+
+  async function match(activityId: string | null) {
+    if (!w) return;
+    setBusy(true); setError(null);
+    try { await setWorkoutMatch(w.id, activityId); onSaved(); }
+    catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "จับคู่ไม่สำเร็จ ลองใหม่อีกครั้ง"); setBusy(false); }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,6 +83,18 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
         <label className="field-label">โน้ต<textarea name="notes" maxLength={2000} rows={3} defaultValue={w?.notes ?? ""} /></label>
         {kind === "Strength" ? <label className="runs-check"><input name="completed" type="checkbox" defaultChecked={w?.completedManually ?? false} /><span>ทำแล้ว</span></label> : null}
         {w ? <p className="section-note">สร้างโดย {w.author === "AI" ? "AI" : "ผู้ใช้"}</p> : null}
+        {w?.kind === "Run" ? <fieldset className="field-label">
+          <legend>การจับคู่กับกิจกรรมวิ่ง</legend>
+          <p className="section-note">{w.matchedActivity ? `จับคู่แล้ว (${w.matchSource === "Manual" ? "เลือกเอง" : "อัตโนมัติ"}) · ${w.matchedActivity.startTime ?? w.matchedActivity.id}` : "ยังไม่ได้จับคู่"}</p>
+          <select aria-label="เลือกกิจกรรมวิ่ง" value={pick} onChange={e => setPick(e.target.value)}>
+            <option value="">เลือกกิจกรรม…</option>
+            {runs.map(r => <option key={r.id} value={r.id}>{r.startTime ?? r.id}{r.summary.distanceMeters === null ? "" : ` · ${(r.summary.distanceMeters / 1000).toFixed(2)} กม.`}</option>)}
+          </select>
+          <div className="dialog-actions">
+            <button className="secondary" type="button" disabled={busy || !pick} onClick={() => void match(pick)}>จับคู่</button>
+            <button className="secondary" type="button" disabled={busy || !w.matchedActivity} onClick={() => void match(null)}>ยกเลิกการจับคู่</button>
+          </div>
+        </fieldset> : null}
       </> : <>
         <label className="field-label">ชื่อช่วงฝึก<input name="name" required maxLength={100} defaultValue={p?.name ?? ""} /></label>
         <label className="field-label">เริ่ม<input name="startDate" type="date" required defaultValue={p?.startDate ?? editing.date} /></label>

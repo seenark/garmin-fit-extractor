@@ -19,6 +19,7 @@ pub fn router() -> Router<AppState> {
             "/api/v2/plan/workouts/{id}",
             axum::routing::put(update_workout).delete(delete_workout),
         )
+        .route("/api/v2/plan/workouts/{id}/match", axum::routing::put(set_match))
         .route("/api/v2/plan/phases", post(create_phase))
         .route(
             "/api/v2/plan/phases/{id}",
@@ -30,7 +31,7 @@ pub fn router() -> Router<AppState> {
         ))
 }
 
-const WORKOUT_COLUMNS: &str = "id, date::text AS date, kind, slot, title, target_duration_seconds, target_distance_meters, intensity, notes, author, completed_manually, matched_run_activity_id, match_source";
+const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, COALESCE(a.summary->>'timerTimeSeconds', a.summary->>'elapsedTimeSeconds')::float8 AS match_duration FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id";
 const PHASE_COLUMNS: &str =
     "id, name, start_date::text AS start_date, end_date::text AS end_date, notes, author";
 
@@ -93,6 +94,12 @@ fn workout_json(row: &sqlx::postgres::PgRow) -> Value {
         "completedManually": row.get::<bool, _>("completed_manually"),
         "matchedRunActivityId": row.get::<Option<String>, _>("matched_run_activity_id"),
         "matchSource": row.get::<String, _>("match_source"),
+        "matchedActivity": row.get::<Option<String>, _>("matched_run_activity_id").map(|id| json!({
+            "id": id,
+            "startTime": row.get::<Option<String>, _>("match_start"),
+            "distanceMeters": row.get::<Option<f64>, _>("match_distance"),
+            "durationSeconds": row.get::<Option<f64>, _>("match_duration"),
+        })),
     })
 }
 fn phase_json(row: &sqlx::postgres::PgRow) -> Value {
@@ -126,7 +133,7 @@ async fn list(
     }
     let owner = user_id.to_string();
     let workouts = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {WORKOUT_COLUMNS} FROM planned_workouts WHERE owner_id=$1 AND date BETWEEN $2::date AND $3::date ORDER BY date, created_at, id"
+        "{WORKOUT_SELECT} WHERE p.owner_id=$1 AND p.date BETWEEN $2::date AND $3::date ORDER BY p.date, p.created_at, p.id"
     )))
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
     .fetch_all(&state.db).await.map_err(database)?;
@@ -209,20 +216,36 @@ fn validate_workout(b: WorkoutBody) -> Result<Workout, ApiError> {
     })
 }
 
+async fn fetch_workout(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    item: &str,
+) -> Result<Option<Value>, ApiError> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{WORKOUT_SELECT} WHERE p.id=$1 AND p.owner_id=$2"
+    )))
+    .bind(item).bind(owner)
+    .fetch_optional(conn).await.map_err(database)?;
+    Ok(row.as_ref().map(workout_json))
+}
+
 async fn create_workout(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     payload: Result<Json<WorkoutBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let w = validate_workout(body(payload)?)?;
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,'User',$11) RETURNING {WORKOUT_COLUMNS}"
-    )))
-    .bind(Uuid::now_v7().to_string()).bind(user_id.to_string())
-    .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-    .bind(w.intensity).bind(w.notes).bind(w.completed)
-    .fetch_one(&state.db).await.map_err(database)?;
-    Ok((StatusCode::CREATED, Json(workout_json(&row))))
+    let (item, owner) = (Uuid::now_v7().to_string(), user_id.to_string());
+    let mut tx = state.db.begin().await.map_err(database)?;
+    sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,'User',$11)")
+        .bind(&item).bind(&owner)
+        .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+        .bind(w.intensity).bind(w.notes).bind(w.completed)
+        .execute(&mut *tx).await.map_err(database)?;
+    crate::plan_match::reconcile(&mut tx, &owner).await.map_err(database)?;
+    let created = fetch_workout(&mut tx, &owner, &item).await?.ok_or_else(not_found)?;
+    tx.commit().await.map_err(database)?;
+    Ok((StatusCode::CREATED, Json(created)))
 }
 
 async fn update_workout(
@@ -231,17 +254,64 @@ async fn update_workout(
     Path(item): Path<String>,
     payload: Result<Json<WorkoutBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let item = id(&item)?;
+    let item = id(&item)?.to_string();
     let w = validate_workout(body(payload)?)?;
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING {WORKOUT_COLUMNS}"
-    )))
-    .bind(item.to_string()).bind(user_id.to_string())
-    .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-    .bind(w.intensity).bind(w.notes).bind(w.completed)
-    .fetch_optional(&state.db).await.map_err(database)?
-    .ok_or_else(not_found)?;
-    Ok(Json(workout_json(&row)))
+    let owner = user_id.to_string();
+    let mut tx = state.db.begin().await.map_err(database)?;
+    let done = sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,updated_at=now() WHERE id=$1 AND owner_id=$2")
+        .bind(&item).bind(&owner)
+        .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+        .bind(w.intensity).bind(w.notes).bind(w.completed)
+        .execute(&mut *tx).await.map_err(database)?;
+    if done.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    crate::plan_match::reconcile(&mut tx, &owner).await.map_err(database)?;
+    let updated = fetch_workout(&mut tx, &owner, &item).await?.ok_or_else(not_found)?;
+    tx.commit().await.map_err(database)?;
+    Ok(Json(updated))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct MatchBody {
+    activity_id: Option<String>,
+}
+
+/// Manual match: a given activity pins the match, `null` records "no match". Auto never overwrites either.
+async fn set_match(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(item): Path<String>,
+    payload: Result<Json<MatchBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let item = id(&item)?.to_string();
+    let activity = body(payload)?.activity_id.map(|a| id(&a).map(|u| u.to_string())).transpose()?;
+    let owner = user_id.to_string();
+    let mut tx = state.db.begin().await.map_err(database)?;
+    let kind: String = sqlx::query_scalar("SELECT kind FROM planned_workouts WHERE id=$1 AND owner_id=$2 FOR UPDATE")
+        .bind(&item).bind(&owner)
+        .fetch_optional(&mut *tx).await.map_err(database)?
+        .ok_or_else(not_found)?;
+    if kind != "Run" {
+        return Err(invalid("Only Run workouts can match a Run Activity."));
+    }
+    if let Some(a) = &activity {
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_activities r WHERE r.id=$1 AND r.owner_id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=r.id))")
+            .bind(a).bind(&owner).fetch_one(&mut *tx).await.map_err(database)?;
+        if !exists {
+            return Err(not_found());
+        }
+    }
+    sqlx::query("UPDATE planned_workouts SET matched_run_activity_id=$3,match_source='Manual',updated_at=now() WHERE id=$1 AND owner_id=$2")
+        .bind(&item).bind(&owner).bind(&activity)
+        .execute(&mut *tx).await
+        .map_err(|e| if e.as_database_error().is_some_and(|d| d.is_unique_violation()) {
+            ApiError::new(StatusCode::CONFLICT, "ACTIVITY_ALREADY_MATCHED", "That Run Activity is already matched to another workout.")
+        } else { database(e) })?;
+    let updated = fetch_workout(&mut tx, &owner, &item).await?.ok_or_else(not_found)?;
+    tx.commit().await.map_err(database)?;
+    Ok(Json(updated))
 }
 
 async fn delete_workout(

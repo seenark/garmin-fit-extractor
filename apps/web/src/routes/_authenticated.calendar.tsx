@@ -4,7 +4,7 @@ import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { PlanDialog, type PlanEditing } from "../components/plan-dialog";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
-import { deletePhase, deleteWorkout, getPlan, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
+import { deletePhase, deleteWorkout, getPlan, saveWorkout, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
 
 const WEEKDAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
 const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
@@ -62,6 +62,13 @@ function CalendarPage() {
     finally { setBusy(false); }
   }
 
+  async function toggleCompleted(w: PlannedWorkout) {
+    try {
+      await saveWorkout({ date: w.date, kind: w.kind, slot: w.slot, title: w.title, targetDurationSeconds: w.targetDurationSeconds, targetDistanceMeters: w.targetDistanceMeters, intensity: w.intensity, notes: w.notes, completedManually: !w.completedManually }, w.id);
+      await load();
+    } catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+  }
+
   const go = (m: string) => navigate({ search: { month: m } });
   const [year, monthIndex] = month.split("-").map(Number);
   const workoutsOn = (day: string) => plan?.workouts.filter(w => w.date === day) ?? [];
@@ -93,6 +100,10 @@ function CalendarPage() {
                 <span className="calendar-badges"><span>{KIND_LABEL[w.kind]}</span><span data-author={w.author}>{AUTHOR_LABEL[w.author]}</span>{w.slot ? <span>{w.slot}</span> : null}</span>
                 <span className="calendar-title">{w.title}</span>
               </button>
+              {w.kind === "Run" ? <p className="section-note" data-done={w.matchedRunActivityId !== null}>
+                {w.matchedActivity ? `ทำแล้ว${w.matchedActivity.distanceMeters === null ? "" : ` · ${(w.matchedActivity.distanceMeters / 1000).toFixed(2)} กม.`}${w.matchSource === "Manual" ? " (จับคู่เอง)" : ""}` : "ยังไม่ได้ทำ"}
+              </p> : null}
+              {w.kind === "Strength" ? <label className="runs-check"><input type="checkbox" checked={w.completedManually} onChange={() => void toggleCompleted(w)} /><span>ทำแล้ว</span></label> : null}
             </li>)}</ul>
           </div>;
         })}

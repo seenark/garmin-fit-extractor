@@ -253,8 +253,8 @@ async fn accept_staged(
     let id_text = id.to_string();
     let (fingerprint, group, evidence) =
         observation_identity(&mut tx, &owner, &id_text, normalized).await?;
-    sqlx::query("INSERT INTO runs_activities(id,owner_id,source_id,session_index,start_time,end_time,start_order,end_order,subtype,summary,observation_group_id,observation_fingerprint,duplicate_evidence,desired_versions) VALUES($1,$2,$3,0,$4,$5,$4::timestamptz,$5::timestamptz,$6,$7::jsonb,$8,$9,$10::jsonb,$11::jsonb)")
-        .bind(&id_text).bind(&owner).bind(source).bind(normalized["startTime"].as_str()).bind(normalized["endTime"].as_str()).bind(normalized["subtype"].as_str()).bind(normalized["summary"].to_string()).bind(group).bind(fingerprint).bind(evidence.to_string()).bind(versions().to_string()).execute(&mut *tx).await.map_err(database_error)?;
+    sqlx::query("INSERT INTO runs_activities(id,owner_id,source_id,session_index,start_time,end_time,start_order,end_order,subtype,summary,observation_group_id,observation_fingerprint,duplicate_evidence,desired_versions,local_utc_offset_seconds) VALUES($1,$2,$3,0,$4,$5,$4::timestamptz,$5::timestamptz,$6,$7::jsonb,$8,$9,$10::jsonb,$11::jsonb,$12)")
+        .bind(&id_text).bind(&owner).bind(source).bind(normalized["startTime"].as_str()).bind(normalized["endTime"].as_str()).bind(normalized["subtype"].as_str()).bind(normalized["summary"].to_string()).bind(group).bind(fingerprint).bind(evidence.to_string()).bind(versions().to_string()).bind(staged.local_utc_offset_seconds).execute(&mut *tx).await.map_err(database_error)?;
     let (decoded_id, normalized_id) =
         stage_documents(&mut tx, &owner, &id_text, 1, staged, source_hash).await?;
     enqueue(
@@ -274,6 +274,7 @@ async fn accept_staged(
     )
     .await
     .map_err(database_error)?;
+    crate::plan_match::reconcile(&mut tx, &owner).await.map_err(database_error)?;
     admission_fence(&mut tx, admission_holder).await?;
     tx.commit().await.map_err(database_error)?;
     Ok(Imported {
@@ -590,6 +591,7 @@ async fn delete_final(pool: &PgPool, owner: &str, id: &str) -> Result<bool, ApiE
         .await
         .map_err(database_error)?;
     sqlx::query("DELETE FROM runs_sources WHERE owner_id=$1 AND id=$2 AND NOT EXISTS(SELECT 1 FROM runs_activities WHERE source_id=$2)").bind(owner).bind(source).execute(&mut *tx).await.map_err(database_error)?;
+    crate::plan_match::reconcile(&mut tx, owner).await.map_err(database_error)?;
     invalidate_cutoffs(&mut tx, owner, end)
         .await
         .map_err(database_error)?;

@@ -8,10 +8,11 @@ export interface PlannedWorkout {
   targetDurationSeconds: number | null; targetDistanceMeters: number | null;
   intensity: string | null; notes: string | null; author: Author; completedManually: boolean;
   matchedRunActivityId: string | null; matchSource: "Auto" | "Manual" | "None";
+  matchedActivity: { id: string; startTime: string | null; distanceMeters: number | null; durationSeconds: number | null } | null;
 }
 export interface TrainingPhase { id: string; name: string; startDate: string; endDate: string; notes: string | null; author: Author }
 export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[] }
-export type WorkoutInput = Omit<PlannedWorkout, "id" | "author" | "matchedRunActivityId" | "matchSource">;
+export type WorkoutInput = Omit<PlannedWorkout, "id" | "author" | "matchedRunActivityId" | "matchSource" | "matchedActivity">;
 export type PhaseInput = Omit<TrainingPhase, "id" | "author">;
 
 const BASE = "/api/v2/plan";
@@ -28,6 +29,8 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 export const getPlan = (from: string, to: string) => request<PlanRange>(`${BASE}?from=${from}&to=${to}`);
 export const saveWorkout = (input: WorkoutInput, id?: string) =>
   request<PlannedWorkout>(id ? `${BASE}/workouts/${id}` : `${BASE}/workouts`, json(id ? "PUT" : "POST", input));
+export const setWorkoutMatch = (id: string, activityId: string | null) =>
+  request<PlannedWorkout>(`${BASE}/workouts/${id}/match`, json("PUT", { activityId }));
 export const deleteWorkout = (id: string) => request<void>(`${BASE}/workouts/${id}`, { method: "DELETE" });
 export const savePhase = (input: PhaseInput, id?: string) =>
   request<TrainingPhase>(id ? `${BASE}/phases/${id}` : `${BASE}/phases`, json(id ? "PUT" : "POST", input));

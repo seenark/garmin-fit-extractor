@@ -60,6 +60,8 @@ pub struct StagedRun {
     pub normalized: Document,
     pub analysis_input: Document,
     pub normalized_metadata: Value,
+    /// FIT local-timestamp minus UTC; the "session" node is stripped from `normalized_metadata`.
+    pub local_utc_offset_seconds: i32,
     pub legacy: Analysis,
 }
 
@@ -2670,6 +2672,7 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
     metadata["projectionVersion"] = json!(PROJECTION_VERSION);
     metadata["normalizedSha256"] = json!(normalized.sha256);
     metadata["fullDocumentBytes"] = json!(normalized.byte_length);
+    let local_utc_offset_seconds = metadata["session"]["localUtcOffsetSeconds"].as_f64().map_or(0, |v| v.round() as i32);
     metadata
         .as_object_mut()
         .ok_or_else(invalid)?
@@ -2682,6 +2685,7 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
         normalized,
         analysis_input,
         normalized_metadata: metadata,
+        local_utc_offset_seconds,
         legacy,
     })
 }
