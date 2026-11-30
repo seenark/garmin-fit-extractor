@@ -180,6 +180,7 @@ async fn app(base_url: &str) -> (Router, PgPool, Runner) {
     let garmin = GarminConfig {
         encryption_key: Some([7u8; 32]),
         base_url: base_url.to_owned(),
+        ..GarminConfig::default()
     };
     let state = AppState {
         db: pool.clone(),

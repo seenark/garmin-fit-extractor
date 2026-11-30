@@ -301,21 +301,20 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     )
 }
 
-/// The AI-coach JSON for one activity, read back in-process for the MCP `get_activity` tool.
-/// It is the ordinary coach export (privacy defaults: no location, no device identifiers);
-/// `samples` is dropped unless asked for. The snapshot row is removed again when no reader holds it.
-pub async fn coach_document(
+/// Builds an in-process export of one activity (privacy defaults: no location, no device
+/// identifiers), reads it back and removes the snapshot row again when no reader holds it.
+async fn read_export(
     pool: &PgPool,
     owner: Uuid,
     activity: Uuid,
-    include_samples: bool,
+    mode: ExportMode,
 ) -> Result<Value, ApiError> {
     let created = create(
         pool,
         owner,
         ExportRequest {
             activity_ids: vec![activity],
-            mode: ExportMode::Coach,
+            mode,
             include_location: false,
             include_device_identifiers: false,
         },
@@ -326,10 +325,7 @@ pub async fn coach_document(
     let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024 * 1024)
         .await
         .map_err(|_| internal())?;
-    let mut document: Value = serde_json::from_slice(&bytes).map_err(|_| internal())?;
-    if !include_samples && let Some(coach) = document["activities"][0].as_object_mut() {
-        coach.remove("samples");
-    }
+    let document: Value = serde_json::from_slice(&bytes).map_err(|_| internal())?;
     // Best effort: a still-registered read keeps the row until it expires on its own.
     let _ = sqlx::query("DELETE FROM runs_exports WHERE token=$1 AND owner_id=$2 AND COALESCE(meta->'activeReads','[]'::jsonb)='[]'::jsonb")
         .bind(token)
@@ -337,6 +333,182 @@ pub async fn coach_document(
         .execute(pool)
         .await;
     Ok(document)
+}
+
+/// The AI-coach JSON for one activity, read back in-process for the MCP `get_activity` tool.
+/// `samples` is dropped unless asked for.
+pub async fn coach_document(
+    pool: &PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    include_samples: bool,
+) -> Result<Value, ApiError> {
+    let mut document = read_export(pool, owner, activity, ExportMode::Coach).await?;
+    if !include_samples && let Some(coach) = document["activities"][0].as_object_mut() {
+        coach.remove("samples");
+    }
+    Ok(document)
+}
+
+trait SliceOrEmpty {
+    fn as_slice_or_empty(&self) -> &[Value];
+}
+impl SliceOrEmpty for Value {
+    fn as_slice_or_empty(&self) -> &[Value] {
+        self.as_array().map_or(&[][..], Vec::as_slice)
+    }
+}
+
+/// Hard row cap of `get_activity_samples`; a window that needs more is refused, never truncated.
+pub const SAMPLE_ROW_CAP: usize = 1200;
+
+/// Maps an MCP metric name to its stored sample key.
+pub fn sample_metric(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "pace" => "paceSecondsPerKm",
+        "hr" => "heartRateBpm",
+        "power" => "powerWatts",
+        "cadence" => "cadenceStepsPerMinute",
+        "altitude" => "altitudeMeters",
+        "distance" => "distanceMeters",
+        "speed" => "speedMps",
+        _ => return None,
+    })
+}
+
+/// Samples of one activity inside `[from, to]` elapsed seconds, for the MCP `get_activity_samples` tool.
+/// 1 s returns the stored records untouched; 5/10/30 s reuse the coach export aggregation
+/// (time-weighted, split at lap/segment/pause/gap boundaries) with min/max for every metric.
+/// `Err` is a user-facing message.
+pub async fn activity_samples(
+    pool: &PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    window: (f64, f64),
+    resolution: u32,
+    metrics: &[&'static str],
+) -> Result<Result<Value, String>, ApiError> {
+    let document = read_export(pool, owner, activity, ExportMode::Full).await?;
+    let full = &document["activities"][0];
+    Ok(sample_window(
+        &full["normalized"],
+        &full["analysis"],
+        window,
+        resolution,
+        metrics,
+    ))
+}
+
+fn sample_window(
+    normalized: &Value,
+    analysis: &Value,
+    (from, to): (f64, f64),
+    resolution: u32,
+    metrics: &[&'static str],
+) -> Result<Value, String> {
+    let allowed = SAMPLE_ROW_CAP as f64 * f64::from(resolution);
+    if !(from.is_finite() && to.is_finite() && from >= 0.0 && to >= from) {
+        return Err(
+            "fromElapsed and toElapsed must be seconds with 0 <= fromElapsed <= toElapsed.".into(),
+        );
+    }
+    let too_many = || {
+        format!(
+            "At {resolution} s resolution one call returns at most {SAMPLE_ROW_CAP} rows, a span of at most {allowed} s. Request a narrower window or a coarser resolution."
+        )
+    };
+    if to - from > allowed {
+        return Err(too_many());
+    }
+    let samples = normalized["samples"].as_slice_or_empty();
+    let rows: Vec<Value> = if resolution == 1 {
+        samples
+            .iter()
+            .filter(|sample| {
+                sample["elapsedSeconds"]
+                    .as_f64()
+                    .is_some_and(|t| t >= from && t <= to)
+            })
+            .map(|sample| {
+                let mut row = json!({"elapsedSeconds":sample["elapsedSeconds"],"timerRunning":sample["timerRunning"]});
+                for metric in metrics {
+                    row[*metric] = sample[*metric].as_f64().into();
+                }
+                row
+            })
+            .collect()
+    } else {
+        let mut boundaries = analysis_boundaries(analysis);
+        for values in [&normalized["laps"], &normalized["timerEvents"]] {
+            for value in values.as_slice_or_empty() {
+                add_boundaries(&mut boundaries, value);
+            }
+        }
+        let mut coach = Coach::new(
+            boundaries,
+            normalized["laps"].as_slice_or_empty(),
+            ("unknown", None),
+        );
+        coach.resolution = f64::from(resolution);
+        coach.extremes = METRICS;
+        let mut buckets = Vec::new();
+        let mut emit = |value| {
+            buckets.push(value);
+            Ok(())
+        };
+        for sample in samples {
+            coach
+                .push(sample.clone(), &mut emit)
+                .expect("in-memory JSON emission");
+        }
+        coach.finish(&mut emit).expect("in-memory JSON emission");
+        buckets
+            .into_iter()
+            .filter(|bucket| {
+                let start = bucket["startElapsedSeconds"].as_f64();
+                let end = bucket["endElapsedSeconds"].as_f64();
+                start.is_some_and(|start| {
+                    start <= to && (start >= from || end.is_some_and(|end| end > from))
+                })
+            })
+            .map(|bucket| {
+                let mut row = json!({"startElapsedSeconds":bucket["startElapsedSeconds"],"endElapsedSeconds":bucket["endElapsedSeconds"],"timerRunning":bucket["timerRunning"],"sourceCount":bucket["sourceCount"],"min":{},"max":{}});
+                for metric in metrics {
+                    row[*metric] = bucket[*metric].clone();
+                    row["min"][*metric] = bucket["extremes"][*metric]["min"].clone();
+                    row["max"][*metric] = bucket["extremes"][*metric]["max"].clone();
+                }
+                row
+            })
+            .collect()
+    };
+    if rows.len() > SAMPLE_ROW_CAP {
+        return Err(too_many());
+    }
+    // Pauses and gaps inside the window: no value is invented across them.
+    let mut interruptions = Vec::new();
+    for (kind, list) in [
+        ("gap", &analysis["quality"]["gaps"]),
+        ("timerPause", &analysis["quality"]["timerPauseIntervals"]),
+    ] {
+        for item in list.as_slice_or_empty() {
+            let (start, end) = (
+                item["startElapsedSeconds"].as_f64(),
+                item["endElapsedSeconds"].as_f64(),
+            );
+            if let (Some(start), Some(end)) = (start, end)
+                && start <= to
+                && end >= from
+            {
+                interruptions.push(json!({"kind":kind,"startElapsedSeconds":start,"endElapsedSeconds":end,"reason":item["reason"]}));
+            }
+        }
+    }
+    Ok(json!({
+        "resolutionSeconds":resolution,"fromElapsed":from,"toElapsed":to,
+        "rows":rows,"interruptions":interruptions,
+        "notes":"Missing metrics are null, never filled. timerRunning=false rows are recorded while the timer was paused; interruptions lists pauses and recording gaps inside the window.",
+    }))
 }
 
 fn mode_name(mode: ExportMode) -> &'static str {
@@ -898,7 +1070,7 @@ impl Bucket {
             }
         }
     }
-    fn value(self) -> Value {
+    fn value(self, extremes: &[&str]) -> Value {
         let mut value = json!({"startElapsedSeconds":self.start,"endElapsedSeconds":self.end,"timerRunning":self.timer,"sourceCount":self.sources,"metricCoverageSeconds":{},"recordedEndValues":{},"extremes":{}});
         for (i, metric) in METRICS.iter().enumerate() {
             value[*metric] = json!(if self.coverage[i] > 0.0 {
@@ -910,7 +1082,7 @@ impl Bucket {
             });
             value["metricCoverageSeconds"][*metric] = json!(self.coverage[i]);
             value["recordedEndValues"][*metric] = json!(self.last[i]);
-            if EXTREME_METRICS.contains(metric) {
+            if extremes.contains(metric) {
                 let single =
                     (self.coverage[i] == 0.0 && self.sources == 1).then_some(self.first[i]);
                 value["extremes"][*metric] = json!({"min":single.unwrap_or(self.min[i]),"max":single.unwrap_or(self.max[i])});
@@ -1148,6 +1320,10 @@ struct Coach {
     sources: u64,
     outputs: u64,
     stats: Stats,
+    /// Interval length in seconds; the coach export uses 30.
+    resolution: f64,
+    /// Metrics that get min/max per interval.
+    extremes: &'static [&'static str],
 }
 impl Coach {
     fn new(
@@ -1166,6 +1342,8 @@ impl Coach {
             sources: 0,
             outputs: 0,
             stats: Stats::new(laps, zones.0, zones.1),
+            resolution: 30.0,
+            extremes: &EXTREME_METRICS,
         }
     }
     fn flush(
@@ -1173,7 +1351,7 @@ impl Coach {
         emit: &mut dyn FnMut(Value) -> Result<(), ApiError>,
     ) -> Result<(), ApiError> {
         if self.bucket.sources > 0 {
-            emit(std::mem::take(&mut self.bucket).value())?;
+            emit(std::mem::take(&mut self.bucket).value(self.extremes))?;
             self.outputs += 1;
         }
         Ok(())
@@ -1214,7 +1392,7 @@ impl Coach {
             .unwrap_or(cursor);
         loop {
             let boundary = self.boundaries.partition_point(|value| *value <= cursor);
-            let bucket = (cursor / 30.0).floor() as i64;
+            let bucket = (cursor / self.resolution).floor() as i64;
             let key = Some((
                 bucket,
                 boundary,
@@ -1225,7 +1403,7 @@ impl Coach {
                 self.flush(emit)?;
             }
             let stop = end
-                .min((bucket as f64 + 1.0) * 30.0)
+                .min((bucket as f64 + 1.0) * self.resolution)
                 .min(self.boundaries.get(boundary).copied().unwrap_or(end));
             self.bucket
                 .add(index, sample, Some(cursor), Some(stop.max(cursor)));
@@ -1946,6 +2124,72 @@ mod tests {
             plan,
         );
         (samples, extras)
+    }
+
+    #[test]
+    fn sample_window_keeps_records_nulls_and_marks_pauses_and_gaps() {
+        let mut normalized = synthetic();
+        // A paused stretch (timer stopped, heart rate not recorded) and a recording gap.
+        let samples = normalized["samples"].as_array_mut().unwrap();
+        for sample in &mut samples[20..30] {
+            sample["timerRunning"] = json!(false);
+            sample.as_object_mut().unwrap().remove("heartRateBpm");
+        }
+        samples.drain(80..90);
+        let analysis = json!({"quality":{
+            "gaps":[{"startElapsedSeconds":79.0,"endElapsedSeconds":90.0,"reason":"sampleGap"}],
+            "timerPauseIntervals":[{"startElapsedSeconds":20.0,"endElapsedSeconds":30.0}]}});
+        let all = ["heartRateBpm", "paceSecondsPerKm"];
+        let one = sample_window(&normalized, &analysis, (15.0, 95.0), 1, &all).unwrap();
+        let rows = one["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 71);
+        let paused = &rows[5];
+        assert_eq!(paused["elapsedSeconds"], 20.0);
+        assert_eq!(
+            (&paused["timerRunning"], &paused["heartRateBpm"]),
+            (&json!(false), &Value::Null)
+        );
+        assert_eq!(rows[0]["heartRateBpm"], 140.0);
+        let kinds: Vec<_> = one["interruptions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["gap", "timerPause"]);
+        let none = sample_window(&normalized, &analysis, (40.0, 50.0), 1, &all).unwrap();
+        assert_eq!(none["interruptions"], json!([]));
+
+        let ten = sample_window(&normalized, &analysis, (0.0, 119.0), 10, &all).unwrap();
+        let first = &ten["rows"][0];
+        assert_eq!(first["startElapsedSeconds"], 0.0);
+        assert_eq!(first["min"]["heartRateBpm"], 140.0);
+        assert!(first["max"]["paceSecondsPerKm"].is_number());
+    }
+
+    #[test]
+    fn sample_window_over_cap_names_the_allowed_span() {
+        for (resolution, span) in [(1u32, 1200.0), (5, 6000.0), (30, 36000.0)] {
+            let error = sample_window(
+                &synthetic(),
+                &json!({}),
+                (0.0, span + 1.0),
+                resolution,
+                &["powerWatts"],
+            )
+            .unwrap_err();
+            assert!(error.contains(&format!("{span} s")), "{error}");
+            assert!(
+                sample_window(
+                    &synthetic(),
+                    &json!({}),
+                    (0.0, span),
+                    resolution,
+                    &["powerWatts"]
+                )
+                .is_ok()
+            );
+        }
     }
 
     #[test]

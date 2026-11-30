@@ -217,6 +217,75 @@ pub async fn latest_job(state: &AppState, owner: &str) -> Result<Value, sqlx::Er
     Ok(json!({ "job": job, "lastSuccessSyncAt": last }))
 }
 
+/// Why the MCP `sync_garmin` tool cannot start; the web app has a button for each fix.
+pub enum Blocker {
+    /// No stored key, or it is past its expiry date.
+    NoKey,
+    /// Incremental sync continues from a finished import, and there is none yet.
+    FirstSyncNeeded,
+}
+
+pub async fn mcp_blocker(state: &AppState, owner: &str) -> Result<Option<Blocker>, sqlx::Error> {
+    let row = sqlx::query("SELECT key_expires_on::text AS key_expires_on, last_success_sync_at FROM garmin_connections WHERE owner_id=$1")
+        .bind(owner)
+        .fetch_optional(&state.db)
+        .await?;
+    let Some(row) = row else {
+        return Ok(Some(Blocker::NoKey));
+    };
+    let expires = NaiveDate::parse_from_str(&row.get::<String, _>("key_expires_on"), "%Y-%m-%d");
+    if expires.is_ok_and(|expires| expires < Utc::now().date_naive()) {
+        return Ok(Some(Blocker::NoKey));
+    }
+    Ok(row
+        .get::<Option<String>, _>("last_success_sync_at")
+        .is_none()
+        .then_some(Blocker::FirstSyncNeeded))
+}
+
+/// MCP `sync_garmin` runs at most once per account in this many seconds.
+const MCP_SYNC_INTERVAL_SECONDS: f64 = 300.0;
+
+/// Records an AI-triggered sync, or returns the seconds until the next one is allowed.
+pub async fn claim_mcp_sync(state: &AppState, owner: &str) -> Result<Result<(), u64>, sqlx::Error> {
+    let claimed = sqlx::query("UPDATE garmin_connections SET last_mcp_sync_at=now() WHERE owner_id=$1 AND (last_mcp_sync_at IS NULL OR last_mcp_sync_at <= now() - make_interval(secs => $2))")
+        .bind(owner)
+        .bind(MCP_SYNC_INTERVAL_SECONDS)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    if claimed == 1 {
+        return Ok(Ok(()));
+    }
+    let left: Option<f64> = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM last_mcp_sync_at + make_interval(secs => $2) - now())::float8 FROM garmin_connections WHERE owner_id=$1")
+        .bind(owner)
+        .bind(MCP_SYNC_INTERVAL_SECONDS)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(Err(left.unwrap_or(1.0).ceil().max(1.0) as u64))
+}
+
+/// Polls a job until it leaves queued/running or `limit` passes; returns its latest state.
+pub async fn wait_for_job(
+    state: &AppState,
+    owner: &str,
+    id: Uuid,
+    limit: Duration,
+) -> Result<Value, sqlx::Error> {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        let job = job_status(state, owner, id)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        if !matches!(job["state"].as_str(), Some("queued" | "running"))
+            || tokio::time::Instant::now() >= deadline
+        {
+            return Ok(job);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Outcome {
     Imported,

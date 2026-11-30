@@ -1,18 +1,31 @@
 use axum::{
+    Router,
     body::{Body, to_bytes},
+    extract::{Path, Query, State},
     http::{HeaderMap, Request, StatusCode, header},
+    response::IntoResponse,
+    routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use garmin_fit_extractor_api::{
     app::{AppState, router},
     auth::{AuthState, hash_token},
+    config::GarminConfig,
     db,
     runs::{jobs, store},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    io::Write,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -27,6 +40,10 @@ struct Runner {
 }
 
 async fn app() -> (axum::Router, PgPool) {
+    app_with(GarminConfig::default()).await
+}
+
+async fn app_with(garmin: GarminConfig) -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
     let expected =
         std::env::var("PGDATA").expect("disposable PGDATA for database identity verification");
@@ -41,7 +58,7 @@ async fn app() -> (axum::Router, PgPool) {
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None)),
+            auth: Arc::new(AuthState::new(None).with_garmin(garmin)),
             app_origin: Some(ORIGIN.to_owned()),
         },
         PathBuf::from("nonexistent-test-static"),
@@ -120,10 +137,16 @@ fn authorize_url(client_id: &str, resource: &str, scope: &str) -> String {
 }
 
 /// Consent page, approval, and the code from the callback redirect.
-async fn authorize(app: &axum::Router, who: &Runner, client_id: &str, resource: &str) -> String {
+async fn authorize(
+    app: &axum::Router,
+    who: &Runner,
+    client_id: &str,
+    resource: &str,
+    scope: &str,
+) -> String {
     let (status, _, page) = send(
         app,
-        Request::get(authorize_url(client_id, resource, "activities:read"))
+        Request::get(authorize_url(client_id, resource, scope))
             .header(header::COOKIE, &who.cookie)
             .body(Body::empty())
             .unwrap(),
@@ -132,7 +155,7 @@ async fn authorize(app: &axum::Router, who: &Runner, client_id: &str, resource: 
     assert_eq!(status, StatusCode::OK);
     let page = String::from_utf8(page).unwrap();
     assert!(
-        page.contains("อนุญาต") && page.contains("activities:read"),
+        page.contains("อนุญาต") && page.contains(scope.split(' ').next().unwrap()),
         "Thai consent"
     );
     let token = page
@@ -181,9 +204,13 @@ fn code_body(client_id: &str, code: &str, verifier: &str, extra: &str) -> String
 
 /// Registers a client, signs in and returns (client_id, token response).
 async fn connect(app: &axum::Router, who: &Runner) -> (String, Value) {
+    connect_with(app, who, "activities:read").await
+}
+
+async fn connect_with(app: &axum::Router, who: &Runner, scope: &str) -> (String, Value) {
     let (_, client) = register(app, CALLBACK).await;
     let client_id = client["client_id"].as_str().unwrap().to_owned();
-    let code = authorize(app, who, &client_id, RESOURCE).await;
+    let code = authorize(app, who, &client_id, RESOURCE, scope).await;
     let (status, tokens) = token_request(app, code_body(&client_id, &code, VERIFIER, "")).await;
     assert_eq!(status, StatusCode::OK, "{tokens}");
     (client_id, tokens)
@@ -426,7 +453,7 @@ async fn authorization_enforces_pkce_resource_status_and_single_use() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // Wrong verifier burns the code.
-    let code = authorize(&app, &alice, client_id, RESOURCE).await;
+    let code = authorize(&app, &alice, client_id, RESOURCE, "activities:read").await;
     let wrong = "A".repeat(43);
     let (status, error) = token_request(&app, code_body(client_id, &code, &wrong, "")).await;
     assert_eq!(
@@ -437,7 +464,7 @@ async fn authorization_enforces_pkce_resource_status_and_single_use() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "code is single use");
 
     // Wrong resource at the token endpoint.
-    let code = authorize(&app, &alice, client_id, RESOURCE).await;
+    let code = authorize(&app, &alice, client_id, RESOURCE, "activities:read").await;
     let (status, error) = token_request(
         &app,
         code_body(
@@ -613,8 +640,10 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         [
             "list_activities",
             "get_activity",
+            "get_activity_samples",
             "get_thresholds",
-            "get_plan"
+            "get_plan",
+            "get_sync_status"
         ]
     );
     for tool in tools {
@@ -695,4 +724,837 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     )
     .await;
     assert_eq!(method["error"]["code"], -32601);
+}
+
+const METRIC_KEYS: [(&str, &str); 7] = [
+    ("pace", "paceSecondsPerKm"),
+    ("hr", "heartRateBpm"),
+    ("power", "powerWatts"),
+    ("cadence", "cadenceStepsPerMinute"),
+    ("altitude", "altitudeMeters"),
+    ("distance", "distanceMeters"),
+    ("speed", "speedMps"),
+];
+
+#[tokio::test]
+async fn get_activity_samples_returns_recorded_records_refuses_over_cap_and_isolates_owners() {
+    let (app, pool) = app().await;
+    let (alice, bob) = (
+        runner(&pool, "Approved").await,
+        runner(&pool, "Approved").await,
+    );
+    let (activity, _) = import(&pool, &alice).await;
+    let (_, a) = connect(&app, &alice).await;
+    let (_, b) = connect(&app, &bob).await;
+    let (a, b) = (
+        a["access_token"].as_str().unwrap(),
+        b["access_token"].as_str().unwrap(),
+    );
+
+    // Independent oracle: the stored records from the activity detail route.
+    let (status, _, bytes) = send(
+        &app,
+        Request::get(format!("/api/v2/runs/{activity}"))
+            .header(header::COOKIE, &alice.cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let stored = json_of(&bytes)["normalized"]["samples"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(stored.len() > 3, "fixture has records {stored:?}");
+    let (from, to) = (10.0, 70.0);
+    let expected: Vec<Value> = stored
+        .iter()
+        .filter(|s| {
+            s["elapsedSeconds"]
+                .as_f64()
+                .is_some_and(|t| t >= from && t <= to)
+        })
+        .map(|s| {
+            let mut row =
+                json!({"elapsedSeconds":s["elapsedSeconds"],"timerRunning":s["timerRunning"]});
+            for (_, key) in METRIC_KEYS {
+                row[key] = s[key].as_f64().into();
+            }
+            row
+        })
+        .collect();
+    assert!(!expected.is_empty());
+
+    // 1 s: the records exactly as stored, no aggregation.
+    let args =
+        json!({"activityId":activity,"fromElapsed":from,"toElapsed":to,"resolutionSeconds":1});
+    let one = payload(&call(&app, a, "get_activity_samples", args).await);
+    assert_eq!(one["rows"], json!(expected));
+    assert!(one["interruptions"].is_array());
+
+    // metrics subset
+    let only_hr = payload(
+        &call(&app, a, "get_activity_samples", json!({"activityId":activity,"fromElapsed":from,"toElapsed":to,"resolutionSeconds":1,"metrics":["hr"]})).await,
+    );
+    assert_eq!(
+        only_hr["rows"][0],
+        json!({"elapsedSeconds":expected[0]["elapsedSeconds"],"timerRunning":expected[0]["timerRunning"],"heartRateBpm":expected[0]["heartRateBpm"]})
+    );
+
+    // 30 s: the coach export's own intervals, plus min/max.
+    let coach = payload(
+        &call(
+            &app,
+            a,
+            "get_activity",
+            json!({"activityId":activity,"includeSamples":true}),
+        )
+        .await,
+    );
+    let thirty = payload(
+        &call(
+            &app,
+            a,
+            "get_activity_samples",
+            json!({"activityId":activity,"fromElapsed":0,"toElapsed":600,"resolutionSeconds":30}),
+        )
+        .await,
+    );
+    let rows = thirty["rows"].as_array().unwrap();
+    assert!(!rows.is_empty());
+    for row in rows {
+        let twin = coach["activities"][0]["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| {
+                s["startElapsedSeconds"] == row["startElapsedSeconds"]
+                    && s["endElapsedSeconds"] == row["endElapsedSeconds"]
+            })
+            .expect("same interval as the coach export");
+        for (_, key) in METRIC_KEYS {
+            assert_eq!(row[key], twin[key], "{key}");
+            assert!(row["min"].get(key).is_some() && row["max"].get(key).is_some());
+        }
+    }
+    let ten = payload(
+        &call(
+            &app,
+            a,
+            "get_activity_samples",
+            json!({"activityId":activity,"fromElapsed":0,"toElapsed":60,"resolutionSeconds":10}),
+        )
+        .await,
+    );
+    assert!(ten["rows"].as_array().unwrap().len() > rows.len().min(2));
+
+    // Over the cap: an error naming the allowed span, never a truncated answer.
+    for (resolution, span) in [(1, 1200), (5, 6000), (30, 36000)] {
+        let over = call(
+            &app,
+            a,
+            "get_activity_samples",
+            json!({"activityId":activity,"fromElapsed":0,"toElapsed":span + 1,"resolutionSeconds":resolution}),
+        )
+        .await;
+        assert_eq!(over["isError"], true);
+        let text = over["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains(&format!("{span} s")) && text.contains("1200"),
+            "{text}"
+        );
+    }
+    // Invalid inputs
+    for bad in [
+        json!({"activityId":activity,"fromElapsed":0,"toElapsed":10,"resolutionSeconds":2}),
+        json!({"activityId":activity,"fromElapsed":10,"toElapsed":0,"resolutionSeconds":1}),
+        json!({"activityId":activity,"fromElapsed":0,"toElapsed":10,"resolutionSeconds":1,"metrics":["vo2"]}),
+        json!({"activityId":"nope","fromElapsed":0,"toElapsed":10,"resolutionSeconds":1}),
+    ] {
+        assert_eq!(
+            call(&app, a, "get_activity_samples", bad).await["isError"],
+            true
+        );
+    }
+    // Another user's activity is not found and leaks nothing.
+    let theirs = call(
+        &app,
+        b,
+        "get_activity_samples",
+        json!({"activityId":activity,"fromElapsed":0,"toElapsed":10,"resolutionSeconds":1}),
+    )
+    .await;
+    assert_eq!(theirs["isError"], true);
+    assert!(
+        theirs["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("NOT_FOUND")
+    );
+}
+
+async fn http_json(
+    app: &axum::Router,
+    who: &Runner,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::COOKIE, &who.cookie);
+    let body = match body {
+        Some(body) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    let (status, _, bytes) = send(app, request.body(body).unwrap()).await;
+    (status, json_of(&bytes))
+}
+
+#[tokio::test]
+async fn plan_write_tools_enforce_scope_authorship_and_owner_isolation() {
+    let (app, pool) = app().await;
+    let (alice, bob) = (
+        runner(&pool, "Approved").await,
+        runner(&pool, "Approved").await,
+    );
+    let (activity, date) = import(&pool, &alice).await;
+    let (_, read_only) = connect(&app, &alice).await;
+    let (_, write) = connect_with(&app, &alice, "activities:read plan:write").await;
+    let (_, bobs) = connect_with(&app, &bob, "activities:read plan:write").await;
+    let (ro, rw, b) = (
+        read_only["access_token"].as_str().unwrap(),
+        write["access_token"].as_str().unwrap(),
+        bobs["access_token"].as_str().unwrap(),
+    );
+
+    // Scope: a read-only token neither sees nor may call the write tools.
+    let (_, _, listed) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
+    assert!(
+        listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| !t["name"].as_str().unwrap().contains("planned")
+                && !t["name"].as_str().unwrap().contains("phase"))
+    );
+    for (name, arguments) in [
+        (
+            "upsert_planned_workout",
+            json!({"date":date,"kind":"Run","title":"x"}),
+        ),
+        (
+            "delete_planned_workout",
+            json!({"id":Uuid::new_v4().to_string()}),
+        ),
+        (
+            "upsert_training_phase",
+            json!({"name":"x","startDate":date,"endDate":date}),
+        ),
+        (
+            "delete_training_phase",
+            json!({"id":Uuid::new_v4().to_string()}),
+        ),
+    ] {
+        let (status, headers, _) = rpc(
+            &app,
+            ro,
+            json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":name,"arguments":arguments}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{name}");
+        assert!(
+            headers[header::WWW_AUTHENTICATE]
+                .to_str()
+                .unwrap()
+                .contains("insufficient_scope")
+        );
+    }
+    let (_, _, listed) = rpc(
+        &app,
+        rw,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    let find = |name: &str| {
+        tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("{name} listed"))
+    };
+    for name in ["upsert_planned_workout", "upsert_training_phase"] {
+        assert_eq!(find(name)["annotations"]["readOnlyHint"], false);
+        assert_eq!(find(name)["annotations"]["destructiveHint"], false);
+    }
+    for name in ["delete_planned_workout", "delete_training_phase"] {
+        assert_eq!(find(name)["annotations"]["readOnlyHint"], false);
+        assert_eq!(find(name)["annotations"]["destructiveHint"], true);
+    }
+
+    // AI-created workout: author AI, validated like HTTP, auto-matched to the imported run.
+    let ai = payload(
+        &call(
+            &app,
+            rw,
+            "upsert_planned_workout",
+            json!({"date":date,"kind":"Run","title":"AI easy","targetDistanceMeters":5000}),
+        )
+        .await,
+    );
+    assert_eq!(ai["author"], "AI");
+    assert_eq!(ai["matchedRunActivityId"], activity);
+    let ai_id = ai["id"].as_str().unwrap().to_owned();
+    let (_, plan) = http_json(
+        &app,
+        &alice,
+        "GET",
+        &format!("/api/v2/plan?from={date}&to={date}"),
+        None,
+    )
+    .await;
+    assert_eq!(plan["workouts"][0]["author"], "AI");
+    for bad in [
+        json!({"date":date,"kind":"Run","title":"  "}),
+        json!({"date":"nope","kind":"Run","title":"x"}),
+        json!({"date":date,"kind":"Run","title":"x","targetDurationSeconds":0}),
+        json!({"date":date,"kind":"Run","title":"x","extra":1}),
+    ] {
+        assert_eq!(
+            call(&app, rw, "upsert_planned_workout", bad).await["isError"],
+            true
+        );
+    }
+    // AI updates its own item freely.
+    let edited = payload(
+        &call(
+            &app,
+            rw,
+            "upsert_planned_workout",
+            json!({"id":ai_id,"date":date,"kind":"Run","title":"AI tempo"}),
+        )
+        .await,
+    );
+    assert_eq!(
+        (
+            edited["id"].as_str(),
+            edited["title"].as_str(),
+            edited["author"].as_str()
+        ),
+        (Some(ai_id.as_str()), Some("AI tempo"), Some("AI"))
+    );
+
+    // The owner's item: AI needs userConfirmed to edit, and can never delete it.
+    let (status, mine) = http_json(
+        &app,
+        &alice,
+        "POST",
+        "/api/v2/plan/workouts",
+        Some(json!({"date":date,"kind":"Strength","title":"My lift"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mine_id = mine["id"].as_str().unwrap().to_owned();
+    let edit = json!({"id":mine_id,"date":date,"kind":"Strength","title":"AI changed"});
+    let refused = call(&app, rw, "upsert_planned_workout", edit.clone()).await;
+    assert_eq!(refused["isError"], true);
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("userConfirmed")
+    );
+    let explicit_false = call(&app, rw, "upsert_planned_workout", json!({"id":mine_id,"date":date,"kind":"Strength","title":"AI changed","userConfirmed":false})).await;
+    assert_eq!(explicit_false["isError"], true);
+    let (_, plan) = http_json(
+        &app,
+        &alice,
+        "GET",
+        &format!("/api/v2/plan?from={date}&to={date}"),
+        None,
+    )
+    .await;
+    assert!(
+        plan["workouts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["id"] == mine_id.as_str() && w["title"] == "My lift")
+    );
+    let confirmed = payload(&call(&app, rw, "upsert_planned_workout", json!({"id":mine_id,"date":date,"kind":"Strength","title":"AI changed","userConfirmed":true})).await);
+    assert_eq!(confirmed["title"], "AI changed");
+    assert_eq!(confirmed["author"], "User");
+    let no_delete = call(&app, rw, "delete_planned_workout", json!({"id":mine_id})).await;
+    assert_eq!(no_delete["isError"], true);
+    let no_delete = call(
+        &app,
+        rw,
+        "delete_planned_workout",
+        json!({"id":mine_id,"userConfirmed":true}),
+    )
+    .await;
+    assert_eq!(
+        no_delete["isError"], true,
+        "confirmation never unlocks deleting an owner item"
+    );
+    let (status, _) = http_json(
+        &app,
+        &alice,
+        "PUT",
+        &format!("/api/v2/plan/workouts/{mine_id}"),
+        Some(json!({"date":date,"kind":"Strength","title":"My lift"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "still there");
+
+    // Owner isolation: Bob cannot touch Alice's items, even AI ones.
+    for (name, arguments) in [
+        (
+            "upsert_planned_workout",
+            json!({"id":ai_id,"date":date,"kind":"Run","title":"hijack","userConfirmed":true}),
+        ),
+        ("delete_planned_workout", json!({"id":ai_id})),
+    ] {
+        let result = call(&app, b, name, arguments).await;
+        assert_eq!(result["isError"], true);
+        assert!(
+            result["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("NOT_FOUND")
+        );
+    }
+
+    // AI deletes its own workout.
+    let deleted = payload(&call(&app, rw, "delete_planned_workout", json!({"id":ai_id})).await);
+    assert_eq!(deleted["deleted"], true);
+    assert_eq!(
+        call(&app, rw, "delete_planned_workout", json!({"id":ai_id})).await["isError"],
+        true
+    );
+
+    // Phases follow the same rules.
+    let phase = payload(
+        &call(
+            &app,
+            rw,
+            "upsert_training_phase",
+            json!({"name":"Base","startDate":date,"endDate":date}),
+        )
+        .await,
+    );
+    assert_eq!(phase["author"], "AI");
+    let phase_id = phase["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        call(
+            &app,
+            rw,
+            "upsert_training_phase",
+            json!({"name":"x","startDate":"2025-02-02","endDate":"2025-01-01"})
+        )
+        .await["isError"],
+        true
+    );
+    let renamed = payload(
+        &call(
+            &app,
+            rw,
+            "upsert_training_phase",
+            json!({"id":phase_id,"name":"Build","startDate":date,"endDate":date}),
+        )
+        .await,
+    );
+    assert_eq!(renamed["name"], "Build");
+    assert_eq!(
+        call(&app, b, "delete_training_phase", json!({"id":phase_id})).await["isError"],
+        true
+    );
+    let (status, user_phase) = http_json(
+        &app,
+        &alice,
+        "POST",
+        "/api/v2/plan/phases",
+        Some(json!({"name":"Mine","startDate":date,"endDate":date})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let user_phase_id = user_phase["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        call(
+            &app,
+            rw,
+            "upsert_training_phase",
+            json!({"id":user_phase_id,"name":"AI","startDate":date,"endDate":date})
+        )
+        .await["isError"],
+        true
+    );
+    assert_eq!(
+        call(
+            &app,
+            rw,
+            "delete_training_phase",
+            json!({"id":user_phase_id})
+        )
+        .await["isError"],
+        true
+    );
+    let ok = payload(&call(&app, rw, "upsert_training_phase", json!({"id":user_phase_id,"name":"AI","startDate":date,"endDate":date,"userConfirmed":true})).await);
+    assert_eq!(ok["name"], "AI");
+    assert_eq!(
+        payload(&call(&app, rw, "delete_training_phase", json!({"id":phase_id})).await)["deleted"],
+        true
+    );
+}
+
+const GARMIN_KEY: &str = "mcp-sync-test-personal-api-key-1234567890";
+const RUN_FIT: &[u8] = include_bytes!("fixtures/runs/garmin_run.fit");
+const TREADMILL_FIT: &[u8] = include_bytes!("fixtures/runs/garmin_treadmill.fit");
+
+#[derive(Default)]
+struct GarminStub {
+    /// (activity id, date, zip)
+    activities: Mutex<Vec<(i64, String, Vec<u8>)>>,
+    search_delay_ms: AtomicUsize,
+}
+
+fn day(offset: i64) -> String {
+    (chrono::Utc::now().date_naive() + chrono::Duration::days(offset)).to_string()
+}
+
+fn zipped(id: i64, fit: &[u8]) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    zip.start_file(
+        format!("{id}_ACTIVITY.fit"),
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(fit).unwrap();
+    zip.finish().unwrap();
+    out.into_inner()
+}
+
+/// A minimal Garmin Personal API: key exchange, activity types, search and download.
+async fn garmin_stub() -> (String, Arc<GarminStub>) {
+    let shared = Arc::new(GarminStub::default());
+    async fn token() -> String {
+        let exp = (chrono::Utc::now() + chrono::Duration::hours(24)).timestamp();
+        format!(
+            "eyJhbGciOiJub25lIn0.{}.sig",
+            URL_SAFE_NO_PAD.encode(json!({"exp": exp}).to_string())
+        )
+    }
+    async fn types() -> axum::Json<Value> {
+        axum::Json(json!([{"key":"running","parent":null}]))
+    }
+    async fn search(
+        State(s): State<Arc<GarminStub>>,
+        Query(q): Query<HashMap<String, String>>,
+    ) -> axum::response::Response {
+        tokio::time::sleep(std::time::Duration::from_millis(
+            s.search_delay_ms.load(Ordering::SeqCst) as u64,
+        ))
+        .await;
+        let (from, to) = (q["startDate"].clone(), q["endDate"].clone());
+        let (start, limit): (usize, usize) =
+            (q["start"].parse().unwrap(), q["limit"].parse().unwrap());
+        let page: Vec<Value> = s
+            .activities
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, date, _)| *date >= from && *date <= to)
+            .skip(start)
+            .take(limit)
+            .map(|(id, _, _)| json!({"activityId": id, "activityType": {"typeKey": "running"}}))
+            .collect();
+        axum::Json(page).into_response()
+    }
+    async fn download(
+        State(s): State<Arc<GarminStub>>,
+        Path(id): Path<i64>,
+    ) -> axum::response::Response {
+        match s
+            .activities
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(a, _, _)| *a == id)
+        {
+            Some((_, _, zip)) => zip.clone().into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
+    let stub = Router::new()
+        .route(
+            "/personalapitoken-service/personal-api/personal-api-key/token",
+            post(token),
+        )
+        .route(
+            "/activity-service/activity/activityTypes/simple",
+            get(types),
+        )
+        .route(
+            "/activitylist-service/activities/search/activities",
+            get(search),
+        )
+        .route("/download-service/files/activity/{id}", get(download))
+        .with_state(shared.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
+    (base, shared)
+}
+
+async fn save_garmin_key(app: &axum::Router, who: &Runner) {
+    let (status, body) = http_json(
+        app,
+        who,
+        "PUT",
+        "/api/v2/garmin/connection",
+        Some(json!({"apiKey": GARMIN_KEY, "keyExpiresOn": day(90)})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// The web button: a first import must exist before the AI may run an incremental sync.
+async fn web_backfill(app: &axum::Router, who: &Runner) {
+    let (status, job) = http_json(
+        app,
+        who,
+        "POST",
+        "/api/v2/garmin/sync",
+        Some(json!({"kind":"backfill","from":day(-5),"to":day(0)})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    for _ in 0..200 {
+        let (_, latest) = http_json(app, who, "GET", "/api/v2/garmin/sync/latest", None).await;
+        if !matches!(latest["job"]["state"].as_str(), Some("queued" | "running")) {
+            assert_eq!(latest["job"]["state"], "succeeded", "{latest}");
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("backfill did not finish");
+}
+
+fn error_text(result: &Value) -> String {
+    assert_eq!(result["isError"], true, "{result}");
+    result["content"][0]["text"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn sync_tools_pull_incrementally_rate_limit_and_report_status() {
+    let (base, garmin) = garmin_stub().await;
+    let (app, pool) = app_with(GarminConfig {
+        encryption_key: Some([7u8; 32]),
+        base_url: base,
+        mcp_sync_wait: std::time::Duration::from_secs(2),
+    })
+    .await;
+    let (alice, carol) = (
+        runner(&pool, "Approved").await,
+        runner(&pool, "Approved").await,
+    );
+    garmin
+        .activities
+        .lock()
+        .unwrap()
+        .push((1001, day(-2), zipped(1001, RUN_FIT)));
+    save_garmin_key(&app, &alice).await;
+    web_backfill(&app, &alice).await;
+    let (_, sync) = connect_with(&app, &alice, "activities:read garmin:sync").await;
+    let (_, only_read) = connect(&app, &alice).await;
+    let (_, only_sync) = connect_with(&app, &alice, "garmin:sync").await;
+    let (_, carols) = connect_with(&app, &carol, "activities:read garmin:sync").await;
+    let (s, ro, so, c) = (
+        sync["access_token"].as_str().unwrap(),
+        only_read["access_token"].as_str().unwrap(),
+        only_sync["access_token"].as_str().unwrap(),
+        carols["access_token"].as_str().unwrap(),
+    );
+
+    // Scope: reading status needs activities:read or garmin:sync; starting a sync needs garmin:sync.
+    let (status, headers, _) = rpc(&app, ro, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sync_garmin","arguments":{}}})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        headers[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .contains("insufficient_scope")
+    );
+    let (_, _, listed) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
+    let names: Vec<_> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        names.contains(&"get_sync_status".to_owned()) && !names.contains(&"sync_garmin".to_owned())
+    );
+    for token in [ro, so] {
+        let status = payload(&call(&app, token, "get_sync_status", json!({})).await);
+        assert_eq!(status["job"]["kind"], "backfill");
+        assert!(status["lastSuccessSyncAt"].is_string());
+    }
+    let (_, _, listed) = rpc(
+        &app,
+        s,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
+    let sync_tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "sync_garmin")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (
+            &sync_tool["annotations"]["readOnlyHint"],
+            &sync_tool["annotations"]["destructiveHint"]
+        ),
+        (&json!(false), &json!(false))
+    );
+    assert!(
+        sync_tool["inputSchema"]["properties"]
+            .as_object()
+            .unwrap()
+            .is_empty(),
+        "incremental only: no date range"
+    );
+
+    // No date range through the AI.
+    assert_eq!(
+        call(&app, s, "sync_garmin", json!({"from":day(-30)})).await["isError"],
+        true
+    );
+    assert_eq!(
+        call(&app, s, "sync_garmin", json!({"kind":"backfill"})).await["isError"],
+        true
+    );
+
+    // Completes within the wait: Import Result counts, same job as the web button.
+    garmin
+        .activities
+        .lock()
+        .unwrap()
+        .push((1002, day(0), zipped(1002, TREADMILL_FIT)));
+    let done = payload(&call(&app, s, "sync_garmin", json!({})).await);
+    assert_eq!(done["completed"], true, "{done}");
+    assert_eq!(done["job"]["kind"], "incremental");
+    assert_eq!(done["job"]["state"], "succeeded");
+    assert_eq!(done["job"]["counts"]["imported"], 1, "{done}");
+    // Incremental window: from the last success minus one day, never the whole history.
+    assert!(done["job"]["from"].as_str().unwrap() >= day(-1).as_str());
+    let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM garmin_sync_jobs WHERE owner_id=$1")
+        .bind(alice.id.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(jobs, 2);
+
+    // Second call inside 5 minutes: refused with the seconds to wait; no job started.
+    let text = error_text(&call(&app, s, "sync_garmin", json!({})).await);
+    let seconds: i64 = text
+        .split("again in ")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("seconds in {text}"));
+    assert!((1..=300).contains(&seconds), "{text}");
+    let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM garmin_sync_jobs WHERE owner_id=$1")
+        .bind(alice.id.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(jobs, 2);
+
+    // A slow Garmin: after the wait the call answers with the job id; get_sync_status follows it.
+    sqlx::query("UPDATE garmin_connections SET last_mcp_sync_at=now()-interval '6 minutes' WHERE owner_id=$1").bind(alice.id.to_string()).execute(&pool).await.unwrap();
+    garmin
+        .activities
+        .lock()
+        .unwrap()
+        .push((1003, day(0), zipped(1003, RUN_FIT)));
+    garmin.search_delay_ms.store(3000, Ordering::SeqCst);
+    let pending = payload(&call(&app, s, "sync_garmin", json!({})).await);
+    assert_eq!(pending["completed"], false, "{pending}");
+    let job_id = pending["jobId"].as_str().unwrap().to_owned();
+    assert!(matches!(
+        pending["state"].as_str(),
+        Some("queued" | "running")
+    ));
+    assert!(
+        pending["message"]
+            .as_str()
+            .unwrap()
+            .contains("get_sync_status")
+    );
+    let mut finished = Value::Null;
+    for _ in 0..100 {
+        finished = payload(&call(&app, so, "get_sync_status", json!({"jobId":job_id})).await);
+        if !matches!(
+            finished["job"]["state"].as_str(),
+            Some("queued" | "running")
+        ) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert_eq!(finished["job"]["id"], job_id.as_str());
+    assert_eq!(finished["job"]["state"], "succeeded", "{finished}");
+    // The same job is also what the web sees.
+    let (_, latest) = http_json(&app, &alice, "GET", "/api/v2/garmin/sync/latest", None).await;
+    assert_eq!(latest["job"]["id"], job_id.as_str());
+    assert_eq!(
+        call(
+            &app,
+            s,
+            "get_sync_status",
+            json!({"jobId":Uuid::new_v4().to_string()})
+        )
+        .await["isError"],
+        true
+    );
+    assert_eq!(
+        call(&app, s, "get_sync_status", json!({"jobId":"nope"})).await["isError"],
+        true
+    );
+
+    // No key: an error that tells the runner to set it in Settings, in Thai and English.
+    let text = error_text(&call(&app, c, "sync_garmin", json!({})).await);
+    assert!(text.contains("Settings") && text.contains("ตั้งค่า"), "{text}");
+    // Expired key.
+    sqlx::query("UPDATE garmin_connections SET key_expires_on=(now()-interval '2 days')::date, last_mcp_sync_at=NULL WHERE owner_id=$1").bind(alice.id.to_string()).execute(&pool).await.unwrap();
+    let text = error_text(&call(&app, s, "sync_garmin", json!({})).await);
+    assert!(text.contains("Settings") && text.contains("ตั้งค่า"), "{text}");
+    // A rejected attempt does not use up the rate limit.
+    let used: Option<String> = sqlx::query_scalar(
+        "SELECT last_mcp_sync_at::text FROM garmin_connections WHERE owner_id=$1",
+    )
+    .bind(alice.id.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(used.is_none());
 }

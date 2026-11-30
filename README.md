@@ -198,9 +198,11 @@ Runner's Garage is a remote MCP server (Streamable HTTP, `POST /mcp`) on the sam
 In Claude (claude.ai, Desktop or mobile): Settings → Connectors → Add custom connector, paste `https://runner-garage.codesook.dev/mcp`, leave the OAuth client fields empty, then sign in with Google. Only an Approved user can authorize. The consent page lists the requested scopes in Thai.
 
 | Scope | Grants |
-| `activities:read` | Read tools: `list_activities`, `get_activity`, `get_thresholds`, `get_plan` |
-| `plan:write` | Reserved for the planned plan-writing tools |
-| `garmin:sync` | Reserved for the planned Garmin sync tools |
+| `activities:read` | Read tools: `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, and `get_sync_status` |
+| `plan:write` | `upsert_planned_workout`, `delete_planned_workout`, `upsert_training_phase`, `delete_training_phase`. Everything Claude creates is labelled AI in the calendar. Claude may edit its own items freely, edits an item you wrote only when it passes `userConfirmed=true` after you asked in chat, and can delete only items it created |
+| `garmin:sync` | `sync_garmin` (incremental pull, no date range, at most once per 5 minutes per account, waits up to 30 s then returns a job id) and `get_sync_status` |
+
+`get_activity_samples` returns at most 1,200 rows per call (a 1,200 s window at 1 s, 6,000 s at 5 s, 12,000 s at 10 s, 36,000 s at 30 s) and refuses wider windows instead of truncating. `sync_garmin` needs a Garmin API key set in Settings and one finished import from the web button first.
 
 Claude registers itself through Dynamic Client Registration (`POST /oauth/register`, public client, PKCE S256 required, redirect URIs limited to `https://claude.ai/api/mcp/auth_callback` and loopback `http://localhost`/`http://127.0.0.1` URLs). Access tokens last one hour and are bound to the `/mcp` resource; refresh tokens rotate. Suspending a user deletes their tokens. See [ADR 0008](docs/adr/0008-mcp-on-the-oauth-server.md). The former ChatGPT Actions API is removed.
 

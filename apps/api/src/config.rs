@@ -24,6 +24,8 @@ pub const DEFAULT_GARMIN_BASE_URL: &str = "https://personal.connectapi.garmin.co
 pub struct GarminConfig {
     pub encryption_key: Option<[u8; 32]>,
     pub base_url: String,
+    /// How long the MCP `sync_garmin` tool waits for its job before answering with the job id.
+    pub mcp_sync_wait: std::time::Duration,
 }
 
 impl Default for GarminConfig {
@@ -31,6 +33,7 @@ impl Default for GarminConfig {
         Self {
             encryption_key: None,
             base_url: DEFAULT_GARMIN_BASE_URL.to_owned(),
+            mcp_sync_wait: std::time::Duration::from_secs(30),
         }
     }
 }
@@ -133,6 +136,7 @@ impl Config {
             garmin: GarminConfig {
                 encryption_key,
                 base_url,
+                ..GarminConfig::default()
             },
             admin,
             bind,

@@ -79,6 +79,7 @@ async fn setup(configured: bool, base_url: &str) -> (Router, AppState, PgPool) {
     let garmin = GarminConfig {
         encryption_key: configured.then_some([7u8; 32]),
         base_url: base_url.to_owned(),
+        ..GarminConfig::default()
     };
     let state = AppState {
         db: pool.clone(),

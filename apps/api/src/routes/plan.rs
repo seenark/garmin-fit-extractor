@@ -192,7 +192,7 @@ pub async fn plan_range(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct WorkoutBody {
+pub struct WorkoutBody {
     date: String,
     kind: Kind,
     slot: Option<String>,
@@ -274,26 +274,92 @@ async fn fetch_workout(
     Ok(row.as_ref().map(workout_json))
 }
 
+/// Who writes: the owner through the web app, or the AI through MCP.
+#[derive(Clone, Copy)]
+pub enum Writer {
+    Owner,
+    Ai { user_confirmed: bool },
+}
+impl Writer {
+    fn author(self) -> &'static str {
+        match self {
+            Writer::Owner => "User",
+            Writer::Ai { .. } => "AI",
+        }
+    }
+    /// The AI changes an owner-authored item only after the owner confirmed it in chat.
+    fn may_edit(self, author: &str) -> Result<(), ApiError> {
+        match self {
+            Writer::Ai {
+                user_confirmed: false,
+            } if author == "User" => Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "USER_CONFIRMATION_REQUIRED",
+                "This item was written by the owner. Ask the owner in chat whether you may change it, then call again with userConfirmed=true.",
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Creates (`item` None) or updates a Planned Workout, then re-runs plan matching.
+pub async fn save_workout(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    item: Option<&str>,
+    payload: WorkoutBody,
+    writer: Writer,
+) -> Result<Value, ApiError> {
+    let item = item
+        .map(|text| id(text).map(|uuid| uuid.to_string()))
+        .transpose()?;
+    let w = validate_workout(payload)?;
+    let (owner, created) = (owner.to_string(), Uuid::now_v7().to_string());
+    let mut tx = pool.begin().await.map_err(database)?;
+    let item = match item {
+        Some(item) => {
+            let author: String = sqlx::query_scalar(
+                "SELECT author FROM planned_workouts WHERE id=$1 AND owner_id=$2 FOR UPDATE",
+            )
+            .bind(&item)
+            .bind(&owner)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(database)?
+            .ok_or_else(not_found)?;
+            writer.may_edit(&author)?;
+            sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,updated_at=now() WHERE id=$1 AND owner_id=$2")
+                .bind(&item).bind(&owner)
+                .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+                .bind(w.intensity).bind(w.notes).bind(w.completed)
+                .execute(&mut *tx).await.map_err(database)?;
+            item
+        }
+        None => {
+            sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
+                .bind(&created).bind(&owner)
+                .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+                .bind(w.intensity).bind(w.notes).bind(writer.author()).bind(w.completed)
+                .execute(&mut *tx).await.map_err(database)?;
+            created
+        }
+    };
+    crate::plan_match::reconcile(&mut tx, &owner)
+        .await
+        .map_err(database)?;
+    let saved = fetch_workout(&mut tx, &owner, &item)
+        .await?
+        .ok_or_else(not_found)?;
+    tx.commit().await.map_err(database)?;
+    Ok(saved)
+}
+
 async fn create_workout(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     payload: Result<Json<WorkoutBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let w = validate_workout(body(payload)?)?;
-    let (item, owner) = (Uuid::now_v7().to_string(), user_id.to_string());
-    let mut tx = state.db.begin().await.map_err(database)?;
-    sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,'User',$11)")
-        .bind(&item).bind(&owner)
-        .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-        .bind(w.intensity).bind(w.notes).bind(w.completed)
-        .execute(&mut *tx).await.map_err(database)?;
-    crate::plan_match::reconcile(&mut tx, &owner)
-        .await
-        .map_err(database)?;
-    let created = fetch_workout(&mut tx, &owner, &item)
-        .await?
-        .ok_or_else(not_found)?;
-    tx.commit().await.map_err(database)?;
+    let created = save_workout(&state.db, user_id, None, body(payload)?, Writer::Owner).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -303,26 +369,15 @@ async fn update_workout(
     Path(item): Path<String>,
     payload: Result<Json<WorkoutBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let item = id(&item)?.to_string();
-    let w = validate_workout(body(payload)?)?;
-    let owner = user_id.to_string();
-    let mut tx = state.db.begin().await.map_err(database)?;
-    let done = sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,updated_at=now() WHERE id=$1 AND owner_id=$2")
-        .bind(&item).bind(&owner)
-        .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-        .bind(w.intensity).bind(w.notes).bind(w.completed)
-        .execute(&mut *tx).await.map_err(database)?;
-    if done.rows_affected() == 0 {
-        return Err(not_found());
-    }
-    crate::plan_match::reconcile(&mut tx, &owner)
-        .await
-        .map_err(database)?;
-    let updated = fetch_workout(&mut tx, &owner, &item)
-        .await?
-        .ok_or_else(not_found)?;
-    tx.commit().await.map_err(database)?;
-    Ok(Json(updated))
+    save_workout(
+        &state.db,
+        user_id,
+        Some(&item),
+        body(payload)?,
+        Writer::Owner,
+    )
+    .await
+    .map(Json)
 }
 
 #[derive(Deserialize)]
@@ -382,32 +437,72 @@ async fn delete_workout(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(item): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    delete_from("planned_workouts", &state, user_id, &item).await
+    remove_workout(&state.db, user_id, &item, Writer::Owner).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn remove_workout(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    item: &str,
+    writer: Writer,
+) -> Result<(), ApiError> {
+    delete_from("planned_workouts", pool, owner, item, writer).await
+}
+
+pub async fn remove_phase(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    item: &str,
+    writer: Writer,
+) -> Result<(), ApiError> {
+    delete_from("training_phases", pool, owner, item, writer).await
+}
+
+/// The AI deletes only what it authored; confirmation never unlocks deleting an owner item.
 async fn delete_from(
     table: &'static str,
-    state: &AppState,
+    pool: &sqlx::PgPool,
     user_id: Uuid,
     item: &str,
-) -> Result<StatusCode, ApiError> {
+    writer: Writer,
+) -> Result<(), ApiError> {
+    let item = id(item)?.to_string();
+    let owner = user_id.to_string();
     let done = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM {table} WHERE id=$1 AND owner_id=$2"
+        "DELETE FROM {table} WHERE id=$1 AND owner_id=$2 AND ($3 OR author='AI')"
     )))
-    .bind(id(item)?.to_string())
-    .bind(user_id.to_string())
-    .execute(&state.db)
+    .bind(&item)
+    .bind(&owner)
+    .bind(matches!(writer, Writer::Owner))
+    .execute(pool)
     .await
     .map_err(database)?;
-    if done.rows_affected() == 0 {
-        return Err(not_found());
+    if done.rows_affected() > 0 {
+        return Ok(());
     }
-    Ok(StatusCode::NO_CONTENT)
+    let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS(SELECT 1 FROM {table} WHERE id=$1 AND owner_id=$2)"
+    )))
+    .bind(&item)
+    .bind(&owner)
+    .fetch_one(pool)
+    .await
+    .map_err(database)?;
+    Err(if exists {
+        ApiError::new(
+            StatusCode::FORBIDDEN,
+            "OWNER_ITEM_PROTECTED",
+            "This item was written by the owner. The AI may delete only items it created; ask the owner to delete it.",
+        )
+    } else {
+        not_found()
+    })
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct PhaseBody {
+pub struct PhaseBody {
     name: String,
     start_date: String,
     end_date: String,
@@ -432,19 +527,54 @@ fn validate_phase(b: PhaseBody) -> Result<Phase, ApiError> {
     })
 }
 
+/// Creates (`item` None) or updates a Training Phase.
+pub async fn save_phase(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    item: Option<&str>,
+    payload: PhaseBody,
+    writer: Writer,
+) -> Result<Value, ApiError> {
+    let item = item.map(id).transpose()?;
+    let p = validate_phase(payload)?;
+    let owner = owner.to_string();
+    let mut tx = pool.begin().await.map_err(database)?;
+    let row = if let Some(item) = item {
+        let author: String = sqlx::query_scalar(
+            "SELECT author FROM training_phases WHERE id=$1 AND owner_id=$2 FOR UPDATE",
+        )
+        .bind(item.to_string())
+        .bind(&owner)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(database)?
+        .ok_or_else(not_found)?;
+        writer.may_edit(&author)?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE training_phases SET name=$3,start_date=$4::date,end_date=$5::date,notes=$6,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING {PHASE_COLUMNS}"
+        )))
+        .bind(item.to_string()).bind(&owner)
+        .bind(p.name).bind(p.start).bind(p.end).bind(p.notes)
+        .fetch_one(&mut *tx).await.map_err(database)?
+    } else {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO training_phases(id,owner_id,name,start_date,end_date,notes,author) VALUES($1,$2,$3,$4::date,$5::date,$6,$7) RETURNING {PHASE_COLUMNS}"
+        )))
+        .bind(Uuid::now_v7().to_string()).bind(&owner)
+        .bind(p.name).bind(p.start).bind(p.end).bind(p.notes).bind(writer.author())
+        .fetch_one(&mut *tx).await.map_err(database)?
+    };
+    tx.commit().await.map_err(database)?;
+    Ok(phase_json(&row))
+}
+
 async fn create_phase(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     payload: Result<Json<PhaseBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let p = validate_phase(body(payload)?)?;
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO training_phases(id,owner_id,name,start_date,end_date,notes,author) VALUES($1,$2,$3,$4::date,$5::date,$6,'User') RETURNING {PHASE_COLUMNS}"
-    )))
-    .bind(Uuid::now_v7().to_string()).bind(user_id.to_string())
-    .bind(p.name).bind(p.start).bind(p.end).bind(p.notes)
-    .fetch_one(&state.db).await.map_err(database)?;
-    Ok((StatusCode::CREATED, Json(phase_json(&row))))
+    let created = save_phase(&state.db, user_id, None, body(payload)?, Writer::Owner).await?;
+    Ok((StatusCode::CREATED, Json(created)))
 }
 
 async fn update_phase(
@@ -453,16 +583,15 @@ async fn update_phase(
     Path(item): Path<String>,
     payload: Result<Json<PhaseBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let item = id(&item)?;
-    let p = validate_phase(body(payload)?)?;
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE training_phases SET name=$3,start_date=$4::date,end_date=$5::date,notes=$6,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING {PHASE_COLUMNS}"
-    )))
-    .bind(item.to_string()).bind(user_id.to_string())
-    .bind(p.name).bind(p.start).bind(p.end).bind(p.notes)
-    .fetch_optional(&state.db).await.map_err(database)?
-    .ok_or_else(not_found)?;
-    Ok(Json(phase_json(&row)))
+    save_phase(
+        &state.db,
+        user_id,
+        Some(&item),
+        body(payload)?,
+        Writer::Owner,
+    )
+    .await
+    .map(Json)
 }
 
 async fn delete_phase(
@@ -470,5 +599,6 @@ async fn delete_phase(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(item): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    delete_from("training_phases", &state, user_id, &item).await
+    remove_phase(&state.db, user_id, &item, Writer::Owner).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
