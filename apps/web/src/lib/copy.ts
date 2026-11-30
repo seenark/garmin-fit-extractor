@@ -41,3 +41,26 @@ export function formatApiError(
   if (!detail) return "เกิดข้อผิดพลาด ลองใหม่อีกครั้ง";
   return apiErrorMessages[detail.code] ?? "ระบบทำรายการนี้ไม่สำเร็จ ลองใหม่อีกครั้ง";
 }
+
+const syncFailureMessages: Record<string, string> = {
+  DOWNLOAD_TOO_LARGE: "ไฟล์จาก Garmin ใหญ่เกิน 20 เมกะไบต์ ระบบจึงไม่ดาวน์โหลด",
+  DOWNLOAD_READ_FAILED: "ดาวน์โหลดไฟล์จาก Garmin ไม่จบหรืออ่านไฟล์ไม่ได้",
+  DOWNLOAD_EMPTY: "Garmin ส่งไฟล์ว่างกลับมา",
+  INVALID_ZIP: "ไฟล์ที่ได้จาก Garmin ไม่ใช่ ZIP ที่ถูกต้อง หรือไฟล์เสียหาย",
+  NO_FIT_FILES: "ZIP จาก Garmin ไม่มีไฟล์ FIT",
+  INVALID_FIT: "ไฟล์ FIT จาก Garmin เสียหายหรืออ่านไม่ได้",
+  ARCHIVE_LIMIT_EXCEEDED: "ZIP จาก Garmin มีข้อมูลมากเกินกว่าที่ระบบรองรับ",
+  IMPORT_TIMEOUT: "ตรวจไฟล์จาก Garmin นานเกินเวลาที่กำหนด",
+  STAGING_FAILED: "เตรียมไฟล์จาก Garmin ไม่สำเร็จ",
+  IMPORT_BUSY: "ระบบกำลังนำเข้าไฟล์อื่นอยู่นานเกินไป",
+  IMPORT_FAILED: "นำเข้ากิจกรรมนี้ไม่สำเร็จ",
+  DECODE_FAILED: "ถอดรหัสไฟล์ FIT ไม่สำเร็จ",
+  DECODE_TIMEOUT: "ถอดรหัสไฟล์ FIT นานเกินเวลาที่กำหนด",
+};
+
+/** Thai reason for one failed Garmin activity; an unknown code is shown as is so the owner can report it. */
+export function syncFailureMessage(reason: string): string {
+  const http = /^DOWNLOAD_HTTP_(\d{3})$/.exec(reason);
+  if (http) return `Garmin ปฏิเสธการดาวน์โหลดไฟล์ (HTTP ${http[1]})`;
+  return syncFailureMessages[reason] ?? reason;
+}

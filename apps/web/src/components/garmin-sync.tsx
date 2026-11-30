@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
-import { formatApiError } from "../lib/copy";
+import { formatApiError, syncFailureMessage } from "../lib/copy";
 import { useOffline } from "../lib/offline";
 import {
   getLatestSync, isSyncActive, startGarminSync, syncSummary, type SyncJob, type SyncLatest,
@@ -84,5 +84,14 @@ export function GarminSyncPanel() {
       {job.found > 0 || !active ? <> · {syncSummary(job)}</> : null}
       {job.error ? <> · {formatApiError({ code: job.error, message: "" })}</> : null}
     </p> : null}
+    {job && !active && job.failures.length > 0 ? <div data-testid="garmin-sync-failures">
+      <p className="muted">กิจกรรมที่ดึงไม่สำเร็จ กดปุ่มดึงจาก Garmin อีกครั้งเพื่อลองใหม่เฉพาะรายการเหล่านี้</p>
+      <ul>
+        {job.failures.map(failure => <li key={failure.garminActivityId}>
+          กิจกรรม {failure.garminActivityId} · {syncFailureMessage(failure.reason)}
+          {syncFailureMessage(failure.reason) === failure.reason ? null : <> <code>{failure.reason}</code></>}
+        </li>)}
+      </ul>
+    </div> : null}
   </section>;
 }

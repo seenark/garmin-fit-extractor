@@ -149,6 +149,13 @@ pub struct Counts {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct JobFailure {
+    garmin_activity_id: i64,
+    reason: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncJob {
     pub id: Uuid,
     kind: Kind,
@@ -158,6 +165,8 @@ pub struct SyncJob {
     found: i32,
     counts: Counts,
     pub error: Option<JobError>,
+    /// Activities of this job that counted as `failed`, each with its reason code.
+    pub failures: Vec<JobFailure>,
     created_at: String,
     started_at: Option<String>,
     finished_at: Option<String>,
@@ -220,6 +229,7 @@ fn job_from_row(row: &sqlx::postgres::PgRow) -> SyncJob {
             .get::<Option<String>, _>("error")
             .as_deref()
             .and_then(JobError::parse),
+        failures: Vec::new(),
         created_at: row.get("created_at"),
         started_at: row.get("started_at"),
         finished_at: row.get("finished_at"),
@@ -240,13 +250,15 @@ async fn reap_stale(state: &AppState, owner: &str) -> Result<(), sqlx::Error> {
 }
 
 async fn active_job(state: &AppState, owner: &str) -> Result<Option<SyncJob>, sqlx::Error> {
-    sqlx::query(job_sql!(
+    let job = sqlx::query(job_sql!(
         "WHERE owner_id=$1 AND state IN ('queued','running')"
     ))
     .bind(owner)
     .fetch_optional(&state.db)
-    .await
-    .map(|row| row.as_ref().map(job_from_row))
+    .await?
+    .as_ref()
+    .map(job_from_row);
+    with_failures(state, job).await
 }
 
 /// Starts a sync, or returns the owner's job that is already queued or running.
@@ -326,12 +338,14 @@ pub async fn job_status(
     id: Uuid,
 ) -> Result<Option<SyncJob>, sqlx::Error> {
     reap_stale(state, owner).await?;
-    sqlx::query(job_sql!("WHERE owner_id=$1 AND id=$2"))
+    let job = sqlx::query(job_sql!("WHERE owner_id=$1 AND id=$2"))
         .bind(owner)
         .bind(id)
         .fetch_optional(&state.db)
-        .await
-        .map(|row| row.as_ref().map(job_from_row))
+        .await?
+        .as_ref()
+        .map(job_from_row);
+    with_failures(state, job).await
 }
 
 pub async fn latest_job(state: &AppState, owner: &str) -> Result<Latest, sqlx::Error> {
@@ -344,6 +358,7 @@ pub async fn latest_job(state: &AppState, owner: &str) -> Result<Latest, sqlx::E
     .await?
     .as_ref()
     .map(job_from_row);
+    let job = with_failures(state, job).await?;
     let last: Option<String> =
         sqlx::query_scalar("SELECT last_success_sync_at FROM garmin_connections WHERE owner_id=$1")
             .bind(owner)
@@ -354,6 +369,19 @@ pub async fn latest_job(state: &AppState, owner: &str) -> Result<Latest, sqlx::E
         job,
         last_success_sync_at: last,
     })
+}
+
+async fn with_failures(
+    state: &AppState,
+    job: Option<SyncJob>,
+) -> Result<Option<SyncJob>, sqlx::Error> {
+    match job {
+        Some(mut job) => {
+            job.failures = failures_of(state, job.id).await?;
+            Ok(Some(job))
+        }
+        None => Ok(None),
+    }
 }
 
 /// Why the MCP `sync_garmin` tool cannot start; the web app has a button for each fix.
@@ -420,6 +448,39 @@ pub async fn wait_for_job(
             return Ok(job);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Why one Garmin activity counted as `failed`; the code is stored on its receipt and shown to the owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Failure {
+    /// Garmin answered the file download with this non-2xx status.
+    DownloadHttp(u16),
+    DownloadTooLarge,
+    DownloadReadFailed,
+    DownloadEmpty,
+    /// `import::stage` refused the file (its error code) or its worker died.
+    Staging(&'static str),
+    /// The global import slot stayed busy for the whole wait.
+    ImportBusy,
+    /// Admission or the import call itself failed, or the report named no cause.
+    ImportFailed,
+    /// The import report's own code for the failed item (INVALID_ZIP, a decode code, ...).
+    Item(String),
+}
+
+impl Failure {
+    fn code(&self) -> String {
+        match self {
+            Failure::DownloadHttp(status) => format!("DOWNLOAD_HTTP_{status}"),
+            Failure::DownloadTooLarge => "DOWNLOAD_TOO_LARGE".into(),
+            Failure::DownloadReadFailed => "DOWNLOAD_READ_FAILED".into(),
+            Failure::DownloadEmpty => "DOWNLOAD_EMPTY".into(),
+            Failure::Staging(code) => (*code).into(),
+            Failure::ImportBusy => "IMPORT_BUSY".into(),
+            Failure::ImportFailed => "IMPORT_FAILED".into(),
+            Failure::Item(code) => code.clone(),
+        }
     }
 }
 
@@ -625,25 +686,56 @@ async fn execute(
             let is_running = activity["activityType"]["typeKey"]
                 .as_str()
                 .is_some_and(|key| running.contains(key));
-            let (outcome, new_receipt) = process(&mut api, user, garmin_id, is_running)
+            let processed = process(&mut api, user, garmin_id, is_running)
                 .await
                 .map_err(fatal)?;
-            record(state, owner, id, outcome).await?;
-            if let Some(run) = new_receipt {
-                receipt(state, owner, garmin_id, outcome, run).await?;
+            record(state, owner, id, processed.outcome).await?;
+            let reason = processed.failure.as_ref().map(Failure::code);
+            if let Some(reason) = &reason {
+                tracing::warn!(garmin_activity_id = garmin_id, reason = %reason, "garmin activity failed to import");
+            }
+            if let Some(run) = processed.new_receipt {
+                let failure = reason.as_deref().map(|reason| (id, reason));
+                receipt(state, owner, garmin_id, processed.outcome, run, failure).await?;
             }
         }
     }
     Ok(())
 }
 
-/// Returns the counted outcome and, when a receipt must be stored, its run activity id (None = receipt exists).
+/// What `process` decided for one Garmin activity.
+struct Processed {
+    outcome: Outcome,
+    /// Some = store a receipt (inner = its run activity id); None = the receipt already exists.
+    new_receipt: Option<Option<String>>,
+    /// Set exactly when `outcome` is `Failed`.
+    failure: Option<Failure>,
+}
+
+impl Processed {
+    fn receipt(outcome: Outcome, run: Option<String>) -> Self {
+        Self {
+            outcome,
+            new_receipt: Some(run),
+            failure: None,
+        }
+    }
+
+    fn failed(failure: Failure) -> Self {
+        Self {
+            outcome: Outcome::Failed,
+            new_receipt: Some(None),
+            failure: Some(failure),
+        }
+    }
+}
+
 async fn process(
     api: &mut Garmin<'_>,
     user: Uuid,
     garmin_id: i64,
     is_running: bool,
-) -> Result<(Outcome, Option<Option<String>>), GarminError> {
+) -> Result<Processed, GarminError> {
     let known: Option<String> = sqlx::query_scalar(
         "SELECT outcome FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=$2",
     )
@@ -651,65 +743,89 @@ async fn process(
     .bind(garmin_id)
     .fetch_optional(&api.state.db)
     .await?;
+    let existing = |outcome| Processed {
+        outcome,
+        new_receipt: None,
+        failure: None,
+    };
     match known.as_deref() {
-        Some("skipped_unsupported") => return Ok((Outcome::SkippedUnsupported, None)),
-        Some("imported" | "duplicate") => return Ok((Outcome::Duplicate, None)),
+        Some("skipped_unsupported") => return Ok(existing(Outcome::SkippedUnsupported)),
+        Some("imported" | "duplicate") => return Ok(existing(Outcome::Duplicate)),
         _ => {}
     }
     if !is_running {
-        return Ok((Outcome::SkippedUnsupported, Some(None)));
+        return Ok(Processed::receipt(Outcome::SkippedUnsupported, None));
     }
-    let failed = || Ok((Outcome::Failed, Some(None)));
     let response = api
         .get(&format!("/download-service/files/activity/{garmin_id}"))
         .await?;
-    if !response.status().is_success()
-        || response
-            .content_length()
-            .is_some_and(|n| n > import::MAX_FILE_BYTES as u64)
-    {
-        return failed();
+    if !response.status().is_success() {
+        return Ok(Processed::failed(Failure::DownloadHttp(
+            response.status().as_u16(),
+        )));
     }
-    let Ok(bytes) = garmin::read_capped(response, import::MAX_FILE_BYTES).await else {
-        return failed();
+    if response
+        .content_length()
+        .is_some_and(|n| n > import::MAX_FILE_BYTES as u64)
+    {
+        return Ok(Processed::failed(Failure::DownloadTooLarge));
+    }
+    let bytes = match garmin::read_capped(response, import::MAX_FILE_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) => return Ok(Processed::failed(Failure::DownloadReadFailed)),
     };
     if bytes.is_empty() {
-        return failed();
+        return Ok(Processed::failed(Failure::DownloadEmpty));
     }
     let upload = import::Upload {
         name: format!("garmin-{garmin_id}.zip"),
         bytes,
     };
-    let Ok(Ok(staged)) = tokio::task::spawn_blocking(move || import::stage(vec![upload])).await
-    else {
-        return failed();
+    let staged = match tokio::task::spawn_blocking(move || import::stage(vec![upload])).await {
+        Ok(Ok(staged)) => staged,
+        Ok(Err(error)) => return Ok(Processed::failed(Failure::Staging(error.code()))),
+        Err(_) => return Ok(Processed::failed(Failure::Staging("STAGING_FAILED"))),
     };
-    let Some(report) = import_with_admission(api.state, user, staged).await else {
-        return failed();
+    let report = match import_with_admission(api.state, user, staged).await {
+        Ok(report) => report,
+        Err(failure) => return Ok(Processed::failed(failure)),
     };
     let count = |key: &str| report["counts"][key].as_u64().unwrap_or(0);
-    let outcome = if count("imported") > 0 {
-        Outcome::Imported
-    } else if count("duplicate") > 0 {
-        Outcome::Duplicate
-    } else if count("unsupported") > 0 {
-        Outcome::SkippedUnsupported
-    } else {
-        Outcome::Failed
-    };
-    let run = report["items"]
-        .as_array()
+    let items = report["items"].as_array();
+    let run = items
         .and_then(|items| items.iter().find_map(|i| i["activityId"].as_str()))
         .map(str::to_owned);
-    Ok((outcome, Some(run)))
+    if count("imported") > 0 {
+        return Ok(Processed::receipt(Outcome::Imported, run));
+    }
+    if count("duplicate") > 0 {
+        return Ok(Processed::receipt(Outcome::Duplicate, run));
+    }
+    if count("unsupported") > 0 {
+        return Ok(Processed::receipt(Outcome::SkippedUnsupported, run));
+    }
+    // The import's own per-item code (INVALID_ZIP, a decode error, ...) is the reason.
+    let reason = items
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|i| i["status"] == "failed")
+                .and_then(|i| i["reason"].as_str())
+        })
+        .map(str::to_owned);
+    Ok(Processed {
+        outcome: Outcome::Failed,
+        new_receipt: Some(run),
+        failure: Some(reason.map_or(Failure::ImportFailed, Failure::Item)),
+    })
 }
 
-/// Waits out other imports (the staging slot is global); None means the import did not complete.
+/// Waits out other imports (the staging slot is global).
 async fn import_with_admission(
     state: &AppState,
     user: Uuid,
     staged: Vec<import::InputItem>,
-) -> Option<Value> {
+) -> Result<Value, Failure> {
     for _ in 0..IMPORT_BUSY_RETRIES {
         match jobs::import_admission(&state.db).await {
             Ok(mut admission) => {
@@ -723,15 +839,15 @@ async fn import_with_admission(
                     ingest::ImportOrigin::GarminSync,
                 )
                 .await
-                .ok();
+                .map_err(|_| Failure::ImportFailed);
             }
             Err(error) if error.code() == "IMPORT_BUSY" => {
                 tokio::time::sleep(Duration::from_secs(1)).await
             }
-            Err(_) => return None,
+            Err(_) => return Err(Failure::ImportFailed),
         }
     }
-    None
+    Err(Failure::ImportBusy)
 }
 
 /// Bumps the job counters; zero rows means the lease was reaped, so the worker stops.
@@ -762,19 +878,39 @@ async fn receipt(
     garmin_id: i64,
     outcome: Outcome,
     run: Option<String>,
+    failure: Option<(Uuid, &str)>,
 ) -> Result<(), JobError> {
     sqlx::query(
-        "INSERT INTO garmin_activity_receipts(owner_id,garmin_activity_id,outcome,run_activity_id) VALUES($1,$2,$3,$4) \
-         ON CONFLICT (owner_id,garmin_activity_id) DO UPDATE SET outcome=$3, run_activity_id=$4",
+        "INSERT INTO garmin_activity_receipts(owner_id,garmin_activity_id,outcome,run_activity_id,failure_job_id,failure_reason) VALUES($1,$2,$3,$4,$5,$6) \
+         ON CONFLICT (owner_id,garmin_activity_id) DO UPDATE SET outcome=$3, run_activity_id=$4, failure_job_id=$5, failure_reason=$6",
     )
     .bind(owner)
     .bind(garmin_id)
     .bind(outcome.as_str())
     .bind(run)
+    .bind(failure.map(|(job, _)| job))
+    .bind(failure.map(|(_, reason)| reason))
     .execute(&state.db)
     .await
     .map_err(|_| JobError::Database)?;
     Ok(())
+}
+
+async fn failures_of(state: &AppState, id: Uuid) -> Result<Vec<JobFailure>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT garmin_activity_id, failure_reason FROM garmin_activity_receipts \
+         WHERE failure_job_id=$1 AND outcome='failed' ORDER BY garmin_activity_id",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|row| JobFailure {
+            garmin_activity_id: row.get("garmin_activity_id"),
+            reason: row.get("failure_reason"),
+        })
+        .collect())
 }
 
 #[cfg(test)]

@@ -32,9 +32,11 @@ export function warningText(c: GarminConnection): string {
 }
 
 export type SyncState = "queued" | "running" | "succeeded" | "partial" | "failed";
+export interface SyncFailure { garminActivityId: number; reason: string }
 export interface SyncJob {
   id: string; kind: "incremental" | "backfill"; state: SyncState; from: string; to: string; found: number;
   counts: { imported: number; duplicate: number; unsupported: number; failed: number }; error: string | null;
+  failures: SyncFailure[];
 }
 export interface SyncLatest { job: SyncJob | null; lastSuccessSyncAt: string | null }
 

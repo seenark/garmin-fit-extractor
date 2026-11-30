@@ -48,6 +48,8 @@ struct Shared {
     throttle_once: AtomicUsize,
     always_500: std::sync::atomic::AtomicBool,
     search_delay_ms: AtomicUsize,
+    /// Download status overrides by activity id; absent means serve the zip.
+    download_status: Mutex<HashMap<i64, u16>>,
 }
 
 fn zipped(name: &str, fit: &[u8]) -> Vec<u8> {
@@ -143,6 +145,9 @@ async fn stub(activities: Vec<Activity>) -> (String, Arc<Shared>) {
         Path(id): Path<i64>,
     ) -> axum::response::Response {
         s.downloads.lock().unwrap().push(id);
+        if let Some(code) = s.download_status.lock().unwrap().get(&id) {
+            return StatusCode::from_u16(*code).unwrap().into_response();
+        }
         match s.activities.lock().unwrap().iter().find(|a| a.id == id) {
             Some(a) => a.zip.clone().into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
@@ -346,6 +351,71 @@ async fn first_sync_imports_runs_skips_cycling_and_second_sync_adds_nothing() {
     let receipt: String = sqlx::query_scalar("SELECT outcome FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=1003")
         .bind(&who.id).fetch_one(&pool).await.unwrap();
     assert_eq!(receipt, "skipped_unsupported");
+}
+
+fn failures(job: &Value) -> Vec<(i64, String)> {
+    job["failures"]
+        .as_array()
+        .expect("failures array")
+        .iter()
+        .map(|f| {
+            (
+                f["garminActivityId"].as_i64().unwrap(),
+                f["reason"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+async fn sync_once(app: &Router, who: &Runner) -> (Value, String) {
+    let (status, job) = sync(app, who, range(-5)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    finished(app, who, job["id"].as_str().unwrap()).await
+}
+
+#[tokio::test]
+async fn failed_items_carry_a_reason_that_a_later_success_clears() {
+    let truncated = &RUN[..RUN.len().min(40)];
+    let (base, garmin) = stub(vec![
+        run(4001, "running", RUN, -3),
+        run(4002, "running", RUN, -3),
+        Activity {
+            zip: b"this is not a zip".to_vec(),
+            ..run(4003, "running", RUN, -3)
+        },
+        run(4004, "running", truncated, -2),
+    ])
+    .await;
+    garmin.download_status.lock().unwrap().insert(4002, 403);
+    let (app, pool, who) = app(&base).await;
+
+    let (job, raw) = sync_once(&app, &who).await;
+    assert_eq!(job["state"], "partial", "{raw}");
+    assert_eq!(job["counts"]["imported"], 1);
+    assert_eq!(job["counts"]["failed"], 3);
+    let found = failures(&job);
+    assert_eq!(found.len(), 3, "{raw}");
+    assert!(
+        found.contains(&(4002, "DOWNLOAD_HTTP_403".to_owned())),
+        "{raw}"
+    );
+    assert!(found.contains(&(4003, "INVALID_ZIP".to_owned())), "{raw}");
+    assert!(found.contains(&(4004, "INVALID_FIT".to_owned())), "{raw}");
+    let (_, latest) = send(&app, "GET", "/api/v2/garmin/sync/latest", &who, None).await;
+    assert_eq!(failures(&json_of(&latest)["job"]).len(), 3);
+    let jwt = garmin.last_token.lock().unwrap().clone();
+    assert!(!raw.contains(KEY) && !raw.contains(&jwt));
+
+    // Garmin recovers: the retry imports the item and its reason disappears.
+    garmin.download_status.lock().unwrap().clear();
+    let (job, raw) = sync_once(&app, &who).await;
+    // 4002 serves the same file as 4001, so the recovered item counts as a duplicate.
+    assert_eq!(job["counts"]["duplicate"], 2, "{raw}");
+    let found = failures(&job);
+    assert!(found.iter().all(|(id, _)| *id != 4002), "{raw}");
+    let reason: Option<String> = sqlx::query_scalar("SELECT failure_reason FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=4002")
+        .bind(&who.id).fetch_one(&pool).await.unwrap();
+    assert_eq!(reason, None);
 }
 
 #[tokio::test]

@@ -20,7 +20,7 @@ test("first sync asks for a range, shows progress and Import Result counts, then
   await page.route("**/api/v2/garmin/sync", route => {
     posts.push(route.request().postDataJSON());
     polls = 0;
-    job = { id: "job-1", kind: "incremental", state: "running", from: "2026-11-01", to: "2026-11-30", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null };
+    job = { id: "job-1", kind: "incremental", state: "running", from: "2026-11-01", to: "2026-11-30", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [] };
     return route.fulfill({ status: 202, json: job });
   });
 
@@ -66,4 +66,28 @@ test("start and backfill are disabled with a reason while offline", async ({ pag
   await expect(start).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
   await panel.getByText("ดึงย้อนหลังเป็นช่วงวันที่").click();
   await expect(panel.getByRole("button", { name: "ดึงย้อนหลัง" })).toBeDisabled();
+});
+
+test("a partial sync lists each failed activity with a Thai reason and says pressing the button retries", async ({ page }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
+  } }));
+  await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: { status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 } }));
+  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: {
+    lastSuccessSyncAt: "2026-11-29T10:00:00.000Z",
+    job: {
+      id: "job-9", kind: "incremental", state: "partial", from: "2026-11-29", to: "2026-11-30", found: 3,
+      counts: { imported: 0, duplicate: 1, unsupported: 0, failed: 2 }, error: null,
+      failures: [
+        { garminActivityId: 1111, reason: "DOWNLOAD_HTTP_403" },
+        { garminActivityId: 2222, reason: "SOMETHING_NEW" },
+      ],
+    },
+  } }));
+  await page.goto("/upload");
+  const failures = page.getByTestId("garmin-sync-failures");
+  await expect(failures).toContainText("กิจกรรม 1111");
+  await expect(failures).toContainText("Garmin ปฏิเสธการดาวน์โหลดไฟล์ (HTTP 403)");
+  await expect(failures).toContainText("กิจกรรม 2222 · SOMETHING_NEW");
+  await expect(failures).toContainText("กดปุ่มดึงจาก Garmin อีกครั้งเพื่อลองใหม่");
 });
