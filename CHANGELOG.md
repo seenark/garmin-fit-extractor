@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Subtract fixups
+
+- Remove the one-time `legacy-data-migrator` tool and `docs/postgresql-migration.md`; the production cutover is done. Legacy summaries stay readable in Postgres (`runs_legacy_summaries`).
+- Unknown `/api/*` paths return the JSON `404` instead of the SPA `index.html`.
+
+## Unreleased — Remove FIT Coach (ChatGPT Actions)
+
+- Remove `GET /api/v1/activities*` and its bearer-token extractor; the paths now return the standard `404`.
+- Remove `docs/fit-coach-*`, the Thai prompt editor on the history and detail pages, the `GARMIN_FIT_CHATGPT_*` variables, and related error codes.
+- Keep the OAuth authorization server for the upcoming MCP server. Its client registry is now empty (no environment-configured client), so authorize and token requests are rejected until dynamic client registration lands.
+- Keep the Runs Coach/Full JSON export. Legacy `activities` projection writes remain; dropping that table needs a separate migration.
+
 ## Unreleased — Runs cutover integration
 
 ### Removed

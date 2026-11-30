@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { HistoryTable } from "../components/history-table";
 import { RunExportActions } from "../components/run-export-actions";
-import { CoachPromptEditor } from "../components/coach-prompt-editor";
 import { LatestThresholds } from "../components/threshold-status";
 import { ApiError } from "../lib/api";
 import { deleteRun, getLatestThresholds, getThresholdTrend, listRuns, validateHistorySearch } from "../lib/runs-api";
@@ -103,7 +102,6 @@ function HistoryPage() {
     {currentRefresh?.error ? <div className="error" role="alert">{currentRefresh.error}<button type="button" className="secondary" onClick={() => { void refreshHistory(); }}>ลองโหลดประวัติอีกครั้ง</button></div> : null}
     <HistoryTable page={page} search={search} selected={selected} onSelect={select} deletingId={busy ? target?.id ?? null : null} onDelete={setTarget} onPageChange={offset => { void navigate({ to: "/history", search: { offset, order: search.order } }); }} />
     <RunExportActions activityIds={[...selected]} historyReady={page.items.every(item => !selected.has(item.id) || item.sourceUnavailable || !item.processing.historyStatus || item.processing.historyStatus === "ready")} />
-    <CoachPromptEditor />
     {target ? <ConfirmDeleteDialog title="ลบกิจกรรมนี้ไหม?" description="Original FIT, revisions และข้อมูลกิจกรรมนี้จะถูกลบอย่างถาวร หลักฐาน LT ที่เกี่ยวข้องจะถูกปรับใหม่ การเลือกส่งออกจะไม่ถูกเปลี่ยนเอง" confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setTarget(null)} /> : null}
   </div>;
 }

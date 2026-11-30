@@ -10,7 +10,6 @@
 - Codegraph ไม่มี index จึงใช้ read-only scouts และอ่าน source/manifest/migrations โดยตรง ไม่สร้าง index
 - ไม่อ่าน `.env`, credentials, `db-data`, production data หรือ FIT ส่วนตัว ไม่ต่อ production DB และไม่ apply migration/reset/deploy กับระบบเดิม
 - Baseline ใช้ `git archive HEAD` ใน directory ชั่วคราว ซึ่งไม่มี `.env`, แล้ว `bun install --frozen-lockfile`. PostgreSQL 18 เป็น container ใหม่ชื่อสุ่ม มี DB/user/password ชั่วคราวและ port loopback ที่สุ่ม ไม่ใช้ Compose ของ checkout
-- `legacy-data-migrator prepare-target` ทำ migrations **เฉพาะ DB ชั่วคราว** ก่อน baseline. Tests เดิมมี `TRUNCATE ... CASCADE` จึงห้ามนำ URL ของฐานข้อมูลที่ต้องเก็บมาใช้
 
 ## 2. Architecture และ versions ปัจจุบัน
 
@@ -96,7 +95,6 @@ Docs/operations: README/PRODUCT ต้องเปลี่ยนเฉพาะ
 
 - `apps/web/src/routes/shoes.*`, `apps/web/src/data/catalog.ts`, `apps/web/src/domain/*` reviewer/size-comparison/catalog และ public assets
 - `apps/api/src/auth.rs`, `routes/auth.rs`, OAuth/token tables/behavior และ `admin.rs`/transcript schema; web auth shell และ admin transcript route/API
-- `tools/legacy-data-migrator` และ migration ledger; ไม่มีเหตุผลให้เขียน migrator ใหม่เพื่อ reset Runs
 - CLI `garmin-coach analyze`, schemaVersion `1.0.0`, pretty JSON + trailing newline + absolute output path/error behavior
 - FIT Coach `/api/v1/activities/latest`, `/api/v1/activities`, `/api/v1/activities/{id}` และ OAuth contract ใน [OpenAPI](../fit-coach-openapi.yaml). แยก compatibility projection จาก Runs export ใหม่ ไม่ใช้ `latest N` แทน explicit selection
 
@@ -105,7 +103,6 @@ Docs/operations: README/PRODUCT ต้องเปลี่ยนเฉพาะ
 | Command / scenario | ผล | เวลาที่สังเกต |
 |---|---|---:|
 | `bun install --frozen-lockfile` ใน checkout แยก | exit 0, 294 packages | 5.62 s |
-| `legacy-data-migrator prepare-target` ต่อ disposable DB | exit 0 | 25.163 s รวม compile |
 | `bun run check` | exit 0 | 24.079 s |
 | `bun run test` | exit 0; web 95, CLI 8, Rust 71 ผ่าน, ไม่มี failed | 39.219 s |
 | `bun run build` | exit 0 | 2.433 s, warm artifacts |

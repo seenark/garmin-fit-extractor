@@ -1,4 +1,3 @@
-pub mod activities;
 pub mod auth;
 pub mod extractions;
 pub mod oauth;
@@ -8,7 +7,13 @@ pub fn router() -> axum::Router<crate::app::AppState> {
     axum::Router::new()
         .merge(auth::router())
         .merge(oauth::router())
-        .merge(activities::router())
         .merge(extractions::router())
         .merge(runs::router())
+        // Keep unknown API paths out of the SPA fallback.
+        .route("/api", axum::routing::any(not_found))
+        .route("/api/{*path}", axum::routing::any(not_found))
+}
+
+async fn not_found() -> crate::error::ApiError {
+    crate::error::ApiError::api_route_not_found()
 }

@@ -122,8 +122,8 @@ function HomePage() {
           <p className="garage-section-kicker">OPTIONAL HANDOFF</p>
           <h2 id="ai-title">AI เป็นผู้ช่วยอ่านข้อมูลต่อ ไม่ใช่เจ้าของข้อมูล</h2>
           <p>
-            คัดลอกหรือดาวน์โหลด Coach JSON หรือ Full JSON เฉพาะกิจกรรมที่เลือกไปใช้กับ ChatGPT หรือ Claude
-            prompt แก้ได้แยกจากข้อมูล ไม่มีการส่งไป LLM ให้อัตโนมัติ
+            คัดลอกหรือดาวน์โหลด Coach JSON หรือ Full JSON เฉพาะกิจกรรมที่เลือกไปใช้กับ AI ที่คุณเลือกเอง
+            ไม่มีการส่งไป LLM ให้อัตโนมัติ
           </p>
         </div>
         <div className="garage-ai-register" aria-label="เครื่องมือที่ใช้ต่อจากข้อมูล Run">

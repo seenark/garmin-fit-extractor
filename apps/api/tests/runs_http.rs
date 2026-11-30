@@ -51,7 +51,7 @@ async fn app() -> (axum::Router, PgPool, Uuid, String) {
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),

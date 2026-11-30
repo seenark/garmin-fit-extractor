@@ -38,16 +38,6 @@ pub struct StoredExtraction {
     pub raw_json: Option<String>,
 }
 #[derive(Clone, Debug)]
-pub struct StoredActivity {
-    pub id: Uuid,
-    pub owner_id: Uuid,
-    pub sport: Option<String>,
-    pub started_at: String,
-    pub activity_data: String,
-    pub created_at: String,
-}
-
-#[derive(Clone, Debug)]
 pub struct OAuthLoginRequest {
     pub client_id: String,
     pub redirect_uri: String,
@@ -343,63 +333,6 @@ pub async fn backfill_activities(pool: &PgPool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
     Ok(())
-}
-
-pub async fn latest_activity(
-    pool: &PgPool,
-    owner_id: Uuid,
-) -> Result<Option<StoredActivity>, sqlx::Error> {
-    sqlx::query(
-        "SELECT id, owner_id, sport, started_at, activity_data, created_at
-         FROM activities
-         WHERE owner_id = $1
-         ORDER BY started_at DESC, id DESC
-         LIMIT 1",
-    )
-    .bind(owner_id.to_string())
-    .fetch_optional(pool)
-    .await?
-    .map(stored_activity_from_row)
-    .transpose()
-}
-
-pub async fn list_activities(
-    pool: &PgPool,
-    owner_id: Uuid,
-    limit: u32,
-) -> Result<Vec<StoredActivity>, sqlx::Error> {
-    sqlx::query(
-        "SELECT id, owner_id, sport, started_at, activity_data, created_at
-         FROM activities
-         WHERE owner_id = $1
-         ORDER BY started_at DESC, id DESC
-         LIMIT $2",
-    )
-    .bind(owner_id.to_string())
-    .bind(i64::from(limit))
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(stored_activity_from_row)
-    .collect()
-}
-
-pub async fn get_activity(
-    pool: &PgPool,
-    owner_id: Uuid,
-    activity_id: Uuid,
-) -> Result<Option<StoredActivity>, sqlx::Error> {
-    sqlx::query(
-        "SELECT id, owner_id, sport, started_at, activity_data, created_at
-         FROM activities
-         WHERE id = $1 AND owner_id = $2",
-    )
-    .bind(activity_id.to_string())
-    .bind(owner_id.to_string())
-    .fetch_optional(pool)
-    .await?
-    .map(stored_activity_from_row)
-    .transpose()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -729,19 +662,6 @@ async fn insert_token_pair_in_transaction(
     .execute(&mut **transaction)
     .await?;
     Ok(())
-}
-
-fn stored_activity_from_row(row: PgRow) -> Result<StoredActivity, sqlx::Error> {
-    let id: String = row.try_get("id")?;
-    let owner_id: String = row.try_get("owner_id")?;
-    Ok(StoredActivity {
-        id: parse_uuid(&id, "activity id")?,
-        owner_id: parse_uuid(&owner_id, "activity owner id")?,
-        sport: row.try_get("sport")?,
-        started_at: row.try_get("started_at")?,
-        activity_data: row.try_get("activity_data")?,
-        created_at: row.try_get("created_at")?,
-    })
 }
 
 fn parse_uuid(value: &str, label: &str) -> Result<Uuid, sqlx::Error> {

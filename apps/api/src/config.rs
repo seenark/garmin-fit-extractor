@@ -15,14 +15,14 @@ pub struct GoogleConfig {
     pub redirect_uri: String,
 }
 
+/// A registered OAuth client of this authorization server. No client is configured from the
+/// environment; the MCP dynamic-registration work will populate the registry.
 #[derive(Debug, Clone)]
-pub struct CoachOAuthConfig {
+pub struct OAuthClient {
     pub client_id: String,
     pub client_secret: String,
     pub redirect_uri: String,
 }
-
-pub const COACH_CLIENT_ID: &str = "FIT_COACH_CHATGPT";
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -31,7 +31,6 @@ pub struct Config {
     pub static_dir: PathBuf,
     pub app_origin: Option<String>,
     pub google: Option<GoogleConfig>,
-    pub coach_oauth: Option<CoachOAuthConfig>,
     pub admin_emails: HashSet<String>,
 }
 
@@ -45,10 +44,6 @@ pub enum ConfigError {
     InvalidDatabaseUrl(String),
     #[error("Google OAuth configuration must set all three variables")]
     InvalidGoogleConfig,
-    #[error(
-        "ChatGPT OAuth configuration must set all three variables and use client ID FIT_COACH_CHATGPT"
-    )]
-    InvalidCoachOAuthConfig,
 }
 
 impl Config {
@@ -87,31 +82,12 @@ impl Config {
             }),
             _ => return Err(ConfigError::InvalidGoogleConfig),
         };
-        let coach_values = [
-            nonempty_env("GARMIN_FIT_CHATGPT_CLIENT_ID"),
-            nonempty_env("GARMIN_FIT_CHATGPT_CLIENT_SECRET"),
-            nonempty_env("GARMIN_FIT_CHATGPT_REDIRECT_URI"),
-        ];
-        let coach_oauth = match coach_values {
-            [None, None, None] => None,
-            [Some(client_id), Some(client_secret), Some(redirect_uri)]
-                if client_id == COACH_CLIENT_ID =>
-            {
-                Some(CoachOAuthConfig {
-                    client_id,
-                    client_secret,
-                    redirect_uri,
-                })
-            }
-            _ => return Err(ConfigError::InvalidCoachOAuthConfig),
-        };
 
         Ok(Self {
             bind,
             database_url,
             static_dir,
             google,
-            coach_oauth,
             admin_emails,
             app_origin,
         })

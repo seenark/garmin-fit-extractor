@@ -40,7 +40,7 @@ For Runs, a runner signs in with Google, uploads direct FIT files or ZIP exports
 - Historical estimates use event-time cutoffs, seven-day recency, and distinct observation groups. Latest LT1 and LT2 values retain their original dates independently when a newer attempt estimates only one target.
 - Linked charts preserve missing-data and pause gaps; display sampling does not change stored samples or numerical input. Recorded laps remain separate from detected segments.
 - Numeric PNG cards offer three layouts, square/portrait sizes, and Light/Dark/Transparent themes without requiring a photo. Optional raster photos stay in the browser; exported PNG pixels do not carry original EXIF. Prompt text is not embedded in JSON or PNG.
-- The CLI `garmin-coach analyze` schema 1.0.0, FIT Coach OAuth activity contract, and Google sessions remain protected boundaries outside the Runs v2 export contract.
+- The CLI `garmin-coach analyze` schema 1.0.0 and Google sessions remain protected boundaries outside the Runs v2 export contract.
 
 ## Brand Commitments
 

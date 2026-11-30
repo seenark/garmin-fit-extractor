@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/api", "tools/legacy-data-migrator"]
+members = ["apps/api"]
 resolver = "2"
 
 [patch.crates-io]

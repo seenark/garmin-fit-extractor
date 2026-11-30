@@ -11,7 +11,7 @@ use futures_util::FutureExt;
 use garmin_fit_extractor_api::{
     app::{AppState, router},
     auth::{AuthState, hash_token},
-    config::{COACH_CLIENT_ID, CoachOAuthConfig},
+    config::OAuthClient,
     db,
 };
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 const TEST_TOKEN: &str = "http-test-session-token";
 const TEST_USER: Uuid = Uuid::from_u128(1);
+const TEST_OAUTH_CLIENT_ID: &str = "test-oauth-client";
 
 struct TestSchema {
     database_url: String,
@@ -52,6 +53,14 @@ async fn run_in_schema(schema: TestSchema, test: impl Future<Output = ()>) {
 
 async fn test_app() -> (TestSchema, axum::Router) {
     test_app_with_static(PathBuf::from("apps/web/dist")).await
+}
+
+async fn test_app_with_index() -> (TestSchema, axum::Router) {
+    let static_dir =
+        std::env::temp_dir().join(format!("garmin-fit-extractor-static-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&static_dir).expect("static directory");
+    std::fs::write(static_dir.join("index.html"), "<main>FIT app</main>").expect("index file");
+    test_app_with_static(static_dir).await
 }
 
 async fn test_app_with_static(static_dir: PathBuf) -> (TestSchema, axum::Router) {
@@ -134,14 +143,11 @@ async fn test_app_with_static_and_db(
     let app = router(
         AppState {
             db: db.clone(),
-            auth: Arc::new(AuthState::new(
-                None,
-                Some(CoachOAuthConfig {
-                    client_id: COACH_CLIENT_ID.to_owned(),
-                    client_secret: "test-chatgpt-secret".to_owned(),
-                    redirect_uri: "https://chatgpt.test/oauth/callback".to_owned(),
-                }),
-            )),
+            auth: Arc::new(AuthState::new(None).with_oauth_clients(vec![OAuthClient {
+                client_id: TEST_OAUTH_CLIENT_ID.to_owned(),
+                client_secret: "test-client-secret".to_owned(),
+                redirect_uri: "https://client.test/oauth/callback".to_owned(),
+            }])),
             app_origin: Some("http://127.0.0.1:5173".to_owned()),
         },
         static_dir,
@@ -283,54 +289,12 @@ async fn upload_fixture(
     id
 }
 
-async fn seed_legacy_coach_activities(
-    app: &axum::Router,
-    pool: &sqlx::PgPool,
-    cookie: &str,
-) -> String {
-    let me = app
-        .clone()
-        .oneshot(
-            Request::get("/api/v1/auth/me")
-                .header(header::COOKIE, cookie)
-                .body(Body::empty())
-                .expect("legacy owner request"),
-        )
-        .await
-        .expect("legacy owner response");
-    assert_eq!(me.status(), StatusCode::OK);
-    let profile = response_json(me).await;
-    let user_id = profile["user"]["id"].as_str().unwrap().parse().unwrap();
-    let fixture = std::fs::read("tests/fixtures/activity.fit").expect("public FIT fixture");
-    let raw = garmin_fit_extractor_api::fit::raw::decode_raw(&fixture).expect("public FIT decodes");
-    let analysis = garmin_fit_extractor_api::fit::normalize::normalize(&raw, "legacy.fit");
-    let mut first = None;
-    for index in 0..3 {
-        let row = db::insert_success(
-            pool,
-            db::NewSuccess {
-                user_id,
-                file_name: format!("legacy-{index}.fit"),
-                file_size_bytes: fixture.len() as u64,
-                activity_type: analysis.activity.r#type.clone(),
-                activity_date: analysis.activity.date.clone(),
-                normalized_json: serde_json::to_string(&analysis).expect("legacy analysis"),
-                raw_json: serde_json::to_string(&raw).expect("legacy decoded data"),
-            },
-        )
-        .await
-        .expect("stored legacy activity");
-        first.get_or_insert(row.id.to_string());
-    }
-    first.expect("seeded legacy activity")
-}
-
 async fn authorize_code(app: &axum::Router, cookie: &str, state_value: &str) -> String {
     let response = app
         .clone()
         .oneshot(
             Request::get(format!(
-                "/oauth/authorize?client_id={COACH_CLIENT_ID}&redirect_uri=https%3A%2F%2Fchatgpt.test%2Foauth%2Fcallback&response_type=code&scope=activities%3Aread&state={state_value}"
+                "/oauth/authorize?client_id={TEST_OAUTH_CLIENT_ID}&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback&response_type=code&scope=activities%3Aread&state={state_value}"
             ))
             .header(header::COOKIE, cookie)
             .body(Body::empty())
@@ -352,7 +316,7 @@ async fn authorize_code(app: &axum::Router, cookie: &str, state_value: &str) -> 
 
 async fn exchange_code(app: &axum::Router, code: &str) -> Value {
     let body = format!(
-        "grant_type=authorization_code&client_id={COACH_CLIENT_ID}&client_secret=test-chatgpt-secret&code={code}&redirect_uri=https%3A%2F%2Fchatgpt.test%2Foauth%2Fcallback"
+        "grant_type=authorization_code&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&code={code}&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback"
     );
     let response = app
         .clone()
@@ -1040,7 +1004,7 @@ async fn returns_json_404_for_unknown_api_route() {
 
 #[tokio::test]
 async fn removed_transcript_admin_routes_are_not_found() {
-    let (_schema, app) = test_app().await;
+    let (_schema, app) = test_app_with_index().await;
     run_in_schema(_schema, async move {
         let response = app
             .oneshot(
@@ -1051,6 +1015,10 @@ async fn removed_transcript_admin_routes_are_not_found() {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            response_json(response).await,
+            json!({"error": {"code": "NOT_FOUND", "message": "API route was not found."}})
+        );
     })
     .await;
 }
@@ -1298,197 +1266,43 @@ async fn lists_exports_and_deletes_processed_runs() {
 }
 
 #[tokio::test]
-async fn legacy_coach_activities_are_owner_filtered_and_bearer_only() {
-    let (_schema, app, pool) = test_app_with_static_and_db(PathBuf::from("apps/web/dist")).await;
+async fn retired_chatgpt_activities_api_is_not_found() {
+    let (_schema, app) = test_app_with_index().await;
     run_in_schema(_schema, async move {
-        let alice = debug_login(&app, "alice").await;
-        let bob = debug_login(&app, "bob").await;
-        let alice_id = seed_legacy_coach_activities(&app, &pool, &alice).await;
-        let bob_id = seed_legacy_coach_activities(&app, &pool, &bob).await;
-
-        for token in ["", "Bearer", "Bearer malformed", "Bearer unknown-token"] {
+        for path in [
+            "/api/v1/activities",
+            "/api/v1/activities/latest",
+            "/api/v1/activities/00000000-0000-0000-0000-000000000001",
+        ] {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::get("/api/v1/activities/latest")
-                        .header(header::AUTHORIZATION, token)
+                    Request::get(path)
+                        .header(header::AUTHORIZATION, "Bearer any-token")
                         .body(Body::empty())
-                        .expect("bearer request"),
+                        .expect("retired activities request"),
                 )
                 .await
-                .expect("bearer response");
-            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        }
-
-        let alice_code = authorize_code(&app, &alice, "alice-state").await;
-        let alice_tokens = exchange_code(&app, &alice_code).await;
-        let access = alice_tokens["access_token"].as_str().expect("access token");
-        let listed = app
-            .clone()
-            .oneshot(
-                Request::get(
-                    "/api/v1/activities?limit=20&user_id=bob&owner_id=bob&email=bob@example.test",
-                )
-                .header(header::AUTHORIZATION, format!("Bearer {access}"))
-                .body(Body::empty())
-                .expect("activity list"),
-            )
-            .await
-            .expect("activity list response");
-        assert_eq!(listed.status(), StatusCode::OK);
-        let rows = response_json(listed).await;
-        assert_eq!(rows.as_array().expect("activity array").len(), 3);
-        assert!(
-            rows.as_array()
-                .expect("activity array")
-                .iter()
-                .all(|row| row["activity_id"] != bob_id)
-        );
-        assert!(
-            rows.as_array()
-                .expect("activity array")
-                .iter()
-                .any(|row| row["activity_id"] == alice_id)
-        );
-        let latest = app
-            .clone()
-            .oneshot(
-                Request::get("/api/v1/activities/latest?detail=summary")
-                    .header(header::AUTHORIZATION, format!("Bearer {access}"))
-                    .body(Body::empty())
-                    .expect("latest activity request"),
-            )
-            .await
-            .expect("latest activity response");
-        assert_eq!(latest.status(), StatusCode::OK);
-        let latest_body = response_json(latest).await;
-        assert_ne!(latest_body["activity_id"], bob_id);
-        assert_eq!(latest_body["laps"], json!([]));
-        assert_eq!(latest_body["heart_rate_zones"], json!([]));
-        assert_eq!(latest_body["derived_metrics"], json!({}));
-
-        let detailed = app
-            .clone()
-            .oneshot(
-                Request::get("/api/v1/activities/latest?detail=laps")
-                    .header(header::AUTHORIZATION, format!("Bearer {access}"))
-                    .body(Body::empty())
-                    .expect("detailed activity request"),
-            )
-            .await
-            .expect("detailed activity response");
-        assert_eq!(detailed.status(), StatusCode::OK);
-        let detailed_body = response_json(detailed).await;
-        assert!(!detailed_body["laps"].as_array().unwrap().is_empty());
-        assert!(!detailed_body["heart_rate_zones"].is_null());
-        let serialized = rows.to_string();
-        for forbidden in [
-            "owner_id",
-            "user_id",
-            "email",
-            "google_subject",
-            "access_token",
-            "refresh_token",
-        ] {
-            assert!(
-                !serialized.contains(forbidden),
-                "forbidden field {forbidden}"
+                .expect("retired activities response");
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(
+                response_json(response).await,
+                json!({"error": {"code": "NOT_FOUND", "message": "API route was not found."}}),
+                "{path}"
             );
         }
-
-        let cross_owner = app
-            .clone()
-            .oneshot(
-                Request::get(format!("/api/v1/activities/{bob_id}"))
-                    .header(header::AUTHORIZATION, format!("Bearer {access}"))
-                    .body(Body::empty())
-                    .expect("cross-owner request"),
-            )
-            .await
-            .expect("cross-owner response");
-        assert_eq!(cross_owner.status(), StatusCode::NOT_FOUND);
     })
     .await;
 }
 
 #[tokio::test]
-async fn rejects_expired_cookie_fallback_and_insufficient_scope_tokens() {
-    let (_schema, app, pool) = test_app_with_static_and_db(PathBuf::from("apps/web/dist")).await;
-    run_in_schema(_schema, async move {
-        let now = db::timestamp_now();
-        db::insert_token_pair(
-            &pool,
-            "expired-access-token",
-            "expired-refresh-token",
-            COACH_CLIENT_ID,
-            TEST_USER,
-            "activities:read",
-            &now,
-            &db::timestamp_after(-60),
-            &db::timestamp_after(3600),
-        )
-        .await
-        .expect("expired token should persist");
-        db::insert_token_pair(
-            &pool,
-            "narrow-access-token",
-            "narrow-refresh-token",
-            COACH_CLIENT_ID,
-            TEST_USER,
-            "profile",
-            &now,
-            &db::timestamp_after(3600),
-            &db::timestamp_after(3600),
-        )
-        .await
-        .expect("narrow token should persist");
-
-        let expired = app
-            .clone()
-            .oneshot(
-                Request::get("/api/v1/activities/latest")
-                    .header(header::AUTHORIZATION, "Bearer expired-access-token")
-                    .body(Body::empty())
-                    .expect("expired bearer request"),
-            )
-            .await
-            .expect("expired bearer response");
-        assert_eq!(expired.status(), StatusCode::UNAUTHORIZED);
-
-        let cookie_only = app
-            .clone()
-            .oneshot(
-                Request::get("/api/v1/activities/latest")
-                    .header(header::COOKIE, format!("garmin_fit_session={TEST_TOKEN}"))
-                    .body(Body::empty())
-                    .expect("cookie-only request"),
-            )
-            .await
-            .expect("cookie-only response");
-        assert_eq!(cookie_only.status(), StatusCode::UNAUTHORIZED);
-
-        let narrow = app
-            .oneshot(
-                Request::get("/api/v1/activities/latest")
-                    .header(header::AUTHORIZATION, "Bearer narrow-access-token")
-                    .body(Body::empty())
-                    .expect("narrow bearer request"),
-            )
-            .await
-            .expect("narrow bearer response");
-        assert_eq!(narrow.status(), StatusCode::FORBIDDEN);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn coach_oauth_validates_authorization_and_rotates_refresh_tokens() {
+async fn oauth_validates_authorization_and_rotates_refresh_tokens() {
     let (_schema, app) = test_app().await;
     run_in_schema(_schema, async move { let alice = debug_login(&app, "alice").await;
 let invalid = app
     .clone()
     .oneshot(
-        Request::get("/oauth/authorize?client_id=wrong&redirect_uri=https%3A%2F%2Fchatgpt.test%2Foauth%2Fcallback&response_type=code&scope=activities%3Aread&state=x")
+        Request::get("/oauth/authorize?client_id=wrong&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback&response_type=code&scope=activities%3Aread&state=x")
             .body(Body::empty())
             .expect("invalid authorize request"),
     )
@@ -1523,7 +1337,7 @@ let reuse = app
         Request::post("/oauth/token")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(Body::from(format!(
-                "grant_type=authorization_code&client_id={COACH_CLIENT_ID}&client_secret=test-chatgpt-secret&code={code}&redirect_uri=https%3A%2F%2Fchatgpt.test%2Foauth%2Fcallback"
+                "grant_type=authorization_code&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&code={code}&redirect_uri=https%3A%2F%2Fclient.test%2Foauth%2Fcallback"
             )))
             .expect("reuse request"),
     )
@@ -1539,7 +1353,7 @@ let rotated = app
         Request::post("/oauth/token")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(Body::from(format!(
-                "grant_type=refresh_token&client_id={COACH_CLIENT_ID}&client_secret=test-chatgpt-secret&refresh_token={refresh}"
+                "grant_type=refresh_token&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&refresh_token={refresh}"
             )))
             .expect("refresh request"),
     )
@@ -1553,7 +1367,7 @@ let revoked = app
         Request::post("/oauth/token")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(Body::from(format!(
-                "grant_type=refresh_token&client_id={COACH_CLIENT_ID}&client_secret=test-chatgpt-secret&refresh_token={refresh}"
+                "grant_type=refresh_token&client_id={TEST_OAUTH_CLIENT_ID}&client_secret=test-client-secret&refresh_token={refresh}"
             )))
             .expect("revoked refresh request"),
     )
@@ -1571,8 +1385,8 @@ async fn resumes_pending_oauth_login_after_a_valid_browser_session() {
         db::insert_oauth_login_request(
             &pool,
             "resume-token",
-            COACH_CLIENT_ID,
-            "https://chatgpt.test/oauth/callback",
+            TEST_OAUTH_CLIENT_ID,
+            "https://client.test/oauth/callback",
             "resume-state",
             "activities:read",
             &db::timestamp_now(),
@@ -1595,7 +1409,7 @@ async fn resumes_pending_oauth_login_after_a_valid_browser_session() {
         let location = response.headers()[header::LOCATION]
             .to_str()
             .expect("resume callback location");
-        assert!(location.starts_with("https://chatgpt.test/oauth/callback?"));
+        assert!(location.starts_with("https://client.test/oauth/callback?"));
         assert!(location.contains("state=resume-state"));
         let code = location
             .split("code=")
@@ -1609,7 +1423,7 @@ async fn resumes_pending_oauth_login_after_a_valid_browser_session() {
             .await
             .expect("access token lookup")
             .expect("access token should exist");
-        assert_eq!(stored.client_id, COACH_CLIENT_ID);
+        assert_eq!(stored.client_id, TEST_OAUTH_CLIENT_ID);
         assert_eq!(stored.user_id, user_id);
         assert_eq!(stored.scope, "activities:read");
     })

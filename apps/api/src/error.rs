@@ -156,13 +156,6 @@ impl ApiError {
             "view must be normalized or raw.",
         )
     }
-    pub const fn invalid_activity_limit() -> Self {
-        Self::new(
-            StatusCode::BAD_REQUEST,
-            "INVALID_ACTIVITY_LIMIT",
-            "limit must be between 1 and 20.",
-        )
-    }
     pub const fn extraction_failed() -> Self {
         Self::new(
             StatusCode::CONFLICT,
@@ -215,56 +208,6 @@ impl ApiError {
         )
     }
 }
-impl ApiError {
-    pub const fn coach_not_configured() -> Self {
-        Self::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "COACH_NOT_CONFIGURED",
-            "FIT Coach OAuth is not configured.",
-        )
-    }
-
-    pub const fn coach_authentication_failed() -> Self {
-        Self::new(
-            StatusCode::UNAUTHORIZED,
-            "COACH_AUTHENTICATION_FAILED",
-            "Bearer authentication failed.",
-        )
-    }
-
-    pub const fn coach_insufficient_scope() -> Self {
-        Self::new(
-            StatusCode::FORBIDDEN,
-            "INSUFFICIENT_SCOPE",
-            "The bearer token lacks activities:read scope.",
-        )
-    }
-
-    pub const fn activity_not_found() -> Self {
-        Self::new(
-            StatusCode::NOT_FOUND,
-            "ACTIVITY_NOT_FOUND",
-            "Activity was not found.",
-        )
-    }
-
-    pub const fn invalid_activity_detail() -> Self {
-        Self::new(
-            StatusCode::BAD_REQUEST,
-            "INVALID_ACTIVITY_DETAIL",
-            "detail must be summary or laps.",
-        )
-    }
-
-    pub const fn coach_processing_error() -> Self {
-        Self::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "COACH_PROCESSING_ERROR",
-            "The activity could not be processed.",
-        )
-    }
-}
-
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (

@@ -1,7 +1,7 @@
 use crate::{app::AppState, auth::AuthenticatedUser, error::ApiError};
 use axum::{Router, routing::any};
 
-/// Browser Runs clients use the versioned Runs API. FIT Coach routes remain independent.
+/// Browser Runs clients use the versioned Runs API.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/extractions", any(retired))

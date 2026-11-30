@@ -13,7 +13,7 @@ use url::{Url, form_urlencoded};
 use crate::{
     app::AppState,
     auth::{SESSION_COOKIE, session_user},
-    config::COACH_CLIENT_ID,
+    config::OAuthClient,
     db,
 };
 
@@ -71,14 +71,19 @@ pub fn router() -> Router<AppState> {
         .route("/oauth/token", post(token))
 }
 
+fn find_client<'a>(state: &'a AppState, client_id: &str) -> Option<&'a OAuthClient> {
+    state
+        .auth
+        .oauth_clients
+        .iter()
+        .find(|client| client.client_id == client_id)
+}
+
 async fn authorize(
     State(state): State<AppState>,
     jar: CookieJar,
     Query(query): Query<AuthorizeQuery>,
 ) -> Result<Response, OAuthProtocolError> {
-    let Some(config) = state.auth.coach_oauth.as_ref() else {
-        return Err(OAuthProtocolError("invalid_request"));
-    };
     if let Some(resume) = query.resume.as_deref() {
         let user_id = valid_session_user(&state, &jar)
             .await?
@@ -87,14 +92,20 @@ async fn authorize(
             .await
             .map_err(|_| OAuthProtocolError("server_error"))?
             .ok_or(OAuthProtocolError("invalid_grant"))?;
-        if pending.client_id != config.client_id
-            || pending.redirect_uri != config.redirect_uri
-            || pending.scope != SCOPE
-        {
+        let client =
+            find_client(&state, &pending.client_id).ok_or(OAuthProtocolError("invalid_grant"))?;
+        if pending.redirect_uri != client.redirect_uri || pending.scope != SCOPE {
             return Err(OAuthProtocolError("invalid_grant"));
         }
         let code = random_token();
-        insert_code(&state, &code, &pending.redirect_uri, user_id).await?;
+        insert_code(
+            &state,
+            &client.client_id,
+            &code,
+            &pending.redirect_uri,
+            user_id,
+        )
+        .await?;
         return Ok(callback_redirect(
             &pending.redirect_uri,
             &[("code", code.as_str()), ("state", pending.state.as_str())],
@@ -102,18 +113,17 @@ async fn authorize(
         .into_response());
     }
 
-    let client_id = query
+    let client = query
         .client_id
         .as_deref()
+        .and_then(|id| find_client(&state, id))
         .ok_or(OAuthProtocolError("invalid_request"))?;
-    if client_id != COACH_CLIENT_ID || client_id != config.client_id {
-        return Err(OAuthProtocolError("invalid_request"));
-    }
+    let client_id = client.client_id.as_str();
     let redirect_uri = query
         .redirect_uri
         .as_deref()
         .ok_or(OAuthProtocolError("invalid_request"))?;
-    if redirect_uri != config.redirect_uri {
+    if redirect_uri != client.redirect_uri {
         return Err(OAuthProtocolError("invalid_request"));
     }
 
@@ -131,7 +141,7 @@ async fn authorize(
 
     if let Some(user_id) = valid_session_user(&state, &jar).await? {
         let code = random_token();
-        insert_code(&state, &code, redirect_uri, user_id).await?;
+        insert_code(&state, client_id, &code, redirect_uri, user_id).await?;
         return Ok(callback_redirect(
             redirect_uri,
             &[("code", code.as_str()), ("state", state_value)],
@@ -159,14 +169,14 @@ async fn token(
     State(state): State<AppState>,
     Form(form): Form<TokenForm>,
 ) -> Result<axum::Json<TokenResponse>, OAuthProtocolError> {
-    let Some(config) = state.auth.coach_oauth.as_ref() else {
+    let Some(config) = form
+        .client_id
+        .as_deref()
+        .and_then(|id| find_client(&state, id))
+        .filter(|client| form.client_secret.as_deref() == Some(client.client_secret.as_str()))
+    else {
         return Err(OAuthProtocolError("invalid_client"));
     };
-    if form.client_id.as_deref() != Some(config.client_id.as_str())
-        || form.client_secret.as_deref() != Some(config.client_secret.as_str())
-    {
-        return Err(OAuthProtocolError("invalid_client"));
-    }
     let grant_type = form
         .grant_type
         .as_deref()
@@ -232,7 +242,7 @@ async fn token(
 
 async fn rotate_refresh(
     state: &AppState,
-    config: &crate::config::CoachOAuthConfig,
+    config: &OAuthClient,
     old_refresh_token: &str,
     access_token: &str,
     refresh_token: &str,
@@ -260,6 +270,7 @@ async fn rotate_refresh(
 
 async fn insert_code(
     state: &AppState,
+    client_id: &str,
     code: &str,
     redirect_uri: &str,
     user_id: uuid::Uuid,
@@ -267,7 +278,7 @@ async fn insert_code(
     db::insert_authorization_code(
         &state.db,
         code,
-        COACH_CLIENT_ID,
+        client_id,
         redirect_uri,
         user_id,
         SCOPE,

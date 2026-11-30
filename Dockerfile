@@ -20,8 +20,6 @@ WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
 COPY apps/api/Cargo.toml apps/api/build.rs ./apps/api/
-COPY tools/legacy-data-migrator/Cargo.toml tools/legacy-data-migrator/build.rs ./tools/legacy-data-migrator/
-COPY tools/legacy-data-migrator/src ./tools/legacy-data-migrator/src
 COPY vendor ./vendor
 COPY apps/api/src ./apps/api/src
 COPY apps/api/migrations ./apps/api/migrations

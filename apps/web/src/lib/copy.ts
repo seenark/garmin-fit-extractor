@@ -16,7 +16,6 @@ const apiErrorMessages: Record<string, string> = {
   INVALID_ID: "รหัสรายการไม่ถูกต้อง",
   NOT_FOUND: "ไม่พบรายการที่ต้องการ",
   INVALID_VIEW: "มุมมองข้อมูลต้องเป็น normalized หรือ raw",
-  INVALID_ACTIVITY_LIMIT: "จำนวนรายการต้องอยู่ระหว่าง 1 ถึง 20",
   EXTRACTION_FAILED: "รายการที่แยกข้อมูลไม่สำเร็จยังไม่มี JSON ให้ดาวน์โหลด",
   PROCESSING_ERROR: "ระบบประมวลผลไฟล์ FIT ไม่สำเร็จ",
   DATABASE_ERROR: "ระบบบันทึกรายการไม่สำเร็จ",
@@ -24,12 +23,6 @@ const apiErrorMessages: Record<string, string> = {
   AUTH_REQUIRED: "กรุณาเข้าสู่ระบบด้วย Google ก่อน",
   AUTH_NOT_CONFIGURED: "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย Google",
   AUTH_PROVIDER_UNAVAILABLE: "การเข้าสู่ระบบด้วย Google ใช้งานไม่ได้ชั่วคราว",
-  COACH_NOT_CONFIGURED: "ยังไม่ได้ตั้งค่า FIT Coach OAuth",
-  COACH_AUTHENTICATION_FAILED: "การยืนยันตัวตนของ FIT Coach ไม่สำเร็จ",
-  INSUFFICIENT_SCOPE: "โทเค็นนี้ไม่มีสิทธิ์อ่านข้อมูลกิจกรรม",
-  ACTIVITY_NOT_FOUND: "ไม่พบกิจกรรมที่ต้องการ",
-  INVALID_ACTIVITY_DETAIL: "รายละเอียดกิจกรรมที่ขอไม่ถูกต้อง",
-  COACH_PROCESSING_ERROR: "ระบบประมวลผลกิจกรรมไม่สำเร็จ",
   NO_FIT_FILES: "ใน ZIP นี้ไม่พบไฟล์ FIT",
 };
 

@@ -144,7 +144,7 @@ async fn delete_waits_for_delivered_bytes_after_producer_eof_and_body_drop() {
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
@@ -297,7 +297,7 @@ async fn actual_http_disconnect_drops_transport_guard_during_blocked_chunk_fetch
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
@@ -496,7 +496,7 @@ async fn failed_revocation_returns_503_without_claiming_successful_erasure() {
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
@@ -556,7 +556,7 @@ async fn native_chunk_storage_failure_is_http_500_and_aborts_detail_body_without
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
@@ -734,7 +734,7 @@ async fn native_snapshot_policy_cutover_rejects_old_and_missing_versions_but_pre
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
@@ -918,7 +918,7 @@ async fn native_coach_callback_chunk_insert_failure_is_http_500_without_publicat
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),

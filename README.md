@@ -63,7 +63,6 @@ The Axum API listens on `GARMIN_FIT_BIND` (default `0.0.0.0:3000`) and exposes:
 - `GET /api/v2/runs/thresholds/latest` and `/api/v2/runs/thresholds/trend`.
 - `POST /api/v2/runs/exports` with an explicit Coach/Full selection and independent privacy consents.
 - `GET` and `HEAD /api/v2/runs/exports/{token}` for owner-scoped pinned transport.
-- `GET /api/v1/activities/latest`, `/api/v1/activities`, and `/api/v1/activities/{id}` for FIT Coach OAuth clients.
 - `GET /healthz` (public).
 
 The web routes `/`, `/upload`, `/history`, and `/extractions/{id}` are the
@@ -86,8 +85,8 @@ revokes dependent snapshots and erases source and cached evidence.
 
 The old browser `/api/v1/extractions*` upload/list/detail/export/delete routes
 are retired: authenticated callers receive `410 RUNS_ENDPOINT_RETIRED`, not an
-unredacted compatibility fallback. FIT Coach's OAuth `/api/v1/activities*`
-projection and CLI schema `1.0.0` remain separate and preserved. See the
+unredacted compatibility fallback. CLI schema `1.0.0` remains separate and
+preserved. See the
 [Runs runtime contract](docs/runs-rebuild/runtime-contract.md) for limits,
 experimental LT1/LT2 methods, exercised software evidence and scientific gates.
 
@@ -144,9 +143,6 @@ Copy `.env.example` to `.env` and replace placeholders with deployment values. N
 | `GARMIN_FIT_GOOGLE_CLIENT_ID` | unset | Google OAuth client ID |
 | `GARMIN_FIT_GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret |
 | `GARMIN_FIT_GOOGLE_REDIRECT_URI` | unset | Exact browser-visible OAuth callback URL |
-| `GARMIN_FIT_CHATGPT_CLIENT_ID` | unset | FIT Coach OAuth client ID (`FIT_COACH_CHATGPT`) |
-| `GARMIN_FIT_CHATGPT_CLIENT_SECRET` | unset | FIT Coach OAuth client secret |
-| `GARMIN_FIT_CHATGPT_REDIRECT_URI` | unset | Exact OAuth callback URL shown by the GPT editor |
 | `GARMIN_FIT_TEST_AUTH` | unset | Debug-only test login switch; ignored by release builds |
 | `RUST_LOG` | `info` | tracing filter |
 
@@ -191,33 +187,14 @@ docker buildx build \
 
 On Ubuntu, install Docker Engine and the Compose plugin, keep `.env` private, run `docker compose pull && docker compose up -d`, and set `GARMIN_FIT_GOOGLE_REDIRECT_URI` to the public API callback URL with TLS enabled.
 
-## SQLite-to-PostgreSQL migration
 
-The isolated `legacy-data-migrator` is dry-run by default. Use only stopped, copied SQLite sources or standalone snapshots; never point it at a live Docker volume. Follow [`docs/postgresql-migration.md`](docs/postgresql-migration.md) for snapshot, prepare-target, dry-run, apply, verify, rollback, and sensitive-artifact handling. Reports contain counts and checksums only.
+## OAuth authorization server
 
-
-## FIT Coach
-
-FIT Coach exposes owner-scoped activity data to a private Custom GPT through the handwritten contract in [`docs/fit-coach-openapi.yaml`](docs/fit-coach-openapi.yaml). The public hostname is one shared base: `https://fit.example.com/oauth/authorize`, `https://fit.example.com/oauth/token`, and the OpenAPI server all use `https://fit.example.com`. Keep the existing Google callback at `https://fit.example.com/api/v1/auth/callback`.
-
-Set all three FIT Coach variables in the deployment environment (never commit secrets):
-
-```dotenv
-GARMIN_FIT_CHATGPT_CLIENT_ID=FIT_COACH_CHATGPT
-GARMIN_FIT_CHATGPT_CLIENT_SECRET=
-GARMIN_FIT_CHATGPT_REDIRECT_URI=
-```
-
-The GPT editor sequence is **Configure -> Actions -> Create new action -> Authentication -> OAuth**. Configure Client ID `FIT_COACH_CHATGPT`, the client secret, authorization URL `https://fit.example.com/oauth/authorize`, token URL `https://fit.example.com/oauth/token`, scope `activities:read`, and request-body token exchange. Copy the callback URL displayed by the editor exactly into `GARMIN_FIT_CHATGPT_REDIRECT_URI` and its server allowlist. Import `docs/fit-coach-openapi.yaml` after setting these values.
-
-The Cloudflare route should map the public hostname to the application tunnel, which forwards to app port `3000`. Application routing handles `/oauth/*`, `/api/v1/*`, and the SPA/upload surface. Cloudflare Service Tokens are not user identity; FIT Coach identity comes only from OAuth and the authenticated browser session. Share the GPT by private link only with the two intended ChatGPT accounts, and verify activity access after connecting.
-
-No MCP server, Apps SDK, Plugin/App Directory publication, or OpenAI API is required. Keep client secrets and callback-specific deployment values out of committed files.
+`/oauth/authorize` and `/oauth/token` (authorization-code and refresh-token grants, hashed token storage, Google-session login) remain for the upcoming MCP server. No OAuth client is configured from the environment yet, so every authorize and token request is rejected until dynamic client registration lands. The former ChatGPT Actions API is removed.
 
 คู่มือภาษาไทย:
 
-- [ทดสอบ FIT Coach ในเครื่อง](docs/fit-coach-local-testing-th.md)
-- [Deploy เว็บแบบ production-like โดยยังไม่เชื่อม Custom GPT](docs/deploy-manual-th.md)
+- [Deploy เว็บแบบ production-like](docs/deploy-manual-th.md)
 
 ## Backups and rollback
 

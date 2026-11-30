@@ -387,16 +387,12 @@ async fn migration_rejects_rows_that_mix_success_and_failure_payloads() {
 }
 
 #[tokio::test]
-async fn fit_coach_tables_indexes_and_owner_scoped_activity_contract() {
+async fn oauth_tables_and_indexes_exist() {
     let (_schema, url) = temporary_database_url().await;
     run_in_schema(_schema, async move {
         let pool = db::connect(&url).await.expect("database should connect");
 
-        seed_user(&pool, "default").await;
-        seed_user(&pool, "other").await;
-
         for table in [
-            "activities",
             "oauth_login_requests",
             "oauth_authorization_codes",
             "oauth_access_tokens",
@@ -413,7 +409,6 @@ async fn fit_coach_tables_indexes_and_owner_scoped_activity_contract() {
             assert_eq!(exists, 1, "migration should create {table}");
         }
         for index in [
-            "activities_owner_started_idx",
             "oauth_login_requests_expiry_idx",
             "oauth_authorization_codes_expiry_idx",
             "oauth_access_tokens_user_expiry_idx",
@@ -431,116 +426,12 @@ async fn fit_coach_tables_indexes_and_owner_scoped_activity_contract() {
             .expect("index lookup should work");
             assert_eq!(exists, 1, "migration should create {index}");
         }
-
-        let oldest = db::insert_success(
-            &pool,
-            success_for("default", "old.fit", Some("2026-01-01T00:00:00.000Z")),
-        )
-        .await
-        .expect("old activity should persist");
-        let newest = db::insert_success(
-            &pool,
-            success_for("default", "new.fit", Some("2026-01-03T00:00:00.000Z")),
-        )
-        .await
-        .expect("new activity should persist");
-        let tie = db::insert_success(
-            &pool,
-            success_for("default", "tie.fit", Some("2026-01-03T00:00:00.000Z")),
-        )
-        .await
-        .expect("tied activity should persist");
-        assert_eq!(
-            db::list_activities(&pool, test_user("default"), 20)
-                .await
-                .expect("activities should list")
-                .iter()
-                .map(|row| row.id)
-                .collect::<Vec<_>>(),
-            vec![tie.id, newest.id, oldest.id]
-        );
-        assert_eq!(
-            db::latest_activity(&pool, test_user("default"))
-                .await
-                .expect("latest should load")
-                .expect("latest should exist")
-                .id,
-            tie.id
-        );
-        assert!(
-            db::get_activity(&pool, test_user("other"), newest.id)
-                .await
-                .expect("cross-owner lookup should work")
-                .is_none()
-        );
-
-        assert!(
-            db::delete_one(&pool, test_user("default"), newest.id)
-                .await
-                .expect("extraction deletion should succeed")
-        );
-        assert!(
-            db::get_activity(&pool, test_user("default"), newest.id)
-                .await
-                .expect("cascade lookup should work")
-                .is_none()
-        );
     })
     .await;
 }
 
 #[tokio::test]
-async fn fit_coach_backfill_is_idempotent_and_omits_undated_or_failed_rows() {
-    let (_schema, url) = temporary_database_url().await;
-    run_in_schema(_schema, async move {
-        let pool = db::connect(&url).await.expect("database should connect");
-
-        seed_user(&pool, "default").await;
-        let dated = db::insert_success(
-            &pool,
-            success_for("default", "dated.fit", Some("2026-02-01T00:00:00.000Z")),
-        )
-        .await
-        .expect("dated success should persist");
-        let undated = db::insert_success(&pool, success_for("default", "undated.fit", None))
-            .await
-            .expect("undated success should persist");
-        let failed = db::insert_failure(&pool, failure("failed.fit"))
-            .await
-            .expect("failed extraction should persist");
-
-        sqlx::query("DELETE FROM activities")
-            .execute(&pool)
-            .await
-            .expect("activity projection should be removable");
-        drop(pool);
-        let reopened = db::connect(&url).await.expect("database should reopen");
-        db::backfill_activities(&reopened)
-            .await
-            .expect("backfill should be callable repeatedly");
-        let rows = db::list_activities(&reopened, test_user("default"), 20)
-            .await
-            .expect("backfilled activities should list");
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].id, dated.id);
-        assert_ne!(rows[0].id, undated.id);
-        assert_ne!(rows[0].id, failed.id);
-        db::backfill_activities(&reopened)
-            .await
-            .expect("second backfill should remain idempotent");
-        assert_eq!(
-            db::list_activities(&reopened, test_user("default"), 20)
-                .await
-                .expect("activities should still list")
-                .len(),
-            1
-        );
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn fit_coach_oauth_values_are_hashed_and_refresh_rotation_revokes_old_token() {
+async fn oauth_values_are_hashed_and_refresh_rotation_revokes_old_token() {
     let (_schema, url) = temporary_database_url().await;
     run_in_schema(_schema, async move {
         let pool = db::connect(&url).await.expect("database should connect");

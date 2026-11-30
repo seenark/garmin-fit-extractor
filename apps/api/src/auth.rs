@@ -1,7 +1,4 @@
-use axum::{
-    extract::FromRequestParts,
-    http::{header, request::Parts},
-};
+use axum::{extract::FromRequestParts, http::request::Parts};
 use axum_extra::extract::CookieJar;
 use openidconnect::{
     ClientId, ClientSecret, EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, RedirectUrl,
@@ -16,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     app::AppState,
-    config::{CoachOAuthConfig, GoogleConfig},
+    config::{GoogleConfig, OAuthClient},
     db,
     error::ApiError,
     model::UserProfile,
@@ -36,14 +33,14 @@ pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 pub struct AuthState {
     pub google: Option<GoogleConfig>,
-    pub coach_oauth: Option<CoachOAuthConfig>,
+    pub oauth_clients: Vec<OAuthClient>,
     pub client: Client,
     pub oidc_client: OnceCell<GoogleClient>,
     pub admin_emails: HashSet<String>,
 }
 
 impl AuthState {
-    pub fn new(google: Option<GoogleConfig>, coach_oauth: Option<CoachOAuthConfig>) -> Self {
+    pub fn new(google: Option<GoogleConfig>) -> Self {
         let client = Client::builder()
             .connect_timeout(StdDuration::from_secs(5))
             .timeout(StdDuration::from_secs(15))
@@ -52,11 +49,16 @@ impl AuthState {
             .expect("bounded redirect-disabled HTTP client should build");
         Self {
             google,
-            coach_oauth,
+            oauth_clients: Vec::new(),
             client,
             oidc_client: OnceCell::new(),
             admin_emails: HashSet::new(),
         }
+    }
+
+    pub fn with_oauth_clients(mut self, clients: Vec<OAuthClient>) -> Self {
+        self.oauth_clients = clients;
+        self
     }
 
     pub fn with_admin_emails<I>(mut self, emails: I) -> Self
@@ -142,56 +144,6 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         })
     }
 }
-pub const COACH_ACTIVITY_SCOPE: &str = "activities:read";
-
-#[derive(Clone, Debug)]
-pub struct CoachAuthenticatedUser {
-    pub user_id: Uuid,
-}
-
-impl FromRequestParts<AppState> for CoachAuthenticatedUser {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        let Some(coach) = state.auth.coach_oauth.as_ref() else {
-            return Err(ApiError::coach_not_configured());
-        };
-        let Some(value) = parts.headers.get(header::AUTHORIZATION) else {
-            return Err(ApiError::coach_authentication_failed());
-        };
-        let value = value
-            .to_str()
-            .map_err(|_| ApiError::coach_authentication_failed())?;
-        let mut pieces = value.split_ascii_whitespace();
-        let (Some(scheme), Some(token), None) = (pieces.next(), pieces.next(), pieces.next())
-        else {
-            return Err(ApiError::coach_authentication_failed());
-        };
-        if scheme != "Bearer" || token.is_empty() {
-            return Err(ApiError::coach_authentication_failed());
-        }
-        let stored = db::find_access_token(&state.db, token)
-            .await
-            .map_err(|_| ApiError::coach_processing_error())?
-            .ok_or_else(ApiError::coach_authentication_failed)?;
-        if stored.client_id != coach.client_id {
-            return Err(ApiError::coach_authentication_failed());
-        }
-        if !stored
-            .scope
-            .split_ascii_whitespace()
-            .any(|scope| scope == COACH_ACTIVITY_SCOPE)
-        {
-            return Err(ApiError::coach_insufficient_scope());
-        }
-        Ok(Self {
-            user_id: stored.user_id,
-        })
-    }
-}
 
 pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<UserProfile>, ApiError> {
     let now = db::timestamp_now();
@@ -242,10 +194,10 @@ mod tests {
 
     #[test]
     fn admin_allowlist_matches_trimmed_ascii_lowercase_emails() {
-        let auth = AuthState::new(None, None).with_admin_emails([" ADMIN@Example.COM ".to_owned()]);
+        let auth = AuthState::new(None).with_admin_emails([" ADMIN@Example.COM ".to_owned()]);
         assert!(auth.is_admin_email("admin@example.com"));
         assert!(auth.is_admin_email(" ADMIN@EXAMPLE.COM "));
         assert!(!auth.is_admin_email("other@example.com"));
-        assert!(!AuthState::new(None, None).is_admin_email("admin@example.com"));
+        assert!(!AuthState::new(None).is_admin_email("admin@example.com"));
     }
 }

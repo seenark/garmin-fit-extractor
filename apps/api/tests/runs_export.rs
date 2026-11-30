@@ -897,7 +897,7 @@ async fn deleting_during_first_snapshot_chunk_returns_unavailable_and_rolls_back
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
@@ -1132,7 +1132,7 @@ async fn stored_native_exports_reject_old_observation_readiness_preserve_pins_an
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None, None)),
+            auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),

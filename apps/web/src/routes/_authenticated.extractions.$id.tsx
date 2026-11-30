@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { RunCharts } from "../components/run-charts";
 import { RunShareCard } from "../components/run-share-card";
 import { RunExportActions } from "../components/run-export-actions";
-import { CoachPromptEditor } from "../components/coach-prompt-editor";
 import { RunProcessingStatus } from "../components/run-processing-status";
 import { ThresholdStatus } from "../components/threshold-status";
 import { ApiError } from "../lib/api";
@@ -52,7 +51,6 @@ function ExtractionDetailPage() {
     <ThresholdStatus result={detail.historicalThresholds} recorded={detail.normalized?.deviceReportedThresholds} processing={detail.processing} />
     {detail.analysis ? <section className="card"><h2>คุณภาพข้อมูลและข้อจำกัด</h2><details><summary>ตรวจคุณภาพและ transformations</summary><pre className="raw-json">{JSON.stringify({ quality: detail.analysis.quality, transformations: detail.analysis.transformations, warnings: detail.normalized?.warnings }, null, 2)}</pre></details></section> : null}
     <RunExportActions activityIds={[detail.id]} historyReady={detail.sourceUnavailable || !detail.processing.historyStatus || detail.processing.historyStatus === "ready"} />
-    <CoachPromptEditor />
     {detail.revisionId && !detail.sourceUnavailable ? <RunShareCard key={detail.id} run={{ revisionId: detail.revisionId, startTime: detail.startTime, summary: detail.summary }} /> : <section className="card"><h2>PNG</h2><p>ต้องมี coherent revision ของ Runs v2 ก่อนสร้างภาพจากข้อมูลที่ตรึงไว้</p></section>}
   </div>;
 }
