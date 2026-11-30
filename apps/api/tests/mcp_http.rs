@@ -136,13 +136,25 @@ fn authorize_url(client_id: &str, resource: &str, scope: &str) -> String {
     format!("/oauth/authorize?{query}")
 }
 
-/// Consent page, approval, and the code from the callback redirect.
+/// Ticks every requested scope, like the consent page's default.
 async fn authorize(
     app: &axum::Router,
     who: &Runner,
     client_id: &str,
     resource: &str,
     scope: &str,
+) -> String {
+    authorize_ticking(app, who, client_id, resource, scope, scope).await
+}
+
+/// Consent page, approval of the `ticked` scopes only, and the code from the callback redirect.
+async fn authorize_ticking(
+    app: &axum::Router,
+    who: &Runner,
+    client_id: &str,
+    resource: &str,
+    scope: &str,
+    ticked: &str,
 ) -> String {
     let (status, _, page) = send(
         app,
@@ -163,12 +175,22 @@ async fn authorize(
         .nth(1)
         .and_then(|rest| rest.split('"').next())
         .expect("request token in consent form");
+    let ticks: String = ticked
+        .split_whitespace()
+        .map(|name| {
+            let field: String =
+                url::form_urlencoded::byte_serialize(format!("scope:{name}").as_bytes()).collect();
+            format!("&{field}=on")
+        })
+        .collect();
     let (status, headers, _) = send(
         app,
         Request::post("/oauth/authorize")
             .header(header::COOKIE, &who.cookie)
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(format!("request={token}&decision=approve")))
+            .body(Body::from(format!(
+                "request={token}&decision=approve{ticks}"
+            )))
             .unwrap(),
     )
     .await;
@@ -307,7 +329,7 @@ async fn mcp_requires_a_bearer_token_and_advertises_where_to_get_one() {
         let challenge = headers[header::WWW_AUTHENTICATE].to_str().unwrap();
         assert!(challenge.starts_with("Bearer "), "{challenge}");
         assert!(challenge.contains(&format!("resource_metadata=\"{metadata}\"")));
-        assert!(challenge.contains("scope=\"activities:read\""));
+        assert!(challenge.contains("scope=\"activities:read plan:write garmin:sync\""));
         assert_eq!(challenge.contains("invalid_token"), authorization.is_some());
     }
     for method in ["GET", "DELETE"] {
@@ -1570,4 +1592,89 @@ async fn sync_tools_pull_incrementally_rate_limit_and_report_status() {
     .await
     .unwrap();
     assert!(used.is_none());
+}
+
+#[tokio::test]
+async fn consent_grants_only_the_scopes_the_user_ticked() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (activity, date) = import(&pool, &who).await;
+    let all = "activities:read plan:write garmin:sync";
+    let (_, client) = register(&app, CALLBACK).await;
+    let client_id = client["client_id"].as_str().unwrap().to_owned();
+
+    // One checkbox per requested scope: read is required, the others are optional.
+    let (_, _, page) = send(
+        &app,
+        Request::get(authorize_url(&client_id, RESOURCE, all))
+            .header(header::COOKIE, &who.cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let page = String::from_utf8(page).unwrap();
+    assert!(
+        page.contains(r#"name="scope:activities:read" checked disabled"#),
+        "{page}"
+    );
+    assert!(
+        page.contains(r#"name="scope:plan:write" checked>"#),
+        "{page}"
+    );
+    assert!(
+        page.contains(r#"name="scope:garmin:sync" checked>"#),
+        "{page}"
+    );
+
+    // The user unticks garmin:sync.
+    let code = authorize_ticking(&app, &who, &client_id, RESOURCE, all, "plan:write").await;
+    let (status, tokens) = token_request(&app, code_body(&client_id, &code, VERIFIER, "")).await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    assert_eq!(tokens["scope"], "activities:read plan:write");
+    let access = tokens["access_token"].as_str().unwrap();
+
+    let (_, _, listed) = rpc(
+        &app,
+        access,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"upsert_planned_workout") && names.contains(&"get_activity"));
+    assert!(!names.contains(&"sync_garmin"), "{names:?}");
+
+    let written = payload(
+        &call(
+            &app,
+            access,
+            "upsert_planned_workout",
+            json!({"date":date,"kind":"Run","title":"Granted"}),
+        )
+        .await,
+    );
+    assert_eq!(written["author"], "AI");
+    assert_eq!(written["matchedRunActivityId"], activity);
+    let (status, headers, _) = rpc(
+        &app,
+        access,
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sync_garmin","arguments":{}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let challenge = headers[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert!(
+        challenge.contains("insufficient_scope")
+            && challenge.contains("activities:read plan:write garmin:sync"),
+        "{challenge}"
+    );
+
+    // Unticking everything optional grants read only.
+    let code = authorize_ticking(&app, &who, &client_id, RESOURCE, all, "").await;
+    let (_, tokens) = token_request(&app, code_body(&client_id, &code, VERIFIER, "")).await;
+    assert_eq!(tokens["scope"], "activities:read");
 }

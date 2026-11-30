@@ -1,6 +1,6 @@
 import { responseOrError } from "./runs-api";
 
-export type GarminStatus = "none" | "connected" | "expiring" | "expired";
+export type GarminStatus = "none" | "connected" | "expiring" | "expired" | "needs_reentry";
 export interface GarminConnection { status: GarminStatus; keyExpiresOn: string | null; daysLeft: number | null }
 
 export const GARMIN_KEY_URL = "https://connect.garmin.com/app/settings/personalApiToken";
@@ -23,9 +23,10 @@ export const deleteGarminConnection = async () => {
   window.dispatchEvent(new Event(GARMIN_CHANGED_EVENT));
 };
 
-export const needsWarning = (c: GarminConnection | null) => c?.status === "expiring" || c?.status === "expired";
+export const needsWarning = (c: GarminConnection | null) => c?.status === "expiring" || c?.status === "expired" || c?.status === "needs_reentry";
 
 export function warningText(c: GarminConnection): string {
+  if (c.status === "needs_reentry") return "อ่าน Garmin API key ที่บันทึกไว้ไม่ได้ (ค่าลับของเซิร์ฟเวอร์เปลี่ยน) ใส่ key ใหม่เพื่อดึงข้อมูลต่อ";
   if (c.status === "expired") return "Garmin API key หมดอายุแล้ว ใส่ key ใหม่เพื่อดึงข้อมูลต่อ";
   return c.daysLeft === 0 ? "Garmin API key หมดอายุวันนี้" : `Garmin API key จะหมดอายุในอีก ${c.daysLeft} วัน`;
 }

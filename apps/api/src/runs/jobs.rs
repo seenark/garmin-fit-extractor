@@ -740,45 +740,33 @@ async fn execute(
         return crate::runs::history::recompute(pool, owner, activity, job.generation, &job.holder)
             .await;
     }
-    let staged=sqlx::query("SELECT d.id AS decoded_id,n.id AS normalized_id,n.payload::text AS normalized,n.legacy_projection::text AS legacy FROM runs_revisions n JOIN runs_revisions d ON d.id=n.input_revision_ids->>0 WHERE n.activity_id=$1 AND n.stage='normalized' AND n.generation=$2")
+    let staged=sqlx::query("SELECT d.id AS decoded_id,n.id AS normalized_id,n.payload::text AS normalized FROM runs_revisions n JOIN runs_revisions d ON d.id=n.input_revision_ids->>0 WHERE n.activity_id=$1 AND n.stage='normalized' AND n.generation=$2")
         .bind(&job.activity).bind(job.generation).fetch_optional(pool).await.map_err(store::database_error)?;
-    let (decoded_id, normalized_id, metadata, legacy) = if let Some(row) = staged {
+    let (decoded_id, normalized_id, metadata) = if let Some(row) = staged {
         let metadata = store::parse(
             row.try_get::<&str, _>("normalized")
                 .map_err(store::database_error)?,
         )?;
-        let legacy: crate::model::Analysis = serde_json::from_str(
-            row.try_get::<&str, _>("legacy")
-                .map_err(store::database_error)?,
-        )
-        .map_err(|_| store::invalid())?;
         (
             row.try_get::<String, _>("decoded_id")
                 .map_err(store::database_error)?,
             row.try_get::<String, _>("normalized_id")
                 .map_err(store::database_error)?,
             metadata,
-            legacy,
         )
     } else if job.stage == "analysis" {
-        let row=sqlx::query("SELECT m.decoded_revision_id,m.normalized_revision_id,n.payload::text AS normalized,n.legacy_projection::text AS legacy FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id JOIN runs_revisions n ON n.id=m.normalized_revision_id WHERE a.id=$1 AND a.desired_generation=$2")
+        let row=sqlx::query("SELECT m.decoded_revision_id,m.normalized_revision_id,n.payload::text AS normalized FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id JOIN runs_revisions n ON n.id=m.normalized_revision_id WHERE a.id=$1 AND a.desired_generation=$2")
             .bind(&job.activity).bind(job.generation).fetch_optional(pool).await.map_err(store::database_error)?.ok_or_else(lost)?;
         let metadata = store::parse(
             row.try_get::<&str, _>("normalized")
                 .map_err(store::database_error)?,
         )?;
-        let legacy: crate::model::Analysis = serde_json::from_str(
-            row.try_get::<&str, _>("legacy")
-                .map_err(store::database_error)?,
-        )
-        .map_err(|_| store::invalid())?;
         (
             row.try_get("decoded_revision_id")
                 .map_err(store::database_error)?,
             row.try_get("normalized_revision_id")
                 .map_err(store::database_error)?,
             metadata,
-            legacy,
         )
     } else {
         let row=sqlx::query("SELECT s.bytes,s.sha256,s.size_bytes FROM runs_sources s JOIN runs_activities a ON a.source_id=s.id AND a.owner_id=s.owner_id WHERE a.id=$1 AND a.desired_generation=$2")
@@ -838,7 +826,7 @@ async fn execute(
         metadata["projectionVersion"] = json!(crate::runs::thresholds::PROJECTION_VERSION);
         fence(&mut tx, job).await?;
         tx.commit().await.map_err(store::database_error)?;
-        (decoded, normalized, metadata, staged.legacy)
+        (decoded, normalized, metadata)
     };
     let normalized_hash = metadata["documents"]["archive"]["sha256"]
         .as_str()
@@ -947,8 +935,6 @@ async fn execute(
     if changed != 1 {
         return Err(lost());
     }
-    sqlx::query("INSERT INTO activities(id,owner_id,sport,started_at,activity_data,created_at) VALUES($1,$2,'running',$3,$4,$5) ON CONFLICT(id) DO UPDATE SET sport=EXCLUDED.sport,started_at=EXCLUDED.started_at,activity_data=EXCLUDED.activity_data WHERE activities.owner_id=EXCLUDED.owner_id")
-        .bind(&job.activity).bind(&job.owner).bind(metadata["startTime"].as_str()).bind(serde_json::to_string(&legacy).map_err(|_|lost())?).bind(crate::db::created_at_now()).execute(&mut *tx).await.map_err(store::database_error)?;
     store::invalidate_cutoffs(
         &mut tx,
         &job.owner,

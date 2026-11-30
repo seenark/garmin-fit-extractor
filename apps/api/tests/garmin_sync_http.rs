@@ -497,11 +497,53 @@ async fn sync_requires_a_connection_and_is_owner_scoped() {
         .0,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(
-        sync(&app, &stranger, range(-1)).await.0,
-        StatusCode::NOT_FOUND,
-        "no connection"
+    let (status, refused) = sync(&app, &stranger, range(-1)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no connection");
+    assert_eq!(refused["error"]["code"], "GARMIN_NOT_CONNECTED");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("ตั้งค่า")
     );
+}
+
+#[tokio::test]
+async fn a_key_that_no_longer_decrypts_needs_reentry_and_cannot_sync() {
+    let (base, _garmin) = stub(vec![]).await;
+    let (app, pool, who) = app(&base).await;
+    // The server secret changed: the stored ciphertext no longer opens.
+    sqlx::query("UPDATE garmin_connections SET key_ciphertext=$2 WHERE owner_id=$1")
+        .bind(&who.id)
+        .bind(vec![0u8; 32])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, body) = send(&app, "GET", "/api/v2/garmin/connection", &who, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let connection = json_of(&body);
+    assert_eq!(connection["status"], "needs_reentry");
+    assert_eq!(connection["error"], "GARMIN_KEY_UNREADABLE");
+    let (status, refused) = sync(&app, &who, range(-1)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["error"]["code"], "GARMIN_KEY_UNREADABLE");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("key ใหม่")
+    );
+    // Entering the key again repairs the connection.
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/v2/garmin/connection",
+        &who,
+        Some(json!({"apiKey": KEY, "keyExpiresOn": day(90)})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(json_of(&body)["status"], "connected");
 }
 
 fn multipart(name: &str, zip: &[u8]) -> (String, Vec<u8>) {

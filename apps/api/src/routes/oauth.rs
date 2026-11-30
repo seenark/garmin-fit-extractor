@@ -22,16 +22,21 @@ use crate::{
     model::UserStatus,
 };
 
+pub const READ_SCOPE: &str = "activities:read";
+pub const PLAN_SCOPE: &str = "plan:write";
+pub const SYNC_SCOPE: &str = "garmin:sync";
 /// Scopes this server grants, with the Thai text shown on the consent page.
+/// `READ_SCOPE` is required on the consent page; the others are optional.
 pub const SCOPES: [(&str, &str); 3] = [
-    (
-        "activities:read",
-        "อ่านกิจกรรมวิ่ง ค่า threshold และตารางซ้อมของคุณ",
-    ),
-    ("plan:write", "สร้างและแก้ไขตารางซ้อมของคุณ"),
-    ("garmin:sync", "สั่งซิงก์กิจกรรมจากบัญชี Garmin ของคุณ"),
+    (READ_SCOPE, "อ่านกิจกรรมวิ่ง ค่า threshold และตารางซ้อมของคุณ"),
+    (PLAN_SCOPE, "สร้างและแก้ไขตารางซ้อมของคุณ"),
+    (SYNC_SCOPE, "สั่งซิงก์กิจกรรมจากบัญชี Garmin ของคุณ"),
 ];
-pub const DEFAULT_SCOPE: &str = "activities:read";
+
+/// Every supported scope, space separated: what a 401 challenge advertises so a client can ask for all of them.
+pub fn supported_scope() -> String {
+    SCOPES.map(|(name, _)| name).join(" ")
+}
 const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 const CODE_TTL_SECONDS: i64 = 5 * 60;
 const LOGIN_TTL_SECONDS: i64 = 10 * 60;
@@ -81,6 +86,9 @@ struct AuthorizeQuery {
 struct ConsentForm {
     request: String,
     decision: String,
+    /// One `scope:<name>` checkbox per optional scope the user left ticked.
+    #[serde(flatten)]
+    ticked: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -287,7 +295,7 @@ fn parse_scope(raw: Option<&str>) -> String {
         .filter(|name| requested.contains(name))
         .collect();
     if granted.is_empty() {
-        DEFAULT_SCOPE.to_owned()
+        READ_SCOPE.to_owned()
     } else {
         granted.join(" ")
     }
@@ -421,8 +429,14 @@ async fn consent_page(
         .unwrap_or_default();
     let scopes: String = SCOPES
         .iter()
-        .filter(|(name, _)| request.scope.split(' ').any(|granted| granted == *name))
-        .map(|(name, text)| format!("<li>{} <code>{name}</code></li>", escape(text)))
+        .filter(|(name, _)| request.scope.split(' ').any(|requested| requested == *name))
+        .map(|(name, text)| {
+            let state = if *name == READ_SCOPE { "checked disabled" } else { "checked" };
+            format!(
+                r#"<li><label><input type="checkbox" name="scope:{name}" {state}> {} <code>{name}</code></label></li>"#,
+                escape(text)
+            )
+        })
         .collect();
     let page = format!(
         r#"<!doctype html><html lang="th"><head><meta charset="utf-8">
@@ -431,8 +445,8 @@ async fn consent_page(
 button{{font:inherit;padding:.6rem 1.2rem;margin-right:.5rem;cursor:pointer}}code{{color:#555}}</style></head>
 <body><h1>อนุญาตการเข้าถึง</h1>
 <p><strong>{name}</strong> (ส่งผลลัพธ์กลับไปที่ <code>{host}</code>) ขอสิทธิ์เข้าถึง Runner's Garage ในนามของคุณ:</p>
-<ul>{scopes}</ul>
 <form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="{token}">
+<p>เลือกสิทธิ์ที่จะอนุญาต (สิทธิ์อ่านจำเป็นต้องมี ส่วนที่เหลือเลือกได้):</p><ul style="list-style:none;padding:0">{scopes}</ul>
 <button type="submit" name="decision" value="approve">อนุญาต</button>
 <button type="submit" name="decision" value="deny">ไม่อนุญาต</button></form></body></html>"#,
         name = escape(&client.client_name),
@@ -467,7 +481,16 @@ async fn consent(
         .await
         .map_err(|_| OAuthProtocolError("server_error"))?
         .ok_or(OAuthProtocolError("invalid_grant"))?;
-    if form.decision != "approve" {
+    let granted = SCOPES
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| {
+            pending.scope.split(' ').any(|requested| requested == *name)
+                && (*name == READ_SCOPE || form.ticked.contains_key(&format!("scope:{name}")))
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if form.decision != "approve" || granted.is_empty() {
         return Ok(callback_redirect(
             &pending.redirect_uri,
             &[("error", "access_denied"), ("state", &pending.state)],
@@ -482,7 +505,7 @@ async fn consent(
             grant: OAuthGrant {
                 client_id: pending.client_id,
                 user_id,
-                scope: pending.scope,
+                scope: granted,
                 resource: pending.resource,
             },
             redirect_uri: pending.redirect_uri.clone(),

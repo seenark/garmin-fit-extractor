@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    oauth::{DEFAULT_SCOPE, mcp_resource},
+    oauth::{PLAN_SCOPE, READ_SCOPE, SYNC_SCOPE, mcp_resource, supported_scope},
     plan::{
         PhaseBody, WorkoutBody, Writer, plan_range, remove_phase, remove_workout, save_phase,
         save_workout,
@@ -26,41 +26,39 @@ use crate::{
     db::{self, OAuthGrant},
     error::ApiError,
     garmin::GarminError,
-    garmin_sync::{self, Blocker, Kind, SyncError},
+    garmin_sync::{self, Blocker, JobError, JobState, Kind, SyncError},
     runs::{export, history},
 };
 
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 /// Claude drops tool results above roughly this many characters.
 const RESULT_CHAR_LIMIT: usize = 150_000;
-const READ_SCOPE: &str = "activities:read";
-const PLAN_SCOPE: &str = "plan:write";
-
-const READING_RULES: &str = "Reading rules: every value has provenance. A Recorded Metric was measured by the device. A Derived Analysis was computed by Runner's Garage (segments, lap and zone statistics, thresholds, extremes). Anything else is unknown, so never present it as measured. A threshold whose status is Low Confidence or Insufficient Data is a rough estimate or missing, never an exact number. State measured facts first, then give coaching interpretation clearly labelled as your own.";
+const READING_RULES: &str = "Reading rules: every value has provenance. A Recorded Metric is a value present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a threshold or setting the device wrote in the FIT; it is not an LT Estimate and does not prove a new test. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, LT estimates, extremes). Anything else is unknown, so never present it as measured. An LT estimate whose status is Low Confidence or Insufficient Data is a rough estimate or missing, never an exact number. State recorded facts first, then give coaching interpretation clearly labelled as your own.";
 
 pub fn router() -> Router<AppState> {
     // Other methods get axum's 405: this server offers no GET stream and keeps no session.
     Router::new().route("/mcp", post(handle))
 }
 
-fn challenge(origin: &str, error: Option<&str>, needed: &str) -> HeaderValue {
+/// `scope` is what the client should request next: every supported scope on a 401, the grant plus the missing scope on a 403.
+fn challenge(origin: &str, error: Option<&str>, scope: &str) -> HeaderValue {
     let metadata = format!("{origin}/.well-known/oauth-protected-resource/mcp");
     let text = match error {
         Some("insufficient_scope") => format!(
-            r#"Bearer error="insufficient_scope", scope="{needed}", resource_metadata="{metadata}""#
+            r#"Bearer error="insufficient_scope", scope="{scope}", resource_metadata="{metadata}""#
         ),
-        Some(error) => format!(
-            r#"Bearer error="{error}", resource_metadata="{metadata}", scope="{DEFAULT_SCOPE}""#
-        ),
-        None => format!(r#"Bearer resource_metadata="{metadata}", scope="{DEFAULT_SCOPE}""#),
+        Some(error) => {
+            format!(r#"Bearer error="{error}", resource_metadata="{metadata}", scope="{scope}""#)
+        }
+        None => format!(r#"Bearer resource_metadata="{metadata}", scope="{scope}""#),
     };
     HeaderValue::from_str(&text).expect("challenge is ASCII")
 }
 
-fn denied(status: StatusCode, origin: &str, error: Option<&str>, needed: &str) -> Response {
+fn denied(status: StatusCode, origin: &str, error: Option<&str>, scope: &str) -> Response {
     (
         status,
-        [(header::WWW_AUTHENTICATE, challenge(origin, error, needed))],
+        [(header::WWW_AUTHENTICATE, challenge(origin, error, scope))],
     )
         .into_response()
 }
@@ -75,7 +73,7 @@ async fn authenticate(
             StatusCode::UNAUTHORIZED,
             origin,
             error,
-            DEFAULT_SCOPE,
+            &supported_scope(),
         ))
     };
     let token = headers
@@ -135,11 +133,11 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
         return StatusCode::ACCEPTED.into_response();
     };
     let params = &message["params"];
-    // A tool's `_scope` may list alternatives separated by spaces; any one grants the call.
-    let granted = |scope: &str| {
-        scope
-            .split(' ')
-            .any(|needed| grant.scope.split(' ').any(|item| item == needed))
+    // A tool lists alternative scopes; any one grants the call.
+    let granted = |needed: &[&str]| {
+        needed
+            .iter()
+            .any(|needed| grant.scope.split(' ').any(|item| item == *needed))
     };
     match method {
         "initialize" => {
@@ -161,32 +159,26 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
         "ping" => rpc(id, json!({})),
         "tools/list" => rpc(
             id,
-            json!({"tools": tools().into_iter().filter(|tool| granted(tool["_scope"].as_str().unwrap_or(""))).map(without_scope).collect::<Vec<_>>()}),
+            json!({"tools": tools().into_iter().filter(|(tool, _)| granted(tool.scopes())).map(|(_, definition)| definition).collect::<Vec<_>>()}),
         ),
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or("");
-            let Some(tool) = tools().into_iter().find(|tool| tool["name"] == name) else {
+            let Some(tool) = Tool::from_name(name) else {
                 return rpc_error(StatusCode::OK, id, -32602, &format!("Unknown tool: {name}"));
             };
-            let needed = tool["_scope"].as_str().unwrap_or("");
-            if !granted(needed) {
+            if !granted(tool.scopes()) {
                 return denied(
                     StatusCode::FORBIDDEN,
                     origin,
                     Some("insufficient_scope"),
-                    needed,
+                    &format!("{} {}", grant.scope, tool.scopes().join(" ")),
                 );
             }
-            let outcome = call(&state, grant.user_id, name, &params["arguments"]).await;
+            let outcome = call(&state, grant.user_id, tool, &params["arguments"]).await;
             rpc(id, tool_result(outcome))
         }
         _ => rpc_error(StatusCode::OK, id, -32601, "Method not found"),
     }
-}
-
-fn without_scope(mut tool: Value) -> Value {
-    tool.as_object_mut().map(|tool| tool.remove("_scope"));
-    tool
 }
 
 /// Success carries the JSON twice (text for the model, `structuredContent` for clients that use it).
@@ -260,9 +252,9 @@ struct PlanArguments {
     to: String,
 }
 
-async fn call(state: &AppState, owner: Uuid, name: &str, args: &Value) -> Result<Value, String> {
-    match name {
-        "list_activities" => {
+async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result<Value, String> {
+    match tool {
+        Tool::ListActivities => {
             let args: ListArguments = arguments(args)?;
             let limit = args.limit.unwrap_or(20);
             if !(1..=100).contains(&limit) {
@@ -275,7 +267,7 @@ async fn call(state: &AppState, owner: Uuid, name: &str, args: &Value) -> Result
                 .map_err(tool_error)?;
             Ok(json!({"activities": page["items"], "total": page["total"], "limit": limit}))
         }
-        "get_activity" => {
+        Tool::GetActivity => {
             let args: ActivityArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
@@ -283,7 +275,7 @@ async fn call(state: &AppState, owner: Uuid, name: &str, args: &Value) -> Result
                 .await
                 .map_err(tool_error)
         }
-        "get_activity_samples" => {
+        Tool::GetActivitySamples => {
             let args: SamplesArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
@@ -317,34 +309,34 @@ async fn call(state: &AppState, owner: Uuid, name: &str, args: &Value) -> Result
             .await
             .map_err(tool_error)?
         }
-        "get_thresholds" => Ok(json!({
+        Tool::GetThresholds => Ok(json!({
             "latest": history::latest(&state.db, owner).await.map_err(tool_error)?,
             "trend": history::trend(&state.db, owner).await.map_err(tool_error)?,
         })),
-        "get_plan" => {
+        Tool::GetPlan => {
             let args: PlanArguments = arguments(args)?;
             plan_range(&state.db, owner, &args.from, &args.to)
                 .await
                 .map_err(tool_error)
         }
-        "upsert_planned_workout" => {
+        Tool::UpsertPlannedWorkout => {
             let (item, writer, body) = plan_write::<WorkoutBody>(args)?;
             save_workout(&state.db, owner, item.as_deref(), body, writer)
                 .await
                 .map_err(tool_error)
         }
-        "upsert_training_phase" => {
+        Tool::UpsertTrainingPhase => {
             let (item, writer, body) = plan_write::<PhaseBody>(args)?;
             save_phase(&state.db, owner, item.as_deref(), body, writer)
                 .await
                 .map_err(tool_error)
         }
-        "delete_planned_workout" | "delete_training_phase" => {
+        Tool::DeletePlannedWorkout | Tool::DeleteTrainingPhase => {
             let args: DeleteArguments = arguments(args)?;
             let writer = Writer::Ai {
                 user_confirmed: false,
             };
-            let removed = if name == "delete_planned_workout" {
+            let removed = if tool == Tool::DeletePlannedWorkout {
                 remove_workout(&state.db, owner, &args.id, writer).await
             } else {
                 remove_phase(&state.db, owner, &args.id, writer).await
@@ -352,16 +344,19 @@ async fn call(state: &AppState, owner: Uuid, name: &str, args: &Value) -> Result
             removed.map_err(tool_error)?;
             Ok(json!({"deleted": true, "id": args.id}))
         }
-        "sync_garmin" => {
+        Tool::SyncGarmin => {
             let _: NoArguments = arguments(args)?;
             sync_garmin(state, owner).await
         }
-        "get_sync_status" => {
+        Tool::GetSyncStatus => {
             let args: StatusArguments = arguments(args)?;
             let owner = owner.to_string();
             let failed = |_| tool_error(ApiError::database_error());
             match args.job_id {
-                None => garmin_sync::latest_job(state, &owner).await.map_err(failed),
+                None => garmin_sync::latest_job(state, &owner)
+                    .await
+                    .map(|latest| json!(latest))
+                    .map_err(failed),
                 Some(job) => {
                     let job = Uuid::parse_str(&job).map_err(|_| {
                         "jobId must be an id from sync_garmin or get_sync_status.".to_owned()
@@ -374,7 +369,6 @@ async fn call(state: &AppState, owner: Uuid, name: &str, args: &Value) -> Result
                 }
             }
         }
-        _ => Err(format!("Unknown tool: {name}")),
     }
 }
 
@@ -389,7 +383,7 @@ struct StatusArguments {
     job_id: Option<String>,
 }
 
-const KEY_HELP: &str = "ยังไม่มี Garmin API key หรือ key หมดอายุหรือถูกปฏิเสธ: ให้ผู้ใช้ไปที่ Settings แล้วตั้งค่า key ใหม่ในส่วนเชื่อมต่อ Garmin จากนั้นลองใหม่ / There is no valid Garmin API key (missing, expired or rejected). Ask the user to set a new key in Settings, in the Garmin connection section, then try again.";
+const KEY_HELP: &str = "ยังไม่มี Garmin API key หรือ key หมดอายุ ถูกปฏิเสธ หรืออ่านไม่ได้: ให้ผู้ใช้ไปที่ Settings แล้วตั้งค่า key ใหม่ในส่วนเชื่อมต่อ Garmin จากนั้นลองใหม่ / There is no valid Garmin API key (missing, expired, rejected or unreadable). Ask the user to set a new key in Settings, in the Garmin connection section, then try again.";
 const FIRST_SYNC_HELP: &str = "ยังไม่เคยดึงจาก Garmin สำเร็จ จึงไม่มีจุดให้ดึงต่อ: ให้ผู้ใช้กดปุ่มดึงจาก Garmin ในเว็บเพื่อดึงครั้งแรกก่อน / No Garmin import has finished yet, so there is nothing to continue from. Ask the user to run the first pull with the Garmin button in the web app. This tool is incremental only and takes no date range.";
 
 /// Incremental pull through the same job as the web button; waits for it up to the configured time.
@@ -416,30 +410,34 @@ async fn sync_garmin(state: &AppState, owner: Uuid) -> Result<Value, String> {
         .await
         .map_err(|error| match error {
             SyncError::Garmin(
-                GarminError::NotConfigured | GarminError::KeyRejected | GarminError::NotConnected,
+                GarminError::NotConfigured
+                | GarminError::KeyRejected
+                | GarminError::NotConnected
+                | GarminError::KeyUnreadable,
             ) => KEY_HELP.to_owned(),
             SyncError::Garmin(error) => tool_error(error.into()),
             SyncError::Invalid(message) => message.to_owned(),
         })?;
-    let id = started["id"]
-        .as_str()
-        .and_then(|id| Uuid::parse_str(id).ok());
-    let id = id.ok_or_else(|| tool_error(ApiError::database_error()))?;
-    let job = garmin_sync::wait_for_job(state, &owner, id, state.auth.garmin.mcp_sync_wait)
+    let job = garmin_sync::wait_for_job(state, &owner, started.id, state.auth.garmin.mcp_sync_wait)
         .await
         .map_err(failed)?;
-    match (job["state"].as_str(), job["error"].as_str()) {
-        (Some("queued" | "running"), _) => Ok(json!({
-            "completed": false, "jobId": job["id"], "state": job["state"],
+    match (job.state, job.error) {
+        (JobState::Queued | JobState::Running, _) => Ok(json!({
+            "completed": false, "jobId": job.id, "state": job.state,
             "message": "The sync is still running. Call get_sync_status with this jobId in a few seconds; do not call sync_garmin again.",
         })),
         (
-            Some("failed"),
-            Some("GARMIN_KEY_REJECTED" | "GARMIN_NOT_CONNECTED" | "GARMIN_NOT_CONFIGURED"),
+            JobState::Failed,
+            Some(
+                JobError::KeyRejected
+                | JobError::NotConnected
+                | JobError::NotConfigured
+                | JobError::KeyUnreadable,
+            ),
         ) => Err(KEY_HELP.into()),
-        (Some("failed"), error) => Err(format!(
+        (JobState::Failed, error) => Err(format!(
             "The Garmin sync failed ({}). Tell the user; they can retry from the web app.",
-            error.unwrap_or("unknown error")
+            error.map_or("unknown error", JobError::code)
         )),
         _ => Ok(json!({"completed": true, "job": job})),
     }
@@ -470,35 +468,101 @@ fn plan_write<T: serde::de::DeserializeOwned>(
     Ok((id, Writer::Ai { user_confirmed }, body))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    ListActivities,
+    GetActivity,
+    GetActivitySamples,
+    GetThresholds,
+    GetPlan,
+    UpsertPlannedWorkout,
+    DeletePlannedWorkout,
+    UpsertTrainingPhase,
+    DeleteTrainingPhase,
+    SyncGarmin,
+    GetSyncStatus,
+}
+
+impl Tool {
+    const ALL: [Tool; 11] = [
+        Tool::ListActivities,
+        Tool::GetActivity,
+        Tool::GetActivitySamples,
+        Tool::GetThresholds,
+        Tool::GetPlan,
+        Tool::UpsertPlannedWorkout,
+        Tool::DeletePlannedWorkout,
+        Tool::UpsertTrainingPhase,
+        Tool::DeleteTrainingPhase,
+        Tool::SyncGarmin,
+        Tool::GetSyncStatus,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Tool::ListActivities => "list_activities",
+            Tool::GetActivity => "get_activity",
+            Tool::GetActivitySamples => "get_activity_samples",
+            Tool::GetThresholds => "get_thresholds",
+            Tool::GetPlan => "get_plan",
+            Tool::UpsertPlannedWorkout => "upsert_planned_workout",
+            Tool::DeletePlannedWorkout => "delete_planned_workout",
+            Tool::UpsertTrainingPhase => "upsert_training_phase",
+            Tool::DeleteTrainingPhase => "delete_training_phase",
+            Tool::SyncGarmin => "sync_garmin",
+            Tool::GetSyncStatus => "get_sync_status",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Tool> {
+        Tool::ALL.into_iter().find(|tool| tool.name() == name)
+    }
+
+    /// A token holding any one of these scopes may call the tool, and only then is it listed.
+    fn scopes(self) -> &'static [&'static str] {
+        match self {
+            Tool::UpsertPlannedWorkout
+            | Tool::DeletePlannedWorkout
+            | Tool::UpsertTrainingPhase
+            | Tool::DeleteTrainingPhase => &[PLAN_SCOPE],
+            Tool::SyncGarmin => &[SYNC_SCOPE],
+            // Read-only status: a token with either scope may poll the job it started.
+            Tool::GetSyncStatus => &[READ_SCOPE, SYNC_SCOPE],
+            _ => &[READ_SCOPE],
+        }
+    }
+}
+
 fn tool(
-    name: &str,
+    tool: Tool,
     title: &str,
     description: String,
     properties: Value,
     required: &[&str],
-) -> Value {
-    json!({
-        "name": name,
-        "title": title,
-        "description": format!("{description} {READING_RULES}"),
-        "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": false},
-        "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
-        "_scope": READ_SCOPE,
-    })
+) -> (Tool, Value) {
+    (
+        tool,
+        json!({
+            "name": tool.name(),
+            "title": title,
+            "description": format!("{description} {READING_RULES}"),
+            "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+        }),
+    )
 }
 
-/// Retargets a tool built by `tool` to another scope and to the write annotations.
-fn writing(mut tool: Value, scope: &str, destructive: bool) -> Value {
-    tool["_scope"] = json!(scope);
-    tool["annotations"] = json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": false, "openWorldHint": false});
-    tool
+/// Switches a tool built by `tool` to the write annotations.
+fn writing((tool, mut definition): (Tool, Value), destructive: bool) -> (Tool, Value) {
+    definition["annotations"] = json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": false, "openWorldHint": false});
+    (tool, definition)
 }
 
-/// Tool order is stable. `_scope` is the scope a call needs; it is removed before listing.
-fn tools() -> Vec<Value> {
+/// Tool order is stable.
+fn tools() -> Vec<(Tool, Value)> {
     vec![
         tool(
-            "list_activities",
+            Tool::ListActivities,
             "List run activities",
             "List the runner's Run Activities as summaries, newest first. Use it to find activityId values for get_activity. from and to are inclusive dates (YYYY-MM-DD) on the runner's own local clock; limit is 1-100 (default 20) and total counts every match. A processing status other than ready means analysis is unfinished and get_activity may refuse it.".into(),
             json!({
@@ -509,7 +573,7 @@ fn tools() -> Vec<Value> {
             &[],
         ),
         tool(
-            "get_activity",
+            Tool::GetActivity,
             "Get one run activity",
             "Get the AI-coach JSON (schemaVersion 2.1.0) for one Run Activity: summary, laps, segments, quality, thresholds, interval extremes, lap statistics, heart-rate zones, the matched Planned Workout and a provenance map. Read laps and segments first. Samples are omitted by default; set includeSamples=true only when laps and segments cannot answer the question. Samples are 30-second aggregated intervals, can be large, and a result over the size limit is refused.".into(),
             json!({
@@ -519,9 +583,9 @@ fn tools() -> Vec<Value> {
             &["activityId"],
         ),
         tool(
-            "get_activity_samples",
+            Tool::GetActivitySamples,
             "Get activity samples",
-            "Get raw time-series for a window of one Run Activity. Read laps and segments with get_activity first, then request narrow windows around what you need: one call returns at most 1200 rows, so the window may span at most 1200 s at 1 s, 6000 s at 5 s, 12000 s at 10 s, 36000 s at 30 s; a wider request is refused, never truncated. resolutionSeconds=1 returns the recorded records as stored. 5, 10 and 30 aggregate time-weighted per interval, split at lap, segment, pause and gap boundaries, with min and max per metric. Missing metrics are null, never filled; timerRunning=false marks paused time, and interruptions lists the pauses and recording gaps inside the window. fromElapsed and toElapsed are seconds since the activity start.".into(),
+            "Get raw time-series for a window of one Run Activity. Read laps and segments with get_activity first, then request narrow windows around what you need: one call returns at most 1200 rows, so the window may span at most 1200 s at 1 s, 6000 s at 5 s, 12000 s at 10 s, 36000 s at 30 s; a wider request is refused, never truncated. resolutionSeconds=1 returns the recorded records as stored. 5, 10 and 30 aggregate time-weighted per interval, split at lap, segment, pause and gap boundaries, with min and max per metric. Missing metrics are null, never filled; timerRunning=false marks paused time, and interruptions lists the pauses and recording gaps inside the window. fromElapsed and toElapsed are seconds since the activity start; the window is half-open, [fromElapsed, toElapsed).".into(),
             json!({
                 "activityId": {"type": "string", "description": "Activity id from list_activities."},
                 "fromElapsed": {"type": "number", "minimum": 0, "description": "Window start, elapsed seconds."},
@@ -532,14 +596,14 @@ fn tools() -> Vec<Value> {
             &["activityId", "fromElapsed", "toElapsed", "resolutionSeconds"],
         ),
         tool(
-            "get_thresholds",
+            Tool::GetThresholds,
             "Get lactate thresholds",
             "Get the latest LT1 and LT2 estimates and their trend over all activities. These are method-based estimates from running data, not blood-lactate measurements; read each estimate's status, method and evidence before quoting a number.".into(),
             json!({}),
             &[],
         ),
         tool(
-            "get_plan",
+            Tool::GetPlan,
             "Get training plan",
             "Get Planned Workouts (with match state against Run Activities), Training Phases and weekly planned-versus-actual sums for from..to (inclusive YYYY-MM-DD, at most 400 days). A Planned Workout is intent, not a recorded run; weekly planned sums count Run workouts only.".into(),
             json!({
@@ -550,7 +614,7 @@ fn tools() -> Vec<Value> {
         ),
         writing(
             tool(
-                "upsert_planned_workout",
+                Tool::UpsertPlannedWorkout,
                 "Create or update a planned workout",
                 "Create a Planned Workout (omit id) or update one (pass its id from get_plan). Everything you create is labelled AI in the runner's calendar. You may update workouts you created freely. A workout the runner wrote themselves is changed only if the runner explicitly asked you to in this chat; then pass userConfirmed=true, otherwise the call is refused. Run workouts are matched to Run Activities automatically. date is YYYY-MM-DD; kind is Run, Strength or Rest; completedManually applies to Strength only.".into(),
                 json!({
@@ -568,23 +632,21 @@ fn tools() -> Vec<Value> {
                 }),
                 &["date", "kind", "title"],
             ),
-            PLAN_SCOPE,
             false,
         ),
         writing(
             tool(
-                "delete_planned_workout",
+                Tool::DeletePlannedWorkout,
                 "Delete a planned workout",
                 "Delete a Planned Workout you created (author AI). Workouts written by the runner cannot be deleted by you; the call is refused.".into(),
                 json!({"id": {"type": "string", "description": "Workout id from get_plan."}}),
                 &["id"],
             ),
-            PLAN_SCOPE,
             true,
         ),
         writing(
             tool(
-                "upsert_training_phase",
+                Tool::UpsertTrainingPhase,
                 "Create or update a training phase",
                 "Create a Training Phase (omit id) or update one (pass its id from get_plan). Everything you create is labelled AI. A phase the runner wrote themselves is changed only if the runner explicitly asked you to in this chat; then pass userConfirmed=true, otherwise the call is refused. startDate and endDate are inclusive YYYY-MM-DD.".into(),
                 json!({
@@ -597,42 +659,34 @@ fn tools() -> Vec<Value> {
                 }),
                 &["name", "startDate", "endDate"],
             ),
-            PLAN_SCOPE,
             false,
         ),
         writing(
             tool(
-                "delete_training_phase",
+                Tool::DeleteTrainingPhase,
                 "Delete a training phase",
                 "Delete a Training Phase you created (author AI). Phases written by the runner cannot be deleted by you; the call is refused.".into(),
                 json!({"id": {"type": "string", "description": "Phase id from get_plan."}}),
                 &["id"],
             ),
-            PLAN_SCOPE,
             true,
         ),
         writing(
             tool(
-                "sync_garmin",
+                Tool::SyncGarmin,
                 "Pull new runs from Garmin",
                 "Pull the runner's new runs from Garmin now (incremental: continues from the last finished sync, no date range, no history backfill). It uses the same job as the web app's Garmin button. Limited to one call per 5 minutes per account. It waits up to 30 seconds: if the sync finishes you get the Import Result counts (imported, duplicate, unsupported, failed); if not you get a jobId, then call get_sync_status with it instead of calling this again. Errors that mention Settings mean the runner must set or renew the Garmin API key there.".into(),
                 json!({}),
                 &[],
             ),
-            "garmin:sync",
             false,
         ),
-        {
-            let mut status = tool(
-                "get_sync_status",
-                "Get Garmin sync status",
-                "Get the state and Import Result counts (found, imported, duplicate, unsupported, failed) of a Garmin sync job, and when the last successful sync finished. Pass the jobId from sync_garmin; omit it for the latest job. state is queued, running, succeeded, partial or failed; poll again while it is queued or running.".into(),
-                json!({"jobId": {"type": "string", "description": "Job id from sync_garmin; omit for the latest job."}}),
-                &[],
-            );
-            // Read-only status: a token with either scope may poll the job it started.
-            status["_scope"] = json!("activities:read garmin:sync");
-            status
-        },
+        tool(
+            Tool::GetSyncStatus,
+            "Get Garmin sync status",
+            "Get the state and Import Result counts (found, imported, duplicate, unsupported, failed) of a Garmin sync job, and when the last successful sync finished. Pass the jobId from sync_garmin; omit it for the latest job. state is queued, running, succeeded, partial or failed; poll again while it is queued or running.".into(),
+            json!({"jobId": {"type": "string", "description": "Job id from sync_garmin; omit for the latest job."}}),
+            &[],
+        ),
     ]
 }

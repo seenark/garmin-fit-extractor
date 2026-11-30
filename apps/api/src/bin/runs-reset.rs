@@ -18,7 +18,6 @@ const DELETE_ORDER: &[&str] = &[
     "runs_revision_chunks",
     "runs_manifests",
     "runs_revisions",
-    "activities",
     "runs_activities",
     "runs_sources",
     "runs_import_reports",
@@ -285,7 +284,6 @@ fn selected(table: &str) -> String {
     match table {
         "extractions" => "$2::boolean AND ($1::text IS NULL OR t.user_id=$1) AND lower(t.activity_type)='running' AND NOT EXISTS(SELECT 1 FROM public.runs_activities a WHERE a.id=t.id)".into(),
         "runs_legacy_summaries" => format!("$2::boolean AND {owner} AND EXISTS(SELECT 1 FROM public.extractions e WHERE e.id=t.id AND e.user_id=t.owner_id AND lower(e.activity_type)='running') AND NOT EXISTS(SELECT 1 FROM public.runs_activities a WHERE a.id=t.id)"),
-        "activities" => format!("{owner} AND (EXISTS(SELECT 1 FROM public.runs_activities a WHERE a.id=t.id AND a.owner_id=t.owner_id) OR ($2::boolean AND lower(t.sport)='running' AND EXISTS(SELECT 1 FROM public.extractions e WHERE e.id=t.id AND e.user_id=t.owner_id AND lower(e.activity_type)='running')))"),
         "runs_export_chunks" => "($2::boolean OR NOT $2::boolean) AND EXISTS(SELECT 1 FROM public.runs_exports e WHERE e.token=t.token AND ($1::text IS NULL OR e.owner_id=$1))".into(),
         "runs_slots" => "false AND $1::text IS NULL AND $2::boolean".into(),
         _ if DELETE_ORDER.contains(&table) => format!("{owner} AND ($2::boolean OR NOT $2::boolean)"),
@@ -500,8 +498,7 @@ fn manifest_digest(value: &Value) -> Result<String> {
 }
 async fn invariants(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
     // FKs cover native children. These references deliberately lack FKs.
-    let invalid: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM public.activities p WHERE NOT EXISTS(SELECT 1 FROM public.runs_activities a WHERE a.id=p.id AND a.owner_id=p.owner_id) AND NOT EXISTS(SELECT 1 FROM public.extractions e WHERE e.id=p.id AND e.user_id=p.owner_id))
-        OR EXISTS(SELECT 1 FROM public.runs_exports e CROSS JOIN LATERAL unnest(e.activity_ids,e.manifest_ids) pin(activity_id,manifest_id) WHERE NOT EXISTS(SELECT 1 FROM public.runs_manifests m WHERE m.id=pin.manifest_id AND m.activity_id=pin.activity_id AND m.owner_id=e.owner_id))
+    let invalid: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM public.runs_exports e CROSS JOIN LATERAL unnest(e.activity_ids,e.manifest_ids) pin(activity_id,manifest_id) WHERE NOT EXISTS(SELECT 1 FROM public.runs_manifests m WHERE m.id=pin.manifest_id AND m.activity_id=pin.activity_id AND m.owner_id=e.owner_id))
         OR EXISTS(SELECT 1 FROM public.runs_activities a CROSS JOIN LATERAL jsonb_array_elements(a.duplicate_evidence) evidence WHERE evidence->>'activityId' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.runs_activities peer WHERE peer.id=evidence->>'activityId' AND peer.owner_id=a.owner_id))
         OR EXISTS(SELECT 1 FROM public.runs_sources s WHERE NOT EXISTS(SELECT 1 FROM public.runs_activities a WHERE a.source_id=s.id AND a.owner_id=s.owner_id))
         OR EXISTS(SELECT 1 FROM public.runs_import_reports r CROSS JOIN LATERAL jsonb_array_elements(coalesce(r.payload->'items','[]'::jsonb)) item WHERE item->>'activityId' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.runs_activities a WHERE a.id=item->>'activityId' AND a.owner_id=r.owner_id))

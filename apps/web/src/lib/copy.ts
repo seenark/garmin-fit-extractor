@@ -30,7 +30,8 @@ const apiErrorMessages: Record<string, string> = {
   GARMIN_UNAVAILABLE: "ติดต่อ Garmin ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง",
   INVALID_GARMIN_SYNC: "ช่วงวันที่ที่เลือกไม่ถูกต้อง ตรวจวันที่เริ่มและวันที่สิ้นสุดอีกครั้ง",
   SYNC_INTERRUPTED: "การดึงข้อมูลหยุดกลางคัน ลองดึงใหม่อีกครั้ง",
-  GARMIN_NOT_CONNECTED: "ยังไม่ได้เชื่อมต่อ Garmin ไปที่หน้าตั้งค่าก่อน",
+  GARMIN_NOT_CONNECTED: "ยังไม่ได้เชื่อมต่อ Garmin ไปที่หน้าตั้งค่าแล้วใส่ Garmin API key ก่อน",
+  GARMIN_KEY_UNREADABLE: "อ่าน Garmin API key ที่บันทึกไว้ไม่ได้ (ค่าลับของเซิร์ฟเวอร์เปลี่ยน) ไปที่หน้าตั้งค่าแล้วใส่ key ใหม่",
   NO_FIT_FILES: "ใน ZIP นี้ไม่พบไฟล์ FIT",
 };
 

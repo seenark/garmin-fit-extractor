@@ -78,7 +78,6 @@ pub async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {
         .connect_with(options)
         .await?;
     sqlx::migrate!().run(&pool).await?;
-    backfill_activities(&pool).await?;
     crate::runs::legacy::backfill(&pool).await?;
     Ok(pool)
 }
@@ -118,21 +117,6 @@ pub async fn insert_success(
         .bind(&summary.created_at)
         .execute(&mut *transaction)
         .await?;
-    if let Some(started_at) = &summary.activity_date {
-        sqlx::query(
-            "INSERT INTO activities
-                (id, owner_id, sport, started_at, activity_data, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(summary.id.to_string())
-        .bind(user_id.to_string())
-        .bind(&summary.activity_type)
-        .bind(started_at)
-        .bind(&normalized_json)
-        .bind(&summary.created_at)
-        .execute(&mut *transaction)
-        .await?;
-    }
     crate::runs::legacy::insert_projection(
         &mut transaction,
         &summary.id.to_string(),
@@ -247,8 +231,6 @@ pub async fn get_stored(
 }
 pub async fn delete_one(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<bool, sqlx::Error> {
     let mut transaction = pool.begin().await?;
-    sqlx::query("DELETE FROM activities WHERE owner_id=$1 AND id=$2 AND EXISTS (SELECT 1 FROM extractions WHERE user_id=$1 AND id=$2)")
-        .bind(user_id.to_string()).bind(id.to_string()).execute(&mut *transaction).await?;
     let deleted = sqlx::query("DELETE FROM extractions WHERE user_id=$1 AND id=$2")
         .bind(user_id.to_string())
         .bind(id.to_string())
@@ -261,8 +243,6 @@ pub async fn delete_one(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<bool, 
 }
 pub async fn delete_all(pool: &PgPool, user_id: Uuid) -> Result<u64, sqlx::Error> {
     let mut transaction = pool.begin().await?;
-    sqlx::query("DELETE FROM activities WHERE owner_id=$1 AND id IN (SELECT id FROM extractions WHERE user_id=$1)")
-        .bind(user_id.to_string()).execute(&mut *transaction).await?;
     let deleted = sqlx::query("DELETE FROM extractions WHERE user_id=$1")
         .bind(user_id.to_string())
         .execute(&mut *transaction)
@@ -326,22 +306,6 @@ fn status_from_database(value: &str) -> Result<ExtractionStatus, sqlx::Error> {
 fn protocol_error(message: &str) -> sqlx::Error {
     sqlx::Error::Protocol(message.to_owned())
 }
-pub async fn backfill_activities(pool: &PgPool) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO activities
-            (id, owner_id, sport, started_at, activity_data, created_at)
-         SELECT id, user_id, activity_type, activity_date, normalized_json, created_at
-         FROM extractions
-         WHERE status = 'succeeded'
-           AND activity_date IS NOT NULL
-           AND normalized_json IS NOT NULL
-         ON CONFLICT (id) DO NOTHING",
-    )
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 pub async fn insert_oauth_client(
     pool: &PgPool,
     client_id: &str,

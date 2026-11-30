@@ -26,6 +26,8 @@ pub enum GarminError {
     NotConnected,
     /// Network failure, 5xx or an unreadable token.
     Unavailable,
+    /// The stored key does not decrypt with the current secret.
+    KeyUnreadable,
     Database,
 }
 
@@ -41,6 +43,9 @@ pub enum ConnectionStatus {
     Connected,
     Expiring,
     Expired,
+    /// The stored key no longer decrypts (the server secret changed): the owner must enter it again.
+    #[serde(rename = "needs_reentry")]
+    NeedsReentry,
 }
 
 /// Key stays usable through its expiry date; `days_left` is negative once it has passed.
@@ -90,7 +95,7 @@ pub fn decrypt(
     ciphertext: &[u8],
     nonce: &[u8],
 ) -> Result<String, GarminError> {
-    let nonce = <[u8; 12]>::try_from(nonce).map_err(|_| GarminError::Unavailable)?;
+    let nonce = <[u8; 12]>::try_from(nonce).map_err(|_| GarminError::KeyUnreadable)?;
     let plain = cipher(state)?
         .decrypt(
             &nonce.into(),
@@ -99,8 +104,8 @@ pub fn decrypt(
                 aad: owner.as_bytes(),
             },
         )
-        .map_err(|_| GarminError::Unavailable)?;
-    String::from_utf8(plain).map_err(|_| GarminError::Unavailable)
+        .map_err(|_| GarminError::KeyUnreadable)?;
+    String::from_utf8(plain).map_err(|_| GarminError::KeyUnreadable)
 }
 
 /// Exchanges a Personal API key for an access token (raw JWT); returns it with its `exp` (epoch seconds).

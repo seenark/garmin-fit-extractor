@@ -592,12 +592,6 @@ async fn delete_final(pool: &PgPool, owner: &str, id: &str) -> Result<bool, ApiE
         .map_err(database_error)?;
     sqlx::query("UPDATE runs_activities a SET duplicate_evidence=COALESCE((SELECT jsonb_agg(item) FROM jsonb_array_elements(a.duplicate_evidence) item WHERE item->>'activityId'<>$2),'[]'::jsonb) WHERE a.owner_id=$1 AND a.duplicate_evidence @> $3::jsonb")
         .bind(owner).bind(id).bind(json!([{"activityId":id}]).to_string()).execute(&mut *tx).await.map_err(database_error)?;
-    sqlx::query("DELETE FROM activities WHERE owner_id=$1 AND id=$2")
-        .bind(owner)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(database_error)?;
     sqlx::query("DELETE FROM runs_sources WHERE owner_id=$1 AND id=$2 AND NOT EXISTS(SELECT 1 FROM runs_activities WHERE source_id=$2)").bind(owner).bind(source).execute(&mut *tx).await.map_err(database_error)?;
     crate::plan_match::reconcile(&mut tx, owner)
         .await

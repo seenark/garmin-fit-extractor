@@ -5,8 +5,8 @@
 use std::{collections::HashSet, time::Duration};
 
 use chrono::{Days, NaiveDate, Utc};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -29,7 +29,7 @@ const HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
 const LEASE_SECONDS: i64 = 60;
 const IMPORT_BUSY_RETRIES: u32 = 60;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Incremental,
@@ -43,6 +43,132 @@ impl Kind {
             Kind::Backfill => "backfill",
         }
     }
+
+    fn parse(text: &str) -> Self {
+        if text == "backfill" {
+            Kind::Backfill
+        } else {
+            Kind::Incremental
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JobState {
+    Queued,
+    Running,
+    Succeeded,
+    Partial,
+    Failed,
+}
+
+impl JobState {
+    pub fn is_active(self) -> bool {
+        matches!(self, JobState::Queued | JobState::Running)
+    }
+
+    fn parse(text: &str) -> Self {
+        match text {
+            "queued" => JobState::Queued,
+            "running" => JobState::Running,
+            "succeeded" => JobState::Succeeded,
+            "partial" => JobState::Partial,
+            _ => JobState::Failed,
+        }
+    }
+}
+
+/// The fixed codes stored in `garmin_sync_jobs.error`; a key or token never becomes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobError {
+    NotConfigured,
+    KeyRejected,
+    NotConnected,
+    KeyUnreadable,
+    Unavailable,
+    Database,
+    Interrupted,
+}
+
+impl JobError {
+    pub fn code(self) -> &'static str {
+        match self {
+            JobError::NotConfigured => "GARMIN_NOT_CONFIGURED",
+            JobError::KeyRejected => "GARMIN_KEY_REJECTED",
+            JobError::NotConnected => "GARMIN_NOT_CONNECTED",
+            JobError::KeyUnreadable => "GARMIN_KEY_UNREADABLE",
+            JobError::Unavailable => "GARMIN_UNAVAILABLE",
+            JobError::Database => "DATABASE_ERROR",
+            JobError::Interrupted => "SYNC_INTERRUPTED",
+        }
+    }
+
+    fn parse(code: &str) -> Option<Self> {
+        [
+            JobError::NotConfigured,
+            JobError::KeyRejected,
+            JobError::NotConnected,
+            JobError::KeyUnreadable,
+            JobError::Unavailable,
+            JobError::Database,
+            JobError::Interrupted,
+        ]
+        .into_iter()
+        .find(|error| error.code() == code)
+    }
+}
+
+impl Serialize for JobError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.code())
+    }
+}
+
+impl From<&GarminError> for JobError {
+    fn from(error: &GarminError) -> Self {
+        match error {
+            GarminError::NotConfigured => JobError::NotConfigured,
+            GarminError::KeyRejected => JobError::KeyRejected,
+            GarminError::NotConnected => JobError::NotConnected,
+            GarminError::KeyUnreadable => JobError::KeyUnreadable,
+            GarminError::Unavailable => JobError::Unavailable,
+            GarminError::Database => JobError::Database,
+        }
+    }
+}
+
+/// Same four buckets as an upload's Import Result.
+#[derive(Serialize)]
+pub struct Counts {
+    imported: i32,
+    duplicate: i32,
+    unsupported: i32,
+    failed: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncJob {
+    pub id: Uuid,
+    kind: Kind,
+    pub state: JobState,
+    from: String,
+    to: String,
+    found: i32,
+    counts: Counts,
+    pub error: Option<JobError>,
+    created_at: String,
+    started_at: Option<String>,
+    finished_at: Option<String>,
+}
+
+/// The newest job plus when the last succeeded sync happened (null until the first one).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Latest {
+    job: Option<SyncJob>,
+    last_success_sync_at: Option<String>,
 }
 
 #[derive(Debug)]
@@ -67,7 +193,7 @@ impl From<sqlx::Error> for SyncError {
 macro_rules! job_sql {
     ($tail:literal) => {
         concat!(
-            "SELECT id::text AS id, kind, range_from::text AS range_from, range_to::text AS range_to, state, found, imported, duplicate, unsupported, failed, error, \
+            "SELECT id, kind, range_from::text AS range_from, range_to::text AS range_to, state, found, imported, duplicate, unsupported, failed, error, \
              to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, \
              to_char(started_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS started_at, \
              to_char(finished_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS finished_at FROM garmin_sync_jobs ",
@@ -76,48 +202,51 @@ macro_rules! job_sql {
     };
 }
 
-fn job_json(row: &sqlx::postgres::PgRow) -> Value {
-    json!({
-        "id": row.get::<String, _>("id"),
-        "kind": row.get::<String, _>("kind"),
-        "state": row.get::<String, _>("state"),
-        "from": row.get::<String, _>("range_from"),
-        "to": row.get::<String, _>("range_to"),
-        "found": row.get::<i32, _>("found"),
-        // Same four buckets as an upload's Import Result.
-        "counts": {
-            "imported": row.get::<i32, _>("imported"),
-            "duplicate": row.get::<i32, _>("duplicate"),
-            "unsupported": row.get::<i32, _>("unsupported"),
-            "failed": row.get::<i32, _>("failed"),
+fn job_from_row(row: &sqlx::postgres::PgRow) -> SyncJob {
+    SyncJob {
+        id: row.get("id"),
+        kind: Kind::parse(&row.get::<String, _>("kind")),
+        state: JobState::parse(&row.get::<String, _>("state")),
+        from: row.get("range_from"),
+        to: row.get("range_to"),
+        found: row.get("found"),
+        counts: Counts {
+            imported: row.get("imported"),
+            duplicate: row.get("duplicate"),
+            unsupported: row.get("unsupported"),
+            failed: row.get("failed"),
         },
-        "error": row.get::<Option<String>, _>("error"),
-        "createdAt": row.get::<String, _>("created_at"),
-        "startedAt": row.get::<Option<String>, _>("started_at"),
-        "finishedAt": row.get::<Option<String>, _>("finished_at"),
-    })
+        error: row
+            .get::<Option<String>, _>("error")
+            .as_deref()
+            .and_then(JobError::parse),
+        created_at: row.get("created_at"),
+        started_at: row.get("started_at"),
+        finished_at: row.get("finished_at"),
+    }
 }
 
 async fn reap_stale(state: &AppState, owner: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE garmin_sync_jobs SET state='failed', error='SYNC_INTERRUPTED', finished_at=now() \
+        "UPDATE garmin_sync_jobs SET state='failed', error=$3, finished_at=now() \
          WHERE owner_id=$1 AND state IN ('queued','running') AND heartbeat_at < now() - make_interval(secs => $2)",
     )
     .bind(owner)
     .bind(LEASE_SECONDS as f64)
+    .bind(JobError::Interrupted.code())
     .execute(&state.db)
     .await?;
     Ok(())
 }
 
-async fn active_job(state: &AppState, owner: &str) -> Result<Option<Value>, sqlx::Error> {
+async fn active_job(state: &AppState, owner: &str) -> Result<Option<SyncJob>, sqlx::Error> {
     sqlx::query(job_sql!(
         "WHERE owner_id=$1 AND state IN ('queued','running')"
     ))
     .bind(owner)
     .fetch_optional(&state.db)
     .await
-    .map(|row| row.as_ref().map(job_json))
+    .map(|row| row.as_ref().map(job_from_row))
 }
 
 /// Starts a sync, or returns the owner's job that is already queued or running.
@@ -128,16 +257,24 @@ pub async fn start_sync(
     kind: Kind,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
-) -> Result<Value, SyncError> {
+) -> Result<SyncJob, SyncError> {
     if state.auth.garmin.encryption_key.is_none() {
         return Err(GarminError::NotConfigured.into());
     }
-    let last: Option<String> =
-        sqlx::query_scalar("SELECT last_success_sync_at FROM garmin_connections WHERE owner_id=$1")
+    let connection =
+        sqlx::query("SELECT last_success_sync_at, key_ciphertext, key_nonce FROM garmin_connections WHERE owner_id=$1")
             .bind(owner)
             .fetch_optional(&state.db)
             .await?
             .ok_or(GarminError::NotConnected)?;
+    // Fail now instead of in the job: a key that no longer decrypts needs the owner, not a retry.
+    garmin::decrypt(
+        state,
+        owner,
+        &connection.get::<Vec<u8>, _>("key_ciphertext"),
+        &connection.get::<Vec<u8>, _>("key_nonce"),
+    )?;
+    let last: Option<String> = connection.get("last_success_sync_at");
     let today = Utc::now().date_naive();
     let (from, to) = match kind {
         Kind::Incremental => {
@@ -187,18 +324,17 @@ pub async fn job_status(
     state: &AppState,
     owner: &str,
     id: Uuid,
-) -> Result<Option<Value>, sqlx::Error> {
+) -> Result<Option<SyncJob>, sqlx::Error> {
     reap_stale(state, owner).await?;
     sqlx::query(job_sql!("WHERE owner_id=$1 AND id=$2"))
         .bind(owner)
         .bind(id)
         .fetch_optional(&state.db)
         .await
-        .map(|row| row.as_ref().map(job_json))
+        .map(|row| row.as_ref().map(job_from_row))
 }
 
-/// The newest job plus when the last succeeded sync happened (null until the first one).
-pub async fn latest_job(state: &AppState, owner: &str) -> Result<Value, sqlx::Error> {
+pub async fn latest_job(state: &AppState, owner: &str) -> Result<Latest, sqlx::Error> {
     reap_stale(state, owner).await?;
     let job = sqlx::query(job_sql!(
         "WHERE owner_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1"
@@ -207,14 +343,17 @@ pub async fn latest_job(state: &AppState, owner: &str) -> Result<Value, sqlx::Er
     .fetch_optional(&state.db)
     .await?
     .as_ref()
-    .map(job_json);
+    .map(job_from_row);
     let last: Option<String> =
         sqlx::query_scalar("SELECT last_success_sync_at FROM garmin_connections WHERE owner_id=$1")
             .bind(owner)
             .fetch_optional(&state.db)
             .await?
             .flatten();
-    Ok(json!({ "job": job, "lastSuccessSyncAt": last }))
+    Ok(Latest {
+        job,
+        last_success_sync_at: last,
+    })
 }
 
 /// Why the MCP `sync_garmin` tool cannot start; the web app has a button for each fix.
@@ -271,15 +410,13 @@ pub async fn wait_for_job(
     owner: &str,
     id: Uuid,
     limit: Duration,
-) -> Result<Value, sqlx::Error> {
+) -> Result<SyncJob, sqlx::Error> {
     let deadline = tokio::time::Instant::now() + limit;
     loop {
         let job = job_status(state, owner, id)
             .await?
             .ok_or(sqlx::Error::RowNotFound)?;
-        if !matches!(job["state"].as_str(), Some("queued" | "running"))
-            || tokio::time::Instant::now() >= deadline
-        {
+        if !job.state.is_active() || tokio::time::Instant::now() >= deadline {
             return Ok(job);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -302,16 +439,6 @@ impl Outcome {
             Outcome::SkippedUnsupported => "skipped_unsupported",
             Outcome::Failed => "failed",
         }
-    }
-}
-
-fn error_code(error: &GarminError) -> &'static str {
-    match error {
-        GarminError::NotConfigured => "GARMIN_NOT_CONFIGURED",
-        GarminError::KeyRejected => "GARMIN_KEY_REJECTED",
-        GarminError::NotConnected => "GARMIN_NOT_CONNECTED",
-        GarminError::Unavailable => "GARMIN_UNAVAILABLE",
-        GarminError::Database => "DATABASE_ERROR",
     }
 }
 
@@ -421,11 +548,11 @@ async fn finish(
     id: Uuid,
     owner: &str,
     started: &str,
-    result: Result<(), &'static str>,
+    result: Result<(), JobError>,
 ) {
     let (fatal, success) = match result {
         Ok(()) => (None, true),
-        Err(code) => (Some(code), false),
+        Err(error) => (Some(error.code()), false),
     };
     // 'partial' keeps the sync cursor where it was so the next incremental retries the failures.
     let finished = sqlx::query(
@@ -437,7 +564,8 @@ async fn finish(
     .bind(fatal)
     .fetch_optional(&state.db)
     .await;
-    if success && matches!(&finished, Ok(Some(row)) if row.get::<String, _>("state") == "succeeded")
+    if success
+        && matches!(&finished, Ok(Some(row)) if JobState::parse(&row.get::<String, _>("state")) == JobState::Succeeded)
     {
         let _ =
             sqlx::query("UPDATE garmin_connections SET last_success_sync_at=$2 WHERE owner_id=$1")
@@ -448,16 +576,16 @@ async fn finish(
     }
 }
 
-/// Err carries a fixed code for `garmin_sync_jobs.error`.
+/// Err carries the fixed code for `garmin_sync_jobs.error`.
 async fn execute(
     state: &AppState,
     owner: &str,
     id: Uuid,
     from: NaiveDate,
     to: NaiveDate,
-) -> Result<(), &'static str> {
-    let user: Uuid = owner.parse().map_err(|_| "DATABASE_ERROR")?;
-    let fatal = |e: GarminError| error_code(&e);
+) -> Result<(), JobError> {
+    let user: Uuid = owner.parse().map_err(|_| JobError::Database)?;
+    let fatal = |e: GarminError| JobError::from(&e);
     let token = garmin::access_token(state, owner).await.map_err(fatal)?;
     let mut api = Garmin {
         state,
@@ -592,7 +720,7 @@ async fn import_with_admission(
                     staged,
                     &mut admission,
                     cancellation,
-                    true,
+                    ingest::ImportOrigin::GarminSync,
                 )
                 .await
                 .ok();
@@ -607,12 +735,7 @@ async fn import_with_admission(
 }
 
 /// Bumps the job counters; zero rows means the lease was reaped, so the worker stops.
-async fn record(
-    state: &AppState,
-    owner: &str,
-    id: Uuid,
-    outcome: Outcome,
-) -> Result<(), &'static str> {
+async fn record(state: &AppState, owner: &str, id: Uuid, outcome: Outcome) -> Result<(), JobError> {
     let bump = |o: fn(Outcome) -> bool| i32::from(o(outcome));
     let updated = sqlx::query(
         "UPDATE garmin_sync_jobs SET found=found+1, imported=imported+$3, duplicate=duplicate+$4, unsupported=unsupported+$5, failed=failed+$6, heartbeat_at=now() \
@@ -626,9 +749,9 @@ async fn record(
     .bind(bump(|o| matches!(o, Outcome::Failed)))
     .execute(&state.db)
     .await
-    .map_err(|_| "DATABASE_ERROR")?;
+    .map_err(|_| JobError::Database)?;
     if updated.rows_affected() == 0 {
-        return Err("SYNC_INTERRUPTED");
+        return Err(JobError::Interrupted);
     }
     Ok(())
 }
@@ -639,7 +762,7 @@ async fn receipt(
     garmin_id: i64,
     outcome: Outcome,
     run: Option<String>,
-) -> Result<(), &'static str> {
+) -> Result<(), JobError> {
     sqlx::query(
         "INSERT INTO garmin_activity_receipts(owner_id,garmin_activity_id,outcome,run_activity_id) VALUES($1,$2,$3,$4) \
          ON CONFLICT (owner_id,garmin_activity_id) DO UPDATE SET outcome=$3, run_activity_id=$4",
@@ -650,7 +773,7 @@ async fn receipt(
     .bind(run)
     .execute(&state.db)
     .await
-    .map_err(|_| "DATABASE_ERROR")?;
+    .map_err(|_| JobError::Database)?;
     Ok(())
 }
 

@@ -17,6 +17,13 @@ fn lease_lost() -> ApiError {
     )
 }
 
+/// Where an import came from: a manual upload is explicit owner intent, a Garmin sync is not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ImportOrigin {
+    Upload,
+    GarminSync,
+}
+
 /// Returns the persisted Import Result report (`batchId`, `items`, `counts`).
 pub async fn import_staged(
     state: &AppState,
@@ -24,7 +31,7 @@ pub async fn import_staged(
     staged: Vec<import::InputItem>,
     admission: &mut jobs::LeaseGuard,
     mut cancellation: tokio::sync::watch::Receiver<bool>,
-    from_sync: bool,
+    origin: ImportOrigin,
 ) -> Result<Value, ApiError> {
     let batch = Uuid::now_v7();
     let mut items = Vec::with_capacity(staged.len());
@@ -45,7 +52,7 @@ pub async fn import_staged(
         if let Some(bytes) = item.bytes {
             // Sync must not resurrect a deleted Run Activity; a manual upload is explicit owner intent and clears the tombstone.
             let hash = Sha256::digest(&bytes).to_vec();
-            let tombstoned = if from_sync {
+            let tombstoned = if origin == ImportOrigin::GarminSync {
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_deleted_sources WHERE owner_id=$1 AND sha256=$2)")
                     .bind(user_id.to_string()).bind(&hash).fetch_one(&state.db).await.map_err(store::database_error)?
             } else {

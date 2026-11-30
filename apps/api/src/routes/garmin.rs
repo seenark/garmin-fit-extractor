@@ -2,8 +2,8 @@ use crate::{
     app::AppState,
     auth::AuthenticatedUser,
     error::ApiError,
-    garmin::{self, GarminError, status},
-    garmin_sync::{self, Kind, SyncError},
+    garmin::{self, ConnectionStatus, GarminError, status},
+    garmin_sync::{self, Kind, Latest, SyncError, SyncJob},
 };
 use axum::{
     Json, Router,
@@ -50,9 +50,14 @@ impl From<GarminError> for ApiError {
                 "Garmin rejected this API key.",
             ),
             GarminError::NotConnected => ApiError::new(
-                StatusCode::NOT_FOUND,
-                "NOT_FOUND",
-                "No Garmin connection exists.",
+                StatusCode::CONFLICT,
+                "GARMIN_NOT_CONNECTED",
+                "ยังไม่ได้เชื่อมต่อ Garmin: ไปที่ตั้งค่า แล้วใส่ Garmin API key ก่อนดึงข้อมูล",
+            ),
+            GarminError::KeyUnreadable => ApiError::new(
+                StatusCode::CONFLICT,
+                "GARMIN_KEY_UNREADABLE",
+                "อ่าน Garmin API key ที่บันทึกไว้ไม่ได้ (ค่าลับของเซิร์ฟเวอร์เปลี่ยน): ไปที่ตั้งค่า แล้วใส่ key ใหม่",
             ),
             GarminError::Unavailable => ApiError::new(
                 StatusCode::BAD_GATEWAY,
@@ -87,7 +92,7 @@ async fn show(
 
 async fn connection_json(state: &AppState, owner: &str) -> Result<Value, ApiError> {
     let row = sqlx::query(
-        "SELECT key_expires_on::text AS key_expires_on FROM garmin_connections WHERE owner_id=$1",
+        "SELECT key_expires_on::text AS key_expires_on, key_ciphertext, key_nonce FROM garmin_connections WHERE owner_id=$1",
     )
     .bind(owner)
     .fetch_optional(&state.db)
@@ -101,7 +106,21 @@ async fn connection_json(state: &AppState, owner: &str) -> Result<Value, ApiErro
         .parse()
         .map_err(|_| GarminError::Database)?;
     let (status, days_left) = status(expires, Utc::now().date_naive());
-    Ok(json!({ "status": status, "keyExpiresOn": expires.to_string(), "daysLeft": days_left }))
+    // A key that no longer decrypts (server secret changed) cannot sync; the owner must enter it again.
+    match garmin::decrypt(
+        state,
+        owner,
+        &row.get::<Vec<u8>, _>("key_ciphertext"),
+        &row.get::<Vec<u8>, _>("key_nonce"),
+    ) {
+        Err(GarminError::KeyUnreadable) => Ok(
+            json!({ "status": ConnectionStatus::NeedsReentry, "error": "GARMIN_KEY_UNREADABLE", "keyExpiresOn": expires.to_string(), "daysLeft": days_left }),
+        ),
+        Err(error) => Err(error.into()),
+        Ok(_) => Ok(
+            json!({ "status": status, "keyExpiresOn": expires.to_string(), "daysLeft": days_left }),
+        ),
+    }
 }
 
 #[derive(Deserialize)]
@@ -196,7 +215,7 @@ async fn start_sync(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     body: Result<Json<SyncBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<SyncJob>), ApiError> {
     let Json(body) = body.map_err(|_| invalid("kind must be incremental or backfill."))?;
     let job = garmin_sync::start_sync(
         &state,
@@ -213,7 +232,7 @@ async fn sync_status(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<SyncJob>, ApiError> {
     let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found())?;
     garmin_sync::job_status(&state, &user_id.to_string(), id)
         .await
@@ -225,7 +244,7 @@ async fn sync_status(
 async fn latest_sync(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Latest>, ApiError> {
     Ok(Json(
         garmin_sync::latest_job(&state, &user_id.to_string())
             .await

@@ -376,7 +376,8 @@ pub fn sample_metric(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Samples of one activity inside `[from, to]` elapsed seconds, for the MCP `get_activity_samples` tool.
+/// Samples of one activity inside `[from, to)` elapsed seconds (half-open, so a span of `1200 x resolution`
+/// never needs more than `SAMPLE_ROW_CAP` rows), for the MCP `get_activity_samples` tool.
 /// 1 s returns the stored records untouched; 5/10/30 s reuse the coach export aggregation
 /// (time-weighted, split at lap/segment/pause/gap boundaries) with min/max for every metric.
 /// `Err` is a user-facing message.
@@ -427,7 +428,7 @@ fn sample_window(
             .filter(|sample| {
                 sample["elapsedSeconds"]
                     .as_f64()
-                    .is_some_and(|t| t >= from && t <= to)
+                    .is_some_and(|t| t >= from && t < to)
             })
             .map(|sample| {
                 let mut row = json!({"elapsedSeconds":sample["elapsedSeconds"],"timerRunning":sample["timerRunning"]});
@@ -468,7 +469,7 @@ fn sample_window(
                 let start = bucket["startElapsedSeconds"].as_f64();
                 let end = bucket["endElapsedSeconds"].as_f64();
                 start.is_some_and(|start| {
-                    start <= to && (start >= from || end.is_some_and(|end| end > from))
+                    start < to && (start >= from || end.is_some_and(|end| end > from))
                 })
             })
             .map(|bucket| {
@@ -1300,15 +1301,15 @@ fn coach_definitions() -> Value {
         "hrDrift":"Pace:HR decoupling per lap. The lap is cut at its elapsed-time midpoint; each half gets time-weighted mean heart rate H and speed S. decouplingPercent = ((S1/H1) - (S2/H2)) / (S1/H1) * 100. Positive means heart rate rose relative to speed in the second half. Null when either half lacks heart rate or speed.",
         "hrZones":"Seconds at each zone bucket i, edges[i-1] <= bpm < edges[i], over timer-running record intervals. noHeartRateSeconds covers intervals without heart rate, so seconds plus noHeartRateSeconds equals timerRunningSeconds. source is user (saved edges), device (session time_in_zone edges) or unknown (no zone seconds).",
         "distanceCheck":"Session distance is compared with the sum of lap distances and with last minus first record distance. status is mismatch when either differs by more than 5% of the larger value. Every value is reported; none is chosen.",
-        "provenance":"Labels: Recorded Metric (device-written value), Derived Analysis (computed here from records), unknown (neither, such as user or AI authored plans). Entries apply to a section or to a nested path."})
+        "provenance":"Labels: Recorded Metric (a value present in the FIT, including values the device computed; not a direct physiological measurement), Device-reported Threshold (a threshold or setting the device wrote in the FIT; not an LT Estimate), Derived Analysis (computed by Runner's Garage from the activity data), Planned (a plan entered by the owner or the AI; neither recorded nor derived), unknown (none of these, such as zone edges the user saved). Entries apply to a section or to a nested path; the most specific path wins."})
 }
 
 fn provenance() -> Value {
     json!({"summary":"Recorded Metric","summary.derived":"Derived Analysis","laps":"Recorded Metric","laps[].summary.derived":"Derived Analysis",
-        "samples":"Derived Analysis","samples[].recordedEndValues":"Recorded Metric","lapStats":"Derived Analysis","hrZones":"Derived Analysis","hrZones.boundariesBpm":"Recorded Metric when source is device, unknown when source is user",
+        "samples":"Derived Analysis","samples[].recordedEndValues":"Recorded Metric","lapStats":"Derived Analysis","lapStats[].distanceMeters":"Recorded Metric","lapStats[].timerTimeSeconds":"Recorded Metric","hrZones":"Derived Analysis","hrZones.boundariesBpm":"Recorded Metric when source is device, unknown when source is user",
         "segments":"Derived Analysis","quality":"Derived Analysis","thresholds":"Derived Analysis","historicalThresholds":"Derived Analysis","ltStatus":"Derived Analysis",
         "dataQuality":"Derived Analysis","dataQuality.distanceCheck.sessionMeters":"Recorded Metric","dataQuality.distanceCheck.lapSumMeters":"Recorded Metric","dataQuality.distanceCheck.recordDeltaMeters":"Recorded Metric",
-        "plannedWorkout":"unknown"})
+        "plannedWorkout":"Planned"})
 }
 
 struct Coach {
@@ -2142,7 +2143,7 @@ mod tests {
         let all = ["heartRateBpm", "paceSecondsPerKm"];
         let one = sample_window(&normalized, &analysis, (15.0, 95.0), 1, &all).unwrap();
         let rows = one["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 71);
+        assert_eq!(rows.len(), 70);
         let paused = &rows[5];
         assert_eq!(paused["elapsedSeconds"], 20.0);
         assert_eq!(
@@ -2190,6 +2191,20 @@ mod tests {
                 .is_ok()
             );
         }
+    }
+
+    #[test]
+    fn sample_window_serves_exactly_the_stated_span_at_one_second() {
+        let samples: Vec<Value> = (0..1300)
+            .map(|t| json!({"elapsedSeconds":t as f64,"timerRunning":true,"powerWatts":200.0}))
+            .collect();
+        let normalized = json!({"samples":samples,"timerEvents":[],"laps":[]});
+        let window =
+            sample_window(&normalized, &json!({}), (10.0, 1210.0), 1, &["powerWatts"]).unwrap();
+        assert_eq!(window["rows"].as_array().unwrap().len(), SAMPLE_ROW_CAP);
+        assert!(
+            sample_window(&normalized, &json!({}), (10.0, 1211.0), 1, &["powerWatts"]).is_err()
+        );
     }
 
     #[test]
@@ -2305,6 +2320,16 @@ mod tests {
         let (_, extras) = run(&synthetic(), ("unknown", None), &plan);
         assert!(extras["hrZones"]["seconds"].is_null());
         assert_eq!(extras["plannedWorkout"], plan);
+        assert_eq!(extras["provenance"]["plannedWorkout"], "Planned");
+        assert_eq!(
+            extras["provenance"]["lapStats[].distanceMeters"],
+            "Recorded Metric"
+        );
+        assert_eq!(
+            extras["provenance"]["lapStats[].timerTimeSeconds"],
+            "Recorded Metric"
+        );
+        assert_eq!(extras["provenance"]["lapStats"], "Derived Analysis");
         for key in [
             "samples",
             "lapStats",

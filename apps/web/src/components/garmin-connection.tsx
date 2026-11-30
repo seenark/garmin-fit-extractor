@@ -8,7 +8,7 @@ import {
 } from "../lib/garmin-api";
 
 const PRESETS = [30, 90, 180, 365];
-const STATUS_LABEL = { none: "ยังไม่เชื่อมต่อ", connected: "เชื่อมต่อแล้ว", expiring: "ใกล้หมดอายุ", expired: "หมดอายุแล้ว" } as const;
+const STATUS_LABEL = { none: "ยังไม่เชื่อมต่อ", connected: "เชื่อมต่อแล้ว", expiring: "ใกล้หมดอายุ", expired: "หมดอายุแล้ว", needs_reentry: "ต้องใส่ key ใหม่" } as const;
 
 function datePlus(days: number) {
   const d = new Date(); d.setDate(d.getDate() + days);
@@ -45,6 +45,8 @@ export function GarminConnectionSettings() {
   }
 
   const connected = connection && connection.status !== "none";
+  // The stored key no longer decrypts: only a fresh key helps, so the form opens by itself.
+  const unreadable = connection?.status === "needs_reentry";
   return <section className="card garmin-settings" aria-labelledby="garmin-settings-title" data-testid="garmin-settings">
     <h2 id="garmin-settings-title">เชื่อมต่อ Garmin</h2>
     <p>ใช้ Garmin Personal API key เพื่อดึงกิจกรรมวิ่งจาก Garmin Connect สร้าง key ได้ที่{" "}
@@ -53,11 +55,11 @@ export function GarminConnectionSettings() {
     </p>
     {connection ? <p data-testid="garmin-status">
       สถานะ: <strong>{STATUS_LABEL[connection.status]}</strong>
-      {connected ? <> · หมดอายุ {connection.keyExpiresOn} · เหลือ {connection.daysLeft} วัน</> : null}
+      {connected && !unreadable ? <> · หมดอายุ {connection.keyExpiresOn} · เหลือ {connection.daysLeft} วัน</> : null}
     </p> : null}
     {connection && needsWarning(connection) ? <p className="error" role="alert">{warningText(connection)}</p> : null}
     {error ? <p className="error" role="alert">{error}</p> : null}
-    {connection && (!connected || editing) ? <form className="garmin-form" onSubmit={submit}>
+    {connection && (!connected || editing || unreadable) ? <form className="garmin-form" onSubmit={submit}>
       <label className="field-label">Personal API key
         <input name="apiKey" type="password" autoComplete="off" required />
       </label>
@@ -75,7 +77,7 @@ export function GarminConnectionSettings() {
         {editing ? <button type="button" className="quiet" onClick={() => setEditing(false)}>ยกเลิก</button> : null}
       </div>
     </form> : null}
-    {connected && !editing ? <div className="dialog-actions">
+    {connected && !editing && !unreadable ? <div className="dialog-actions">
       <button type="button" className="secondary" disabled={busy || offline} title={reason} onClick={() => setEditing(true)}>เปลี่ยน key</button>
       <button type="button" className="quiet" disabled={busy || offline} title={reason}
         onClick={() => { if (window.confirm("ลบ Garmin API key ที่บันทึกไว้?")) void run(deleteGarminConnection, "ลบ key ไม่สำเร็จ"); }}>ลบ key</button>
