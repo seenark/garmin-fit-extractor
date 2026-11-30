@@ -106,13 +106,13 @@ async fn stub(activities: Vec<Activity>) -> (String, Arc<Shared>) {
                 .starts_with("Bearer ")
         );
         if s.unauthorized_once
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
         {
             return StatusCode::UNAUTHORIZED.into_response();
         }
         if s.throttle_once
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
         {
             return StatusCode::TOO_MANY_REQUESTS.into_response();

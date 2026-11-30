@@ -79,7 +79,7 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
 
   return <section className="run-export-mode" aria-label={`ส่งออก ${mode === "coach" ? "Coach JSON" : "Full JSON"}`}>
     <h3>{mode === "coach" ? "Coach JSON" : "Full JSON"}</h3>
-    <p>{mode === "coach" ? "ข้อมูลสำหรับโค้ช พร้อมการรวม samples ที่เปิดเผยไว้ในข้อมูลส่งออก" : "ข้อมูล decoded, normalized และผลวิเคราะห์ ตามส่วนที่ decoder รองรับ"}</p>
+    <p>{mode === "coach" ? "ข้อมูลสำหรับโค้ช v2: ช่วง 30 วินาทีพร้อม min/max, สถิติต่อ lap, เวลาใน HR zone, แผนซ้อมที่จับคู่ และป้ายบอกที่มาของค่า" : "ข้อมูล decoded, normalized และผลวิเคราะห์ ตามส่วนที่ decoder รองรับ"}</p>
     {!snapshot ? <button type="button" className="secondary" disabled={!!busy || offline || activityIds.length === 0 || !historyReady} title={reason} aria-busy={busy === "prepare"} onClick={() => perform("prepare")}>
       {busy === "prepare" ? "กำลังสร้าง snapshot…" : `เตรียม ${mode === "coach" ? "Coach" : "Full"} JSON`}
     </button> : <>

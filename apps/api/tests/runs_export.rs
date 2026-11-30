@@ -624,6 +624,14 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
     ] {
         assert!(!text.contains(secret));
     }
+    sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_distance_meters,intensity,notes,author,matched_run_activity_id,match_source) VALUES('plan-1',$1,'2026-01-01','Run','AM','Easy run',5000,'Z2','keep it easy','User',$2,'Manual')").bind(owner.to_string()).bind(id.to_string()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO user_hr_zones(owner_id,boundaries_bpm) VALUES($1,'{110,130,150}')")
+        .bind(owner.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    run["plannedWorkout"] = json!({"title":"Easy run","kind":"Run","slot":"AM","date":"2026-01-01","targetDurationSeconds":null,"targetDistanceMeters":5000,"intensity":"Z2","notes":"keep it easy","matchSource":"Manual"});
+    run["userHrZoneEdges"] = json!([110, 130, 150]);
     let coach = create(&pool, owner, request(id, ExportMode::Coach))
         .await
         .unwrap();
@@ -648,6 +656,12 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
     )
     .unwrap();
     assert_eq!(coach_value["activities"], expected["activities"]);
+    assert_eq!(coach_value["schemaVersion"], "2.1.0");
+    assert_eq!(
+        coach_value["activities"][0]["plannedWorkout"]["title"],
+        "Easy run"
+    );
+    assert_eq!(coach_value["activities"][0]["hrZones"]["source"], "user");
     assert_eq!(coach_value["privacyOmissions"], coach["privacyOmissions"]);
     let document: Value = serde_json::from_slice(&copy).unwrap();
     assert_eq!(

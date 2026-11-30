@@ -280,29 +280,26 @@ impl Garmin<'_> {
                 .send()
                 .await;
             let mut wait = BACKOFF_BASE * 2u32.pow(attempt);
-            match sent {
-                Ok(response) => {
-                    let code = response.status();
-                    if code == reqwest::StatusCode::UNAUTHORIZED {
-                        if renewed {
-                            return Err(GarminError::KeyRejected);
-                        }
-                        renewed = true;
-                        self.token = garmin::renew_token(self.state, self.owner).await?;
-                        continue;
+            if let Ok(response) = sent {
+                let code = response.status();
+                if code == reqwest::StatusCode::UNAUTHORIZED {
+                    if renewed {
+                        return Err(GarminError::KeyRejected);
                     }
-                    if code != reqwest::StatusCode::TOO_MANY_REQUESTS && !code.is_server_error() {
-                        return Ok(response);
-                    }
-                    if let Some(seconds) = response
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
-                    {
-                        wait = Duration::from_secs(seconds).min(MAX_RETRY_AFTER);
-                    }
+                    renewed = true;
+                    self.token = garmin::renew_token(self.state, self.owner).await?;
+                    continue;
                 }
-                Err(_) => {}
+                if code != reqwest::StatusCode::TOO_MANY_REQUESTS && !code.is_server_error() {
+                    return Ok(response);
+                }
+                if let Some(seconds) = response
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
+                {
+                    wait = Duration::from_secs(seconds).min(MAX_RETRY_AFTER);
+                }
             }
             if attempt >= MAX_RETRIES {
                 return Err(GarminError::Unavailable);

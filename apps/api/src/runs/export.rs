@@ -225,6 +225,12 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     let mode = mode_name(request.mode);
     sqlx::query("INSERT INTO runs_exports(token,owner_id,activity_ids,manifest_ids,byte_length,mode,meta,generated_at,expires_at) VALUES($1,$2,$3,$4,0,$5,'{}'::jsonb,$6,$7::timestamptz)")
         .bind(&token).bind(&owner).bind(&*ids).bind(&manifests).bind(mode).bind(&generated).bind(&expires).execute(&mut *transaction).await.map_err(|_|internal())?;
+    let mut contexts = Vec::new();
+    if request.mode == ExportMode::Coach {
+        for id in ids.iter() {
+            contexts.push(coach_context(&mut transaction, &owner, id).await?);
+        }
+    }
     let snapshot_token = token.clone();
     let snapshot_generated = generated.clone();
     let cancel = monitor_creation(pool.clone(), owner.clone(), ids.clone());
@@ -239,6 +245,7 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
             &pins,
             &request,
             &snapshot_generated,
+            &contexts,
         )?;
         writer.inner.write_all(b"\n").map_err(|_| internal())?;
         writer.inner.flush().map_err(|_| internal())?;
@@ -355,17 +362,31 @@ pub fn snapshot(
         } else {
             let normalized = &safe["normalized"];
             let analysis = &safe["analysis"];
-            let (samples, transformation) = coach_samples(normalized, analysis);
+            let user_edges: Option<Vec<i64>> = activity["userHrZoneEdges"]
+                .as_array()
+                .map(|edges| edges.iter().filter_map(Value::as_i64).collect());
+            let zones = zone_edges(user_edges.as_deref(), &activity["analysis"]);
+            let (samples, transformation, stats) = coach_samples(normalized, analysis, zones);
+            let extras = stats.extras(
+                &normalized["summary"],
+                &analysis["thresholds"],
+                &safe["historicalThresholds"],
+                &activity["plannedWorkout"],
+            );
             let mut coach = json!({"id":id,"startTime":normalized["startTime"],"endTime":normalized["endTime"],"subtype":normalized["subtype"],"summary":normalized["summary"],"laps":normalized["laps"],"segments":analysis["segments"],"samples":samples,"quality":analysis["quality"],"thresholds":analysis["thresholds"],"historicalThresholds":safe["historicalThresholds"],"transformations":analysis["transformations"].as_array().cloned().unwrap_or_default()});
             coach["transformations"]
                 .as_array_mut()
                 .unwrap()
-                .push(transformation.clone());
+                .extend([transformation.clone(), coach_definitions()]);
+            coach
+                .as_object_mut()
+                .unwrap()
+                .extend(extras.as_object().unwrap().clone());
             transformations.push(json!({"activityId":id,"transformation":transformation}));
             output.push(coach);
         }
     }
-    let mut document = json!({"schemaVersion":"2.0.0","generatedAt":generated_at,"mode":request.mode,"privacy":{"includeLocation":request.include_location,"includeDeviceIdentifiers":request.include_device_identifiers},"selection":selection});
+    let mut document = json!({"schemaVersion":if request.mode == ExportMode::Coach {COACH_FORMAT_VERSION} else {"2.0.0"},"generatedAt":generated_at,"mode":request.mode,"privacy":{"includeLocation":request.include_location,"includeDeviceIdentifiers":request.include_device_identifiers},"selection":selection});
     document["activities"] = Value::Array(output);
     document["privacyOmissions"] = Value::Array(omissions);
     document["transformations"] = Value::Array(transformations);
@@ -768,6 +789,8 @@ const METRICS: &[&str] = &[
     "distanceMeters",
 ];
 
+const EXTREME_METRICS: [&str; 3] = ["paceSecondsPerKm", "heartRateBpm", "powerWatts"];
+
 fn add_boundaries(boundaries: &mut Vec<f64>, entity: &Value) {
     for key in ["startElapsedSeconds", "endElapsedSeconds", "elapsedSeconds"] {
         if let Some(value) = entity[key].as_f64().filter(|n| n.is_finite()) {
@@ -806,6 +829,8 @@ struct Bucket {
     last: [Option<f64>; 7],
     sums: [f64; 7],
     coverage: [f64; 7],
+    min: [Option<f64>; 7],
+    max: [Option<f64>; 7],
 }
 impl Bucket {
     fn add(&mut self, index: u64, sample: &Value, start: Option<f64>, end: Option<f64>) {
@@ -827,12 +852,16 @@ impl Bucket {
                 if let Some(value) = value {
                     self.sums[i] += value * duration;
                     self.coverage[i] += duration;
+                    if duration > 0.0 {
+                        self.min[i] = Some(self.min[i].map_or(*value, |m| m.min(*value)));
+                        self.max[i] = Some(self.max[i].map_or(*value, |m| m.max(*value)));
+                    }
                 }
             }
         }
     }
     fn value(self) -> Value {
-        let mut value = json!({"startElapsedSeconds":self.start,"endElapsedSeconds":self.end,"timerRunning":self.timer,"sourceCount":self.sources,"metricCoverageSeconds":{},"recordedEndValues":{}});
+        let mut value = json!({"startElapsedSeconds":self.start,"endElapsedSeconds":self.end,"timerRunning":self.timer,"sourceCount":self.sources,"metricCoverageSeconds":{},"recordedEndValues":{},"extremes":{}});
         for (i, metric) in METRICS.iter().enumerate() {
             value[*metric] = json!(if self.coverage[i] > 0.0 {
                 Some(self.sums[i] / self.coverage[i])
@@ -843,9 +872,233 @@ impl Bucket {
             });
             value["metricCoverageSeconds"][*metric] = json!(self.coverage[i]);
             value["recordedEndValues"][*metric] = json!(self.last[i]);
+            if EXTREME_METRICS.contains(metric) {
+                let single =
+                    (self.coverage[i] == 0.0 && self.sources == 1).then_some(self.first[i]);
+                value["extremes"][*metric] = json!({"min":single.unwrap_or(self.min[i]),"max":single.unwrap_or(self.max[i])});
+            }
         }
         value
     }
+}
+
+#[derive(Clone, Default)]
+struct Mean {
+    sum: f64,
+    seconds: f64,
+}
+impl Mean {
+    fn add(&mut self, value: Option<f64>, seconds: f64) {
+        if let Some(value) = value {
+            self.sum += value * seconds;
+            self.seconds += seconds;
+        }
+    }
+    fn get(&self) -> Option<f64> {
+        (self.seconds > 0.0).then(|| self.sum / self.seconds)
+    }
+}
+
+/// Seconds per HR zone; bucket `i` holds `edges[i-1] <= bpm < edges[i]`.
+#[derive(Clone)]
+struct ZoneSeconds {
+    seconds: Vec<f64>,
+    no_heart_rate: f64,
+}
+impl ZoneSeconds {
+    fn new(edges: Option<&[i64]>) -> Self {
+        Self {
+            seconds: vec![0.0; edges.map_or(0, |e| e.len() + 1)],
+            no_heart_rate: 0.0,
+        }
+    }
+    fn add(&mut self, edges: Option<&[i64]>, heart_rate: Option<f64>, seconds: f64) {
+        match (edges, heart_rate) {
+            (Some(edges), Some(bpm)) => {
+                self.seconds[edges.partition_point(|edge| (*edge as f64) <= bpm)] += seconds
+            }
+            _ => self.no_heart_rate += seconds,
+        }
+    }
+    fn value(&self, known: bool) -> Value {
+        json!({"seconds":known.then_some(&self.seconds),"noHeartRateSeconds":self.no_heart_rate})
+    }
+}
+
+struct LapAcc {
+    meta: Value,
+    start: f64,
+    end: f64,
+    timer_running: f64,
+    heart_rate: Mean,
+    speed: Mean,
+    max_heart_rate: Option<f64>,
+    halves: [(Mean, Mean); 2],
+    zones: ZoneSeconds,
+}
+
+/// Per-lap and whole-activity statistics over the same boundary-split pieces as the 30 s intervals.
+struct Stats {
+    source: &'static str,
+    edges: Option<Vec<i64>>,
+    laps: Vec<LapAcc>,
+    zones: ZoneSeconds,
+    timer_running: f64,
+    first_distance: Option<f64>,
+    last_distance: Option<f64>,
+}
+impl Stats {
+    fn new(laps: &[Value], source: &'static str, edges: Option<Vec<i64>>) -> Self {
+        let laps = laps
+            .iter()
+            .map(|lap| {
+                let bound = |key| lap[key].as_f64().unwrap_or(f64::NAN);
+                LapAcc {
+                    meta: json!({"index":lap["index"],"startElapsedSeconds":lap["startElapsedSeconds"],"endElapsedSeconds":lap["endElapsedSeconds"],"timerTimeSeconds":lap["summary"]["timerTimeSeconds"],"distanceMeters":lap["summary"]["distanceMeters"]}),
+                    start: bound("startElapsedSeconds"),
+                    end: bound("endElapsedSeconds"),
+                    timer_running: 0.0,
+                    heart_rate: Mean::default(),
+                    speed: Mean::default(),
+                    max_heart_rate: None,
+                    halves: Default::default(),
+                    zones: ZoneSeconds::new(edges.as_deref()),
+                }
+            })
+            .collect();
+        Self {
+            source,
+            zones: ZoneSeconds::new(edges.as_deref()),
+            edges,
+            laps,
+            timer_running: 0.0,
+            first_distance: None,
+            last_distance: None,
+        }
+    }
+    fn observe(&mut self, sample: &Value) {
+        if let Some(distance) = sample["distanceMeters"].as_f64() {
+            self.first_distance.get_or_insert(distance);
+            self.last_distance = Some(distance);
+        }
+    }
+    fn add(&mut self, sample: &Value, start: f64, end: f64) {
+        let seconds = end - start;
+        if seconds <= 0.0 {
+            return;
+        }
+        let (heart_rate, speed) = (sample["heartRateBpm"].as_f64(), sample["speedMps"].as_f64());
+        self.timer_running += seconds;
+        self.zones.add(self.edges.as_deref(), heart_rate, seconds);
+        let edges = self.edges.as_deref();
+        let Some(lap) = self
+            .laps
+            .iter_mut()
+            .find(|lap| lap.start <= start && start < lap.end)
+        else {
+            return;
+        };
+        lap.timer_running += seconds;
+        lap.heart_rate.add(heart_rate, seconds);
+        lap.speed.add(speed, seconds);
+        lap.zones.add(edges, heart_rate, seconds);
+        if let Some(bpm) = heart_rate {
+            lap.max_heart_rate = Some(lap.max_heart_rate.map_or(bpm, |m| m.max(bpm)));
+        }
+        let middle = (lap.start + lap.end) / 2.0;
+        for (half, (from, to)) in [(0, (start, end.min(middle))), (1, (start.max(middle), end))] {
+            if to > from {
+                lap.halves[half].0.add(heart_rate, to - from);
+                lap.halves[half].1.add(speed, to - from);
+            }
+        }
+    }
+    fn lap_values(&self) -> Vec<Value> {
+        let known = self.edges.is_some();
+        self.laps
+            .iter()
+            .map(|lap| {
+                let mut value = lap.meta.clone();
+                let speed = lap.speed.get();
+                value["averageHeartRateBpm"] = json!(lap.heart_rate.get());
+                value["maxHeartRateBpm"] = json!(lap.max_heart_rate);
+                value["averagePaceSecondsPerKm"] = json!(speed.filter(|s| *s > 0.0).map(|s| 1000.0 / s));
+                value["recordTimerRunningSeconds"] = json!(lap.timer_running);
+                value["hrDrift"] = match (lap.halves[0].0.get(), lap.halves[0].1.get(), lap.halves[1].0.get(), lap.halves[1].1.get()) {
+                    (Some(h1), Some(s1), Some(h2), Some(s2)) if h1 > 0.0 && h2 > 0.0 && s1 > 0.0 => {
+                        let (first, second) = (s1 / h1, s2 / h2);
+                        json!({"firstHalfHeartRateBpm":h1,"secondHalfHeartRateBpm":h2,"firstHalfSpeedMps":s1,"secondHalfSpeedMps":s2,"heartRateChangeBpm":h2-h1,"decouplingPercent":(first-second)/first*100.0})
+                    }
+                    _ => Value::Null,
+                };
+                value["hrZones"] = lap.zones.value(known);
+                value
+            })
+            .collect()
+    }
+}
+
+/// Zone edges: user override, else device-recorded, else unknown (no numbers invented).
+fn zone_edges(user: Option<&[i64]>, raw_analysis: &Value) -> (&'static str, Option<Vec<i64>>) {
+    let device = raw_analysis["heartRateZones"]["device"]["boundariesBpm"]
+        .as_array()
+        .map(|edges| edges.iter().filter_map(Value::as_i64).collect::<Vec<_>>());
+    match (user, device) {
+        (Some(edges), _) => ("user", Some(edges.to_vec())),
+        (None, Some(edges)) => ("device", Some(edges)),
+        (None, None) => ("unknown", None),
+    }
+}
+
+/// Per-activity context the export reads outside the run revisions.
+#[derive(Default)]
+struct CoachContext {
+    user_edges: Option<Vec<i64>>,
+    plan: Value,
+}
+
+async fn coach_context(
+    transaction: &mut Transaction<'static, Postgres>,
+    owner: &str,
+    activity: &str,
+) -> Result<CoachContext, ApiError> {
+    let user_edges: Option<Vec<i32>> =
+        sqlx::query_scalar("SELECT boundaries_bpm FROM user_hr_zones WHERE owner_id=$1")
+            .bind(owner)
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(|_| internal())?;
+    let plan = sqlx::query("SELECT title,kind,slot,date::text AS date,target_duration_seconds,target_distance_meters,intensity,notes,match_source FROM planned_workouts WHERE owner_id=$1 AND matched_run_activity_id=$2")
+        .bind(owner).bind(activity).fetch_optional(&mut **transaction).await.map_err(|_| internal())?
+        .map(|row| -> Result<Value, sqlx::Error> {
+            Ok(json!({"title":row.try_get::<String,_>("title")?,"kind":row.try_get::<String,_>("kind")?,"slot":row.try_get::<Option<String>,_>("slot")?,"date":row.try_get::<String,_>("date")?,"targetDurationSeconds":row.try_get::<Option<i32>,_>("target_duration_seconds")?,"targetDistanceMeters":row.try_get::<Option<i32>,_>("target_distance_meters")?,"intensity":row.try_get::<Option<String>,_>("intensity")?,"notes":row.try_get::<Option<String>,_>("notes")?,"matchSource":row.try_get::<String,_>("match_source")?}))
+        })
+        .transpose().map_err(|_| internal())?;
+    Ok(CoachContext {
+        user_edges: user_edges.map(|edges| edges.into_iter().map(i64::from).collect()),
+        plan: plan.unwrap_or(Value::Null),
+    })
+}
+
+const COACH_FORMAT_VERSION: &str = "2.1.0";
+const DISTANCE_MISMATCH_THRESHOLD: f64 = 0.05;
+
+fn coach_definitions() -> Value {
+    json!({"kind":"coachFormat","version":COACH_FORMAT_VERSION,
+        "intervalExtremes":"extremes.<metric>.{min,max} are the lowest and highest recorded values held over each 30 s interval, using the same boundary split as the time-weighted mean.",
+        "lapStats":"Per Garmin lap from records inside [startElapsedSeconds,endElapsedSeconds). averageHeartRateBpm and averagePaceSecondsPerKm are time-weighted over timer-running record intervals (pace = 1000 / time-weighted mean speed). timerTimeSeconds and distanceMeters are the lap's own summary values; recordTimerRunningSeconds is the timer-running time covered by records.",
+        "hrDrift":"Pace:HR decoupling per lap. The lap is cut at its elapsed-time midpoint; each half gets time-weighted mean heart rate H and speed S. decouplingPercent = ((S1/H1) - (S2/H2)) / (S1/H1) * 100. Positive means heart rate rose relative to speed in the second half. Null when either half lacks heart rate or speed.",
+        "hrZones":"Seconds at each zone bucket i, edges[i-1] <= bpm < edges[i], over timer-running record intervals. noHeartRateSeconds covers intervals without heart rate, so seconds plus noHeartRateSeconds equals timerRunningSeconds. source is user (saved edges), device (session time_in_zone edges) or unknown (no zone seconds).",
+        "distanceCheck":"Session distance is compared with the sum of lap distances and with last minus first record distance. status is mismatch when either differs by more than 5% of the larger value. Every value is reported; none is chosen.",
+        "provenance":"Labels: Recorded Metric (device-written value), Derived Analysis (computed here from records), unknown (neither, such as user or AI authored plans). Entries apply to a section or to a nested path."})
+}
+
+fn provenance() -> Value {
+    json!({"summary":"Recorded Metric","summary.derived":"Derived Analysis","laps":"Recorded Metric","laps[].summary.derived":"Derived Analysis",
+        "samples":"Derived Analysis","samples[].recordedEndValues":"Recorded Metric","lapStats":"Derived Analysis","hrZones":"Derived Analysis","hrZones.boundariesBpm":"Recorded Metric when source is device, unknown when source is user",
+        "segments":"Derived Analysis","quality":"Derived Analysis","thresholds":"Derived Analysis","historicalThresholds":"Derived Analysis","ltStatus":"Derived Analysis",
+        "dataQuality":"Derived Analysis","dataQuality.distanceCheck.sessionMeters":"Recorded Metric","dataQuality.distanceCheck.lapSumMeters":"Recorded Metric","dataQuality.distanceCheck.recordDeltaMeters":"Recorded Metric",
+        "plannedWorkout":"unknown"})
 }
 
 struct Coach {
@@ -856,9 +1109,14 @@ struct Coach {
     epoch: u64,
     sources: u64,
     outputs: u64,
+    stats: Stats,
 }
 impl Coach {
-    fn new(mut boundaries: Vec<f64>) -> Self {
+    fn new(
+        mut boundaries: Vec<f64>,
+        laps: &[Value],
+        zones: (&'static str, Option<Vec<i64>>),
+    ) -> Self {
         boundaries.sort_by(f64::total_cmp);
         boundaries.dedup();
         Self {
@@ -869,6 +1127,7 @@ impl Coach {
             epoch: 0,
             sources: 0,
             outputs: 0,
+            stats: Stats::new(laps, zones.0, zones.1),
         }
     }
     fn flush(
@@ -888,6 +1147,7 @@ impl Coach {
     ) -> Result<(), ApiError> {
         let index = self.sources;
         self.sources += 1;
+        self.stats.observe(&sample);
         if let Some((old_index, previous)) = self.pending.take() {
             self.interval(old_index, &previous, Some(&sample), emit)?;
         }
@@ -931,6 +1191,7 @@ impl Coach {
                 .min(self.boundaries.get(boundary).copied().unwrap_or(end));
             self.bucket
                 .add(index, sample, Some(cursor), Some(stop.max(cursor)));
+            self.stats.add(sample, cursor, stop.max(cursor));
             self.key = key;
             if stop >= end || stop <= cursor {
                 break;
@@ -957,9 +1218,60 @@ impl Coach {
         self.flush(emit)?;
         Ok(aggregation_transformation(self.sources, self.outputs))
     }
+
+    /// Sections that need the whole activity; computed once the samples have streamed.
+    fn extras(
+        &self,
+        summary: &Value,
+        thresholds: &Value,
+        historical: &Value,
+        plan: &Value,
+    ) -> Value {
+        let stats = &self.stats;
+        let laps = stats.lap_values();
+        let session = summary["distanceMeters"].as_f64();
+        let lap_distances: Vec<f64> = laps
+            .iter()
+            .filter_map(|lap| lap["distanceMeters"].as_f64())
+            .collect();
+        let lap_sum = (!laps.is_empty() && lap_distances.len() == laps.len())
+            .then(|| lap_distances.iter().sum::<f64>());
+        let record_delta = stats
+            .first_distance
+            .zip(stats.last_distance)
+            .map(|(first, last)| last - first);
+        let difference = |other: Option<f64>| {
+            session
+                .zip(other)
+                .map(|(a, b)| (a - b).abs() / a.abs().max(b.abs()).max(f64::MIN_POSITIVE))
+        };
+        let worst = [difference(lap_sum), difference(record_delta)]
+            .into_iter()
+            .flatten()
+            .fold(None, |m: Option<f64>, d| Some(m.map_or(d, |m| m.max(d))));
+        let mismatch = worst.is_some_and(|d| d > DISTANCE_MISMATCH_THRESHOLD);
+        let warnings = if mismatch {
+            json!([{"code":"SESSION_DISTANCE_MISMATCH","message":"Session distance disagrees with the lap sum or record distance by more than 5%. All values are reported; none is chosen."}])
+        } else {
+            json!([])
+        };
+        let status = |target: &Value, key: &str| target[key]["status"].clone();
+        json!({
+            "lapStats": laps,
+            "hrZones": {"source":stats.source,"boundariesBpm":stats.edges,"timerRunningSeconds":stats.timer_running,"seconds":stats.zones.value(stats.edges.is_some())["seconds"],"noHeartRateSeconds":stats.zones.no_heart_rate},
+            "dataQuality": {"warnings":warnings,"distanceCheck":{"status":if worst.is_none() {"unavailable"} else if mismatch {"mismatch"} else {"ok"},"sessionMeters":session,"lapSumMeters":lap_sum,"recordDeltaMeters":record_delta,"maxRelativeDifference":worst,"threshold":DISTANCE_MISMATCH_THRESHOLD}},
+            "ltStatus": {"activity":{"lt1":status(thresholds,"lt1"),"lt2":status(thresholds,"lt2")},"historical":{"lt1":status(historical,"lt1"),"lt2":status(historical,"lt2")}},
+            "plannedWorkout": plan,
+            "provenance": provenance(),
+        })
+    }
 }
 
-fn coach_samples(normalized: &Value, analysis: &Value) -> (Value, Value) {
+fn coach_samples(
+    normalized: &Value,
+    analysis: &Value,
+    zones: (&'static str, Option<Vec<i64>>),
+) -> (Value, Value, Coach) {
     let mut boundaries = analysis_boundaries(analysis);
     for values in [&normalized["laps"], &normalized["timerEvents"]] {
         if let Some(values) = values.as_array() {
@@ -968,7 +1280,8 @@ fn coach_samples(normalized: &Value, analysis: &Value) -> (Value, Value) {
             }
         }
     }
-    let mut coach = Coach::new(boundaries);
+    let laps = normalized["laps"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut coach = Coach::new(boundaries, laps, zones);
     let mut output = Vec::new();
     let mut emit = |value| {
         output.push(value);
@@ -982,7 +1295,7 @@ fn coach_samples(normalized: &Value, analysis: &Value) -> (Value, Value) {
         }
     }
     let transformation = coach.finish(&mut emit).expect("in-memory JSON emission");
-    (Value::Array(output), transformation)
+    (Value::Array(output), transformation, coach)
 }
 
 struct SnapshotWriter {
@@ -1259,6 +1572,7 @@ fn write_snapshot(
     pins: &[Pin],
     request: &ExportRequest,
     generated: &str,
+    contexts: &[CoachContext],
 ) -> Result<Value, ApiError> {
     let transaction = writer.inner.transaction.clone();
     let cancel = writer.inner.cancel.clone();
@@ -1367,12 +1681,17 @@ fn write_snapshot(
             merge_omissions(&mut omissions, removed)?;
             literal(writer, b"}")?;
         } else {
+            let context = &contexts[index];
             let transformation = write_coach(
                 writer,
                 owner,
                 pin,
-                &normalized,
-                &safe,
+                CoachInput {
+                    normalized: &normalized,
+                    safe: &safe,
+                    zones: zone_edges(context.user_edges.as_deref(), &analysis),
+                    plan: &context.plan,
+                },
                 &mut omissions,
                 Projection::with_source(Document::Normalized, policy, &source),
             )?;
@@ -1391,7 +1710,16 @@ fn write_snapshot(
     )?;
     literal(writer, b",\"privacyOmissions\":")?;
     encoded(writer, &omissions)?;
-    literal(writer, b",\"schemaVersion\":\"2.0.0\",\"selection\":")?;
+    literal(writer, b",\"schemaVersion\":")?;
+    encoded(
+        writer,
+        &json!(if request.mode == ExportMode::Coach {
+            COACH_FORMAT_VERSION
+        } else {
+            "2.0.0"
+        }),
+    )?;
+    literal(writer, b",\"selection\":")?;
     encoded(writer, &json!(request.activity_ids))?;
     literal(writer, b",\"transformations\":")?;
     encoded(writer, &Value::Array(transformations))?;
@@ -1399,15 +1727,28 @@ fn write_snapshot(
     Ok(omissions)
 }
 
+/// Per-activity documents and derived context a coach export reads.
+struct CoachInput<'a> {
+    normalized: &'a Value,
+    safe: &'a Value,
+    zones: (&'static str, Option<Vec<i64>>),
+    plan: &'a Value,
+}
+
 fn write_coach(
     writer: &mut PrettyWriter<SnapshotWriter>,
     owner: &str,
     pin: &Pin,
-    normalized: &Value,
-    safe: &Value,
+    input: CoachInput<'_>,
     omissions: &mut BTreeMap<(String, String), u64>,
     mut projection: Projection<'_>,
 ) -> Result<Value, ApiError> {
+    let CoachInput {
+        normalized,
+        safe,
+        zones,
+        plan,
+    } = input;
     let root = projection
         .try_value(
             &[],
@@ -1423,6 +1764,7 @@ fn write_coach(
     literal(writer, b",\"laps\":[")?;
     let mut boundaries = analysis_boundaries(&safe["analysis"]);
     let mut first = true;
+    let mut laps = Vec::new();
     let result = project_document(
         archive_reader(
             writer.inner.transaction.clone(),
@@ -1441,6 +1783,7 @@ fn write_coach(
                 if let Some(value) = projection.try_value(path, value)? {
                     add_boundaries(&mut boundaries, &value);
                     if path[0] == "laps" {
+                        laps.push(value.clone());
                         if !first {
                             literal(writer, b",")?;
                         }
@@ -1461,7 +1804,7 @@ fn write_coach(
     literal(writer, b"],\"quality\":")?;
     encoded(writer, &safe["analysis"]["quality"])?;
     literal(writer, b",\"samples\":[")?;
-    let mut coach = Coach::new(boundaries);
+    let mut coach = Coach::new(boundaries, &laps, zones);
     let mut first = true;
     let reader = archive_reader(
         writer.inner.transaction.clone(),
@@ -1498,7 +1841,20 @@ fn write_coach(
     result?;
     let transformation = coach.finish(&mut emit)?;
     merge_omissions(omissions, projection.finish_checked()?)?;
-    literal(writer, b"],\"segments\":")?;
+    let extras = coach.extras(
+        &root["summary"],
+        &safe["analysis"]["thresholds"],
+        &safe["historicalThresholds"],
+        plan,
+    );
+    literal(writer, b"]")?;
+    for (key, value) in extras.as_object().ok_or_else(internal)? {
+        literal(writer, b",")?;
+        encoded(writer, &json!(key))?;
+        literal(writer, b":")?;
+        encoded(writer, value)?;
+    }
+    literal(writer, b",\"segments\":")?;
     encoded(writer, &safe["analysis"]["segments"])?;
     literal(writer, b",\"startTime\":")?;
     encoded(writer, &root["startTime"])?;
@@ -1513,8 +1869,201 @@ fn write_coach(
         .as_array()
         .cloned()
         .unwrap_or_default();
-    values.push(transformation.clone());
+    values.extend([transformation.clone(), coach_definitions()]);
     encoded(writer, &Value::Array(values))?;
     literal(writer, b"}")?;
     Ok(transformation)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 120 s at 1 Hz: easy 3 m/s at 140 bpm, an 18 s stride (40..58) at 5 m/s, HR 150 in lap two.
+    fn synthetic() -> Value {
+        let stride = |t: usize| (40..58).contains(&t);
+        let samples: Vec<Value> = (0..120usize)
+            .map(|t| {
+                let speed = if stride(t) { 5.0 } else { 3.0 };
+                json!({"elapsedSeconds":t as f64,"timerRunning":true,"speedMps":speed,"paceSecondsPerKm":1000.0 / speed,
+                    "heartRateBpm":if t >= 60 { 150.0 } else if stride(t) { 160.0 } else { 140.0 },
+                    "powerWatts":if stride(t) { 400.0 } else { 200.0 },"distanceMeters":t as f64 * 3.0})
+            })
+            .collect();
+        json!({"samples":samples,"timerEvents":[],"summary":{"distanceMeters":357.0},
+            "laps":[{"index":0,"startElapsedSeconds":0.0,"endElapsedSeconds":60.0,"summary":{"distanceMeters":180.0,"timerTimeSeconds":60.0}},
+                    {"index":1,"startElapsedSeconds":60.0,"endElapsedSeconds":120.0,"summary":{"distanceMeters":177.0,"timerTimeSeconds":60.0}}]})
+    }
+
+    fn run(
+        normalized: &Value,
+        edges: (&'static str, Option<Vec<i64>>),
+        plan: &Value,
+    ) -> (Value, Value) {
+        let (samples, _, coach) = coach_samples(normalized, &json!({}), edges);
+        let extras = coach.extras(
+            &normalized["summary"],
+            &json!({"lt1":{"status":"estimated"}}),
+            &json!({}),
+            plan,
+        );
+        (samples, extras)
+    }
+
+    #[test]
+    fn stride_inside_a_30s_interval_is_visible_in_max_pace_and_power() {
+        let (samples, _) = run(&synthetic(), ("unknown", None), &Value::Null);
+        let interval = samples
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["startElapsedSeconds"] == 30.0)
+            .unwrap();
+        assert_eq!(
+            interval["extremes"]["powerWatts"],
+            json!({"min":200.0,"max":400.0})
+        );
+        assert_eq!(interval["extremes"]["paceSecondsPerKm"]["min"], 200.0);
+        assert_eq!(
+            interval["extremes"]["heartRateBpm"],
+            json!({"min":140.0,"max":160.0})
+        );
+        assert!(
+            interval["powerWatts"].as_f64().unwrap() < 400.0,
+            "the mean alone hides the stride"
+        );
+    }
+
+    #[test]
+    fn lap_stats_equal_values_recomputed_from_records() {
+        let (_, extras) = run(&synthetic(), ("unknown", None), &Value::Null);
+        let stride = |t: usize| (40..58).contains(&t);
+        for (lap, range) in extras["lapStats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip([0..60usize, 60..120])
+        {
+            // Each record holds until the next one; the last record has no duration.
+            let held: Vec<(f64, f64)> = range
+                .filter(|t| t + 1 < 120)
+                .map(|t| {
+                    (
+                        if t >= 60 {
+                            150.0
+                        } else if stride(t) {
+                            160.0
+                        } else {
+                            140.0
+                        },
+                        if stride(t) { 5.0 } else { 3.0 },
+                    )
+                })
+                .collect();
+            let n = held.len() as f64;
+            let (hr, speed) = (
+                held.iter().map(|h| h.0).sum::<f64>() / n,
+                held.iter().map(|h| h.1).sum::<f64>() / n,
+            );
+            assert!((lap["averageHeartRateBpm"].as_f64().unwrap() - hr).abs() < 1e-9);
+            assert!(
+                (lap["averagePaceSecondsPerKm"].as_f64().unwrap() - 1000.0 / speed).abs() < 1e-9
+            );
+            assert_eq!(
+                lap["maxHeartRateBpm"].as_f64(),
+                held.iter().map(|h| h.0).reduce(f64::max)
+            );
+            assert_eq!(lap["recordTimerRunningSeconds"].as_f64(), Some(n));
+            assert_eq!(lap["timerTimeSeconds"], 60.0);
+        }
+        assert_eq!(extras["lapStats"][0]["distanceMeters"], 180.0);
+        // Lap two is flat 150 bpm / 3 m/s, so no decoupling; lap one gains speed and HR in its second half.
+        assert_eq!(extras["lapStats"][1]["hrDrift"]["decouplingPercent"], 0.0);
+        assert!(
+            extras["lapStats"][0]["hrDrift"]["heartRateChangeBpm"]
+                .as_f64()
+                .unwrap()
+                > 0.0
+        );
+    }
+
+    #[test]
+    fn zone_seconds_sum_to_timer_running_time_with_source() {
+        let (_, extras) = run(
+            &synthetic(),
+            ("device", Some(vec![120, 145, 160])),
+            &Value::Null,
+        );
+        let zones = &extras["hrZones"];
+        assert_eq!(zones["source"], "device");
+        // 140 bpm 42 s, 150 bpm 59 s, stride 160 bpm 18 s.
+        assert_eq!(zones["seconds"], json!([0.0, 42.0, 59.0, 18.0]));
+        let total: f64 = zones["seconds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .sum::<f64>()
+            + zones["noHeartRateSeconds"].as_f64().unwrap();
+        assert!((total - zones["timerRunningSeconds"].as_f64().unwrap()).abs() < 1.0);
+        assert!((zones["timerRunningSeconds"].as_f64().unwrap() - 119.0).abs() < 1.0);
+        let lap_total: f64 = extras["lapStats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|l| l["hrZones"]["seconds"].as_array().unwrap().clone())
+            .map(|v| v.as_f64().unwrap())
+            .sum();
+        assert_eq!(lap_total, total);
+    }
+
+    #[test]
+    fn unknown_zones_invent_no_numbers_and_plan_provenance_and_lt_are_attached() {
+        let plan = json!({"title":"Strides","kind":"Run"});
+        let (_, extras) = run(&synthetic(), ("unknown", None), &plan);
+        assert!(extras["hrZones"]["seconds"].is_null());
+        assert_eq!(extras["plannedWorkout"], plan);
+        for key in [
+            "samples",
+            "lapStats",
+            "hrZones",
+            "plannedWorkout",
+            "dataQuality",
+            "laps",
+            "summary",
+        ] {
+            assert!(
+                extras["provenance"][key].is_string(),
+                "missing provenance {key}"
+            );
+        }
+        assert_eq!(extras["ltStatus"]["activity"]["lt1"], "estimated");
+        assert!(extras["ltStatus"]["historical"]["lt2"].is_null());
+    }
+
+    #[test]
+    fn session_distance_mismatch_warns_and_reports_every_value() {
+        let mut normalized = synthetic();
+        normalized["summary"]["distanceMeters"] = json!(2790.0);
+        normalized["laps"][0]["summary"]["distanceMeters"] = json!(2581.0);
+        normalized["laps"][1]["summary"]["distanceMeters"] = json!(2581.0);
+        let (_, extras) = run(&normalized, ("unknown", None), &Value::Null);
+        let check = &extras["dataQuality"]["distanceCheck"];
+        assert_eq!(check["status"], "mismatch");
+        assert_eq!(
+            (
+                check["sessionMeters"].as_f64(),
+                check["lapSumMeters"].as_f64()
+            ),
+            (Some(2790.0), Some(5162.0))
+        );
+        assert_eq!(check["recordDeltaMeters"], 357.0);
+        assert_eq!(
+            extras["dataQuality"]["warnings"][0]["code"],
+            "SESSION_DISTANCE_MISMATCH"
+        );
+        let (_, ok) = run(&synthetic(), ("unknown", None), &Value::Null);
+        assert_eq!(ok["dataQuality"]["distanceCheck"]["status"], "ok");
+        assert!(ok["dataQuality"]["warnings"].as_array().unwrap().is_empty());
+    }
 }
