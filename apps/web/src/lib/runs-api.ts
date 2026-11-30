@@ -2,7 +2,7 @@ import { ApiError } from "./api";
 import type { ApiErrorDetail } from "./api-types";
 import type { RunDetail, RunExportMode, RunExportSnapshot, RunImportResult, RunLatestThresholds, RunOrder, RunPage, RunTrend } from "./runs-types";
 const BASE = "/api/v2/runs";
-async function responseOrError(response: Response): Promise<Response> {
+export async function responseOrError(response: Response): Promise<Response> {
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: ApiErrorDetail } | null;
     throw new ApiError(response.status, body?.error ?? { code: "REQUEST_FAILED", message: "The request could not be completed." });

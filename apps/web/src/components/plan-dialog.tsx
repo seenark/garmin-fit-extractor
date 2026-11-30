@@ -4,7 +4,7 @@ import { useOffline } from "../lib/offline";
 import { formatApiError } from "../lib/copy";
 import { listRuns } from "../lib/runs-api";
 import type { RunSummary } from "../lib/runs-types";
-import { savePhase, saveWorkout, setWorkoutMatch, type PlannedWorkout, type TrainingPhase, type WorkoutKind } from "../lib/plan-api";
+import { AUTHOR_LABEL, savePhase, saveWorkout, setWorkoutMatch, type PlannedWorkout, type TrainingPhase, type WorkoutKind } from "../lib/plan-api";
 
 export type PlanEditing =
   | { type: "workout"; item: PlannedWorkout | null; date: string }
@@ -84,7 +84,7 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
         <label className="field-label">ความหนัก<input name="intensity" maxLength={100} defaultValue={w?.intensity ?? ""} placeholder="เช่น Z2, 60%" /></label>
         <label className="field-label">โน้ต<textarea name="notes" maxLength={2000} rows={3} defaultValue={w?.notes ?? ""} /></label>
         {kind === "Strength" ? <label className="runs-check"><input name="completed" type="checkbox" defaultChecked={w?.completedManually ?? false} /><span>ทำแล้ว</span></label> : null}
-        {w ? <p className="section-note">สร้างโดย {w.author === "AI" ? "AI" : "ผู้ใช้"}</p> : null}
+        {w ? <p className="section-note">สร้างโดย {AUTHOR_LABEL[w.author]}</p> : null}
         {w?.kind === "Run" ? <fieldset className="field-label">
           <legend>การจับคู่กับกิจกรรมวิ่ง</legend>
           <p className="section-note">{w.matchedActivity ? `จับคู่แล้ว (${w.matchSource === "Manual" ? "เลือกเอง" : "อัตโนมัติ"}) · ${w.matchedActivity.startTime ?? w.matchedActivity.id}` : "ยังไม่ได้จับคู่"}</p>
@@ -102,7 +102,7 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
         <label className="field-label">เริ่ม<input name="startDate" type="date" required defaultValue={p?.startDate ?? editing.date} /></label>
         <label className="field-label">สิ้นสุด<input name="endDate" type="date" required defaultValue={p?.endDate ?? editing.date} /></label>
         <label className="field-label">โน้ต<textarea name="notes" maxLength={2000} rows={3} defaultValue={p?.notes ?? ""} /></label>
-        {p ? <p className="section-note">สร้างโดย {p.author === "AI" ? "AI" : "ผู้ใช้"}</p> : null}
+        {p ? <p className="section-note">สร้างโดย {AUTHOR_LABEL[p.author]}</p> : null}
       </>}
       {error ? <p className="error" role="alert">{error}</p> : null}
       <div className="dialog-actions">

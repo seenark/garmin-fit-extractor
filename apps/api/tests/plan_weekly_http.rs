@@ -104,7 +104,21 @@ async fn import(pool: &PgPool, who: &Runner) -> (String, String) {
     static IMPORTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _slot = IMPORTING.lock().await;
     let bytes = include_bytes!("fixtures/runs/garmin_run.fit");
-    let admission = jobs::import_admission(pool).await.unwrap();
+    let mut admission = None;
+    for _ in 0..60 {
+        match jobs::import_admission(pool).await {
+            Ok(held) => {
+                admission = Some(held);
+                break;
+            }
+            // A decoder from an earlier test binary may still hold the global import slot.
+            Err(error) if error.code() == "IMPORT_BUSY" => {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await
+            }
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+    let admission = admission.expect("import slot stayed busy");
     let mut document = jobs::decode_import(
         pool,
         bytes,
@@ -164,8 +178,8 @@ async fn weekly_sums_equal_week_rows_and_unplanned_weeks_show_actual_only() {
     let (app, pool) = app().await;
     let (me, other) = (runner(&pool).await, runner(&pool).await);
     let (activity, date) = import(&pool, &me).await;
-    import(&pool, &other).await;
-    let (distance, duration): (f64, f64) = sqlx::query_as("SELECT (summary->>'distanceMeters')::float8, COALESCE(summary->>'timerTimeSeconds', summary->>'elapsedTimeSeconds')::float8 FROM runs_activities WHERE id=$1")
+    let (other_activity, _) = import(&pool, &other).await;
+    let (distance, duration): (f64, f64) = sqlx::query_as("SELECT (summary->>'distanceMeters')::float8, (summary->>'timerTimeSeconds')::float8 FROM runs_activities WHERE id=$1")
         .bind(&activity).fetch_one(&pool).await.unwrap();
     let monday: String = sqlx::query_scalar("SELECT date_trunc('week', $1::date)::date::text")
         .bind(&date)
@@ -228,7 +242,7 @@ async fn weekly_sums_equal_week_rows_and_unplanned_weeks_show_actual_only() {
     assert_eq!(this["plannedDurationSeconds"], 5400.0);
     assert_eq!(this["actualRuns"], 1);
     assert_eq!(this["actualDistanceMeters"], distance);
-    assert_eq!(this["actualDurationSeconds"], duration);
+    assert_eq!(this["actualTimerTimeSeconds"], duration);
     assert_eq!(
         (
             next["plannedDistanceMeters"].as_f64(),
@@ -255,6 +269,63 @@ async fn weekly_sums_equal_week_rows_and_unplanned_weeks_show_actual_only() {
         ),
         (Some(1), Some(distance))
     );
+
+    // The calendar lists the owner's Run Activities by local date, unmatched ones included.
+    let (status, body) = send(
+        &app,
+        "GET",
+        &format!("/api/v2/plan?from={date}&to={date}"),
+        &other,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let runs = body["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 1, "{body}");
+    assert_eq!(
+        (
+            runs[0]["id"].as_str(),
+            runs[0]["localDate"].as_str(),
+            runs[0]["distanceMeters"].as_f64(),
+            runs[0]["timerTimeSeconds"].as_f64()
+        ),
+        (
+            Some(other_activity.as_str()),
+            Some(date.as_str()),
+            Some(distance),
+            Some(duration)
+        )
+    );
+    assert!(runs[0]["matchedWorkoutId"].is_null());
+    let (status, body) = send(
+        &app,
+        "GET",
+        &format!("/api/v2/plan?from={}&to={}", day(7), day(13)),
+        &other,
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["runs"].as_array().unwrap().len()),
+        (StatusCode::OK, 0)
+    );
+
+    // No Timer Time means null / 0, never Elapsed Time.
+    sqlx::query("UPDATE runs_activities SET summary = summary - 'timerTimeSeconds' WHERE id=$1")
+        .bind(&other_activity)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, body) = send(
+        &app,
+        "GET",
+        &format!("/api/v2/plan?from={date}&to={date}"),
+        &other,
+        None,
+    )
+    .await;
+    assert!(body["runs"][0]["timerTimeSeconds"].is_null(), "{body}");
+    assert_eq!(body["weeks"][0]["actualTimerTimeSeconds"], 0.0);
 
     // Deleting the activity drops it from the sums.
     let (status, _) = send(

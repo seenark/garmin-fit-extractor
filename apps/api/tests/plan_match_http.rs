@@ -104,7 +104,21 @@ async fn import(pool: &PgPool, who: &Runner) -> (String, String) {
     static IMPORTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _slot = IMPORTING.lock().await;
     let bytes = include_bytes!("fixtures/runs/garmin_run.fit");
-    let admission = jobs::import_admission(pool).await.unwrap();
+    let mut admission = None;
+    for _ in 0..60 {
+        match jobs::import_admission(pool).await {
+            Ok(held) => {
+                admission = Some(held);
+                break;
+            }
+            // A decoder from an earlier test binary may still hold the global import slot.
+            Err(error) if error.code() == "IMPORT_BUSY" => {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await
+            }
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+    let admission = admission.expect("import slot stayed busy");
     let mut document = jobs::decode_import(
         pool,
         bytes,
@@ -180,11 +194,22 @@ async fn auto_match_follows_import_and_delete_one_to_one() {
     assert!(run_a["matchedActivity"]["startTime"].is_string());
     assert!(run_a["matchedActivity"]["distanceMeters"].as_f64().unwrap() > 0.0);
     assert!(
-        run_a["matchedActivity"]["durationSeconds"]
+        run_a["matchedActivity"]["timerTimeSeconds"]
             .as_f64()
             .unwrap()
             > 0.0
     );
+    let (status, body) = send(
+        &app,
+        "GET",
+        &format!("/api/v2/plan?from={date}&to={date}"),
+        &me,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["runs"][0]["id"], first);
+    assert_eq!(body["runs"][0]["matchedWorkoutId"], run_a["id"]);
     // One activity, one workout; Strength and Rest never auto-match.
     assert_eq!(
         workout(&app, &me, &date, "Run", "B").await["matchSource"],

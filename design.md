@@ -7,9 +7,9 @@ navigation, and interaction rules.
 ## Genre
 
 **Modern-minimal technical.** The interface is an instrument panel for a
-specific file workflow: direct, quiet, and precise. The visual language uses Catppuccin Latte — a soft lavender-tinted near-white
-field, blue-gray ink, and a mauve signal color used sparingly for action, with
-blue reserved for focus.
+specific file workflow: direct, quiet, and precise. The visual language uses
+Catppuccin Latte (white paper, blue-gray ink) with Mocha as the dark theme, and
+a Catppuccin Blue accent for action and focus.
 
 ## Macrostructure family
 
@@ -31,25 +31,28 @@ All production colors live in the root `tokens.css` file and use OKLCH.
 - `--color-ink` / `--color-ink-2` — primary and secondary text
 - `--color-muted` / `--color-muted-2` — explanatory and metadata text
 - `--color-rule` / `--color-rule-strong` — visible technical boundaries
-- `--color-accent` / `--color-accent-strong` — Catppuccin mauve action signal
-- `--color-accent-soft` — restrained mauve tint
+- `--color-accent` / `--color-accent-strong` — Catppuccin Blue action signal
+- `--color-accent-soft` — restrained blue tint
 - `--color-accent-ink` — text on an accent-filled control
-- `--color-focus` — Catppuccin blue keyboard focus ring
+- `--color-admin-accent` / `-strong` / `-soft` — Catppuccin Mauve, mapped onto the accent tokens by the admin app only
+- `--color-focus` — keyboard focus ring (blue)
 - `--color-success` / `--color-success-soft` — extraction success
 - `--color-danger` / `--color-danger-soft` / `--color-danger-ink` — errors and permanent actions
 - `--color-code` / `--color-code-ink` — raw JSON surface
+- `--art-*` — Diorama hero scene pastels (decorative, never text)
 
 Accent coverage stays small: active navigation, primary actions, focus, and
-status emphasis. Surfaces remain tinted and never use pure black or pure white.
+status emphasis. Latte paper is white; Mocha is the base night. Both themes
+are one `light-dark()` pair per token, and `src/lib/tokens.test.ts` holds text
+and accent pairs, admin accent included, to 4.5:1.
 
 ## Typography
 
-- **Display:** Bricolage Grotesque, weights 600–700, roman, tight tracking. Used for
-  page headings and major section headings.
-- **Body:** IBM Plex Sans, weights 400–600. Used for prose, controls, tables,
-  and labels.
-- **Technical register:** JetBrains Mono, weights 400–600. Used only for
-  metadata, constraints, status labels, timestamps, and raw JSON.
+- **Display and body:** IBM Plex Sans Thai Looped, weights 400–700
+  (`--font-display` is `--font-body`). Used for headings, prose, controls,
+  tables, and labels.
+- **Technical register:** Geist Mono, weights 400–600 (`--font-mono`). Used
+  only for metadata, constraints, status labels, timestamps, and raw JSON.
 
 The scale follows a major-third rhythm from `--text-base`; headings use
 `--text-display` or the named heading steps. Body copy stays at or above 16px,
@@ -77,7 +80,8 @@ Motion is functional and quiet.
   never transitioned. There are no bounce, parallax, scroll-linked, or
   celebratory animations.
 - Reduced motion removes spatial movement and limits transitions to a short
-  opacity/color response.
+  opacity/color response. The one decorative motion, the drifting petals in the
+  hero scene (`.petal`, `petal-drift`), is off under `prefers-reduced-motion`.
 
 ## Microinteraction rules
 
@@ -123,5 +127,7 @@ the content breakpoint. Table cells use `min-width: 0` and long names can break 
 content without making the document scroll.
 
 App pages may use cards, bordered data surfaces, semantic status badges, and
-technical metadata. They may not use decorative imagery, fake browser chrome,
-marketing proof bars, invented stats, or unrelated page-level sections.
+technical metadata. The Diorama hero scene (`HeroScene`, built from `--art-*`
+tokens) is the one decorative image and is allowed on every app page. They may
+not use fake browser chrome, marketing proof bars, invented stats, or
+unrelated page-level sections.

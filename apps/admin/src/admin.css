@@ -3,10 +3,9 @@
 @import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;600&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600;700&display=swap");
 
 :root {
-  --color-accent: light-dark(oklch(48% 0.2 303), oklch(78.7% 0.119 305));
-  --color-accent-strong: light-dark(oklch(41% 0.19 303), oklch(84% 0.1 305));
-  --color-accent-soft: light-dark(oklch(94% 0.035 303), oklch(32% 0.06 305));
-  --color-accent-ink: light-dark(oklch(98% 0.005 264.5), oklch(18.3% 0.02 284));
+  --color-accent: var(--color-admin-accent);
+  --color-accent-strong: var(--color-admin-accent-strong);
+  --color-accent-soft: var(--color-admin-accent-soft);
   --color-focus: var(--color-accent);
   color: var(--color-ink);
   background: var(--color-paper);

@@ -37,10 +37,13 @@ function contrast(a: string, b: string): number {
 
 const all = tokens();
 const surfaces = ["paper", "paper-2", "paper-3", "surface", "surface-raised"];
-const text = ["ink", "ink-2", "muted", "muted-2", "accent-strong", "pace", "hr", "power", "cadence", "elevation", "success", "danger"];
+const text = ["ink", "ink-2", "muted", "muted-2", "accent-strong", "admin-accent-strong", "pace", "hr", "power", "cadence", "elevation", "success", "danger"];
 const pairs: [string, string][] = [
   ...text.flatMap((t) => surfaces.map((s): [string, string] => [t, s])),
   ["accent-ink", "accent"],
+  ["accent-ink", "admin-accent"],
+  ["ink", "admin-accent-soft"],
+  ["admin-accent-strong", "admin-accent-soft"],
   ["code-ink", "code"],
   ["accent-strong", "accent-soft"],
   ["success", "success-soft"],

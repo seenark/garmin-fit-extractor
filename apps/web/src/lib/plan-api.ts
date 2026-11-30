@@ -1,31 +1,29 @@
-import { ApiError } from "./api";
-import type { ApiErrorDetail } from "./api-types";
+import { responseOrError } from "./runs-api";
 
 export type WorkoutKind = "Run" | "Strength" | "Rest";
 export type Author = "User" | "AI";
+export const AUTHOR_LABEL: Record<Author, string> = { User: "ผู้ใช้", AI: "AI" };
 export interface PlannedWorkout {
   id: string; date: string; kind: WorkoutKind; slot: string | null; title: string;
   targetDurationSeconds: number | null; targetDistanceMeters: number | null;
   intensity: string | null; notes: string | null; author: Author; completedManually: boolean;
   matchedRunActivityId: string | null; matchSource: "Auto" | "Manual" | "None";
-  matchedActivity: { id: string; startTime: string | null; distanceMeters: number | null; durationSeconds: number | null } | null;
+  matchedActivity: { id: string; startTime: string | null; distanceMeters: number | null; timerTimeSeconds: number | null } | null;
 }
 export interface TrainingPhase { id: string; name: string; startDate: string; endDate: string; notes: string | null; author: Author }
 export interface PlanWeek {
   weekStart: string; plannedRuns: number; plannedDistanceMeters: number; plannedDurationSeconds: number;
-  actualRuns: number; actualDistanceMeters: number; actualDurationSeconds: number;
+  actualRuns: number; actualDistanceMeters: number; actualTimerTimeSeconds: number;
 }
-export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[]; weeks: PlanWeek[] }
+/** A live Run Activity on its local date; matchedWorkoutId is null for an unmatched run. */
+export interface PlanRun { id: string; localDate: string; startTime: string | null; distanceMeters: number | null; timerTimeSeconds: number | null; matchedWorkoutId: string | null }
+export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[]; weeks: PlanWeek[]; runs: PlanRun[] }
 export type WorkoutInput = Omit<PlannedWorkout, "id" | "author" | "matchedRunActivityId" | "matchSource" | "matchedActivity">;
 export type PhaseInput = Omit<TrainingPhase, "id" | "author">;
 
 const BASE = "/api/v2/plan";
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: ApiErrorDetail } | null;
-    throw new ApiError(response.status, body?.error ?? { code: "REQUEST_FAILED", message: "The request could not be completed." });
-  }
+  const response = await responseOrError(await fetch(path, { credentials: "same-origin", cache: "no-store", ...init }));
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;
 }
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

@@ -29,6 +29,11 @@
   --color-accent-ink: light-dark(oklch(98% 0.005 264.5), oklch(18.3% 0.020 284));
   --color-focus: light-dark(oklch(55.86% 0.2255 262.1), oklch(76.6% 0.111 260));
 
+  /* Admin accent: Catppuccin Mauve, remapped onto --color-accent by apps/admin so it is visibly the admin app */
+  --color-admin-accent: light-dark(oklch(48% 0.2 303), oklch(78.7% 0.119 305));
+  --color-admin-accent-strong: light-dark(oklch(41% 0.19 303), oklch(84% 0.1 305));
+  --color-admin-accent-soft: light-dark(oklch(94% 0.035 303), oklch(32% 0.06 305));
+
   /* Metric colours, text-safe: pace blue, HR red/pink, power peach, cadence teal, elevation green */
   --color-pace: light-dark(oklch(51% 0.19 262), oklch(76.6% 0.111 260));
   --color-hr: light-dark(oklch(51.5% 0.16 20), oklch(75.6% 0.130 3));

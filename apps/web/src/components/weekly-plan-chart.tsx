@@ -10,7 +10,7 @@ const SHORT_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ
 const weekLabel = (start: string) => `${Number(start.slice(8))} ${SHORT_MONTHS[Number(start.slice(5, 7)) - 1]}`;
 const value = (w: PlanWeek, side: "planned" | "actual", metric: Metric) =>
   side === "planned" ? (metric === "distance" ? w.plannedDistanceMeters / 1000 : w.plannedDurationSeconds / 60)
-    : (metric === "distance" ? w.actualDistanceMeters / 1000 : w.actualDurationSeconds / 60);
+    : (metric === "distance" ? w.actualDistanceMeters / 1000 : w.actualTimerTimeSeconds / 60);
 const format = (n: number, metric: Metric) => metric === "distance" ? `${n.toFixed(1)} กม.` : `${Math.round(n)} นาที`;
 const theme = { background: "transparent", foreground: "var(--color-ink)", muted: "var(--color-muted)", grid: "var(--color-rule)" };
 
@@ -43,12 +43,12 @@ export function WeeklyPlanChart({ weeks }: { weeks: readonly PlanWeek[] }) {
       <h2 id="weekly-plan-title">แผนเทียบที่ทำจริงรายสัปดาห์</h2>
       <div className="calendar-actions" role="group" aria-label="หน่วยของแท่ง">
         <button type="button" className="secondary" aria-pressed={metric === "distance"} onClick={() => setMetric("distance")}>ระยะทาง (กม.)</button>
-        <button type="button" className="secondary" aria-pressed={metric === "time"} onClick={() => setMetric("time")}>เวลา (นาที)</button>
+        <button type="button" className="secondary" aria-pressed={metric === "time"} onClick={() => setMetric("time")}>เวลาจับ (นาที)</button>
       </div>
     </div>
     <p className="section-note weekly-legend"><span data-series="plan">แผน</span><span data-series="actual">ทำจริง</span> · สัปดาห์เริ่มวันจันทร์ · นับเฉพาะการวิ่ง</p>
     <div className="weekly-plan-chart" data-metric={metric}>
-      <Chart definition={definition} ariaLabel={`แท่งรายสัปดาห์ ${metric === "distance" ? "ระยะทาง" : "เวลา"}`} height={200} tabIndex={-1} />
+      <Chart definition={definition} ariaLabel={`แท่งรายสัปดาห์ ${metric === "distance" ? "ระยะทาง" : "เวลาจับ"}`} height={200} tabIndex={-1} />
     </div>
     <ul className="weekly-plan-values">{weeks.map((w) => <li key={w.weekStart} data-week={w.weekStart}>
       <strong>{weekLabel(w.weekStart)}</strong>

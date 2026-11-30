@@ -1,5 +1,4 @@
-import { ApiError } from "./api";
-import type { ApiErrorDetail } from "./api-types";
+import { responseOrError } from "./runs-api";
 
 export type GarminStatus = "none" | "connected" | "expiring" | "expired";
 export interface GarminConnection { status: GarminStatus; keyExpiresOn: string | null; daysLeft: number | null }
@@ -9,11 +8,7 @@ export const GARMIN_KEY_URL = "https://connect.garmin.com/app/settings/personalA
 export const GARMIN_CHANGED_EVENT = "garmin-connection-changed";
 
 async function request<T>(init?: RequestInit, path = "/api/v2/garmin/connection"): Promise<T> {
-  const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: ApiErrorDetail } | null;
-    throw new ApiError(response.status, body?.error ?? { code: "REQUEST_FAILED", message: "The request could not be completed." });
-  }
+  const response = await responseOrError(await fetch(path, { credentials: "same-origin", cache: "no-store", ...init }));
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;
 }
 

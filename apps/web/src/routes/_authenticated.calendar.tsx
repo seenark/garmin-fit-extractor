@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { WeeklyPlanChart } from "../components/weekly-plan-chart";
@@ -6,12 +6,12 @@ import { PlanDialog, type PlanEditing } from "../components/plan-dialog";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
-import { deletePhase, deleteWorkout, getPlan, saveWorkout, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
+import { formatDuration } from "../lib/formatters";
+import { AUTHOR_LABEL, deletePhase, deleteWorkout, getPlan, saveWorkout, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
 
 const WEEKDAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
 const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const KIND_LABEL = { Run: "วิ่ง", Strength: "เวท", Rest: "พัก" } as const;
-const AUTHOR_LABEL = { User: "ผู้ใช้", AI: "AI" } as const;
 
 // Dates are plain YYYY-MM-DD strings; arithmetic runs in UTC so the viewer's timezone never shifts a day.
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -76,6 +76,7 @@ function CalendarPage() {
   const [year, monthIndex] = month.split("-").map(Number);
   const workoutsOn = (day: string) => plan?.workouts.filter(w => w.date === day) ?? [];
   const phasesOn = (day: string) => plan?.phases.filter(p => p.startDate <= day && day <= p.endDate) ?? [];
+  const unmatchedRunsOn = (day: string) => plan?.runs.filter(r => r.localDate === day && r.matchedWorkoutId === null) ?? [];
 
   return <div className="page-stack calendar-page"><section className="card calendar" aria-labelledby="calendar-title">
     <div className="section-heading">
@@ -104,9 +105,14 @@ function CalendarPage() {
                 <span className="calendar-title">{w.title}</span>
               </button>
               {w.kind === "Run" ? <p className="section-note" data-done={w.matchedRunActivityId !== null}>
-                {w.matchedActivity ? `ทำแล้ว${w.matchedActivity.distanceMeters === null ? "" : ` · ${(w.matchedActivity.distanceMeters / 1000).toFixed(2)} กม.`}${w.matchSource === "Manual" ? " (จับคู่เอง)" : ""}` : "ยังไม่ได้ทำ"}
+                {w.matchedActivity ? `ทำแล้ว${w.matchedActivity.distanceMeters === null ? "" : ` · ${(w.matchedActivity.distanceMeters / 1000).toFixed(2)} กม.`}${w.matchedActivity.timerTimeSeconds === null ? "" : ` · เวลาจับ ${formatDuration(w.matchedActivity.timerTimeSeconds)}`}${w.matchSource === "Manual" ? " (จับคู่เอง)" : ""}` : "ยังไม่ได้ทำ"}
               </p> : null}
               {w.kind === "Strength" ? <label className="runs-check"><input type="checkbox" checked={w.completedManually} disabled={offline} title={reason} onChange={() => void toggleCompleted(w)} /><span>ทำแล้ว</span></label> : null}
+            </li>)}{unmatchedRunsOn(day).map(r => <li key={r.id}>
+              <Link className="calendar-run" to="/extractions/$id" params={{ id: r.id }} search={{ offset: 0, order: "desc" }}>
+                <span className="calendar-badges"><span>วิ่ง</span></span>
+                <span className="calendar-title">{r.distanceMeters === null ? "กิจกรรมวิ่ง" : `${(r.distanceMeters / 1000).toFixed(2)} กม.`}{r.timerTimeSeconds === null ? "" : ` · เวลาจับ ${formatDuration(r.timerTimeSeconds)}`}</span>
+              </Link>
             </li>)}</ul>
           </div>;
         })}

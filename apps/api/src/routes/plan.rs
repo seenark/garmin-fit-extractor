@@ -34,7 +34,18 @@ pub fn router() -> Router<AppState> {
         ))
 }
 
-const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, COALESCE(a.summary->>'timerTimeSeconds', a.summary->>'elapsedTimeSeconds')::float8 AS match_duration FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id";
+/// Plan limits, public so the MCP tools can mirror them.
+pub const MAX_RANGE_DAYS: i64 = 400;
+pub const MAX_TARGET_DURATION_SECONDS: i32 = 86_400;
+pub const MAX_TARGET_DISTANCE_METERS: i32 = 1_000_000;
+pub const MAX_TITLE_CHARS: usize = 200;
+pub const MAX_NAME_CHARS: usize = 100;
+pub const MAX_LABEL_CHARS: usize = 100;
+pub const MAX_NOTES_CHARS: usize = 2000;
+
+/// Live (not tombstoned) Run Activities of `a` falling in the Monday-start week `w.week`, by local date.
+const WEEK_RUNS: &str = "FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)";
+const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, (a.summary->>'timerTimeSeconds')::float8 AS match_timer FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id";
 const PHASE_COLUMNS: &str =
     "id, name, start_date::text AS start_date, end_date::text AS end_date, notes, author";
 
@@ -53,6 +64,13 @@ fn database(_: sqlx::Error) -> ApiError {
         StatusCode::INTERNAL_SERVER_ERROR,
         "DATABASE_ERROR",
         "The plan could not be saved.",
+    )
+}
+fn database_read(_: sqlx::Error) -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "DATABASE_ERROR",
+        "The plan could not be loaded.",
     )
 }
 fn id(text: &str) -> Result<Uuid, ApiError> {
@@ -101,7 +119,7 @@ fn workout_json(row: &sqlx::postgres::PgRow) -> Value {
             "id": id,
             "startTime": row.get::<Option<String>, _>("match_start"),
             "distanceMeters": row.get::<Option<f64>, _>("match_distance"),
-            "durationSeconds": row.get::<Option<f64>, _>("match_duration"),
+            "timerTimeSeconds": row.get::<Option<f64>, _>("match_timer"),
         })),
     })
 }
@@ -141,7 +159,7 @@ pub async fn plan_range(
     to: &str,
 ) -> Result<Value, ApiError> {
     let (from, to) = (date(from)?, date(to)?);
-    if from > to || (to - from).num_days() > 400 {
+    if from > to || (to - from).num_days() > MAX_RANGE_DAYS {
         return Err(invalid(
             "from must not be after to, and the range is at most 400 days.",
         ));
@@ -151,24 +169,33 @@ pub async fn plan_range(
         "{WORKOUT_SELECT} WHERE p.owner_id=$1 AND p.date BETWEEN $2::date AND $3::date ORDER BY p.date, p.created_at, p.id"
     )))
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
-    .fetch_all(pool).await.map_err(database)?;
+    .fetch_all(pool).await.map_err(database_read)?;
     let phases = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {PHASE_COLUMNS} FROM training_phases WHERE owner_id=$1 AND start_date <= $3::date AND end_date >= $2::date ORDER BY start_date, end_date, id"
     )))
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
-    .fetch_all(pool).await.map_err(database)?;
+    .fetch_all(pool).await.map_err(database_read)?;
     // Monday-start weeks touching [from,to]. Planned = Run workouts only (a missing target adds 0);
     // actual = live Run Activities by local_date, the same date rule plan matching uses.
-    let weeks = sqlx::query("SELECT w.week::text AS week,
+    // Timer Time only: a run without it contributes 0, never its Elapsed Time.
+    let weeks = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT w.week::text AS week,
         (SELECT count(*) FROM planned_workouts p WHERE p.owner_id=$1 AND p.kind='Run' AND p.date >= w.week AND p.date < w.week + 7) AS planned_runs,
         (SELECT COALESCE(sum(p.target_distance_meters),0) FROM planned_workouts p WHERE p.owner_id=$1 AND p.kind='Run' AND p.date >= w.week AND p.date < w.week + 7)::float8 AS planned_distance,
         (SELECT COALESCE(sum(p.target_duration_seconds),0) FROM planned_workouts p WHERE p.owner_id=$1 AND p.kind='Run' AND p.date >= w.week AND p.date < w.week + 7)::float8 AS planned_duration,
-        (SELECT count(*) FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)) AS actual_runs,
-        (SELECT COALESCE(sum((a.summary->>'distanceMeters')::float8),0) FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id))::float8 AS actual_distance,
-        (SELECT COALESCE(sum(COALESCE(a.summary->>'timerTimeSeconds', a.summary->>'elapsedTimeSeconds')::float8),0) FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id))::float8 AS actual_duration
-        FROM (SELECT DISTINCT date_trunc('week', d)::date AS week FROM generate_series($2::date,$3::date,'1 day') d) w ORDER BY w.week")
+        (SELECT count(*) {WEEK_RUNS}) AS actual_runs,
+        (SELECT COALESCE(sum((a.summary->>'distanceMeters')::float8),0) {WEEK_RUNS})::float8 AS actual_distance,
+        (SELECT COALESCE(sum((a.summary->>'timerTimeSeconds')::float8),0) {WEEK_RUNS})::float8 AS actual_timer
+        FROM (SELECT DISTINCT date_trunc('week', d)::date AS week FROM generate_series($2::date,$3::date,'1 day') d) w ORDER BY w.week")))
     .bind(&owner).bind(from.to_string()).bind(to.to_string())
-    .fetch_all(pool).await.map_err(database)?;
+    .fetch_all(pool).await.map_err(database_read)?;
+    let runs = sqlx::query(
+        "SELECT a.id, a.start_time, a.local_date::text AS local_date, (a.summary->>'distanceMeters')::float8 AS distance, (a.summary->>'timerTimeSeconds')::float8 AS timer, \
+         (SELECT p.id FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout_id \
+         FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date BETWEEN $2::date AND $3::date \
+         AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id) ORDER BY a.start_order, a.id",
+    )
+    .bind(&owner).bind(from.to_string()).bind(to.to_string())
+    .fetch_all(pool).await.map_err(database_read)?;
     let weeks = weeks
         .iter()
         .map(|r| {
@@ -179,7 +206,7 @@ pub async fn plan_range(
                 "plannedDurationSeconds": r.get::<f64, _>("planned_duration"),
                 "actualRuns": r.get::<i64, _>("actual_runs"),
                 "actualDistanceMeters": r.get::<f64, _>("actual_distance"),
-                "actualDurationSeconds": r.get::<f64, _>("actual_duration"),
+                "actualTimerTimeSeconds": r.get::<f64, _>("actual_timer"),
             })
         })
         .collect::<Vec<_>>();
@@ -187,6 +214,14 @@ pub async fn plan_range(
         "workouts": workouts.iter().map(workout_json).collect::<Vec<_>>(),
         "phases": phases.iter().map(phase_json).collect::<Vec<_>>(),
         "weeks": weeks,
+        "runs": runs.iter().map(|r| json!({
+            "id": r.get::<String, _>("id"),
+            "localDate": r.get::<String, _>("local_date"),
+            "startTime": r.get::<Option<String>, _>("start_time"),
+            "distanceMeters": r.get::<Option<f64>, _>("distance"),
+            "timerTimeSeconds": r.get::<Option<f64>, _>("timer"),
+            "matchedWorkoutId": r.get::<Option<String>, _>("workout_id"),
+        })).collect::<Vec<_>>(),
     }))
 }
 
@@ -233,12 +268,12 @@ struct Workout {
 }
 fn validate_workout(b: WorkoutBody) -> Result<Workout, ApiError> {
     if b.target_duration_seconds
-        .is_some_and(|v| !(1..=86_400).contains(&v))
+        .is_some_and(|v| !(1..=MAX_TARGET_DURATION_SECONDS).contains(&v))
     {
         return Err(invalid("targetDurationSeconds must be 1–86400."));
     }
     if b.target_distance_meters
-        .is_some_and(|v| !(1..=1_000_000).contains(&v))
+        .is_some_and(|v| !(1..=MAX_TARGET_DISTANCE_METERS).contains(&v))
     {
         return Err(invalid("targetDistanceMeters must be 1–1000000."));
     }
@@ -248,12 +283,24 @@ fn validate_workout(b: WorkoutBody) -> Result<Workout, ApiError> {
     Ok(Workout {
         date: date(&b.date)?.to_string(),
         kind: b.kind.as_str(),
-        slot: text(b.slot, 100, "slot is at most 100 characters.")?,
-        title: required(b.title, 200, "title is required, at most 200 characters.")?,
+        slot: text(b.slot, MAX_LABEL_CHARS, "slot is at most 100 characters.")?,
+        title: required(
+            b.title,
+            MAX_TITLE_CHARS,
+            "title is required, at most 200 characters.",
+        )?,
         duration: b.target_duration_seconds,
         distance: b.target_distance_meters,
-        intensity: text(b.intensity, 100, "intensity is at most 100 characters.")?,
-        notes: text(b.notes, 2000, "notes is at most 2000 characters.")?,
+        intensity: text(
+            b.intensity,
+            MAX_LABEL_CHARS,
+            "intensity is at most 100 characters.",
+        )?,
+        notes: text(
+            b.notes,
+            MAX_NOTES_CHARS,
+            "notes is at most 2000 characters.",
+        )?,
         completed: b.completed_manually,
     })
 }
@@ -270,7 +317,7 @@ async fn fetch_workout(
     .bind(owner)
     .fetch_optional(conn)
     .await
-    .map_err(database)?;
+    .map_err(database_read)?;
     Ok(row.as_ref().map(workout_json))
 }
 
@@ -520,10 +567,18 @@ fn validate_phase(b: PhaseBody) -> Result<Phase, ApiError> {
         return Err(invalid("startDate must not be after endDate."));
     }
     Ok(Phase {
-        name: required(b.name, 100, "name is required, at most 100 characters.")?,
+        name: required(
+            b.name,
+            MAX_NAME_CHARS,
+            "name is required, at most 100 characters.",
+        )?,
         start: start.to_string(),
         end: end.to_string(),
-        notes: text(b.notes, 2000, "notes is at most 2000 characters.")?,
+        notes: text(
+            b.notes,
+            MAX_NOTES_CHARS,
+            "notes is at most 2000 characters.",
+        )?,
     })
 }
 

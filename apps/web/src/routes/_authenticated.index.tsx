@@ -1,4 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { OverviewPlanWeeks } from "../components/overview-plan-weeks";
 
 export const Route = createFileRoute("/_authenticated/")({ component: HomePage });
 
@@ -46,6 +47,8 @@ function HomePage() {
           </section>
         </div>
       </section>
+
+      <OverviewPlanWeeks />
 
       <section className="garage-section garage-inventory" aria-labelledby="inventory-title">
         <div className="garage-section-heading">
