@@ -42,20 +42,25 @@ echo "PREV_IMAGE=$prev"
 mkdir -p backups; chmod 700 backups
 dump=backups/pg-$(date -u +%Y%m%dT%H%M%SZ)-$short.dump
 trap 'rm -f "$dump"' ERR
-( umask 077; docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$dump" )
+# stdin from /dev/null: otherwise `exec` swallows the rest of this heredoc script
+( umask 077; docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null > "$dump" )
 [ -s "$dump" ] || { echo "deploy: pg_dump produced an empty file" >&2; exit 1; }
 chmod 600 "$dump"
 trap - ERR
 echo "DUMP=$PWD/$dump"
 
 export GARMIN_FIT_IMAGE=$repo GARMIN_FIT_TAG=$tag
-docker compose pull "$svc" >&2
-docker compose up -d >&2
+docker compose pull "$svc" < /dev/null >&2
+docker compose up -d < /dev/null >&2
+running=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q "$svc")")
+[ "$running" = "$repo:$tag" ] || { echo "deploy: $svc runs $running, expected $repo:$tag" >&2; exit 1; }
+echo "DEPLOYED=$running"
 REMOTE
 ) || die "server step failed"
 echo "$out"
 prev=$(sed -n 's/^PREV_IMAGE=//p' <<<"$out")
 dump=$(sed -n 's/^DUMP=//p' <<<"$out")
+[ -n "$dump" ] && grep -qx "DEPLOYED=$IMAGE_REPO:$tag" <<<"$out" || die "server step did not complete (no dump or image mismatch)"
 
 # 6. health
 healthy() {
