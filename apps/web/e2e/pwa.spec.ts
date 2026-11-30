@@ -116,5 +116,6 @@ test("an OAuth consent page is never cached as the offline app shell", async ({ 
   await context.setOffline(true);
   await page.goto("/");
   await expect(page.locator("#consent")).toHaveCount(0);
-  await expect(page.locator("#root, #app, body > div").first()).toBeVisible();
+  // The cached document is the app shell (its mount point), not the one-time consent HTML.
+  await expect(page.locator("#app")).toHaveCount(1);
 });

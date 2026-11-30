@@ -497,6 +497,12 @@ async fn oauth_values_are_hashed_and_refresh_rotation_revokes_old_token() {
             .expect("first rotation succeeds");
         assert_eq!(replacement.user_id, user);
         assert_eq!(replacement.resource, grant.resource);
+        let raw: String = sqlx::query_scalar("SELECT token_hash FROM oauth_access_tokens")
+            .fetch_one(&pool)
+            .await
+            .expect("hash should be stored");
+        assert_ne!(raw, "access-two");
+        // Replaying a rotated refresh token is treated as theft: the whole token family is revoked.
         assert!(
             rotate("refresh-one", "access-three", "refresh-three")
                 .await
@@ -507,13 +513,8 @@ async fn oauth_values_are_hashed_and_refresh_rotation_revokes_old_token() {
             db::find_access_token(&pool, "access-two")
                 .await
                 .expect("access lookup should work")
-                .is_some()
+                .is_none()
         );
-        let raw: String = sqlx::query_scalar("SELECT token_hash FROM oauth_access_tokens")
-            .fetch_one(&pool)
-            .await
-            .expect("hash should be stored");
-        assert_ne!(raw, "access-two");
     })
     .await;
 }
