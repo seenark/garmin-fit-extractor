@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Deploy a CI-built image to the home server. Runs from the operator's machine
+# (GitHub cannot reach the server). Usage: scripts/deploy.sh [<sha>]
+set -euo pipefail
+
+HOST=${DEPLOY_HOST:-local-ubuntu-server}
+REPO_DIR=${DEPLOY_REPO_DIR:-/home/codesook/garmin-fit-extractor-repo}
+PUBLIC_URL=${DEPLOY_PUBLIC_URL:-https://runner-garage.codesook.dev}
+IMAGE_REPO=hadesgod/garmin-fit-extractor
+SVC=garmin-fit-extractor
+
+die() { echo "deploy: $*" >&2; exit 1; }
+remote() { ssh "$HOST" "cd '$REPO_DIR' && $1"; }
+
+# 1. resolve sha, wait for CI, verify image
+git fetch origin main --quiet
+sha=$(git rev-parse "${1:-origin/main}^{commit}")
+short=${sha:0:7}
+tag=main-$sha
+echo "deploy: sha=$sha"
+
+run_id=$(gh run list --workflow ci.yml --commit "$sha" --json databaseId,status --jq '.[0].databaseId // empty')
+[ -n "$run_id" ] || die "no CI run for $sha (was it pushed to main?)"
+gh run watch "$run_id" --exit-status >/dev/null || die "CI run $run_id not successful"
+gh run view "$run_id" --json jobs --jq '.jobs[] | select(.name=="image" or (.name|test("image";"i"))) | .conclusion' \
+  | grep -qx success || die "CI image job missing or not successful"
+docker buildx imagetools inspect "$IMAGE_REPO:$tag" >/dev/null 2>&1 || die "image $IMAGE_REPO:$tag not found"
+
+# 2-5. server side: checkout, record rollback image, backup, deploy
+out=$(ssh "$HOST" bash -s -- "$REPO_DIR" "$sha" "$short" "$tag" "$IMAGE_REPO" "$SVC" <<'REMOTE'
+set -euo pipefail
+cd "$1"; sha=$2; short=$3; tag=$4; repo=$5; svc=$6
+[ -z "$(git status --porcelain)" ] || { echo "deploy: server repo has uncommitted changes" >&2; exit 1; }
+git fetch origin --quiet
+git checkout --detach --quiet "$sha"
+
+cid=$(docker compose ps -q "$svc" || true)
+prev=
+[ -z "$cid" ] || prev=$(docker inspect --format '{{.Config.Image}}' "$cid")
+echo "PREV_IMAGE=$prev"
+
+mkdir -p backups; chmod 700 backups
+dump=backups/pg-$(date -u +%Y%m%dT%H%M%SZ)-$short.dump
+trap 'rm -f "$dump"' ERR
+( umask 077; docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$dump" )
+[ -s "$dump" ] || { echo "deploy: pg_dump produced an empty file" >&2; exit 1; }
+chmod 600 "$dump"
+trap - ERR
+echo "DUMP=$PWD/$dump"
+
+export GARMIN_FIT_IMAGE=$repo GARMIN_FIT_TAG=$tag
+docker compose pull "$svc" >&2
+docker compose up -d >&2
+REMOTE
+) || die "server step failed"
+echo "$out"
+prev=$(sed -n 's/^PREV_IMAGE=//p' <<<"$out")
+dump=$(sed -n 's/^DUMP=//p' <<<"$out")
+
+# 6. health
+healthy() {
+  local i
+  for i in $(seq 1 30); do
+    if curl -fsS -m 5 "$PUBLIC_URL/healthz" >/dev/null 2>&1 \
+      && remote 'curl -fsS -m 5 http://localhost:8100/healthz' >/dev/null 2>&1; then
+      curl -fsS -m 10 -o /dev/null -w '%{http_code} %{content_type}\n' "$PUBLIC_URL/" | grep -Eq '^200 text/html' && return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+if ! healthy; then
+  echo "deploy: health check failed for $tag" >&2
+  if [ -n "$prev" ]; then
+    echo "deploy: rolling back to $prev" >&2
+    remote "export GARMIN_FIT_IMAGE='${prev%:*}' GARMIN_FIT_TAG='${prev##*:}'; docker compose up -d $SVC" >&2 || true
+  fi
+  echo "deploy: DB dump at $HOST:$dump" >&2
+  echo "deploy: schema migrations from $short may have run; if the old image fails on the new schema, restore with pg_restore --clean --if-exists from that dump" >&2
+  exit 1
+fi
+
+# 7. pin the deployed image in .env so a manual `docker compose up` converges to it
+remote "sed -i -e 's|^GARMIN_FIT_IMAGE=.*|GARMIN_FIT_IMAGE=$IMAGE_REPO|' -e 's|^GARMIN_FIT_TAG=.*|GARMIN_FIT_TAG=$tag|' .env"
+
+# 8. summary
+echo "deploy: OK sha=$sha image=$IMAGE_REPO:$tag dump=$HOST:$dump"
