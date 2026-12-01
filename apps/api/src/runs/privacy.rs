@@ -918,7 +918,7 @@ fn rule<'a>(schema: &str, key: &'a str) -> &'a str {
             "deviceIdentifiers"
         }
         ("lap", "index" | "startElapsedSeconds" | "endElapsedSeconds") => "number",
-        ("lap", "startTime" | "endTime") => "scalar",
+        ("lap", "startTime" | "endTime" | "trigger") => "scalar",
         ("timer", "index" | "elapsedSeconds") | ("session", "index") => "number",
         ("timer", "timestamp" | "event" | "eventType") => "scalar",
         (

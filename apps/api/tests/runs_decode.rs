@@ -525,6 +525,37 @@ fn derived_end_rounds_up_to_the_whole_second_of_the_timer_stop() {
 }
 
 #[test]
+fn each_lap_reports_what_ended_it_and_unknown_when_the_device_wrote_none() {
+    // LT Test Run shape: warm-up Auto Lap laps, manual presses, cool-down ended by session end.
+    let run = decode_run(include_bytes!("fixtures/runs/garmin_lap_triggers.fit")).unwrap();
+    let triggers: Vec<_> = run.normalized["laps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lap| lap["trigger"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        [
+            "distance",
+            "distance",
+            "manual",
+            "manual",
+            "manual",
+            "session_end"
+        ]
+    );
+    let run = decode_run(RUN).unwrap();
+    assert!(
+        run.normalized["laps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|lap| lap["trigger"] == "unknown")
+    );
+}
+
+#[test]
 fn lap_whose_elapsed_overlaps_the_next_lap_start_is_clamped_with_a_warning() {
     let run = decode_run(include_bytes!("fixtures/runs/garmin_lap_overlap.fit")).unwrap();
     let n = &run.normalized;

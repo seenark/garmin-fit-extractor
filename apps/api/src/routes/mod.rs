@@ -1,6 +1,8 @@
 pub mod admin;
 pub mod auth;
 pub mod extractions;
+pub mod field_test;
+pub mod field_test_current;
 pub mod garmin;
 pub mod hr_zones;
 pub mod mcp;
@@ -14,6 +16,8 @@ pub fn router(state: crate::app::AppState) -> axum::Router<crate::app::AppState>
         .merge(auth::router())
         .merge(oauth::router())
         .merge(mcp::router())
+        .merge(field_test::router())
+        .merge(field_test_current::router())
         .merge(extractions::router())
         .merge(garmin::router())
         .merge(hr_zones::router())

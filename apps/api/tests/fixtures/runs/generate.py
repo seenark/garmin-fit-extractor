@@ -171,10 +171,13 @@ def developer_definitions():
 
 
 def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False, zones=False, late_stop=False,
-             lap_overlap=False):
+             lap_overlap=False, lap_triggers=None, lt_test=False):
     # device_quirks mimics real Garmin files: summary timestamp == start, plus a non-timer start/stop event.
     # late_stop: elapsed has a fractional second, so the whole-second timer stop lands after start + elapsed.
+    # lap_triggers: six 60 s laps carrying lap_trigger(24), the FIT enum value of what ended each lap.
     # lap_overlap: three laps; lap 2 start + elapsed runs 1.7 s past lap 3's recorded start.
+    # lt_test: a real-length 3300 s LT Test Run; 1 Hz records, six laps with the lap_triggers [2,2,0,0,0,7]
+    #   (laps end at 300/600 distance, 900/1500/2700 manual, 3300 session end).
     body = definition(0, 23, [(253, 4, U32), (0, 1, U8), (1, 1, U8), (2, 2, U16),
                              (3, 4, 0x8C), (4, 2, U16), (5, 2, U16), (25, 1, 0)])
     body += data(0, struct.pack("<IBBHIHHB", T, 0, 0, 1, 123456, 65534, 1234, 5))
@@ -198,11 +201,26 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
         records = [(-1, 199, 99, 0, 9000, 9000)] + [
             (t, 110 if t < 60 else 130 if t < 120 else 150 if t < 180 else 145 if t < 240 else 160 if t < 300 else 175,
              85, t * 300, 3000, 0) for t in range(361)] + [(361, 199, 99, 100000, 9000, 9000)]
+    # lt_test variants (strings): "forgot_lap2" one 30-minute manual lap, "forgot_lap2_auto" the same with Auto Laps
+    #   inside the effort, "no_manual" Auto Laps only,
+    #   "pause" timer pause 2000-2100 s inside the window, "no_hr" no heart rate, "drift" 3.4 then 3.0 m/s in the window.
+    variant = lt_test if isinstance(lt_test, str) else "base"
+    if lt_test:  # steady HR 165 at 3.2 m/s inside the 1500-2700 s window; warm-up and cool-down easier
+        records, total_distance = [(-1, 199, 99, 0, 9000, 9000)], 0
+        for t in range(3301):
+            hr, speed = (120, 2500) if t < 900 else (150, 3000) if t < 1500 else (165, 3200) if t < 2700 else (125, 2500)
+            if variant == "drift" and 1500 <= t < 2700:
+                speed = 3400 if t < 2100 else 3000
+            if variant == "no_hr":
+                hr = 255
+            records.append((t, hr, 85, total_distance, speed, speed))
+            total_distance += speed // 10
+        records.append((3301, 199, 99, total_distance, 9000, 9000))
     for offset, hr, cadence, distance, base, enhanced in records:
         body += data(3, struct.pack("<IBBIHI", T + offset, hr, cadence, distance, base, enhanced))
     if device_quirks:
         body += data(2, struct.pack("<IBB", T + 5, 13, 1))  # hr_high_alert stop: not a timer pause
-    for offset, event_type in [(120, 1), (180, 0), (361 if late_stop else 360, 4)]:
+    for offset, event_type in ([(2000, 1), (2100, 0), (3300, 4)] if variant == "pause" else [(3300, 4)] if lt_test else [(120, 1), (180, 0), (361 if late_stop else 360, 4)]):
         body += data(2, struct.pack("<IBB", T + offset, 0, event_type))
     fields = [(254, 2, U16), (253, 4, U32), (2, 4, U32), (7, 4, U32),
               (8, 4, U32), (9, 4, U32), (25, 1, 0), (39, 1, 0), (0, 1, 0), (1, 1, 0)]
@@ -210,31 +228,45 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
         body += definition(7, 216, [(253, 4, U32), (0, 2, U16), (1, 2, U16), (2, 28, U32), (6, 6, U8)])
         body += data(7, struct.pack("<IHH7I6B", T + 360, 18, 0, 60000, 60000, 60000, 60000, 60000, 0, 0,
                                     120, 136, 151, 166, 181, 202))
+    if lap_triggers:
+        fields += [(24, 1, 0)]
     body += definition(4, 19, fields)
     laps = [(0, 0, 180, 120, 400), (1, 180, 360, 180, 600)]
     if lap_overlap:  # (index, start, end, timer, distance, elapsed ms)
         laps = [(0, 0, 120, 100, 300, 120000), (1, 120, 240, 110, 400, 121700), (2, 240, 360, 90, 300, 120000)]
+    if lap_triggers:
+        laps = [(i, 60 * i, 60 * i + 60, 55, 200, 60000) for i in range(len(lap_triggers))]
+    if lt_test:  # (index, start, end, timer, distance m, elapsed ms)
+        bounds = ([0, 300, 600, 900, 2700, 3300] if variant == "forgot_lap2"
+                  else [0, 300, 600, 900, 1500, 2100, 2700, 3300] if variant == "forgot_lap2_auto"
+                  else [0, 300, 600, 900, 1500, 2700, 3300])
+        laps = [(i, bounds[i], bounds[i + 1], bounds[i + 1] - bounds[i], 3 * (bounds[i + 1] - bounds[i]),
+                 1000 * (bounds[i + 1] - bounds[i])) for i in range(len(bounds) - 1)]
     for lap in laps:
         index, start, end, timer, distance = lap[:5]
         elapsed_ms = lap[5] if len(lap) > 5 else 180000
         body += data(4, struct.pack("<HIIIIIBBBB", index, T + (start if device_quirks else end), T + start, elapsed_ms,
-                                   timer * 1000, distance * 100, sport, subtype, 9, 1))
+                                   timer * 1000, distance * 100, sport, subtype, 9, 1)
+                     + (bytes([lap_triggers[index]]) if lap_triggers else b""))
     fields = [(254, 2, U16), (253, 4, U32), (2, 4, U32), (5, 1, 0), (6, 1, 0),
               (7, 4, U32), (8, 4, U32), (9, 4, U32), (25, 2, U16), (26, 2, U16),
               (18, 1, U8), (0, 1, 0), (1, 1, 0)]
     if avg_speed is not None:
         fields += [(14, 2, U16)]
     body += definition(5, 18, fields)
+    duration = 3300 if lt_test else 360
     for index in range(sessions):
         shift = 360 * index
-        payload = struct.pack("<HIIBBIIIHHBBB", index, T + shift + (0 if device_quirks else 360), T + shift,
-                              sport, subtype, 360653 if late_stop else 360000, 300000, 100000, 0, 2, 85, 8, 1)
+        payload = struct.pack("<HIIBBIIIHHBBB", index, T + shift + (0 if device_quirks else duration), T + shift,
+                              sport, subtype, duration * 1000 if lt_test else 360653 if late_stop else 360000,
+                              duration * 1000 if lt_test else 300000, total_distance if lt_test else 100000, 0, 2, 85, 8, 1)
         if avg_speed is not None:
             payload += struct.pack("<H", avg_speed)
         body += data(5, payload)
     body += message(6, 34, [(253, 4, U32), (0, 4, U32), (1, 2, U16), (2, 1, 0),
                            (3, 1, 0), (4, 1, 0)],
-                    struct.pack("<IIHBBB", T + 360 * sessions, 300000 * sessions, sessions, 0, 26, 1))
+                    struct.pack("<IIHBBB", T + duration * sessions, (duration * 1000 if lt_test else 300000) * sessions,
+                                sessions, 0, 26, 1))
     return body
 
 
@@ -306,6 +338,31 @@ def run_cases():
         {**run_oracle(), "lap_count": 3, "lap_start_offsets_seconds": [0, 120, 240],
          "lap_end_offsets_seconds": [120, 240, 360],
          "arithmetic": "Lap 2 starts at 120 s with elapsed 121.7 s, so start+elapsed=241.7 s is 1.7 s past lap 3's start at 240 s; lap 2 ends at 240 s with warning LAP_END_CLAMPED_TO_NEXT_START."})
+    # LT Test Run shape scaled to 360 s: warm-up Auto Lap (distance) laps, then laps ended by a manual
+    # press (the 15:00, 25:00 and 45:00 marks), then the cool-down lap ended by session end.
+    # Trigger enum: manual0 time1 distance2 session_end7.
+    add("garmin_lap_triggers.fit", wrap(run_body(device_quirks=True, lap_triggers=[2, 2, 0, 0, 0, 7]), full_identity=True),
+        features + ["summary_timestamp_equals_start", "lap_trigger"],
+        {**run_oracle(), "lap_count": 6, "lap_triggers": ["distance", "distance", "manual", "manual", "manual", "session_end"],
+         "arithmetic": "Six 60 s laps; lap_trigger field24 values 2,2,0,0,0,7 name distance,distance,manual,manual,manual,session_end."})
+    add("garmin_lt_test.fit", wrap(run_body(device_quirks=True, lap_triggers=[2, 2, 0, 0, 0, 7], lt_test=True), full_identity=True),
+        features + ["summary_timestamp_equals_start", "lap_trigger", "lt_test_run"],
+        {"runs_supported": True, "session_elapsed_seconds": 3300, "lap_count": 6,
+         "lap_triggers": ["distance", "distance", "manual", "manual", "manual", "session_end"],
+         "lap_end_offsets_seconds": [300, 600, 900, 1500, 2700, 3300],
+         "lt_window_offsets_seconds": [1500, 2700], "lt_window_average_hr_bpm": 165,
+         "lt_window_pace_seconds_per_km": 312.5,
+         "arithmetic": "1 Hz records. Window 1500-2700 s (end of 2nd to end of 3rd manual lap, Auto Laps ignored): HR 165, 3.2 m/s so 1000/3.2=312.5 s/km."})
+    lt_features = features + ["summary_timestamp_equals_start", "lap_trigger", "lt_test_run"]
+    for name, variant, triggers, note in [
+        ("garmin_lt_forgot_lap2.fit", "forgot_lap2", [2, 2, 0, 0, 7], "Lap #2 forgotten: manual laps end at 900 and 2700 s, so the 1800 s lap holds the test as its last 1200 s (1500-2700 s)."),
+        ("garmin_lt_forgot_lap2_auto.fit", "forgot_lap2_auto", [2, 2, 0, 2, 2, 0, 7], "Lap #2 forgotten with Auto Laps on: distance laps end at 300, 600, 1500, 2100 s, manual laps end at 900 and 2700 s. The span between manual boundaries (900-2700 s) is 1800 s, so the test is its last 1200 s (1500-2700 s)."),
+        ("garmin_lt_no_manual.fit", "no_manual", [2, 2, 2, 2, 2, 7], "No manual lap at all; the runner names the start minute."),
+        ("garmin_lt_pause.fit", "pause", [2, 2, 0, 0, 0, 7], "Timer pause 2000-2100 s inside the 1500-2700 s window; HR and speed recorded during the pause must not count."),
+        ("garmin_lt_no_hr.fit", "no_hr", [2, 2, 0, 0, 0, 7], "No heart rate: pace only."),
+        ("garmin_lt_drift.fit", "drift", [2, 2, 0, 0, 0, 7], "3.4 m/s for the first 600 s of the window, 3.0 m/s for the second: 13% slower.")]:
+        add(name, wrap(run_body(device_quirks=True, lap_triggers=triggers, lt_test=variant), full_identity=True),
+            lt_features, {"runs_supported": True, "session_elapsed_seconds": 3300, "arithmetic": note})
     valid = FILES["garmin_run.fit"][0]
     add("garmin_header12.fit", wrap(run_body(), header_size=12, full_identity=True),
         features + ["twelve_byte_header"], {**run_oracle(), "accepted": True, "valid_crc": True})

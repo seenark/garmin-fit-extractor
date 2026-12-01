@@ -1,7 +1,27 @@
 use std::io::{Cursor, Write};
 
-use garmin_fit_extractor_api::runs::import::{InputStatus, Upload, stage};
+use garmin_fit_extractor_api::error::ApiError;
+use garmin_fit_extractor_api::runs::import::{InputItem, InputStatus, Upload};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+mod common;
+
+/// `import::stage` that also checks every observed reason code is listed for the web.
+fn stage(uploads: Vec<Upload>) -> Result<Vec<InputItem>, ApiError> {
+    let result = garmin_fit_extractor_api::runs::import::stage(uploads);
+    match &result {
+        Ok(items) => items
+            .iter()
+            .filter_map(|item| item.reason)
+            .for_each(common::assert_listed_reason),
+        // TOO_MANY_FILES is a request error, not an item reason.
+        Err(error) if error.code() != "TOO_MANY_FILES" => {
+            common::assert_listed_reason(error.code())
+        }
+        Err(_) => {}
+    }
+    result
+}
 
 fn fit() -> Vec<u8> {
     let mut bytes = vec![0; 14];

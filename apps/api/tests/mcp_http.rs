@@ -274,9 +274,12 @@ fn payload(result: &Value) -> Value {
 
 /// Imports the synthetic Garmin run through the real import and worker path; returns (id, local date).
 async fn import(pool: &PgPool, who: &Runner) -> (String, String) {
+    import_fit(pool, who, include_bytes!("fixtures/runs/garmin_run.fit")).await
+}
+
+async fn import_fit(pool: &PgPool, who: &Runner, bytes: &[u8]) -> (String, String) {
     static IMPORTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _slot = IMPORTING.lock().await;
-    let bytes = include_bytes!("fixtures/runs/garmin_run.fit");
     let admission = jobs::import_admission(pool).await.unwrap();
     let mut document = jobs::decode_import(
         pool,
@@ -685,7 +688,10 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         assert_eq!(tool["inputSchema"]["type"], "object");
         let description = tool["description"].as_str().unwrap();
-        assert!(description.contains("Low Confidence") && description.contains("Recorded Metric"));
+        assert!(
+            description.contains("Field-test Threshold") && description.contains("Recorded Metric")
+        );
+        assert!(!description.contains("LT1") && !description.contains("Low Confidence"));
     }
 
     // list_activities
@@ -731,7 +737,9 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
 
     // get_thresholds and get_plan
     let thresholds = payload(&call(&app, a, "get_thresholds", json!({})).await);
-    assert!(thresholds.get("latest").is_some() && thresholds["trend"].is_object());
+    assert_eq!(thresholds["current"], Value::Null);
+    assert_eq!(thresholds["zoneEdgesBpm"], Value::Null);
+    assert!(thresholds.get("latest").is_none() && thresholds.get("trend").is_none());
     let plan = payload(&call(&app, a, "get_plan", json!({"from":date,"to":date})).await);
     assert_eq!(plan["workouts"].as_array().unwrap().len(), 1);
     assert_eq!(plan["workouts"][0]["matchedRunActivityId"], activity);
@@ -1674,4 +1682,208 @@ async fn consent_grants_only_the_scopes_the_user_ticked() {
     let code = authorize_ticking(&app, &who, &client_id, RESOURCE, all, "").await;
     let (_, tokens) = token_request(&app, code_body(&client_id, &code, VERIFIER, "")).await;
     assert_eq!(tokens["scope"], "activities:read");
+}
+
+async fn web(
+    app: &axum::Router,
+    who: &Runner,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::COOKIE, &who.cookie);
+    if body.is_some() {
+        request = request.header(header::CONTENT_TYPE, "application/json");
+    }
+    let (status, _, bytes) = send(
+        app,
+        request
+            .body(Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+            .unwrap(),
+    )
+    .await;
+    (status, json_of(&bytes))
+}
+
+#[tokio::test]
+async fn lt_tools_share_the_web_rules_need_plan_scope_and_report_threshold_and_zones() {
+    let (app, pool) = app().await;
+    let (web_runner, mcp_runner) = (
+        runner(&pool, "Approved").await,
+        runner(&pool, "Approved").await,
+    );
+    let fit = include_bytes!("fixtures/runs/garmin_lt_test.fit");
+    let (web_run, _) = import_fit(&pool, &web_runner, fit).await;
+    let (mcp_run, _) = import_fit(&pool, &mcp_runner, fit).await;
+    let (_, read_only) = connect(&app, &mcp_runner).await;
+    let (_, planner) = connect_with(&app, &mcp_runner, "activities:read plan:write").await;
+    let (ro, rw) = (
+        read_only["access_token"].as_str().unwrap(),
+        planner["access_token"].as_str().unwrap(),
+    );
+
+    // Scope: without plan:write the tools are neither listed nor callable.
+    let names = |listed: &Value| -> Vec<String> {
+        listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (_, _, listed) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
+    assert!(!names(&listed).iter().any(|name| name.starts_with("set_lt")));
+    let (_, _, listed) = rpc(
+        &app,
+        rw,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
+    assert!(names(&listed).contains(&"set_lt_test_run".to_owned()));
+    assert!(names(&listed).contains(&"set_lt_threshold".to_owned()));
+    for (name, arguments) in [
+        ("set_lt_test_run", json!({"activityId":mcp_run})),
+        ("set_lt_threshold", json!({"lthrBpm":160,"reason":"x"})),
+    ] {
+        let (status, headers, _) = rpc(
+            &app,
+            ro,
+            json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":name,"arguments":arguments}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{name}");
+        assert!(
+            headers[header::WWW_AUTHENTICATE]
+                .to_str()
+                .unwrap()
+                .contains("insufficient_scope")
+        );
+    }
+
+    // set_lt_test_run saves what the web saves for the same run.
+    let (status, saved) = web(
+        &app,
+        &web_runner,
+        "POST",
+        "/api/v2/lt/tests",
+        Some(json!({"activityId":web_run})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    let by_ai = payload(&call(&app, rw, "set_lt_test_run", json!({"activityId":mcp_run})).await);
+    for key in [
+        "lthrBpm",
+        "ltPaceSecondsPerKm",
+        "window",
+        "movingSeconds",
+        "status",
+        "checks",
+        "note",
+        "confirmed",
+    ] {
+        assert_eq!(by_ai["test"][key], saved["test"][key], "{key}");
+    }
+    assert_eq!(by_ai["current"]["source"], "latest-test");
+    assert_eq!(by_ai["current"]["lthrBpm"], saved["current"]["lthrBpm"]);
+    assert_eq!(by_ai["current"]["note"], saved["test"]["note"]);
+    let (_, preview) = web(
+        &app,
+        &web_runner,
+        "POST",
+        "/api/v2/lt/preview",
+        Some(json!({"activityId":web_run})),
+    )
+    .await;
+    assert_eq!(by_ai["test"]["lthrBpm"], preview["preview"]["lthrBpm"]);
+    // Another owner's run is not found; a bad start minute is refused.
+    assert_eq!(
+        call(&app, rw, "set_lt_test_run", json!({"activityId":web_run})).await["isError"],
+        true
+    );
+    assert_eq!(
+        call(
+            &app,
+            rw,
+            "set_lt_test_run",
+            json!({"activityId":mcp_run,"windowStartMinute":-1})
+        )
+        .await["isError"],
+        true
+    );
+
+    // set_lt_threshold needs a reason.
+    for arguments in [
+        json!({"lthrBpm":170}),
+        json!({"lthrBpm":170,"reason":""}),
+        json!({"lthrBpm":170,"reason":"   "}),
+    ] {
+        assert_eq!(
+            call(&app, rw, "set_lt_threshold", arguments).await["isError"],
+            true
+        );
+    }
+    let set = payload(
+        &call(
+            &app,
+            rw,
+            "set_lt_threshold",
+            json!({"lthrBpm":170,"reason":"Runner asked for 170 after a race"}),
+        )
+        .await,
+    );
+    assert_eq!(set["current"]["source"], "ai");
+    assert_eq!(
+        set["current"]["reason"],
+        "Runner asked for 170 after a race"
+    );
+
+    // Read tool: value, source, test date and zone edges; the web shows the same source.
+    for token in [ro, rw] {
+        let read = payload(&call(&app, token, "get_thresholds", json!({})).await);
+        assert_eq!(read["current"]["lthrBpm"], 170.0);
+        assert_eq!(read["current"]["source"], "ai");
+        assert!(read["current"].get("testedAt").is_some());
+        assert_eq!(read["zoneEdgesBpm"], json!([145, 153, 162, 170]));
+    }
+    let (_, shown) = web(&app, &mcp_runner, "GET", "/api/v2/lt/current", None).await;
+    assert_eq!(shown["current"]["source"], "ai");
+
+    // Coach JSON carries the threshold and zones, no DFA; Full JSON keeps the DFA analysis.
+    let coach = payload(&call(&app, ro, "get_activity", json!({"activityId":mcp_run})).await);
+    let activity = &coach["activities"][0];
+    assert_eq!(activity["fieldTestThreshold"]["current"]["lthrBpm"], 170.0);
+    assert_eq!(
+        activity["fieldTestThreshold"]["zoneEdgesBpm"],
+        json!([145, 153, 162, 170])
+    );
+    for key in ["thresholds", "historicalThresholds", "ltStatus"] {
+        assert!(activity.get(key).is_none(), "{key}");
+    }
+    let (_, _, created) = send(
+        &app,
+        Request::post("/api/v2/runs/exports")
+            .header(header::COOKIE, &mcp_runner.cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"activityIds":[mcp_run],"mode":"full","includeLocation":false,"includeDeviceIdentifiers":false}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    let url = json_of(&created)["downloadUrl"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, full) = web(&app, &mcp_runner, "GET", &url, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(full["activities"][0]["analysis"]["thresholds"].is_object());
+    assert!(full["activities"][0]["historicalThresholds"].is_object());
 }

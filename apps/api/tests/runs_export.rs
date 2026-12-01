@@ -631,7 +631,22 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
         .await
         .unwrap();
     run["plannedWorkout"] = json!({"title":"Easy run","kind":"Run","slot":"AM","date":"2026-01-01","targetDurationSeconds":null,"targetDistanceMeters":5000,"intensity":"Z2","notes":"keep it easy","matchSource":"Manual"});
-    run["userHrZoneEdges"] = json!([110, 130, 150]);
+    run["hrZoneChoice"] = json!({"source":"custom","boundariesBpm":[110, 130, 150]});
+    garmin_fit_extractor_api::runs::field_test_current::set(
+        &pool,
+        owner,
+        garmin_fit_extractor_api::runs::field_test_current::Selection::Ai {
+            lthr_bpm: Some(160.0),
+            lt_pace_seconds_per_km: None,
+            reason: "Runner agreed in chat".into(),
+        },
+    )
+    .await
+    .unwrap();
+    run["fieldTestThreshold"] =
+        garmin_fit_extractor_api::runs::export::field_test_threshold(&pool, owner)
+            .await
+            .unwrap();
     let coach = create(&pool, owner, request(id, ExportMode::Coach))
         .await
         .unwrap();
@@ -648,7 +663,7 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
     let expected: Value = serde_json::from_slice(
         &snapshot(
             &[id],
-            &[run],
+            &[run.clone()],
             &request(id, ExportMode::Coach),
             coach["generatedAt"].as_str().unwrap(),
         )
@@ -662,6 +677,37 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
         "Easy run"
     );
     assert_eq!(coach_value["activities"][0]["hrZones"]["source"], "user");
+    // Coach JSON carries the current Field-test Threshold and its zone edges, never DFA estimates.
+    let threshold = &coach_value["activities"][0]["fieldTestThreshold"];
+    assert_eq!(threshold["current"]["source"], "ai");
+    assert_eq!(threshold["current"]["lthrBpm"], 160.0);
+    assert_eq!(threshold["zoneEdgesBpm"], json!([136, 144, 152, 160]));
+    // The coach zones follow the runner's chosen zone source, like the run page.
+    let mut by_lthr = run.clone();
+    by_lthr["hrZoneChoice"] = json!({"source":"lthr","boundariesBpm":[136, 144, 152, 160]});
+    let chosen: Value = serde_json::from_slice(
+        &snapshot(
+            &[id],
+            &[by_lthr],
+            &request(id, ExportMode::Coach),
+            coach["generatedAt"].as_str().unwrap(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(chosen["activities"][0]["hrZones"]["source"], "lthr");
+    assert_eq!(
+        chosen["activities"][0]["hrZones"]["boundariesBpm"],
+        json!([136, 144, 152, 160])
+    );
+    for key in ["thresholds", "historicalThresholds", "ltStatus"] {
+        assert!(coach_value["activities"][0].get(key).is_none(), "{key}");
+    }
+    assert!(
+        coach_value["activities"][0]["provenance"]
+            .get("ltStatus")
+            .is_none()
+    );
     assert_eq!(coach_value["privacyOmissions"], coach["privacyOmissions"]);
     let document: Value = serde_json::from_slice(&copy).unwrap();
     assert_eq!(
@@ -2298,6 +2344,40 @@ fn native_privacy_wrong_wire_strings_never_escape_archive_or_local_context() {
             }
         }
     }
+}
+
+#[test]
+fn lap_trigger_survives_the_privacy_projection_without_location_or_device_policy() {
+    use garmin_fit_extractor_api::{fit::runs::decode_run_to_writer, runs::privacy::Document};
+    let mut archive = Vec::new();
+    decode_run_to_writer(
+        include_bytes!("fixtures/runs/garmin_lap_triggers.fit"),
+        &mut archive,
+    )
+    .unwrap();
+    let source: Value = serde_json::from_slice(&archive).unwrap();
+    let policy = Policy {
+        include_location: false,
+        include_device_identifiers: false,
+    };
+    let (safe, _) = native_privacy_stream(Document::Normalized, &source, policy);
+    let triggers: Vec<_> = safe["laps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lap| lap["trigger"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        [
+            "distance",
+            "distance",
+            "manual",
+            "manual",
+            "manual",
+            "session_end"
+        ]
+    );
 }
 
 #[test]

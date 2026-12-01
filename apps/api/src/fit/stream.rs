@@ -581,7 +581,7 @@ pub(super) fn decode_run_to_writer(input: &[u8], out: &mut dyn Write) -> Result<
         }
         let lap_end = derived_end.min(next_start).max(lap_start);
         previous_lap_start = lap_start;
-        normalized_laps.push(json!({"index":normalized_laps.len(),"startTime":utc_string(lap_start),"endTime":utc_string(lap_end),"startElapsedSeconds":lap_start-start,"endElapsedSeconds":lap_end-start,"summary":summary(message,&samples,&timer_points,lap_start,lap_end,start,gap),"sourceReferences":references(message,&[("startTime",2),("endTime",253)])}));
+        normalized_laps.push(json!({"index":normalized_laps.len(),"startTime":utc_string(lap_start),"endTime":utc_string(lap_end),"startElapsedSeconds":lap_start-start,"endElapsedSeconds":lap_end-start,"trigger":lap_trigger(message),"summary":summary(message,&samples,&timer_points,lap_start,lap_end,start,gap),"sourceReferences":references(message,&[("startTime",2),("endTime",253)])}));
     }
     let properties = session_properties(session, &activities, &contexts);
     bytes(out, b"]")?;
@@ -694,6 +694,23 @@ fn field(message: &Value, n: u64) -> Option<&Value> {
         .as_array()?
         .iter()
         .find(|f| f["fieldNumber"].as_u64() == Some(n) && native(f) && native_value(message, f))
+}
+/// FIT `lap_trigger` (lap field 24) name; `unknown` when absent or outside the enum.
+fn lap_trigger(message: &Value) -> &'static str {
+    const NAMES: [&str; 9] = [
+        "manual",
+        "time",
+        "distance",
+        "position_start",
+        "position_lap",
+        "position_waypoint",
+        "position_marked",
+        "session_end",
+        "fitness_equipment",
+    ];
+    enum_number(message, 24)
+        .and_then(|code| NAMES.get(code as usize).copied())
+        .unwrap_or("unknown")
 }
 fn number(message: &Value, n: u64) -> Option<f64> {
     let f = field(message, n)?;
