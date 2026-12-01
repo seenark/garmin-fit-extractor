@@ -711,6 +711,7 @@ fn tools() -> Vec<(Tool, Value)> {
                     "kind": {"type": "string", "enum": ["Run", "Strength", "Rest"]},
                     "slot": {"type": "string", "description": "Optional time of day label, at most 100 characters."},
                     "title": {"type": "string", "description": "Required, at most 200 characters."},
+                    "purpose": {"type": "string", "description": "Optional: what this workout is for, a short phrase, at most 200 characters."},
                     "targetDurationSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
                     "targetDistanceMeters": {"type": "integer", "minimum": 1, "maximum": 1000000},
                     "intensity": {"type": "string", "description": "At most 100 characters."},

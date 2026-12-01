@@ -1054,6 +1054,21 @@ async fn plan_write_tools_enforce_scope_authorship_and_owner_isolation() {
     assert_eq!(ai["author"], "AI");
     assert_eq!(ai["matchedRunActivityId"], activity);
     let ai_id = ai["id"].as_str().unwrap().to_owned();
+    assert!(ai["purpose"].is_null());
+    let with_purpose = payload(
+        &call(
+            &app,
+            rw,
+            "upsert_planned_workout",
+            json!({"id":ai_id,"date":date,"kind":"Run","title":"AI easy","purpose":"คุมชีพจร"}),
+        )
+        .await,
+    );
+    assert_eq!(with_purpose["purpose"], "คุมชีพจร");
+    assert_eq!(
+        call(&app, rw, "upsert_planned_workout", json!({"date":date,"kind":"Run","title":"x","purpose":"y".repeat(201)})).await["isError"],
+        true
+    );
     let (_, plan) = http_json(
         &app,
         &alice,

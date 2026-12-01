@@ -45,7 +45,7 @@ pub const MAX_NOTES_CHARS: usize = 2000;
 
 /// Live (not tombstoned) Run Activities of `a` falling in the Monday-start week `w.week`, by local date.
 const WEEK_RUNS: &str = "FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)";
-const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, (a.summary->>'timerTimeSeconds')::float8 AS match_timer FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id";
+const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.purpose, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, (a.summary->>'timerTimeSeconds')::float8 AS match_timer FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id";
 const PHASE_COLUMNS: &str =
     "id, name, start_date::text AS start_date, end_date::text AS end_date, notes, author";
 
@@ -107,6 +107,7 @@ fn workout_json(row: &sqlx::postgres::PgRow) -> Value {
         "kind": row.get::<String, _>("kind"),
         "slot": row.get::<Option<String>, _>("slot"),
         "title": row.get::<String, _>("title"),
+        "purpose": row.get::<Option<String>, _>("purpose"),
         "targetDurationSeconds": row.get::<Option<i32>, _>("target_duration_seconds"),
         "targetDistanceMeters": row.get::<Option<i32>, _>("target_distance_meters"),
         "intensity": row.get::<Option<String>, _>("intensity"),
@@ -232,6 +233,7 @@ pub struct WorkoutBody {
     kind: Kind,
     slot: Option<String>,
     title: String,
+    purpose: Option<String>,
     target_duration_seconds: Option<i32>,
     target_distance_meters: Option<i32>,
     intensity: Option<String>,
@@ -260,6 +262,7 @@ struct Workout {
     kind: &'static str,
     slot: Option<String>,
     title: String,
+    purpose: Option<String>,
     duration: Option<i32>,
     distance: Option<i32>,
     intensity: Option<String>,
@@ -288,6 +291,11 @@ fn validate_workout(b: WorkoutBody) -> Result<Workout, ApiError> {
             b.title,
             MAX_TITLE_CHARS,
             "title is required, at most 200 characters.",
+        )?,
+        purpose: text(
+            b.purpose,
+            MAX_TITLE_CHARS,
+            "purpose is at most 200 characters.",
         )?,
         duration: b.target_duration_seconds,
         distance: b.target_distance_meters,
@@ -375,18 +383,18 @@ pub async fn save_workout(
             .map_err(database)?
             .ok_or_else(not_found)?;
             writer.may_edit(&author)?;
-            sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,updated_at=now() WHERE id=$1 AND owner_id=$2")
+            sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,purpose=$12,updated_at=now() WHERE id=$1 AND owner_id=$2")
                 .bind(&item).bind(&owner)
                 .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-                .bind(w.intensity).bind(w.notes).bind(w.completed)
+                .bind(w.intensity).bind(w.notes).bind(w.completed).bind(w.purpose)
                 .execute(&mut *tx).await.map_err(database)?;
             item
         }
         None => {
-            sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
+            sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually,purpose) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
                 .bind(&created).bind(&owner)
                 .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-                .bind(w.intensity).bind(w.notes).bind(writer.author()).bind(w.completed)
+                .bind(w.intensity).bind(w.notes).bind(writer.author()).bind(w.completed).bind(w.purpose)
                 .execute(&mut *tx).await.map_err(database)?;
             created
         }

@@ -4,7 +4,7 @@ export type WorkoutKind = "Run" | "Strength" | "Rest";
 export type Author = "User" | "AI";
 export const AUTHOR_LABEL: Record<Author, string> = { User: "ผู้ใช้", AI: "AI" };
 export interface PlannedWorkout {
-  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string;
+  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string; purpose?: string | null;
   targetDurationSeconds: number | null; targetDistanceMeters: number | null;
   intensity: string | null; notes: string | null; author: Author; completedManually: boolean;
   matchedRunActivityId: string | null; matchSource: "Auto" | "Manual" | "None";
