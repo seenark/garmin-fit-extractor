@@ -6,7 +6,7 @@ const summary = { distanceMeters: 5000, timerTimeSeconds: 1500, elapsedTimeSecon
 const processing = { status: "ready", stale: false, updateFailed: false, errorCode: null };
 const run = { id, startTime: "2026-11-30T06:00:00Z", endTime: "2026-11-30T06:26:00Z", summary, sourceUnavailable: false, processing, revisionId: "r1" };
 const point = (t: number) => ({ elapsedSeconds: t, distanceMeters: t * 3, paceSecondsPerKm: 300, heartRateBpm: 148, powerWatts: null, cadenceStepsPerMinute: null, altitudeMeters: 100 + t / 10 });
-const lap = (index: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, summary: { ...summary, distanceMeters: 1000 } });
+const lap = (index: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, trigger: "distance", summary: { ...summary, distanceMeters: 1000 } });
 const detail = {
   ...run, hrZones: null,
   view: { laps: [lap(0), lap(1)], timerEvents: [], series: { gapSeconds: 5, originalCount: 3, lines: [[point(0), point(60), point(120)]] }, deviceReportedThresholds: [], warnings: [{ code: "SESSION_DISTANCE_MISMATCH" }, { code: "SOMETHING_NEW" }] },
@@ -32,12 +32,17 @@ async function mockSignedIn(page: Page) {
   });
 }
 
-const signedIn = [["dashboard", "/"], ["Runs", "/history"], ["run detail", `/extractions/${id}`], ["calendar", "/calendar?month=2026-12"], ["LT", "/lt"], ["settings", "/settings"]] as const;
+const signedIn = [["dashboard", "/"], ["Runs", "/history"], ["run detail", `/extractions/${id}`], ["calendar", "/calendar?date=2026-12-02"], ["LT", "/lt"], ["settings", "/settings"]] as const;
 
 async function expectNoRawData(page: Page) {
   await page.waitForLoadState("networkidle");
-  await expect(page.locator("pre")).toHaveCount(0);
-  const text = await page.locator("body").innerText();
+  // The AI guide's copy blocks are instructional text (config snippet, URL), not user data.
+  await expect(page.locator("pre:not([data-copy-block] pre)")).toHaveCount(0);
+  const text = await page.locator("body").evaluate((body) => {
+    const clone = body.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("[data-copy-block]").forEach((node) => node.remove());
+    return clone.innerText;
+  });
   expect(text).not.toContain('{"');
   expect(text.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) ?? []).toEqual([]);
 }

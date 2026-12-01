@@ -199,7 +199,7 @@ In Claude (claude.ai, Desktop or mobile): Settings → Connectors → Add custom
 
 | Scope | Grants |
 | `activities:read` | Read tools: `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, and `get_sync_status` |
-| `plan:write` | `upsert_planned_workout`, `delete_planned_workout`, `upsert_training_phase`, `delete_training_phase`. Everything Claude creates is labelled AI in the calendar. Claude may edit its own items freely, edits an item you wrote only when it passes `userConfirmed=true` after you asked in chat, and can delete only items it created |
+| `plan:write` | `upsert_planned_workout`, `delete_planned_workout`, `upsert_training_phase`, `delete_training_phase`, `apply_plan_changes` (several of these changes in one all-or-nothing call). Everything Claude creates is labelled AI in the calendar. Claude may edit its own items freely, edits an item you wrote only when it passes `userConfirmed=true` after you asked in chat, and can delete only items it created |
 | `garmin:sync` | `sync_garmin` (incremental pull, no date range, at most once per 5 minutes per account, waits up to 30 s then returns a job id) and `get_sync_status` |
 
 `get_activity_samples` returns at most 1,200 rows per call (a 1,200 s window at 1 s, 6,000 s at 5 s, 12,000 s at 10 s, 36,000 s at 30 s; the window is half-open, `[fromElapsed, toElapsed)`) and refuses wider windows instead of truncating. `sync_garmin` needs a Garmin API key set in Settings and one finished import from the web button first. If the server's key-encryption secret changes, a stored key cannot be read: Settings shows "ต้องใส่ key ใหม่" (`needs_reentry`, `GARMIN_KEY_UNREADABLE`) and the owner enters the key again.

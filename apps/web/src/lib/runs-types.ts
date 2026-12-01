@@ -15,7 +15,7 @@ export interface RunSummary { id: string; startTime: string | null; endTime: str
 export interface RunPage { items: RunSummary[]; total: number; limit: number; offset: number; }
 /** One downsampled chart point; a missing reading is null, never 0. */
 export interface RunSeriesPoint { elapsedSeconds: number; distanceMeters: number | null; paceSecondsPerKm: number | null; heartRateBpm: number | null; powerWatts: number | null; cadenceStepsPerMinute: number | null; altitudeMeters: number | null; }
-export interface RunLap { index: number; startTime: string | null; endTime: string | null; startElapsedSeconds: number | null; endElapsedSeconds: number | null; summary: RunMetrics; }
+export interface RunLap { index: number; startTime: string | null; endTime: string | null; startElapsedSeconds: number | null; endElapsedSeconds: number | null; /** FIT lap trigger name: manual, distance, time, position_*, session_end, fitness_equipment, unknown. */ trigger: string | null; summary: RunMetrics; }
 export interface RunEvent { index: number; timestamp: string | null; elapsedSeconds: number | null; event: number | null; eventType: number | null; }
 /** The server-built detail view: each line is continuous; timer pauses and gaps start a new line. */
 export interface RunView { laps: RunLap[]; timerEvents: RunEvent[]; series: { gapSeconds: number; originalCount: number; lines: RunSeriesPoint[][] }; deviceReportedThresholds: unknown; warnings: unknown[]; }

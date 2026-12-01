@@ -108,7 +108,7 @@ async fn workout_and_phase_crud_round_trip() {
         Some(&t),
         Some(json!({
         "date":"2026-12-02","kind":"Run","slot":"เช้ามืด","title":"Easy 30 นาที",
-        "targetDurationSeconds":1800,"intensity":"Z2"})),
+        "targetDurationSeconds":1800,"intensity":"Z2","purpose":"  สร้างฐานแอโรบิก "})),
     )
     .await;
     assert_eq!(s, StatusCode::CREATED);
@@ -120,6 +120,7 @@ async fn workout_and_phase_crud_round_trip() {
         ),
         (Some("User"), Some("None"), Some(false))
     );
+    assert_eq!(w["purpose"], "สร้างฐานแอโรบิก");
     let wid = w["id"].as_str().unwrap().to_owned();
     // A second workout on the same day is allowed.
     let (s, _) = send(&app, "POST", "/api/v2/plan/workouts", Some(&t), Some(json!({
@@ -141,6 +142,13 @@ async fn workout_and_phase_crud_round_trip() {
     let (s, list) = send(&app, "GET", RANGE, Some(&t), None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(list["workouts"].as_array().unwrap().len(), 2);
+    assert!(
+        list["workouts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["purpose"] == "สร้างฐานแอโรบิก")
+    );
     assert_eq!(list["phases"][0]["name"], "ฟื้นตัว");
     // Range filter: phase overlapping only by its last day still shows; outside range hides both.
     let (_, edge) = send(
@@ -177,10 +185,19 @@ async fn workout_and_phase_crud_round_trip() {
         &format!("/api/v2/plan/workouts/{wid}"),
         Some(&t),
         Some(json!({
-        "date":"2026-12-03","kind":"Run","title":"Easy 40","targetDistanceMeters":6000})),
+        "date":"2026-12-03","kind":"Run","title":"Easy 40","targetDistanceMeters":6000,"purpose":"ซ้อมเบา"})),
     )
     .await;
     assert_eq!(s, StatusCode::OK);
+    assert_eq!(w["purpose"], "ซ้อมเบา");
+    let (_, after) = send(&app, "GET", RANGE, Some(&t), None).await;
+    assert!(
+        after["workouts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["purpose"] == "ซ้อมเบา")
+    );
     assert_eq!(
         (
             w["date"].as_str(),
@@ -317,6 +334,7 @@ async fn invalid_input_is_rejected_with_400() {
         bad(json!({"completedManually":true})),
         bad(json!({"author":"AI"})),
         bad(json!({"notes":"x".repeat(2001)})),
+        bad(json!({"purpose":"x".repeat(201)})),
     ] {
         let (s, body) = send(
             &app,
@@ -570,5 +588,76 @@ async fn two_week_plan_round_trips_without_losing_meaning() {
     assert_eq!(
         (phases[1]["name"].as_str(), phases[1]["startDate"].as_str()),
         (Some("ทดสอบ"), Some("2026-12-07"))
+    );
+}
+
+#[tokio::test]
+async fn range_carries_the_zone_edges_of_the_chosen_source() {
+    let (app, pool) = app().await;
+    let token = user(&pool).await;
+    let zones = || async {
+        let (status, plan) = send(&app, "GET", RANGE, Some(&token), None).await;
+        assert_eq!(status, StatusCode::OK);
+        plan["hrZones"].clone()
+    };
+
+    // No run, no custom edges, no threshold: nothing to read and nothing invented.
+    assert_eq!(
+        zones().await,
+        json!({"source":"unknown","boundariesBpm":null})
+    );
+
+    // Custom edges win as soon as they are saved.
+    let custom = json!({"boundariesBpm":[100,120,140,160,180]});
+    send(
+        &app,
+        "PUT",
+        "/api/v2/settings/hr-zones",
+        Some(&token),
+        Some(custom),
+    )
+    .await;
+    assert_eq!(
+        zones().await,
+        json!({"source":"user","boundariesBpm":[100,120,140,160,180]})
+    );
+
+    // Choosing LTHR gives the four percentage edges of the current threshold (160 bpm).
+    let manual = json!({"source":"manual","lthrBpm":160,"reason":"test"});
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/v2/lt/current",
+        Some(&token),
+        Some(manual),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/v2/settings/hr-zone-source",
+        Some(&token),
+        Some(json!({"source":"lthr"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        zones().await,
+        json!({"source":"lthr","boundariesBpm":[136,144,152,160]})
+    );
+
+    // Back to the device with no run to read: unknown again, not the custom edges.
+    send(
+        &app,
+        "PUT",
+        "/api/v2/settings/hr-zone-source",
+        Some(&token),
+        Some(json!({"source":"device"})),
+    )
+    .await;
+    assert_eq!(
+        zones().await,
+        json!({"source":"unknown","boundariesBpm":null})
     );
 }

@@ -25,6 +25,8 @@ async function mock(page: Page, tests: LtTest[], posts: Array<Record<string, unk
 test("protocol sections appear in order, benefits first, even before any test", async ({ page }) => {
   await mock(page, []);
   await page.goto("/lt");
+  // The protocol renders after its data loads; read the headings only once the last section is there.
+  await expect(page.getByRole("heading", { level: 2, name: /ค่าปัจจุบัน/ })).toBeVisible();
   const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
   const order = ["คุณจะได้อะไรจากเทสต์นี้", "ที่มาที่ไป", "เช็กลิสต์ก่อนวิ่ง", "ตารางเวลาเทสต์", "ข้อควรระวัง", "เพิ่มเข้าแผนซ้อม", "ค่าปัจจุบัน"];
   const positions = order.map((title) => headings.findIndex((h) => h.includes(title)));

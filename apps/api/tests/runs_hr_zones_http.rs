@@ -340,3 +340,21 @@ async fn lthr_source_percent_edges_and_four_week_totals() {
     source(json!({"source":"device"})).await;
     assert_eq!(detail_zones(&app, &token, &zoned).await["source"], "device");
 }
+
+#[tokio::test]
+async fn plan_range_carries_the_device_edges_of_the_newest_run() {
+    let (app, pool, _, token) = app().await;
+    let range = "/api/v2/plan?from=2026-12-01&to=2026-12-07";
+    let (_, before) = send(&app, "GET", range, Some(&token), None).await;
+    assert_eq!(
+        before["hrZones"],
+        json!({"source":"unknown","boundariesBpm":null})
+    );
+    upload(&app, &pool, &token, "garmin_run_zones.fit").await;
+    let (status, after) = send(&app, "GET", range, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        after["hrZones"],
+        json!({"source":"device","boundariesBpm":[120, 136, 151, 166, 181, 202]})
+    );
+}

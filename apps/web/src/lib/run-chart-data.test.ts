@@ -56,7 +56,7 @@ describe("run chart data", () => {
 
   test("lap marks are the starts of laps after the first, at the km of the nearest point", () => {
     const chart = buildRunChartData(series([[point(0), point(100), point(200)]]));
-    const lap = (start: number | null): RunLap => ({ index: 0, startTime: null, endTime: null, startElapsedSeconds: start, endElapsedSeconds: null, summary: {} as RunLap["summary"] });
+    const lap = (start: number | null): RunLap => ({ index: 0, startTime: null, endTime: null, startElapsedSeconds: start, endElapsedSeconds: null, trigger: null, summary: {} as RunLap["summary"] });
     expect(lapBoundaryKm(chart, [lap(0), lap(100), lap(null), lap(200)])).toEqual([1, 2]);
   });
 });

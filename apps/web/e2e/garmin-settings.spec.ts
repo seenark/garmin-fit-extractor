@@ -38,7 +38,7 @@ test("connect step by step, get the expiry banner that opens the sheet, replace 
   await page.getByTestId("garmin-invite").getByRole("button", { name: "เชื่อม Garmin" }).click();
   const sheet = page.getByTestId("garmin-sheet");
   await expect(sheet.getByTestId("garmin-status")).toContainText("ยังไม่เชื่อมต่อ");
-  await expect(sheet.getByRole("link", { name: /Personal API token/ })).toHaveAttribute("href", "https://connect.garmin.com/app/settings/personalApiToken");
+  await expect(sheet.getByRole("link", { name: /Personal API Key/ })).toHaveAttribute("href", "https://connect.garmin.com/app/settings/personalApiToken");
   await expect(sheet.getByLabel("ช่วงอายุ key")).toHaveValue("90");
 
   const key = sheet.getByLabel("Personal API key");

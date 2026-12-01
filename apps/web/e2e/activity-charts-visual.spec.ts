@@ -13,7 +13,7 @@ const point = (elapsedSeconds: number, overrides: Partial<RunSeriesPoint> = {}):
 });
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => from + index);
 const view: RunView = {
-  laps: [{ index: 0, startTime, endTime: null, startElapsedSeconds: 0, endElapsedSeconds: 37.5, summary: { ...summary, distanceMeters: 150, timerTimeSeconds: 37.5 } }],
+  laps: [{ index: 0, startTime, endTime: null, startElapsedSeconds: 0, endElapsedSeconds: 37.5, trigger: "distance", summary: { ...summary, distanceMeters: 150, timerTimeSeconds: 37.5 } }],
   timerEvents: [],
   series: { gapSeconds: 5, originalCount: 120, lines: [range(0, 60).map((t) => point(t)), range(90, 150).map((t) => point(t))] },
   deviceReportedThresholds: [], warnings: [],

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Lap chart, Card calendar, MCP batch and guides
+
+- Run detail: the lap table is now one fixed-height column chart (taller = faster, width = lap distance, dashed line = the run's average pace). Tap, drag, arrow keys or ‹ › pick a lap; the strip shows distance, time, pace, heart rate, seconds per km faster or slower than average, and whether the runner pressed Lap. Laps under 500 m are drawn but do not set the scale or the fastest/slowest tags. The light detail view now carries each lap's `trigger`.
+- Training plan: opens on today's week with a 7-day strip and one day's workout card (why, how, result). Intensity such as `Z2` or `Z3–Z4` shows a heart-rate range from the runner's chosen zones and a feel sentence; notes show as numbered steps. Days slide sideways and can be swiped; "ดูทั้งเดือน" opens a month grid with Training Phase bands and the weekly plan-vs-actual chart. One bottom sheet adds and edits workouts and phases. The plan range response includes the runner's current HR zone edges.
+- Planned Workouts have an optional Workout Purpose (up to 200 characters; migration `0028`), shown as "ทำไม" and settable over MCP.
+- MCP: `apply_plan_changes` (plan scope) applies 1–100 workout/phase upserts and deletes all-or-nothing in one transaction, reports each failing operation as `{index, reason}`, and lets later operations refer to items created earlier in the batch by `ref`.
+- Settings has a "เชื่อมกับ AI" guide (Claude custom connector steps, the server URL, a generic MCP config, starter prompts, and why ChatGPT is not supported yet), linked from the dashboard. The Garmin sheet lists Garmin's seven steps for creating a Personal API key, with warnings and fixes for common mistakes.
+
 ## Unreleased — Beginner LT field test
 
 - LT page explains what the runner gets, why, and the 55–60 minute road LT Test Run step by step (warm-up, Lap at 15:00, 25:00 and 45:00, cool-down); one tap adds it to the training plan.
