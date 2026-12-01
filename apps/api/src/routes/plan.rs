@@ -533,14 +533,7 @@ pub async fn remove_phase(
     writer: Writer,
 ) -> Result<(), ApiError> {
     let mut conn = pool.acquire().await.map_err(database)?;
-    delete_from(
-        ItemKind::Phase,
-        &mut conn,
-        &owner.to_string(),
-        item,
-        writer,
-    )
-    .await
+    delete_from(ItemKind::Phase, &mut conn, &owner.to_string(), item, writer).await
 }
 
 /// The AI deletes only what it authored; confirmation never unlocks deleting an owner item.
