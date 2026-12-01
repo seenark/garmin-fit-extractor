@@ -1,0 +1,17 @@
+/* Guides: copy block, AI guide in Settings, Garmin key guide in the sheet. */
+.copy-block { display: grid; gap: var(--space-xs); min-width: 0; }
+.copy-block-label { font-weight: 600; margin: 0; }
+.copy-block-text { margin: 0; max-height: none; }
+.copy-block-actions { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.copy-block-actions [role="status"] { font-size: var(--text-sm); }
+
+.ai-guide { display: grid; gap: var(--space-md); }
+.ai-guide h2, .ai-guide h3, .ai-guide p, .ai-guide ol, .ai-guide ul { margin: 0; }
+.ai-guide-part { display: grid; gap: var(--space-sm); min-width: 0; }
+.ai-guide-part + .ai-guide-part { border-top: var(--rule-thin) solid var(--color-rule); padding-top: var(--space-md); }
+.ai-guide ol, .ai-guide ul { display: grid; gap: var(--space-xs); padding-inline-start: var(--space-lg); }
+
+.garmin-guide-warnings { display: grid; gap: var(--space-xs); margin: 0; padding-inline-start: var(--space-lg); }
+.garmin-guide-help { display: grid; gap: var(--space-xs); }
+.garmin-guide-help h4 { margin: 0; }
+.garmin-guide-help ul { display: grid; gap: var(--space-2xs); margin: 0; padding-inline-start: var(--space-lg); }

@@ -141,6 +141,13 @@ function GarminStatus() {
   return <Card id="garmin" title="Garmin">{body}</Card>;
 }
 
+function AiLink() {
+  return <Card id="ai" title="เชื่อมกับ AI">
+    <p className="dash-note">ให้ผู้ช่วย AI อย่าง Claude อ่านการวิ่งและช่วยวางแผนซ้อมให้</p>
+    <Link to="/settings" hash="ai-guide" className="button secondary">ดูวิธีเชื่อมกับ AI</Link>
+  </Card>;
+}
+
 /** Signed-in home: only what each card shows is loaded; the run detail payload is never fetched. */
 export function Dashboard() {
   return <div className="dashboard" data-testid="dashboard">
@@ -149,5 +156,6 @@ export function Dashboard() {
     <Plan />
     <LtDashboardCard />
     <GarminStatus />
+    <AiLink />
   </div>;
 }

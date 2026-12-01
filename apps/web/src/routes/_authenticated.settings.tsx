@@ -1,4 +1,5 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { AiGuide } from "../components/ai-guide";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, getCurrentUser, logout } from "../lib/api";
 import { formatApiError } from "../lib/copy";
@@ -62,6 +63,7 @@ function SettingsPage() {
       {message ? <p role="status">{message}</p> : null}
       {error ? <p className="error" role="alert">{error}</p> : null}
     </section>
+    <AiGuide />
   </div>;
 }
 
