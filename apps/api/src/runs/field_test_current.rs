@@ -277,7 +277,7 @@ mod tests_of_average {
             epoch: day * 86_400.0,
             lthr_bpm: lthr,
             lt_pace_seconds_per_km: pace,
-            note: Some(format!("note {id}")).filter(|_| id != "plain"),
+            note: (id != "plain").then(|| format!("note {id}")),
         }
     }
 
