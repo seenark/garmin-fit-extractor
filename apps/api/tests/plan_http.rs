@@ -578,3 +578,34 @@ async fn two_week_plan_round_trips_without_losing_meaning() {
         (Some("ทดสอบ"), Some("2026-12-07"))
     );
 }
+
+#[tokio::test]
+async fn range_carries_the_zone_edges_of_the_chosen_source() {
+    let (app, pool) = app().await;
+    let token = user(&pool).await;
+    let zones = || async {
+        let (status, plan) = send(&app, "GET", RANGE, Some(&token), None).await;
+        assert_eq!(status, StatusCode::OK);
+        plan["hrZones"].clone()
+    };
+
+    // No run, no custom edges, no threshold: nothing to read and nothing invented.
+    assert_eq!(zones().await, json!({"source":"unknown","boundariesBpm":null}));
+
+    // Custom edges win as soon as they are saved.
+    let custom = json!({"boundariesBpm":[100,120,140,160,180]});
+    send(&app, "PUT", "/api/v2/settings/hr-zones", Some(&token), Some(custom)).await;
+    assert_eq!(zones().await, json!({"source":"user","boundariesBpm":[100,120,140,160,180]}));
+
+    // Choosing LTHR gives the four percentage edges of the current threshold (160 bpm).
+    let manual = json!({"source":"manual","lthrBpm":160,"reason":"test"});
+    let (status, _) = send(&app, "PUT", "/api/v2/lt/current", Some(&token), Some(manual)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = send(&app, "PUT", "/api/v2/settings/hr-zone-source", Some(&token), Some(json!({"source":"lthr"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(zones().await, json!({"source":"lthr","boundariesBpm":[136,144,152,160]}));
+
+    // Back to the device with no run to read: unknown again, not the custom edges.
+    send(&app, "PUT", "/api/v2/settings/hr-zone-source", Some(&token), Some(json!({"source":"device"}))).await;
+    assert_eq!(zones().await, json!({"source":"unknown","boundariesBpm":null}));
+}

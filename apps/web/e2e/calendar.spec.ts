@@ -1,129 +1,219 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
+// "Today" is fixed to Wednesday 2026-12-02 so the week 30 Nov – 6 Dec is the default view.
+const NOW = new Date("2026-12-02T10:00:00");
 type Workout = Record<string, unknown> & { id: string; date: string };
 
-test("create, edit and delete a planned workout through the calendar dialog", async ({ page }) => {
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
-    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
-  } }));
-  // Stateful stand-in for the plan API; its contract is covered by apps/api/tests/plan_http.rs.
-  const workouts = new Map<string, Workout>();
+const base = { slot: null, purpose: null, targetDurationSeconds: null, targetDistanceMeters: null, intensity: null, notes: null, author: "User", completedManually: false, matchedRunActivityId: null, matchSource: "None", matchedActivity: null };
+const seed = (): Workout[] => [
+  { ...base, id: "rest", date: "2026-11-30", kind: "Rest", title: "พักเต็มวัน" },
+  { ...base, id: "easy", date: "2026-12-01", kind: "Run", title: "Easy 6 กม.", purpose: "สร้างฐานแอโรบิก", targetDistanceMeters: 6000, intensity: "Z2", notes: "วิ่งสบาย ๆ",
+    matchSource: "Auto", matchedRunActivityId: "a1", matchedActivity: { id: "a1", startTime: "2026-12-01T06:00:00Z", distanceMeters: 6100, timerTimeSeconds: 2100 } },
+  { ...base, id: "tempo", date: "2026-12-02", kind: "Run", slot: "เช้า", title: "Tempo 4 รอบ", purpose: "เพิ่มความอึดที่เพซเร็ว", targetDistanceMeters: 8000, targetDurationSeconds: 3000, intensity: "Z3-Z4", notes: "วอร์มอัพ 10 นาที\n\nวิ่ง 4 รอบ\nคูลดาวน์ 5 นาที" },
+  { ...base, id: "legs", date: "2026-12-02", kind: "Strength", slot: "เย็น", title: "เวทขา", targetDurationSeconds: 1800 },
+  { ...base, id: "lt", date: "2026-12-05", kind: "Run", title: "LT Test Run", intensity: "หนักแต่คุมได้", targetDurationSeconds: 3300 },
+  { ...base, id: "next", date: "2026-12-07", kind: "Run", title: "Easy สัปดาห์หน้า", targetDistanceMeters: 5000, intensity: "Z1" },
+];
+const runs = [
+  { id: "a1", localDate: "2026-12-01", startTime: "2026-12-01T06:00:00Z", distanceMeters: 6100, timerTimeSeconds: 2100, matchedWorkoutId: "easy" },
+  { id: "a2", localDate: "2026-12-03", startTime: "2026-12-03T06:00:00Z", distanceMeters: 8000, timerTimeSeconds: 2700, matchedWorkoutId: null },
+];
+
+// Stateful stand-in for the plan API; its contract is covered by apps/api/tests/plan_http.rs and runs_hr_zones_http.rs.
+async function mock(page: Page, workouts = new Map(seed().map(w => [w.id, w]))) {
+  await page.clock.setFixedTime(NOW);
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
+  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null } }));
+  await page.route("**/api/v2/garmin/sync", route => route.fulfill({ json: { id: "j", kind: "incremental", state: "succeeded", from: "2026-12-01", to: "2026-12-02", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] } }));
   let next = 1;
   await page.route("**/api/v2/plan**", async route => {
     const request = route.request();
-    const { pathname } = new URL(request.url());
-    const id = pathname.split("/").at(-1)!;
-    if (pathname === "/api/v2/plan") return route.fulfill({ json: { workouts: [...workouts.values()], phases: [
-      { id: "phase-1", name: "ทดสอบ", startDate: "2026-12-07", endDate: "2026-12-13", notes: null, author: "User" },
-    ], weeks: [], runs: [] } });
+    const url = new URL(request.url());
+    const id = url.pathname.split("/").at(-1)!;
+    if (url.pathname === "/api/v2/plan") {
+      const [from, to] = [url.searchParams.get("from")!, url.searchParams.get("to")!];
+      const inRange = (d: string) => d >= from && d <= to;
+      return route.fulfill({ json: {
+        workouts: [...workouts.values()].filter(w => inRange(w.date)),
+        phases: from <= "2026-12-06" && to >= "2026-11-30" ? [{ id: "phase-1", name: "สร้างฐาน", startDate: "2026-11-30", endDate: "2026-12-06", notes: null, author: "User" }] : [],
+        weeks: [{ weekStart: from, plannedRuns: 3, plannedDistanceMeters: 20000, plannedDurationSeconds: 0, actualRuns: 2, actualDistanceMeters: 14100, actualTimerTimeSeconds: 4800 }],
+        runs: runs.filter(r => inRange(r.localDate)),
+        hrZones: { source: "device", boundariesBpm: [120, 136, 151, 166, 181, 202] },
+      } });
+    }
     if (request.method() === "DELETE") { workouts.delete(id); return route.fulfill({ status: 204 }); }
-    const saved = { ...request.postDataJSON(), id: request.method() === "POST" ? `w-${next++}` : id, author: "User", matchedRunActivityId: null, matchSource: "None" };
+    const body = request.postDataJSON();
+    const saved = request.method() === "POST"
+      ? { ...base, ...body, id: `w-${next++}` }
+      : { ...workouts.get(id), ...body, id };
     workouts.set(saved.id, saved);
     return route.fulfill({ status: request.method() === "POST" ? 201 : 200, json: saved });
   });
+  return workouts;
+}
 
-  await page.goto("/calendar?month=2026-12");
-  await expect(page.getByRole("columnheader").first()).toHaveText("จ");
-  await expect(page.getByRole("button", { name: "ช่วงฝึก ทดสอบ" }).first()).toBeVisible();
+const dayButton = (page: Page, label: RegExp) => page.getByRole("group", { name: "สัปดาห์นี้" }).getByRole("button", { name: label });
+const card = (page: Page, name: RegExp) => page.getByRole("article", { name });
 
-  await page.getByRole("button", { name: "เพิ่มรายการวันที่ 2026-12-02" }).click();
+test("opens on today's week with markers and the selected day's card", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
+  await expect(page.getByText("วิ่งไป 14.1 จาก 20.0 กม.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("พุธ 2 ธันวาคม 2569");
+  const strip = page.getByRole("group", { name: "สัปดาห์นี้" }).getByRole("button");
+  await expect(strip).toHaveCount(7);
+  await expect(strip.first()).toHaveAccessibleName(/^จันทร์ 30 พฤศจิกายน 2569, พัก 1/);
+  await expect(dayButton(page, /^พุธ 2 ธันวาคม/)).toHaveAttribute("aria-current", "date");
+  await expect(dayButton(page, /^พุธ 2 ธันวาคม/)).toHaveAccessibleName(/วิ่ง 1 เวท 1, เลือกอยู่/);
+  await expect(dayButton(page, /^อังคาร 1 ธันวาคม/)).toHaveAccessibleName(/ทำครบแล้ว/);
+
+  // Two slots stack with their labels; purpose is under ทำไม, notes are numbered steps without blank lines.
+  const tempo = card(page, /Tempo 4 รอบ/);
+  await expect(card(page, /.+/)).toHaveCount(2);
+  await expect(tempo).toContainText("วิ่ง · เช้า");
+  await expect(card(page, /เวทขา/)).toContainText("เวท · เย็น");
+  await expect(tempo.locator("section", { hasText: "ทำไม" })).toContainText("เพิ่มความอึดที่เพซเร็ว");
+  await expect(tempo.getByRole("listitem")).toHaveText(["1วอร์มอัพ 10 นาที", "2วิ่ง 4 รอบ", "3คูลดาวน์ 5 นาที"]);
+  await expect(tempo).toContainText("151–180 ครั้ง/นาที");
+  await expect(tempo).toContainText("รู้สึกประมาณ เริ่มหอบ พูดได้เป็นวลี ไปจนถึง หนัก พูดได้ทีละคำ");
+  await expect(tempo).toContainText("ความรู้สึกตอนวิ่ง");
+  await expect(tempo.getByText("ทำแล้ว")).toHaveCount(0);
+});
+
+test("tapping the strip changes the day and the URL; refresh and back keep the place", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await dayButton(page, /^อังคาร 1 ธันวาคม/).click();
+  await expect(page).toHaveURL(/date=2026-12-01/);
+  const easy = card(page, /Easy 6 กม\./);
+  await expect(easy).toContainText("ทำแล้ว");
+  await expect(easy.locator("section", { hasText: "ทำไม" })).toContainText("สร้างฐานแอโรบิก");
+  await expect(easy.locator("section", { hasText: "ผล" })).toContainText("6 กม.");
+  await expect(easy.locator("section", { hasText: "ผล" })).toContainText("6.1 กม. · 35 นาที");
+  await expect(easy.locator("section", { hasText: "ผล" })).toContainText("เพซเฉลี่ย 5:44 /กม.");
+  await expect(easy).toContainText("136–150 ครั้ง/นาที");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("อังคาร 1 ธันวาคม 2569");
+  await expect(card(page, /Easy 6 กม\./)).toBeVisible();
+
+  await dayButton(page, /^เสาร์ 5 ธันวาคม/).click();
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("เสาร์ 5 ธันวาคม 2569");
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("อังคาร 1 ธันวาคม 2569");
+});
+
+test("‹ › move a week and วันนี้ comes back", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await page.getByRole("button", { name: "สัปดาห์ถัดไป" }).click();
+  await expect(page).toHaveURL(/date=2026-12-09/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("7–13 ธันวาคม 2569");
+  await dayButton(page, /^จันทร์ 7 ธันวาคม/).click();
+  await expect(card(page, /Easy สัปดาห์หน้า/)).toContainText("Z1");
+  await page.getByRole("button", { name: "สัปดาห์ก่อนหน้า" }).click();
+  await page.getByRole("button", { name: "สัปดาห์ก่อนหน้า" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("23–29 พฤศจิกายน 2569");
+  await page.getByRole("button", { name: "วันนี้", exact: true }).click();
+  await expect(page).not.toHaveURL(/date=/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("พุธ 2 ธันวาคม 2569");
+  await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+});
+
+test("rest day, free-text intensity, unplanned run and empty day", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?date=2026-11-30");
+  // A rest day with no purpose says the one fixed line; nothing else is made up.
+  await expect(card(page, /พักเต็มวัน/).locator("section", { hasText: "ทำไม" })).toContainText("การพักก็คือการซ้อม");
+
+  // Free text stays as written with a general feel line, and no purpose means no ทำไม.
+  await dayButton(page, /^เสาร์ 5 ธันวาคม/).click();
+  const lt = card(page, /LT Test Run/);
+  await expect(lt).toContainText("หนักแต่คุมได้");
+  await expect(lt).toContainText("รู้สึกประมาณ");
+  await expect(lt).not.toContainText("ครั้ง/นาที");
+  await expect(lt.getByRole("heading", { name: "ทำไม" })).toHaveCount(0);
+
+  await dayButton(page, /^พฤหัสบดี 3 ธันวาคม/).click();
+  const unplanned = card(page, /วิ่งนอกแผน/);
+  await expect(unplanned).toContainText("ทำแล้ว");
+  await expect(unplanned).toContainText("8 กม. · 45 นาที");
+  await expect(unplanned.getByRole("link", { name: "ดูรายละเอียดการวิ่ง" })).toHaveAttribute("href", /\/extractions\/a2/);
+
+  await dayButton(page, /^ศุกร์ 4 ธันวาคม/).click();
+  await expect(card(page, /วันที่ยังว่าง/)).toContainText("ยังไม่มีรายการซ้อม");
+  await expect(page.getByRole("button", { name: "เพิ่มรายการ" })).toBeVisible();
+});
+
+test("strength toggles done and keeps its other fields", async ({ page }) => {
+  const workouts = await mock(page);
+  workouts.set("legs", { ...workouts.get("legs")!, purpose: "แข็งแรงขึ้น" });
+  await page.goto("/calendar");
+  const legs = card(page, /เวทขา/);
+  const toggle = legs.getByRole("button", { name: "ทำเสร็จแล้ว" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(legs).toContainText("ทำแล้ว · 30 นาที");
+  expect(workouts.get("legs")).toMatchObject({ completedManually: true, purpose: "แข็งแรงขึ้น", title: "เวทขา" });
+});
+
+test("create, edit and delete a planned workout through the dialog", async ({ page }) => {
+  const workouts = await mock(page);
+  await page.goto("/calendar?date=2026-12-04");
+  await page.getByRole("button", { name: "เพิ่มรายการ" }).click();
   await page.getByLabel("ช่วงเวลา").fill("เช้ามืด");
   await page.getByLabel("ชื่อรายการ").fill("Easy 30 นาที");
   await page.getByLabel("เป้าหมาย (นาที)").fill("30");
   await page.getByLabel("ความหนัก").fill("Z2");
+  await page.getByLabel("โน้ต").fill("ก้าวสั้น ๆ\nหายใจลึก");
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();
 
-  const cell = page.locator('[data-date="2026-12-02"]');
-  const item = cell.getByRole("button", { name: /Easy 30 นาที/ });
-  await expect(item).toBeVisible();
-  await expect(item).toContainText("ผู้ใช้");
-  await expect(item).toContainText("เช้ามืด");
-  expect(workouts.get("w-1")).toMatchObject({ targetDurationSeconds: 1800, intensity: "Z2", kind: "Run" });
+  const item = card(page, /Easy 30 นาที/);
+  await expect(item).toContainText("วิ่ง · เช้ามืด");
+  await expect(item).toContainText("30 นาที");
+  await expect(item.getByRole("listitem")).toHaveCount(2);
+  expect(workouts.get("w-1")).toMatchObject({ date: "2026-12-04", targetDurationSeconds: 1800, intensity: "Z2", kind: "Run", purpose: null });
 
-  await item.click();
+  await item.getByRole("button", { name: /แก้ไข/ }).click();
   await page.getByLabel("ชื่อรายการ").fill("Easy 40 นาที");
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();
-  await expect(cell.getByRole("button", { name: /Easy 40 นาที/ })).toBeVisible();
-  await expect(cell.getByRole("button", { name: /Easy 30 นาที/ })).toHaveCount(0);
+  await expect(card(page, /Easy 40 นาที/)).toBeVisible();
+  await expect(card(page, /Easy 30 นาที/)).toHaveCount(0);
 
-  await cell.getByRole("button", { name: /Easy 40 นาที/ }).click();
+  await card(page, /Easy 40 นาที/).getByRole("button", { name: /แก้ไข/ }).click();
   await page.getByRole("dialog", { name: "แก้ไขรายการ" }).getByRole("button", { name: "ลบ", exact: true }).click();
   await page.getByRole("button", { name: "ลบรายการ" }).click();
-  await expect(cell.getByRole("button", { name: /Easy 40/ })).toHaveCount(0);
-  expect(workouts.size).toBe(0);
+  await expect(card(page, /วันที่ยังว่าง/)).toBeVisible();
+  expect(workouts.has("w-1")).toBe(false);
 });
 
-test("strength workout toggles done from the calendar and a run shows its match", async ({ page }) => {
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
-    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
-  } }));
-  // Stand-in for the plan API; matching itself is covered by apps/api/tests/plan_match_http.rs.
-  const base = { date: "2026-12-02", slot: null, targetDurationSeconds: null, targetDistanceMeters: null, intensity: null, notes: null, author: "User", matchSource: "None" };
-  const strength = { ...base, id: "s", kind: "Strength", title: "เวทขา", completedManually: false, matchedRunActivityId: null, matchedActivity: null };
-  const run = { ...base, id: "r", kind: "Run", title: "Easy", completedManually: false, matchSource: "Auto", matchedRunActivityId: "a1",
-    matchedActivity: { id: "a1", startTime: "2026-12-02T06:00:00Z", distanceMeters: 5000, timerTimeSeconds: 1800 } };
-  const unmatchedRun = { id: "a2", localDate: "2026-12-03", startTime: "2026-12-03T06:00:00Z", distanceMeters: 8000, timerTimeSeconds: 2700, matchedWorkoutId: null };
-  const plan = { ...base, id: "r2", kind: "Run", title: "Tempo", date: "2026-12-03", completedManually: false, matchedRunActivityId: null, matchedActivity: null };
-  await page.route("**/api/v2/plan**", async route => {
-    const request = route.request();
-    if (request.method() === "PUT") {
-      Object.assign(strength, request.postDataJSON());
-      return route.fulfill({ json: strength });
-    }
-    return route.fulfill({ json: { workouts: [strength, run, plan], phases: [], weeks: [], runs: [{ id: "a1", localDate: "2026-12-02", startTime: "2026-12-02T06:00:00Z", distanceMeters: 5000, timerTimeSeconds: 1800, matchedWorkoutId: "r" }, unmatchedRun] } });
-  });
-
-  await page.goto("/calendar?month=2026-12");
-  const day = page.locator('[data-date="2026-12-02"]');
-  await expect(day.getByText("ทำแล้ว · 5.00 กม. · เวลาจับ 30 นาที")).toBeVisible();
-  // A matched run shows once (in its workout); an unmatched run is its own chip linking to the activity.
-  await expect(day.locator(".calendar-run")).toHaveCount(0);
-  const chip = page.locator('[data-date="2026-12-03"]').getByRole("link", { name: /8.00 กม. · เวลาจับ 45 นาที/ });
-  await expect(chip).toHaveAttribute("href", /\/extractions\/a2/);
-  await expect(page.locator('[data-date="2026-12-03"]').getByText("ยังไม่ได้ทำ")).toBeVisible();
-  const toggle = day.getByRole("checkbox", { name: "ทำแล้ว" });
-  await expect(toggle).not.toBeChecked();
-  await toggle.click();
-  await expect(toggle).toBeChecked();
-  expect(strength.completedManually).toBe(true);
-});
-
-test("weekly plan vs actual bars render and toggle between distance and time", async ({ page }) => {
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
-    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
-  } }));
-  // Stand-in for the plan API; the sums themselves are covered by apps/api/tests/plan_weekly_http.rs.
-  const week = (weekStart: string, plannedRuns: number, plannedKm: number, plannedMin: number, actualKm: number, actualMin: number) => ({
-    weekStart, plannedRuns, plannedDistanceMeters: plannedKm * 1000, plannedDurationSeconds: plannedMin * 60,
-    actualRuns: actualKm > 0 ? 1 : 0, actualDistanceMeters: actualKm * 1000, actualTimerTimeSeconds: actualMin * 60,
-  });
-  await page.route("**/api/v2/plan**", route => route.fulfill({ json: { workouts: [], phases: [], runs: [], weeks: [
-    week("2026-11-30", 2, 15, 90, 12, 70), week("2026-12-07", 0, 0, 0, 8, 50), week("2026-12-14", 1, 10, 0, 0, 0),
-    week("2026-12-21", 0, 0, 0, 0, 0), week("2026-12-28", 0, 0, 0, 0, 0),
-  ] } }));
-
-  await page.goto("/calendar?month=2026-12");
-  const chart = page.getByRole("region", { name: "แผนเทียบที่ทำจริงรายสัปดาห์" });
-  const values = chart.locator(".weekly-plan-values li");
-  await expect(chart.locator("svg rect").first()).toBeVisible();
-  await expect(values.nth(0)).toContainText("แผน 15.0 กม.");
-  await expect(values.nth(0)).toContainText("ทำจริง 12.0 กม.");
-  await expect(values.nth(1)).toContainText("ไม่มีแผน");
-  await expect(values.nth(1)).toContainText("ทำจริง 8.0 กม.");
-  // Values are printed on the bars themselves, no hover needed, at desktop and phone widths.
-  const labels = chart.locator(".weekly-plan-chart svg text");
-  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
-    await page.setViewportSize(size);
-    await expect(labels.filter({ hasText: /^15\.0$/ })).toBeVisible();
-    await expect(labels.filter({ hasText: /^12\.0$/ })).toBeVisible();
+test("offline disables every editing entry point", async ({ page, context }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await expect(card(page, /เวทขา/)).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByTestId("offline-banner")).toBeVisible();
+  for (const button of [page.getByRole("button", { name: "เพิ่มรายการ" }), card(page, /เวทขา/).getByRole("button", { name: "ทำเสร็จแล้ว" }), card(page, /Tempo/).getByRole("button", { name: /แก้ไข/ })]) {
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
   }
-
-  await chart.getByRole("button", { name: "เวลาจับ (นาที)" }).click();
-  await expect(chart.getByRole("button", { name: "เวลาจับ (นาที)" })).toHaveAttribute("aria-pressed", "true");
-  await expect(chart.locator(".weekly-plan-chart")).toHaveAttribute("data-metric", "time");
-  await expect(values.nth(0)).toContainText("แผน 90 นาที");
-  await expect(values.nth(0)).toContainText("ทำจริง 70 นาที");
-  await expect(values.nth(1)).toContainText("ทำจริง 50 นาที");
-  await expect(chart.locator(".weekly-plan-chart svg text").filter({ hasText: /^90$/ })).toBeVisible();
-  await expect(chart.locator(".weekly-plan-chart svg text").filter({ hasText: /^70$/ })).toBeVisible();
+  await context.setOffline(false);
 });
+
+for (const theme of ["latte", "mocha"]) {
+  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }]) {
+    test(`calendar at ${vp.name} in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
+      await mock(page);
+      await page.goto("/calendar");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: `test-results/calendar-${theme}-${vp.width}.png`, fullPage: true });
+    });
+  }
+}

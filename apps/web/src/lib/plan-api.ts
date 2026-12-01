@@ -4,7 +4,7 @@ export type WorkoutKind = "Run" | "Strength" | "Rest";
 export type Author = "User" | "AI";
 export const AUTHOR_LABEL: Record<Author, string> = { User: "ผู้ใช้", AI: "AI" };
 export interface PlannedWorkout {
-  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string; purpose?: string | null;
+  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string; purpose: string | null;
   targetDurationSeconds: number | null; targetDistanceMeters: number | null;
   intensity: string | null; notes: string | null; author: Author; completedManually: boolean;
   matchedRunActivityId: string | null; matchSource: "Auto" | "Manual" | "None";
@@ -17,7 +17,9 @@ export interface PlanWeek {
 }
 /** A live Run Activity on its local date; matchedWorkoutId is null for an unmatched run. */
 export interface PlanRun { id: string; localDate: string; startTime: string | null; distanceMeters: number | null; timerTimeSeconds: number | null; matchedWorkoutId: string | null }
-export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[]; weeks: PlanWeek[]; runs: PlanRun[] }
+/** The runner's current HR zone edges (same source choice as the run pages); boundariesBpm is null when no source has edges. */
+export interface PlanHrZones { source: "device" | "user" | "lthr" | "unknown"; boundariesBpm: number[] | null }
+export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[]; weeks: PlanWeek[]; runs: PlanRun[]; hrZones: PlanHrZones }
 export type WorkoutInput = Omit<PlannedWorkout, "id" | "author" | "matchedRunActivityId" | "matchSource" | "matchedActivity">;
 export type PhaseInput = Omit<TrainingPhase, "id" | "author">;
 

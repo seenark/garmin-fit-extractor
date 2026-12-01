@@ -147,9 +147,9 @@ async fn list(
     query: Result<Query<RangeQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let Query(range) = query.map_err(|_| invalid("from and to are required."))?;
-    Ok(Json(
-        plan_range(&state.db, user_id, &range.from, &range.to).await?,
-    ))
+    let mut plan = plan_range(&state.db, user_id, &range.from, &range.to).await?;
+    plan["hrZones"] = crate::runs::zones::current(&state.db, &user_id.to_string()).await?;
+    Ok(Json(plan))
 }
 
 /// Planned Workouts (with match state), Training Phases and weekly sums for `[from, to]`.
