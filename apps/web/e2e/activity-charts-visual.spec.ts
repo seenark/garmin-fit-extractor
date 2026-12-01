@@ -111,6 +111,7 @@ test("a stop spike does not flatten the pace line", async ({ page }) => {
   const lines = [range(0, 100).map((t) => point(t, { paceSecondsPerKm: t === 50 ? 2400 : 300 + (t % 10) }))];
   await openRun(page, { ...detail, view: withLines(lines) });
   const tick = page.locator(".runs-charts svg text").filter({ hasText: /^\d+:\d\d$/ });
+  await expect(tick.first()).toBeVisible();
   const labels = await tick.allTextContents();
   expect(labels.length).toBeGreaterThan(0);
   for (const label of labels) expect(Number(label.split(":")[0])).toBeLessThan(10);

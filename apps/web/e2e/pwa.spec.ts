@@ -113,10 +113,11 @@ test("the main service worker leaves /admin/ and /api/admin/ alone", async ({ pa
   expect(urls.length).toBeGreaterThan(0);
   expect(urls.filter(path => path.startsWith("/admin") || path.startsWith("/api/admin"))).toEqual([]);
 
-  // Offline, /admin/ must hit the network (and fail) instead of getting the main app shell.
+  // Offline, /admin/ must hit the network (and fail) instead of getting the main app shell. Chromium reports the
+  // failed navigation as either a disconnect or an abort depending on timing; both mean no shell was served.
   network.up = false;
   await context.setOffline(true);
-  await expect(page.goto("/admin/")).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/);
+  await expect(page.goto("/admin/")).rejects.toThrow(/ERR_(INTERNET_DISCONNECTED|ABORTED)/);
 });
 
 test("an OAuth consent page is never cached as the offline app shell", async ({ page, context }) => {
