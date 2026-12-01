@@ -5,6 +5,8 @@ const SHELL = "rg-shell-" + /*__BUILD__*/"dev";
 const API = "rg-api";
 const PAGE = "/index.html";
 const USER_KEY = "/__rg_user";
+// Larger answers are not worth the quota; skipping them keeps the cache from filling and failing writes.
+const MAX_CACHED_BYTES = 2 * 1024 * 1024;
 
 // Never intercept the Admin PWA (own scope, own cookie path) or anything that is not a cacheable read.
 const isAdmin = path => path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/admin/");
@@ -42,63 +44,69 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== location.origin || isAdmin(url.pathname) || isServerRoute(url.pathname)) return;
   if (url.pathname.startsWith("/api/") || url.pathname === "/healthz") {
-    if (isCachedApi(url.pathname)) event.respondWith(fromApi(request, url.pathname));
+    if (isCachedApi(url.pathname)) event.respondWith(fromApi(event, url.pathname));
     return;
   }
   if (url.pathname === "/sw.js") return;
-  event.respondWith(request.mode === "navigate" ? fromNavigation(request) : fromShell(request, url.pathname));
+  event.respondWith(request.mode === "navigate" ? fromNavigation(event) : fromShell(event, url.pathname));
 });
 
 async function clear(cache) {
   for (const key of await cache.keys()) await cache.delete(key);
 }
 
+// A failed cache write never fails the answer. Writes finish before the answer so an immediate offline reload finds them.
+async function keep(name, key, response, limit = Infinity) {
+  if (Number(response.headers.get("content-length")) > limit) return;
+  await caches.open(name).then(cache => cache.put(key, response.clone())).catch(() => {});
+}
+
 // A different (or no) signed-in user must never see the previous user's cached answers.
-async function trackUser(cache, response) {
+async function trackUser(response) {
+  const cache = await caches.open(API);
   const id = response.ok ? (await response.clone().json().catch(() => null))?.user?.id : undefined;
   const previous = await cache.match(USER_KEY).then(hit => hit?.text());
   if (id === undefined || id !== previous) await clear(cache);
   if (id !== undefined) await cache.put(USER_KEY, new Response(id));
 }
 
-async function fromApi(request, path) {
-  const cache = await caches.open(API);
+async function fromApi(event, path) {
+  const { request } = event;
   const response = await fetch(request).catch(() => undefined);
   if (response && response.status < 502) {
-    if (path === "/api/v1/auth/me") await trackUser(cache, response);
-    if (response.ok) await cache.put(request, response.clone());
+    // Awaited so a user switch clears before any later cached answer; if clearing fails, drop the whole cache instead.
+    if (path === "/api/v1/auth/me") await trackUser(response).catch(() => caches.delete(API).catch(() => {}));
+    if (response.ok) await keep(API, request, response, MAX_CACHED_BYTES);
     void tell(false);
     return response;
   }
-  const hit = await cache.match(request);
+  const hit = await caches.open(API).then(cache => cache.match(request)).catch(() => undefined);
   if (hit) void tell(true);
   return hit ?? response ?? Response.error();
 }
 
-async function fromNavigation(request) {
+async function fromNavigation(event) {
   try {
-    const response = await fetch(request);
-    if (response.ok && response.headers.get("content-type")?.includes("text/html")) {
-      await (await caches.open(SHELL)).put(PAGE, response.clone());
-    }
+    const response = await fetch(event.request);
+    if (response.ok && response.headers.get("content-type")?.includes("text/html")) await keep(SHELL, PAGE, response);
     return response;
   } catch {
     return (await caches.match(PAGE, { cacheName: SHELL })) ?? Response.error();
   }
 }
 
-async function fromShell(request, path) {
-  const cache = await caches.open(SHELL);
+async function fromShell(event, path) {
+  const { request } = event;
   // Hashed build assets never change, so the cache wins; everything else (and all of dev) prefers the network.
   if (path.startsWith("/assets/")) {
-    const hit = await cache.match(request);
+    const hit = await caches.open(SHELL).then(cache => cache.match(request)).catch(() => undefined);
     if (hit) return hit;
   }
   try {
     const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
+    if (response.ok) await keep(SHELL, request, response);
     return response;
   } catch {
-    return (await cache.match(request)) ?? Response.error();
+    return (await caches.open(SHELL).then(cache => cache.match(request)).catch(() => undefined)) ?? Response.error();
   }
 }

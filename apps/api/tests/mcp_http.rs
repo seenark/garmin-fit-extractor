@@ -786,17 +786,14 @@ async fn get_activity_samples_returns_recorded_records_refuses_over_cap_and_isol
         b["access_token"].as_str().unwrap(),
     );
 
-    // Independent oracle: the stored records from the activity detail route.
-    let (status, _, bytes) = send(
-        &app,
-        Request::get(format!("/api/v2/runs/{activity}"))
-            .header(header::COOKIE, &alice.cookie)
-            .body(Body::empty())
-            .unwrap(),
+    // Independent oracle: the records the public decoder writes for the imported fixture.
+    let mut written = Vec::new();
+    garmin_fit_extractor_api::fit::runs::decode_run_to_writer(
+        include_bytes!("fixtures/runs/garmin_run.fit"),
+        &mut written,
     )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let stored = json_of(&bytes)["normalized"]["samples"]
+    .unwrap();
+    let stored = json_of(&written)["normalized"]["samples"]
         .as_array()
         .unwrap()
         .clone();

@@ -118,7 +118,7 @@ test("pending ascending history keeps current URL order when opening an existing
   await page.route(`**/api/v2/runs/${firstId}`, route => route.fulfill({ json: {
     ...rows[0], sourceUnavailable: !detailPending, revisionId: null,
     processing: { ...rows[0].processing, historyStatus: detailPending ? "pending" : "ready" },
-    normalized: null, analysis: null, historicalThresholds: null,
+    view: null, analysis: null, historicalThresholds: null,
     fidelityWarnings: detailPending ? [] : ["LEGACY_SOURCE_UNAVAILABLE"],
   } }));
   try {

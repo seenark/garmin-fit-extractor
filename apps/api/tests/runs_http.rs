@@ -121,7 +121,7 @@ async fn source_unavailable_legacy_stays_visible_but_cannot_reprocess_or_export(
     assert_eq!(detail["id"], legacy.id.to_string());
     assert_eq!(detail["sourceUnavailable"], true);
     assert_eq!(detail["summary"]["distanceMeters"], 5000.0);
-    assert!(detail["normalized"].is_null());
+    assert!(detail["view"].is_null());
     assert!(detail["revisionId"].is_null());
     assert!(!detail.to_string().contains("private-upload-name"));
     let (status, error) = send(
@@ -157,64 +157,132 @@ async fn source_unavailable_legacy_stays_visible_but_cannot_reprocess_or_export(
         .unwrap();
 }
 
-#[tokio::test]
-async fn deleting_pinned_detail_during_read_fails_body_instead_of_completing_json() {
-    use futures_util::StreamExt;
-    use garmin_fit_extractor_api::runs::{jobs, store};
-    let (app, pool, owner, token) = app().await;
-    let bytes = include_bytes!("fixtures/runs/garmin_run.fit");
-    let admission = jobs::import_admission(&pool).await.unwrap();
-    let mut document = jobs::decode_import(
-        &pool,
-        bytes,
-        std::future::pending(),
-        Some(admission.decoder_hold().unwrap()),
-    )
-    .await
-    .unwrap();
-    document.protect_cpu(&admission);
-    let accepted = store::accept_spool(&pool, owner, bytes, document, admission.holder())
+async fn seed_run(pool: &PgPool, owner: Uuid, extensions: usize) -> Uuid {
+    use sha2::{Digest, Sha256};
+    let activity = Uuid::new_v4();
+    let source = Uuid::new_v4();
+    let digest = Sha256::digest(activity.as_bytes()).to_vec();
+    let samples: Vec<Value> = (0..1800)
+        .map(|t| {
+            let t = t as f64;
+            json!({"index":t,"elapsedSeconds":t,"speedMps":3.0,"paceSecondsPerKm":333.0+t%37.0,
+                "heartRateBpm":130.0+t%29.0,"powerWatts":250.0+t%13.0,"cadenceStepsPerMinute":null,
+                "altitudeMeters":100.0+t%11.0,"distanceMeters":t*3.0,"timerRunning":null,
+                "sourceReferences":{"heartRateBpm":{"messageIndex":t,"globalMessageNumber":20,"fieldNumber":3,"byteOffset":t*20.0,"byteLength":1}}})
+        })
+        .collect();
+    let lap = |index: u32, start: f64, end: f64| {
+        json!({"index":index,"startTime":null,"endTime":null,
+        "startElapsedSeconds":start,"endElapsedSeconds":end,
+        "summary":{"averageHeartRateBpm":140.0,"sourceReferences":{"x":1},"coverage":{"x":1}},"sourceReferences":{"x":1}})
+    };
+    // A 600-659 s timer pause inside otherwise continuous 1 Hz records.
+    let archive = json!({
+        "schemaVersion":"2.0.0","startTime":"2026-01-01T00:00:00Z","endTime":"2026-01-01T00:30:00Z",
+        "samples":samples,"laps":[lap(0,0.0,900.0),lap(1,900.0,1800.0)],
+        "timerEvents":[
+            {"index":0,"elapsedSeconds":0.0,"event":0,"eventType":0,"sourceReferences":{"x":1}},
+            {"index":1,"elapsedSeconds":600.0,"event":0,"eventType":4,"sourceReferences":{"x":1}},
+            {"index":2,"elapsedSeconds":660.0,"event":0,"eventType":0,"sourceReferences":{"x":1}}],
+        "extensions":(0..extensions).map(|i| json!({"name":format!("developer-field-{i}"),"value":"x".repeat(150)})).collect::<Vec<_>>(),
+        "warnings":[],"deviceReportedThresholds":null
+    })
+    .to_string();
+    let analysis = json!({"schemaVersion":"2.0.0","quality":{},"segments":[],"thresholds":{},"transformations":[],
+        "heartRateZones":{"device":{"boundariesBpm":[120,136,151,166,181,202],"secondsPerBucket":[0,0,0,0,0,0,0]},"secondsAtBpm":[[140,100.0]]}});
+    sqlx::query("INSERT INTO runs_sources(id,owner_id,sha256,size_bytes,bytes,integrity) VALUES($1,$2,$3,1,'\\x00','verified')")
+        .bind(source.to_string()).bind(owner.to_string()).bind(&digest).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO runs_activities(id,owner_id,source_id,session_index,start_time,end_time,start_order,end_order,summary,observation_group_id,observation_fingerprint,desired_versions,processing_status) VALUES($1,$2,$3,0,'2026-01-01T00:00:00Z','2026-01-01T00:30:00Z','2026-01-01T00:00:00Z','2026-01-01T00:30:00Z',$4::jsonb,$1,$5,'{}','ready')")
+        .bind(activity.to_string()).bind(owner.to_string()).bind(source.to_string())
+        .bind(json!({"distanceMeters":5400.0}).to_string()).bind(&digest).execute(pool).await.unwrap();
+    let mut revisions = Vec::new();
+    for stage in ["decoded", "normalized", "analysis"] {
+        let revision = Uuid::new_v4().to_string();
+        let payload = match stage {
+            "normalized" => json!({"schemaVersion":"2.0.0","documents":{"archive":{
+                "byteLength":archive.len(),"sha256":format!("{:x}",Sha256::digest(archive.as_bytes())),
+                "chunkCount":archive.len().div_ceil(65536)}}}),
+            "analysis" => analysis.clone(),
+            _ => json!({"schemaVersion":"2.0.0"}),
+        };
+        sqlx::query("INSERT INTO runs_revisions(id,owner_id,activity_id,stage,generation,versions,input_revision_ids,payload,legacy_projection,validation) VALUES($1,$2,$3,$4,1,'{}','[]',$5::jsonb,$6::jsonb,'{}')")
+            .bind(&revision).bind(owner.to_string()).bind(activity.to_string()).bind(stage)
+            .bind(payload.to_string()).bind((stage == "normalized").then_some("{}")).execute(pool).await.unwrap();
+        if stage == "normalized" {
+            for (position, chunk) in archive.as_bytes().chunks(65536).enumerate() {
+                sqlx::query("INSERT INTO runs_revision_chunks(revision_id,owner_id,document,position,payload) VALUES($1,$2,'archive',$3,$4)")
+                    .bind(&revision).bind(owner.to_string()).bind(position as i64).bind(chunk).execute(pool).await.unwrap();
+            }
+        }
+        revisions.push(revision);
+    }
+    let manifest = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO runs_manifests(id,owner_id,activity_id,decoded_revision_id,normalized_revision_id,analysis_revision_id,generation,versions) VALUES($1,$2,$3,$4,$5,$6,1,$7::jsonb)")
+        .bind(&manifest).bind(owner.to_string()).bind(activity.to_string())
+        .bind(&revisions[0]).bind(&revisions[1]).bind(&revisions[2])
+        .bind(json!({"observationRule":"exact-stream-v2"}).to_string()).execute(pool).await.unwrap();
+    sqlx::query("UPDATE runs_activities SET current_manifest_id=$1 WHERE id=$2")
+        .bind(&manifest)
+        .bind(activity.to_string())
+        .execute(pool)
         .await
         .unwrap();
-    drop(admission);
-    for _ in 0..64 {
-        let published:bool=sqlx::query_scalar("SELECT current_manifest_id IS NOT NULL FROM runs_activities WHERE owner_id=$1 AND id=$2")
-            .bind(owner.to_string()).bind(accepted.activity_id.to_string()).fetch_one(&pool).await.unwrap();
-        if published {
-            break;
-        }
+    activity
+}
+
+#[tokio::test]
+async fn detail_serves_a_light_view_that_breaks_at_pauses_and_ignores_extensions() {
+    let (app, pool, owner, token) = app().await;
+    let small = seed_run(&pool, owner, 10).await;
+    let large = seed_run(&pool, owner, 3000).await; // ~600 KB of extensions in the archive
+    let mut details = Vec::new();
+    for id in [small, large] {
+        let (status, detail) = send(
+            &app,
+            "GET",
+            &format!("/api/v2/runs/{id}"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        details.push(detail);
+    }
+    let detail = &details[1];
+    assert_eq!(detail["processing"]["status"], "ready");
+    assert_eq!(detail["summary"]["distanceMeters"], 5400.0);
+    assert_eq!(detail["hrZones"]["source"], "device");
+    assert!(detail.get("normalized").is_none());
+    let body = detail.to_string();
+    assert!(body.len() < 500_000, "{} bytes", body.len());
+    for forbidden in ["extensions", "sourceReferences", "developer-field"] {
         assert!(
-            jobs::run_once(&pool).await.unwrap(),
-            "real processing must publish before serving a pinned detail"
+            !body.contains(forbidden),
+            "{forbidden} leaked into the detail body"
         );
     }
-    let path = format!("/api/v2/runs/{}", accepted.activity_id);
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri(&path)
-                .header(header::COOKIE, format!("garmin_fit_session={token}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert!(response.headers().get(header::CONTENT_LENGTH).is_some());
-    let mut stream = response.into_body().into_data_stream();
-    let prefix = stream.next().await.unwrap().unwrap();
+    let view = &detail["view"];
+    assert_eq!(view["laps"].as_array().unwrap().len(), 2);
+    assert_eq!(view["laps"][0]["summary"]["averageHeartRateBpm"], 140.0);
+    assert!(view["laps"][0]["summary"]["distanceMeters"].is_null());
+    assert_eq!(view["timerEvents"].as_array().unwrap().len(), 3);
+    // Continuous 1 Hz records through the 600-660 s pause still produce exactly one break.
+    let lines = view["series"]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 2);
     assert!(
-        serde_json::from_slice::<Value>(&prefix).is_err(),
-        "delete barrier occurs before a complete JSON response"
+        lines[0].as_array().unwrap().last().unwrap()["elapsedSeconds"]
+            .as_f64()
+            .unwrap()
+            < 600.0
     );
-    let (status, _) = send(&app, "DELETE", &path, Some(&token), None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(lines[1][0]["elapsedSeconds"].as_f64().unwrap() >= 660.0);
+    assert_eq!(view["series"]["originalCount"], 1800);
     assert!(
-        stream.next().await.unwrap().is_err(),
-        "deleted chunks must cause transport failure, not clean EOF"
+        lines[0][0]["cadenceStepsPerMinute"].is_null(),
+        "missing values stay null, never 0"
     );
-    assert!(stream.next().await.is_none());
+    // Size depends on the run, not on how many extensions the archive carries.
+    assert_eq!(details[0]["view"], details[1]["view"]);
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(owner.to_string())
         .execute(&pool)

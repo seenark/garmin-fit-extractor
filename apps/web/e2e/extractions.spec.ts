@@ -95,7 +95,9 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   const detailResponse = await context.request.get(`/api/v2/runs/${activityId}`);
   expect(detailResponse.ok()).toBe(true);
   const detail = await detailResponse.json();
-  expect(detail.normalized.summary).toMatchObject({
+  expect(detail.view.series.lines.length).toBeGreaterThan(0);
+  expect(JSON.stringify(detail)).not.toContain("sourceReferences");
+  expect(detail.summary).toMatchObject({
     distanceMeters: 1000, timerTimeSeconds: 300, elapsedTimeSeconds: 360, movingTimeSeconds: null,
   });
   for (const [mode, label] of [["coach", "Coach"], ["full", "Full"]] as const) {

@@ -10,6 +10,7 @@ pub mod process;
 pub mod store;
 pub mod stream;
 pub mod thresholds;
+pub mod view;
 
 use crate::error::ApiError;
 use serde_json::{Value, json};

@@ -49,7 +49,7 @@ test("admin suspends, reactivates and deletes a user behind a typed-email confir
   const row = page.getByTestId("user-row").filter({ hasText: email });
 
   await row.getByRole("button", { name: "ระงับ" }).click();
-  await expect(row).toContainText("ระงับ");
+  await expect(row.getByRole("button", { name: "เปิดใช้ใหม่" })).toBeVisible();
   expect((await runner.get("/api/v2/runs")).status()).toBe(401);
   await row.getByRole("button", { name: "เปิดใช้ใหม่" }).click();
   await expect(row).toContainText("อนุมัติแล้ว");

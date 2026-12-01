@@ -1065,8 +1065,8 @@ async fn lists_exports_and_deletes_processed_runs() {
         assert_eq!(detail.status(), StatusCode::OK);
         let detail = response_json(detail).await;
         assert_eq!(detail["id"], id);
-        assert_eq!(detail["normalized"]["schemaVersion"], "2.0.0");
-        assert_eq!(detail["normalized"]["sport"], "running");
+        assert!(detail["view"]["series"]["lines"].is_array());
+        assert!(detail["view"].get("extensions").is_none());
         assert!(detail.get("decoded").is_none());
         assert!(detail["revisionId"].is_string());
         assert!(detail["analysis"].is_object());

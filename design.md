@@ -21,6 +21,10 @@ a Catppuccin Blue accent for action and focus.
   and a factual constraints panel. History is data-led with a live record
   count, order control, destructive clear action, and a responsive data surface.
 
+Every page loads only the data it shows. A page asks the API for a view built
+for that page, never for a full archive or raw document it then trims in the
+browser.
+
 ## Theme
 
 All production colors live in the root `tokens.css` file and use OKLCH.

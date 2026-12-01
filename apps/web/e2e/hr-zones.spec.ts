@@ -3,11 +3,11 @@ import type { RunDetail, RunHrZones } from "../src/lib/runs-types";
 
 const id = "22222222-2222-4222-8222-222222222222";
 const summary = { distanceMeters: 2000, timerTimeSeconds: 600, elapsedTimeSeconds: 600, movingTimeSeconds: null, averageSpeedMps: 3.3, averagePaceSecondsPerKm: 300, averageHeartRateBpm: 140, averagePowerWatts: null, averageCadenceStepsPerMinute: null };
-const lap = (index: number, pace: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, summary: { ...summary, averagePaceSecondsPerKm: pace }, sourceReferences: [] });
+const lap = (index: number, pace: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, summary: { ...summary, averagePaceSecondsPerKm: pace } });
 const detail = (hrZones: RunHrZones): RunDetail => ({
   id, startTime: "2026-08-31T06:00:00Z", endTime: "2026-08-31T06:10:00Z", summary, sourceUnavailable: false,
   processing: { status: "ready", stale: false, updateFailed: false, errorCode: null }, revisionId: "zone-revision",
-  normalized: { schemaVersion: "2.0.0", session: {}, startTime: "2026-08-31T06:00:00Z", endTime: "2026-08-31T06:10:00Z", sport: "running", subtype: null, summary, samples: [], laps: [lap(0, 310), lap(1, 290)], timerEvents: [], rr: { intervals: [], alignmentEligible: false, reasons: [] }, sensors: [], zones: [], deviceReportedThresholds: [], extensions: {}, warnings: [] },
+  view: { laps: [lap(0, 310), lap(1, 290)], timerEvents: [], series: { gapSeconds: 5, originalCount: 0, lines: [] }, deviceReportedThresholds: [], warnings: [] },
   analysis: { schemaVersion: "2.0.0", quality: {}, segments: [], thresholds: {}, transformations: [] }, historicalThresholds: null, hrZones,
 });
 
