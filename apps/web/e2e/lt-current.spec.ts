@@ -78,6 +78,8 @@ test("page order: protocol, current value, zones, then history last", async ({ p
   await mock(page, { value: { current: latest, average: null }, puts: [] });
   await page.route("**/api/v2/lt/zone-time*", (route) => route.fulfill({ status: 409, json: { error: { code: "LTHR_UNAVAILABLE", message: "x" } } }));
   await page.goto("/lt");
+  // Sections render after their data loads; read the headings only once the last one (history) is there.
+  await expect(page.getByRole("heading", { level: 2, name: /ประวัติเทสต์/ })).toBeVisible();
   const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
   const at = (text: string) => headings.findIndex((h) => h.includes(text));
   expect(at("ค่าปัจจุบัน")).toBeGreaterThan(at("ตารางเวลาเทสต์"));
