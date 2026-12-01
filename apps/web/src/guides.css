@@ -1,6 +1,6 @@
 /* Guides: copy block, AI guide in Settings, Garmin key guide in the sheet. */
 .copy-block { display: grid; gap: var(--space-xs); min-width: 0; }
-.copy-block-label { font-weight: 600; margin: 0; }
+.copy-block-label { font-weight: var(--font-weight-semibold); margin: 0; }
 .copy-block-text { margin: 0; max-height: none; }
 .copy-block-actions { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 .copy-block-actions [role="status"] { font-size: var(--text-sm); }

@@ -6,14 +6,16 @@ type State = "idle" | "copied" | "failed";
 /** Text in a box with a Copy button; says "คัดลอกแล้ว" only after the clipboard accepted it. */
 export function CopyBlock({ label, text }: { label: string; text: string }) {
   const [state, setState] = useState<State>("idle");
+  const [copies, setCopies] = useState(0);
   useEffect(() => {
     if (state === "idle") return;
     const timer = setTimeout(() => setState("idle"), 4000);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [state, copies]);
   async function copy() {
     try { await navigator.clipboard.writeText(text); setState("copied"); }
     catch { setState("failed"); }
+    finally { setCopies((n) => n + 1); }
   }
   return <div className="copy-block">
     <p className="copy-block-label">{label}</p>

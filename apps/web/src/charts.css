@@ -16,3 +16,6 @@
 .weekly-plan-values { display: grid; gap: var(--space-2xs); list-style: none; margin: var(--space-sm) 0 0; padding: 0; }
 .weekly-plan-values li { align-items: baseline; display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-sm); }
 .weekly-plan-values strong { font-family: var(--font-mono); min-width: 4.5rem; }
+
+.weekly-plan-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.weekly-plan-actions button[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-ink); }
