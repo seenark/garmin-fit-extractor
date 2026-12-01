@@ -17,8 +17,8 @@ use super::{
     field_test::{save_run, window_start},
     oauth::{PLAN_SCOPE, READ_SCOPE, SYNC_SCOPE, mcp_resource, supported_scope},
     plan::{
-        PhaseBody, WorkoutBody, Writer, plan_range, remove_phase, remove_workout, save_phase,
-        save_workout,
+        BatchError, PhaseBody, PlanOp, WorkoutBody, Writer, apply_plan_ops, plan_range,
+        remove_phase, remove_workout, save_phase, save_workout,
     },
     runs::list_value,
 };
@@ -156,7 +156,7 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": {"name": "runners-garage", "title": "Runner's Garage", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Access to one runner's Run Activities, current Field-test Threshold (LTHR, pace, source, test date and the heart-rate zone edges from it) and training plan; there are no LT1/LT2 estimates. Depending on the granted scopes it can also write the plan (always labelled AI), save an LT Test Run as the Field-test Threshold, set the threshold with a reason (labelled AI-set on the web) and pull new runs from Garmin. Start with list_activities, read laps and segments from get_activity before asking for samples. Never change or delete the owner's own plan items, and never set a threshold, unless the owner asked you to in this chat.",
+                    "instructions": "Access to one runner's Run Activities, current Field-test Threshold (LTHR, pace, source, test date and the heart-rate zone edges from it) and training plan; there are no LT1/LT2 estimates. Depending on the granted scopes it can also write the plan (always labelled AI), save an LT Test Run as the Field-test Threshold, set the threshold with a reason (labelled AI-set on the web) and pull new runs from Garmin. Start with list_activities, read laps and segments from get_activity before asking for samples. When you change several plan items at once (a training block, a reshuffle), use apply_plan_changes: up to 100 operations, all or nothing, instead of many single-item calls. Never change or delete the owner's own plan items, and never set a threshold, unless the owner asked you to in this chat.",
                 }),
             )
         }
@@ -366,6 +366,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                 .await
                 .map_err(tool_error)
         }
+        Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
         Tool::DeletePlannedWorkout | Tool::DeleteTrainingPhase => {
             let args: DeleteArguments = arguments(args)?;
             let writer = Writer::Ai {
@@ -520,6 +521,72 @@ fn plan_write<T: serde::de::DeserializeOwned>(
     Ok((id, Writer::Ai { user_confirmed }, body))
 }
 
+/// One entry of `apply_plan_changes`: `op` names the single-item tool whose fields the rest follows.
+fn plan_op(value: &Value) -> Result<PlanOp, String> {
+    let mut fields = value
+        .as_object()
+        .cloned()
+        .ok_or("Each operation must be an object.")?;
+    let op = fields
+        .remove("op")
+        .and_then(|op| op.as_str().map(str::to_owned))
+        .ok_or("op must be upsert_workout, upsert_phase, delete_workout or delete_phase.")?;
+    let ref_key = if op.starts_with("upsert_") {
+        fields
+            .remove("ref")
+            .map(|key| key.as_str().map(str::to_owned).ok_or("ref must be a string."))
+            .transpose()?
+    } else {
+        None
+    };
+    let fields = Value::Object(fields);
+    match op.as_str() {
+        "upsert_workout" => {
+            let (item, writer, body) = plan_write::<WorkoutBody>(&fields)?;
+            Ok(PlanOp::Workout { item, ref_key, body, writer })
+        }
+        "upsert_phase" => {
+            let (item, writer, body) = plan_write::<PhaseBody>(&fields)?;
+            Ok(PlanOp::Phase { item, ref_key, body, writer })
+        }
+        "delete_workout" => Ok(PlanOp::DeleteWorkout {
+            item: arguments::<DeleteArguments>(&fields)?.id,
+        }),
+        "delete_phase" => Ok(PlanOp::DeletePhase {
+            item: arguments::<DeleteArguments>(&fields)?.id,
+        }),
+        _ => Err("op must be upsert_workout, upsert_phase, delete_workout or delete_phase.".into()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BatchArguments {
+    operations: Vec<Value>,
+}
+
+const MAX_BATCH_OPERATIONS: usize = 100;
+
+async fn apply_plan_changes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
+    let args: BatchArguments = arguments(args)?;
+    if !(1..=MAX_BATCH_OPERATIONS).contains(&args.operations.len()) {
+        return Err(format!(
+            "operations must hold 1-{MAX_BATCH_OPERATIONS} items; you sent {}. Nothing was saved.",
+            args.operations.len()
+        ));
+    }
+    let ops = args.operations.iter().map(plan_op).collect();
+    apply_plan_ops(&state.db, owner, ops)
+        .await
+        .map_err(|error| match error {
+            BatchError::Failed(error) => tool_error(error),
+            BatchError::Rejected(failures) => format!(
+                "INVALID_PLAN_BATCH: nothing was saved. {}",
+                json!({"errors": failures.iter().map(|(index, reason)| json!({"index": index, "reason": reason})).collect::<Vec<_>>()})
+            ),
+        })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
     ListActivities,
@@ -533,12 +600,13 @@ enum Tool {
     DeletePlannedWorkout,
     UpsertTrainingPhase,
     DeleteTrainingPhase,
+    ApplyPlanChanges,
     SyncGarmin,
     GetSyncStatus,
 }
 
 impl Tool {
-    const ALL: [Tool; 13] = [
+    const ALL: [Tool; 14] = [
         Tool::ListActivities,
         Tool::GetActivity,
         Tool::GetActivitySamples,
@@ -550,6 +618,7 @@ impl Tool {
         Tool::DeletePlannedWorkout,
         Tool::UpsertTrainingPhase,
         Tool::DeleteTrainingPhase,
+        Tool::ApplyPlanChanges,
         Tool::SyncGarmin,
         Tool::GetSyncStatus,
     ];
@@ -567,6 +636,7 @@ impl Tool {
             Tool::DeletePlannedWorkout => "delete_planned_workout",
             Tool::UpsertTrainingPhase => "upsert_training_phase",
             Tool::DeleteTrainingPhase => "delete_training_phase",
+            Tool::ApplyPlanChanges => "apply_plan_changes",
             Tool::SyncGarmin => "sync_garmin",
             Tool::GetSyncStatus => "get_sync_status",
         }
@@ -584,7 +654,8 @@ impl Tool {
             | Tool::UpsertPlannedWorkout
             | Tool::DeletePlannedWorkout
             | Tool::UpsertTrainingPhase
-            | Tool::DeleteTrainingPhase => &[PLAN_SCOPE],
+            | Tool::DeleteTrainingPhase
+            | Tool::ApplyPlanChanges => &[PLAN_SCOPE],
             Tool::SyncGarmin => &[SYNC_SCOPE],
             // Read-only status: a token with either scope may poll the job it started.
             Tool::GetSyncStatus => &[READ_SCOPE, SYNC_SCOPE],
@@ -749,6 +820,45 @@ fn tools() -> Vec<(Tool, Value)> {
                 &["name", "startDate", "endDate"],
             ),
             false,
+        ),
+        writing(
+            tool(
+                Tool::ApplyPlanChanges,
+                "Apply many plan changes at once",
+                "Apply 1-100 plan changes in one call, all or nothing: use it instead of repeated single-item calls whenever you change several Planned Workouts or Training Phases (for example a whole training block). Each operation has op (upsert_workout, upsert_phase, delete_workout or delete_phase) and the same fields as the matching single-item tool (id to update, omit it to create; userConfirmed as there). Every operation is checked first with the same rules as the single-item tools (AI label, the runner's own items need userConfirmed to be edited and can never be deleted by you); if any operation fails nothing is saved and the error lists each failing operation as {index, reason} (index counts from 0), so fix those and send the whole batch again. To create things that point at each other (a phase and its workouts) or to change an item right after creating it, give the creating upsert a ref of your choice (a unique short key, not an id) and use that ref as id in later operations of the same batch; a ref that is unknown or used before it is created fails the batch. Returns the created, updated and deleted ids per operation index, and refs mapping each ref to its new id.".into(),
+                json!({
+                    "operations": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": ["upsert_workout", "upsert_phase", "delete_workout", "delete_phase"]},
+                                "id": {"type": "string", "description": "Existing item id, or a ref created earlier in this batch, to update or delete; omit to create."},
+                                "ref": {"type": "string", "description": "Upserts that create: your key for the new item, for later operations in this batch to use as id."},
+                                "date": {"type": "string", "description": "upsert_workout: YYYY-MM-DD."},
+                                "kind": {"type": "string", "enum": ["Run", "Strength", "Rest"], "description": "upsert_workout."},
+                                "slot": {"type": "string", "description": "upsert_workout: optional time of day label, at most 100 characters."},
+                                "title": {"type": "string", "description": "upsert_workout: required, at most 200 characters."},
+                                "purpose": {"type": "string", "description": "upsert_workout: what this workout is for, a short phrase, at most 200 characters."},
+                                "targetDurationSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+                                "targetDistanceMeters": {"type": "integer", "minimum": 1, "maximum": 1000000},
+                                "intensity": {"type": "string", "description": "upsert_workout: at most 100 characters."},
+                                "notes": {"type": "string", "description": "At most 2000 characters."},
+                                "completedManually": {"type": "boolean", "description": "upsert_workout: Strength only."},
+                                "name": {"type": "string", "description": "upsert_phase: required, at most 100 characters."},
+                                "startDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD."},
+                                "endDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD, not before startDate."},
+                                "userConfirmed": {"type": "boolean", "description": "upserts only: true only when the runner explicitly confirmed in chat that you may change their own item."},
+                            },
+                            "required": ["op"],
+                        },
+                    },
+                }),
+                &["operations"],
+            ),
+            true,
         ),
         writing(
             tool(

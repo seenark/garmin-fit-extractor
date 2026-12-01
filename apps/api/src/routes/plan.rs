@@ -357,7 +357,6 @@ impl Writer {
     }
 }
 
-/// Creates (`item` None) or updates a Planned Workout, then re-runs plan matching.
 pub async fn save_workout(
     pool: &sqlx::PgPool,
     owner: Uuid,
@@ -369,36 +368,9 @@ pub async fn save_workout(
         .map(|text| id(text).map(|uuid| uuid.to_string()))
         .transpose()?;
     let w = validate_workout(payload)?;
-    let (owner, created) = (owner.to_string(), Uuid::now_v7().to_string());
+    let owner = owner.to_string();
     let mut tx = pool.begin().await.map_err(database)?;
-    let item = match item {
-        Some(item) => {
-            let author: String = sqlx::query_scalar(
-                "SELECT author FROM planned_workouts WHERE id=$1 AND owner_id=$2 FOR UPDATE",
-            )
-            .bind(&item)
-            .bind(&owner)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(database)?
-            .ok_or_else(not_found)?;
-            writer.may_edit(&author)?;
-            sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,purpose=$12,updated_at=now() WHERE id=$1 AND owner_id=$2")
-                .bind(&item).bind(&owner)
-                .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-                .bind(w.intensity).bind(w.notes).bind(w.completed).bind(w.purpose)
-                .execute(&mut *tx).await.map_err(database)?;
-            item
-        }
-        None => {
-            sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually,purpose) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
-                .bind(&created).bind(&owner)
-                .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-                .bind(w.intensity).bind(w.notes).bind(writer.author()).bind(w.completed).bind(w.purpose)
-                .execute(&mut *tx).await.map_err(database)?;
-            created
-        }
-    };
+    let item = write_workout(&mut tx, &owner, item.as_deref(), w, writer).await?;
     crate::plan_match::reconcile(&mut tx, &owner)
         .await
         .map_err(database)?;
@@ -407,6 +379,46 @@ pub async fn save_workout(
         .ok_or_else(not_found)?;
     tx.commit().await.map_err(database)?;
     Ok(saved)
+}
+
+/// The one workout write: creates (`item` None) or updates, enforcing authorship; returns the id.
+/// The caller owns the transaction and re-runs plan matching.
+async fn write_workout(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    item: Option<&str>,
+    w: Workout,
+    writer: Writer,
+) -> Result<String, ApiError> {
+    match item {
+        Some(item) => {
+            let author: String = sqlx::query_scalar(
+                "SELECT author FROM planned_workouts WHERE id=$1 AND owner_id=$2 FOR UPDATE",
+            )
+            .bind(item)
+            .bind(owner)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(database)?
+            .ok_or_else(not_found)?;
+            writer.may_edit(&author)?;
+            sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,purpose=$12,updated_at=now() WHERE id=$1 AND owner_id=$2")
+                .bind(item).bind(owner)
+                .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+                .bind(w.intensity).bind(w.notes).bind(w.completed).bind(w.purpose)
+                .execute(conn).await.map_err(database)?;
+            Ok(item.to_owned())
+        }
+        None => {
+            let created = Uuid::now_v7().to_string();
+            sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually,purpose) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
+                .bind(&created).bind(owner)
+                .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
+                .bind(w.intensity).bind(w.notes).bind(writer.author()).bind(w.completed).bind(w.purpose)
+                .execute(conn).await.map_err(database)?;
+            Ok(created)
+        }
+    }
 }
 
 async fn create_workout(
@@ -502,7 +514,8 @@ pub async fn remove_workout(
     item: &str,
     writer: Writer,
 ) -> Result<(), ApiError> {
-    delete_from("planned_workouts", pool, owner, item, writer).await
+    let mut conn = pool.acquire().await.map_err(database)?;
+    delete_from("planned_workouts", &mut conn, &owner.to_string(), item, writer).await
 }
 
 pub async fn remove_phase(
@@ -511,26 +524,26 @@ pub async fn remove_phase(
     item: &str,
     writer: Writer,
 ) -> Result<(), ApiError> {
-    delete_from("training_phases", pool, owner, item, writer).await
+    let mut conn = pool.acquire().await.map_err(database)?;
+    delete_from("training_phases", &mut conn, &owner.to_string(), item, writer).await
 }
 
 /// The AI deletes only what it authored; confirmation never unlocks deleting an owner item.
 async fn delete_from(
     table: &'static str,
-    pool: &sqlx::PgPool,
-    user_id: Uuid,
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
     item: &str,
     writer: Writer,
 ) -> Result<(), ApiError> {
     let item = id(item)?.to_string();
-    let owner = user_id.to_string();
     let done = sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM {table} WHERE id=$1 AND owner_id=$2 AND ($3 OR author='AI')"
     )))
     .bind(&item)
-    .bind(&owner)
+    .bind(owner)
     .bind(matches!(writer, Writer::Owner))
-    .execute(pool)
+    .execute(&mut *conn)
     .await
     .map_err(database)?;
     if done.rows_affected() > 0 {
@@ -540,8 +553,8 @@ async fn delete_from(
         "SELECT EXISTS(SELECT 1 FROM {table} WHERE id=$1 AND owner_id=$2)"
     )))
     .bind(&item)
-    .bind(&owner)
-    .fetch_one(pool)
+    .bind(owner)
+    .fetch_one(conn)
     .await
     .map_err(database)?;
     Err(if exists {
@@ -590,7 +603,6 @@ fn validate_phase(b: PhaseBody) -> Result<Phase, ApiError> {
     })
 }
 
-/// Creates (`item` None) or updates a Training Phase.
 pub async fn save_phase(
     pool: &sqlx::PgPool,
     owner: Uuid,
@@ -598,17 +610,29 @@ pub async fn save_phase(
     payload: PhaseBody,
     writer: Writer,
 ) -> Result<Value, ApiError> {
-    let item = item.map(id).transpose()?;
+    let item = item.map(id).transpose()?.map(|uuid| uuid.to_string());
     let p = validate_phase(payload)?;
     let owner = owner.to_string();
     let mut tx = pool.begin().await.map_err(database)?;
-    let row = if let Some(item) = item {
+    let row = write_phase(&mut tx, &owner, item.as_deref(), p, writer).await?;
+    tx.commit().await.map_err(database)?;
+    Ok(phase_json(&row))
+}
+
+async fn write_phase(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    item: Option<&str>,
+    p: Phase,
+    writer: Writer,
+) -> Result<sqlx::postgres::PgRow, ApiError> {
+    if let Some(item) = item {
         let author: String = sqlx::query_scalar(
             "SELECT author FROM training_phases WHERE id=$1 AND owner_id=$2 FOR UPDATE",
         )
-        .bind(item.to_string())
-        .bind(&owner)
-        .fetch_optional(&mut *tx)
+        .bind(item)
+        .bind(owner)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(database)?
         .ok_or_else(not_found)?;
@@ -616,19 +640,17 @@ pub async fn save_phase(
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE training_phases SET name=$3,start_date=$4::date,end_date=$5::date,notes=$6,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING {PHASE_COLUMNS}"
         )))
-        .bind(item.to_string()).bind(&owner)
+        .bind(item).bind(owner)
         .bind(p.name).bind(p.start).bind(p.end).bind(p.notes)
-        .fetch_one(&mut *tx).await.map_err(database)?
+        .fetch_one(conn).await.map_err(database)
     } else {
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO training_phases(id,owner_id,name,start_date,end_date,notes,author) VALUES($1,$2,$3,$4::date,$5::date,$6,$7) RETURNING {PHASE_COLUMNS}"
         )))
-        .bind(Uuid::now_v7().to_string()).bind(&owner)
+        .bind(Uuid::now_v7().to_string()).bind(owner)
         .bind(p.name).bind(p.start).bind(p.end).bind(p.notes).bind(writer.author())
-        .fetch_one(&mut *tx).await.map_err(database)?
-    };
-    tx.commit().await.map_err(database)?;
-    Ok(phase_json(&row))
+        .fetch_one(conn).await.map_err(database)
+    }
 }
 
 async fn create_phase(
@@ -664,4 +686,290 @@ async fn delete_phase(
 ) -> Result<StatusCode, ApiError> {
     remove_phase(&state.db, user_id, &item, Writer::Owner).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// One plan change inside `apply_plan_ops`. Creating has no `item`; `ref_key` names the created item
+/// for later operations. An `item` is an item id, or the `ref_key` of an earlier create in the batch.
+pub enum PlanOp {
+    Workout {
+        item: Option<String>,
+        ref_key: Option<String>,
+        body: WorkoutBody,
+        writer: Writer,
+    },
+    Phase {
+        item: Option<String>,
+        ref_key: Option<String>,
+        body: PhaseBody,
+        writer: Writer,
+    },
+    DeleteWorkout {
+        item: String,
+    },
+    DeletePhase {
+        item: String,
+    },
+}
+
+enum Target {
+    New,
+    Id(String),
+    Ref(String),
+}
+
+enum Step {
+    Workout {
+        target: Target,
+        ref_key: Option<String>,
+        w: Workout,
+        writer: Writer,
+    },
+    Phase {
+        target: Target,
+        ref_key: Option<String>,
+        p: Phase,
+        writer: Writer,
+    },
+    Delete {
+        table: &'static str,
+        target: Target,
+    },
+}
+
+pub enum BatchError {
+    /// Nothing was saved; every failing operation with its index and reason.
+    Rejected(Vec<(usize, String)>),
+    Failed(ApiError),
+}
+
+fn reason(error: &ApiError) -> String {
+    format!("{}: {}", error.code(), error.message())
+}
+
+const WORKOUT: &str = "workout";
+const PHASE: &str = "phase";
+
+/// Refs created so far in the batch (with their kind) and every ref the batch ever creates.
+struct Refs {
+    defined: std::collections::HashMap<String, &'static str>,
+    all: std::collections::HashSet<String>,
+}
+impl Refs {
+    fn of(ops: &[Result<PlanOp, String>]) -> Refs {
+        Refs {
+            defined: Default::default(),
+            all: ops
+                .iter()
+                .flatten()
+                .filter_map(|op| match op {
+                    PlanOp::Workout { ref_key, .. } | PlanOp::Phase { ref_key, .. } => {
+                        ref_key.clone()
+                    }
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+    fn define(&mut self, key: &str, kind: &'static str) -> Result<(), String> {
+        if key.is_empty() || key.chars().count() > MAX_LABEL_CHARS || Uuid::parse_str(key).is_ok() {
+            return Err("ref must be 1-100 characters and not look like an id.".into());
+        }
+        match self.defined.insert(key.to_owned(), kind) {
+            None => Ok(()),
+            Some(_) => Err(format!("ref {key:?} is used by more than one operation.")),
+        }
+    }
+    fn resolve(&self, text: &str, kind: &'static str) -> Result<Target, String> {
+        if let Ok(uuid) = Uuid::parse_str(text) {
+            return Ok(Target::Id(uuid.to_string()));
+        }
+        match self.defined.get(text) {
+            Some(found) if *found == kind => Ok(Target::Ref(text.to_owned())),
+            Some(found) => Err(format!("ref {text:?} is a {found}, not a {kind}.")),
+            None if self.all.contains(text) => Err(format!(
+                "ref {text:?} is created by a later operation; create it first."
+            )),
+            None => Err(format!(
+                "{text:?} is neither an item id nor a ref created earlier in this batch."
+            )),
+        }
+    }
+    /// Where an upsert writes: an existing item (id or ref), or a new one that may be named by a ref.
+    fn upsert_target(
+        &mut self,
+        item: Option<String>,
+        ref_key: &Option<String>,
+        kind: &'static str,
+    ) -> Result<Target, String> {
+        match (item, ref_key) {
+            (Some(_), Some(_)) => {
+                Err("ref is only for creating an item; use id to update it.".into())
+            }
+            (Some(item), None) => self.resolve(&item, kind),
+            (None, Some(key)) => self.define(key, kind).map(|()| Target::New),
+            (None, None) => Ok(Target::New),
+        }
+    }
+}
+
+fn check_op(op: PlanOp, refs: &mut Refs) -> Result<Step, String> {
+    Ok(match op {
+        PlanOp::Workout {
+            item,
+            ref_key,
+            body,
+            writer,
+        } => Step::Workout {
+            target: refs.upsert_target(item, &ref_key, WORKOUT)?,
+            w: validate_workout(body).map_err(|e| reason(&e))?,
+            ref_key,
+            writer,
+        },
+        PlanOp::Phase {
+            item,
+            ref_key,
+            body,
+            writer,
+        } => Step::Phase {
+            target: refs.upsert_target(item, &ref_key, PHASE)?,
+            p: validate_phase(body).map_err(|e| reason(&e))?,
+            ref_key,
+            writer,
+        },
+        PlanOp::DeleteWorkout { item } => Step::Delete {
+            table: "planned_workouts",
+            target: refs.resolve(&item, WORKOUT)?,
+        },
+        PlanOp::DeletePhase { item } => Step::Delete {
+            table: "training_phases",
+            target: refs.resolve(&item, PHASE)?,
+        },
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Change {
+    Created,
+    Updated,
+    Deleted,
+}
+
+/// Applies the operations all-or-nothing in one transaction. Operations that already failed to parse
+/// arrive as `Err` and are reported with the rest. Every operation runs through the same validators
+/// and authorship rules as the single-item tools, and any failure rolls everything back.
+pub async fn apply_plan_ops(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    ops: Vec<Result<PlanOp, String>>,
+) -> Result<Value, BatchError> {
+    let mut refs = Refs::of(&ops);
+    let mut failures: Vec<(usize, String)> = Vec::new();
+    let mut steps = Vec::new();
+    for (index, op) in ops.into_iter().enumerate() {
+        match op.and_then(|op| check_op(op, &mut refs)) {
+            Ok(step) => steps.push((index, step)),
+            Err(why) => failures.push((index, why)),
+        }
+    }
+    let owner = owner.to_string();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| BatchError::Failed(database(e)))?;
+    let [mut created, mut updated, mut deleted] = [(); 3].map(|()| Vec::new());
+    let mut ids = serde_json::Map::new();
+    let mut workouts_written = false;
+    for (index, step) in steps {
+        let (change, ref_key, kind, outcome) = match step {
+            Step::Workout {
+                target,
+                ref_key,
+                w,
+                writer,
+            } => {
+                workouts_written = true;
+                let Some(item) = item_of(&target, &ids) else {
+                    continue;
+                };
+                let change = if item.is_some() { Change::Updated } else { Change::Created };
+                let outcome = write_workout(&mut tx, &owner, item.as_deref(), w, writer).await;
+                (change, ref_key, WORKOUT, outcome)
+            }
+            Step::Phase {
+                target,
+                ref_key,
+                p,
+                writer,
+            } => {
+                let Some(item) = item_of(&target, &ids) else {
+                    continue;
+                };
+                let change = if item.is_some() { Change::Updated } else { Change::Created };
+                let outcome = write_phase(&mut tx, &owner, item.as_deref(), p, writer)
+                    .await
+                    .map(|row| row.get::<String, _>("id"));
+                (change, ref_key, PHASE, outcome)
+            }
+            Step::Delete { table, target } => {
+                let Some(Some(item)) = item_of(&target, &ids) else {
+                    continue;
+                };
+                let kind = if table == "planned_workouts" { WORKOUT } else { PHASE };
+                let writer = Writer::Ai {
+                    user_confirmed: false,
+                };
+                let outcome = delete_from(table, &mut tx, &owner, &item, writer)
+                    .await
+                    .map(|()| item);
+                (Change::Deleted, None, kind, outcome)
+            }
+        };
+        match outcome {
+            Ok(id) => {
+                let mut entry = json!({"index": index, "kind": kind, "id": id});
+                if let Some(key) = ref_key {
+                    entry["ref"] = json!(key);
+                    ids.insert(key, json!(id));
+                }
+                match change {
+                    Change::Created => &mut created,
+                    Change::Updated => &mut updated,
+                    Change::Deleted => &mut deleted,
+                }
+                .push(entry);
+            }
+            // A broken statement aborts the transaction, so later operations cannot be judged;
+            // anything else is a rejected operation, collected so the caller sees every one.
+            Err(error) if error.code() == "DATABASE_ERROR" => {
+                return Err(BatchError::Failed(error));
+            }
+            Err(error) => failures.push((index, reason(&error))),
+        }
+    }
+    if !failures.is_empty() {
+        failures.sort_by_key(|(index, _)| *index);
+        return Err(BatchError::Rejected(failures));
+    }
+    if workouts_written {
+        crate::plan_match::reconcile(&mut tx, &owner)
+            .await
+            .map_err(|e| BatchError::Failed(database(e)))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|e| BatchError::Failed(database(e)))?;
+    Ok(json!({"created": created, "updated": updated, "deleted": deleted, "refs": ids}))
+}
+
+/// The item id an operation writes to: `Some(None)` creates. `None` means its ref was never created,
+/// which the creating operation's own failure already reports.
+fn item_of(target: &Target, ids: &serde_json::Map<String, Value>) -> Option<Option<String>> {
+    match target {
+        Target::New => Some(None),
+        Target::Id(id) => Some(Some(id.clone())),
+        Target::Ref(key) => ids
+            .get(key)
+            .and_then(Value::as_str)
+            .map(|id| Some(id.to_owned())),
+    }
 }

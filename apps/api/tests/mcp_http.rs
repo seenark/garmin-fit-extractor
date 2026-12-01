@@ -1271,6 +1271,286 @@ async fn plan_write_tools_enforce_scope_authorship_and_owner_isolation() {
     );
 }
 
+async fn plan_of(app: &axum::Router, who: &Runner, from: &str, to: &str) -> Value {
+    http_json(app, who, "GET", &format!("/api/v2/plan?from={from}&to={to}"), None)
+        .await
+        .1
+}
+
+#[tokio::test]
+async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_scope() {
+    let (app, pool) = app().await;
+    let alice = runner(&pool, "Approved").await;
+    let (_, read_only) = connect(&app, &alice).await;
+    let (_, write) = connect_with(&app, &alice, "activities:read plan:write").await;
+    let (ro, rw) = (
+        read_only["access_token"].as_str().unwrap(),
+        write["access_token"].as_str().unwrap(),
+    );
+    let (date, later) = ("2031-03-03", "2031-03-09");
+
+    let (_, _, listed) = rpc(&app, ro, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await;
+    assert!(
+        listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["name"] != "apply_plan_changes")
+    );
+    let (status, headers, _) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"apply_plan_changes","arguments":{"operations":[{"op":"delete_workout","id":Uuid::new_v4().to_string()}]}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(headers[header::WWW_AUTHENTICATE].to_str().unwrap().contains("insufficient_scope"));
+
+    let (_, _, listed) = rpc(&app, rw, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await;
+    let tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "apply_plan_changes")
+        .expect("listed with plan scope")
+        .clone();
+    assert_eq!(tool["annotations"]["readOnlyHint"], false);
+    assert_eq!(tool["annotations"]["destructiveHint"], true);
+    let (_, _, init) = rpc(
+        &app,
+        rw,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+    )
+    .await;
+    assert!(init["result"]["instructions"].as_str().unwrap().contains("apply_plan_changes"));
+
+    // A whole batch: creates of both kinds, with purpose, then update and delete of earlier AI items.
+    let first = payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":[
+                {"op":"upsert_workout","date":date,"kind":"Run","title":"Easy","purpose":"คุมชีพจร","targetDistanceMeters":5000},
+                {"op":"upsert_workout","date":later,"kind":"Rest","title":"Rest day"},
+                {"op":"upsert_phase","name":"Base","startDate":date,"endDate":later},
+            ]}),
+        )
+        .await,
+    );
+    let created = first["created"].as_array().unwrap();
+    assert_eq!(
+        created.iter().map(|c| (c["index"].as_u64().unwrap(), c["kind"].as_str().unwrap())).collect::<Vec<_>>(),
+        [(0, "workout"), (1, "workout"), (2, "phase")]
+    );
+    assert!(first["updated"].as_array().unwrap().is_empty() && first["deleted"].as_array().unwrap().is_empty());
+    let plan = plan_of(&app, &alice, date, later).await;
+    let easy = plan["workouts"].as_array().unwrap().iter().find(|w| w["title"] == "Easy").unwrap();
+    assert_eq!((easy["purpose"].as_str(), easy["author"].as_str()), (Some("คุมชีพจร"), Some("AI")));
+    assert_eq!(plan["workouts"].as_array().unwrap().len(), 2);
+    assert_eq!(plan["phases"][0]["name"], "Base");
+    assert_eq!(plan["phases"][0]["author"], "AI");
+
+    let (easy_id, rest_id, phase_id) = (
+        created[0]["id"].as_str().unwrap(),
+        created[1]["id"].as_str().unwrap(),
+        created[2]["id"].as_str().unwrap(),
+    );
+    let second = payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":[
+                {"op":"upsert_workout","id":easy_id,"date":date,"kind":"Run","title":"Tempo","purpose":"ฝึกความเร็ว"},
+                {"op":"delete_workout","id":rest_id},
+                {"op":"upsert_phase","id":phase_id,"name":"Build","startDate":date,"endDate":later},
+            ]}),
+        )
+        .await,
+    );
+    assert_eq!(second["updated"].as_array().unwrap().len(), 2);
+    assert_eq!((second["deleted"][0]["index"].as_u64(), second["deleted"][0]["id"].as_str()), (Some(1), Some(rest_id)));
+    let plan = plan_of(&app, &alice, date, later).await;
+    assert_eq!(plan["workouts"].as_array().unwrap().len(), 1);
+    assert_eq!((plan["workouts"][0]["title"].as_str(), plan["workouts"][0]["purpose"].as_str()), (Some("Tempo"), Some("ฝึกความเร็ว")));
+    assert_eq!(plan["phases"][0]["name"], "Build");
+}
+
+#[tokio::test]
+async fn apply_plan_changes_saves_nothing_when_any_operation_fails() {
+    let (app, pool) = app().await;
+    let alice = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &alice, "activities:read plan:write").await;
+    let rw = write["access_token"].as_str().unwrap();
+    let date = "2031-04-07";
+
+    let (_, mine) = http_json(
+        &app,
+        &alice,
+        "POST",
+        "/api/v2/plan/workouts",
+        Some(json!({"date":date,"kind":"Strength","title":"My lift"})),
+    )
+    .await;
+    let mine_id = mine["id"].as_str().unwrap();
+    let (_, my_phase) = http_json(
+        &app,
+        &alice,
+        "POST",
+        "/api/v2/plan/phases",
+        Some(json!({"name":"Mine","startDate":date,"endDate":date})),
+    )
+    .await;
+    let my_phase_id = my_phase["id"].as_str().unwrap();
+    let good = json!({"op":"upsert_workout","date":date,"kind":"Run","title":"AI run"});
+    let errors_of = |result: &Value| -> Vec<(u64, String)> {
+        assert_eq!(result["isError"], true, "{result}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        let json = text.split_once("nothing was saved. ").expect("batch error").1;
+        serde_json::from_str::<Value>(json).unwrap()["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["index"].as_u64().unwrap(), e["reason"].as_str().unwrap().to_owned()))
+            .collect()
+    };
+    let unchanged = || async {
+        let plan = plan_of(&app, &alice, date, date).await;
+        (plan["workouts"].as_array().unwrap().len(), plan["phases"].as_array().unwrap().len())
+    };
+
+    // Validation: invalid body (index 1) and unknown field (index 3); the good ones around them are not saved.
+    let result = call(
+        &app,
+        rw,
+        "apply_plan_changes",
+        json!({"operations":[
+            good,
+            {"op":"upsert_workout","date":date,"kind":"Run","title":"  "},
+            {"op":"upsert_phase","name":"Ok","startDate":date,"endDate":date},
+            {"op":"upsert_phase","name":"x","startDate":date,"endDate":date,"bogus":1},
+            {"op":"explode"},
+        ]}),
+    )
+    .await;
+    let errors = errors_of(&result);
+    assert_eq!(errors.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 3, 4]);
+    assert!(errors[0].1.contains("title"));
+    assert_eq!(unchanged().await, (1, 1), "only the owner's own items exist");
+
+    // Authorship: editing a user item without userConfirmed, and deleting user items, roll back the rest.
+    let result = call(
+        &app,
+        rw,
+        "apply_plan_changes",
+        json!({"operations":[
+            good,
+            {"op":"upsert_workout","id":mine_id,"date":date,"kind":"Strength","title":"AI changed"},
+            {"op":"delete_workout","id":mine_id},
+            {"op":"delete_phase","id":my_phase_id},
+            {"op":"delete_workout","id":Uuid::new_v4().to_string()},
+        ]}),
+    )
+    .await;
+    let errors = errors_of(&result);
+    assert_eq!(errors.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert!(errors[0].1.contains("userConfirmed"));
+    let plan = plan_of(&app, &alice, date, date).await;
+    assert_eq!(unchanged().await, (1, 1));
+    assert_eq!(plan["workouts"][0]["title"], "My lift");
+
+    // With the owner's confirmation the edit goes through together with the rest.
+    let result = payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":[
+                good,
+                {"op":"upsert_workout","id":mine_id,"date":date,"kind":"Strength","title":"AI changed","userConfirmed":true},
+            ]}),
+        )
+        .await,
+    );
+    assert_eq!((result["created"].as_array().unwrap().len(), result["updated"].as_array().unwrap().len()), (1, 1));
+    assert_eq!(unchanged().await, (2, 1));
+
+    // Size: 0 and 101 operations are refused whole.
+    for count in [0usize, 101] {
+        let operations = vec![json!({"op":"upsert_phase","name":"P","startDate":date,"endDate":date}); count];
+        let refused = call(&app, rw, "apply_plan_changes", json!({"operations":operations})).await;
+        assert_eq!(refused["isError"], true);
+        assert!(refused["content"][0]["text"].as_str().unwrap().contains("1-100"));
+    }
+    assert_eq!(unchanged().await, (2, 1));
+    let hundred = vec![json!({"op":"upsert_phase","name":"P","startDate":date,"endDate":date}); 100];
+    payload(&call(&app, rw, "apply_plan_changes", json!({"operations":hundred})).await);
+    assert_eq!(unchanged().await, (2, 101));
+}
+
+#[tokio::test]
+async fn apply_plan_changes_lets_later_operations_use_refs_of_earlier_creates() {
+    let (app, pool) = app().await;
+    let alice = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &alice, "activities:read plan:write").await;
+    let rw = write["access_token"].as_str().unwrap();
+    let (date, later) = ("2031-05-05", "2031-05-11");
+    let counts = || async {
+        let plan = plan_of(&app, &alice, date, later).await;
+        (plan["workouts"].as_array().unwrap().len(), plan["phases"].as_array().unwrap().len())
+    };
+
+    // Create a phase and workouts together, then change and delete them through their refs.
+    let result = payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":[
+                {"op":"upsert_phase","ref":"block","name":"Base","startDate":date,"endDate":later},
+                {"op":"upsert_workout","ref":"long","date":date,"kind":"Run","title":"Long"},
+                {"op":"upsert_workout","ref":"temp","date":later,"kind":"Run","title":"Temp"},
+                {"op":"upsert_workout","id":"long","date":date,"kind":"Run","title":"Long easy","purpose":"สร้างฐาน"},
+                {"op":"delete_workout","id":"temp"},
+                {"op":"upsert_phase","id":"block","name":"Base 1","startDate":date,"endDate":later},
+            ]}),
+        )
+        .await,
+    );
+    let refs = result["refs"].as_object().unwrap();
+    assert_eq!(refs.len(), 3);
+    let created = result["created"].as_array().unwrap();
+    for entry in created {
+        assert_eq!(refs[entry["ref"].as_str().unwrap()], entry["id"]);
+    }
+    assert_eq!(result["updated"].as_array().unwrap().len(), 2);
+    assert_eq!(result["deleted"][0]["id"], refs["temp"]);
+    let plan = plan_of(&app, &alice, date, later).await;
+    assert_eq!(counts().await, (1, 1));
+    assert_eq!(plan["workouts"][0]["id"], refs["long"]);
+    assert_eq!((plan["workouts"][0]["title"].as_str(), plan["workouts"][0]["purpose"].as_str()), (Some("Long easy"), Some("สร้างฐาน")));
+    assert_eq!(plan["phases"][0]["name"], "Base 1");
+
+    // Unknown, forward, duplicate, wrong-kind and update-with-ref all fail with their index; nothing is saved.
+    let failing = json!({"operations":[
+        {"op":"upsert_workout","ref":"ok","date":date,"kind":"Run","title":"fine"},
+        {"op":"delete_workout","id":"nowhere"},
+        {"op":"upsert_workout","id":"later","date":date,"kind":"Run","title":"too early"},
+        {"op":"upsert_workout","ref":"later","date":date,"kind":"Run","title":"late"},
+        {"op":"upsert_workout","ref":"ok","date":date,"kind":"Run","title":"again"},
+        {"op":"delete_phase","id":"ok"},
+        {"op":"upsert_workout","id":refs["long"],"ref":"x","date":date,"kind":"Run","title":"both"},
+    ]});
+    let refused = call(&app, rw, "apply_plan_changes", failing).await;
+    assert_eq!(refused["isError"], true);
+    let text = refused["content"][0]["text"].as_str().unwrap();
+    let errors = serde_json::from_str::<Value>(text.split_once("nothing was saved. ").unwrap().1).unwrap();
+    let indexes: Vec<u64> = errors["errors"].as_array().unwrap().iter().map(|e| e["index"].as_u64().unwrap()).collect();
+    assert_eq!(indexes, [1, 2, 4, 5, 6]);
+    assert_eq!(counts().await, (1, 1));
+}
+
 const GARMIN_KEY: &str = "mcp-sync-test-personal-api-key-1234567890";
 const RUN_FIT: &[u8] = include_bytes!("fixtures/runs/garmin_run.fit");
 const TREADMILL_FIT: &[u8] = include_bytes!("fixtures/runs/garmin_treadmill.fit");
