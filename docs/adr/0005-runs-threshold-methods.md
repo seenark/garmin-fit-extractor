@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (UI และ Coach JSON ถูกแทนด้วย ADR 0009; zone ดู ADR 0010)
 ---
 
 # Running DFA-a1 proxies แบบ experimental แยก LT1/LT2
