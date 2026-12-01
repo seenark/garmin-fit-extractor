@@ -17,7 +17,7 @@ const detail: RunDetail = {
 };
 
 let current: RunDetail = detail;
-const withLaps = (laps: RunDetail["view"] extends infer V ? NonNullable<V>["laps"] : never): RunDetail => ({ ...detail, view: { ...detail.view!, laps } });
+const withLaps = (laps: NonNullable<RunDetail["view"]>["laps"]): RunDetail => ({ ...detail, view: { ...detail.view!, laps } });
 const manyLaps = (count: number) => Array.from({ length: count }, (_, i) => lap(i, 280 + ((i * 17) % 60), 140 + (i % 20)));
 
 async function open(page: Page, calls: string[] = [], run: RunDetail = detail) {
