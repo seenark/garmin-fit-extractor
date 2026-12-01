@@ -79,6 +79,30 @@ test("the dashboard link reaches the AI guide in Settings", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "เชื่อมกับ AI" })).toBeInViewport();
 });
 
+test("Garmin sheet lists the seven steps, direct link, warnings, troubleshooting and the official page", async ({ page }) => {
+  await mock(page);
+  await page.goto("/");
+  await page.getByTestId("dash-garmin").getByRole("button", { name: "เชื่อม Garmin" }).click();
+  const sheet = page.getByTestId("garmin-sheet");
+  const guide = sheet.getByTestId("garmin-key-guide");
+  const steps = guide.getByTestId("garmin-key-steps");
+  await expect(steps.getByRole("listitem")).toHaveCount(7);
+  await expect(steps.getByRole("link", { name: /หน้า Personal API Key/ })).toHaveAttribute("href", "https://connect.garmin.com/app/settings/personalApiToken");
+  for (const text of ["Create Key", "ยอมรับเงื่อนไข", "เลือกวันหมดอายุ", "กด Create", "คัดลอก key", "กด Done", "วางที่นี่"]) {
+    await expect(steps).toContainText(text);
+  }
+  await expect(guide.locator("strong")).toHaveCount(3);
+  await expect(guide).toContainText("key สร้างบนเว็บ Garmin Connect");
+  await expect(guide).toContainText("key แสดงครั้งเดียว");
+  await expect(guide).toContainText("ควรตรงกับที่เลือกในแอป");
+  await expect(guide.getByText("ถ้าใช้ไม่ได้")).toBeVisible();
+  await expect(guide).toContainText("key ถูกปฏิเสธ");
+  await expect(guide).toContainText("key หมดอายุ");
+  await expect(guide).toContainText("ลืมคัดลอก");
+  await expect(guide.getByRole("link", { name: /หน้าทางการของ Garmin/ })).toHaveAttribute("href", "https://developer.garmin.com/gc-developer-program/personal/personal-api");
+  await expect(sheet.getByLabel("Personal API key")).toHaveAttribute("type", "password");
+});
+
 for (const theme of themes) for (const vp of viewports) {
   test(`guides screenshots ${theme} ${vp.width}`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem("rg-theme", t), theme);
@@ -87,5 +111,8 @@ for (const theme of themes) for (const vp of viewports) {
     await page.goto("/settings");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.getByTestId("ai-guide").screenshot({ path: `test-results/ai-guide-${theme}-${vp.width}.png` });
+    await page.goto("/");
+    await page.getByTestId("dash-garmin").getByRole("button", { name: "เชื่อม Garmin" }).click();
+    await page.getByTestId("garmin-sheet").screenshot({ path: `test-results/garmin-guide-${theme}-${vp.width}.png` });
   });
 }

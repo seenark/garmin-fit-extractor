@@ -15,3 +15,6 @@
 .garmin-guide-help { display: grid; gap: var(--space-xs); }
 .garmin-guide-help h4 { margin: 0; }
 .garmin-guide-help ul { display: grid; gap: var(--space-2xs); margin: 0; padding-inline-start: var(--space-lg); }
+.garmin-guide { display: grid; gap: var(--space-md); }
+.garmin-guide .garmin-steps { padding-inline-start: var(--space-lg); }
+.garmin-steps.garmin-fields { list-style: none; padding-inline-start: 0; }
