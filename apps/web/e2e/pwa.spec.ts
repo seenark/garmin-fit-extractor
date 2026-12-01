@@ -40,6 +40,9 @@ async function controlled(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
 
+/** Paths the service worker has stored in the API cache; its writes are best-effort and land after the page renders. */
+const cachedApi = (page: Page) => page.evaluate(async () => (await (await caches.open("rg-api")).keys()).map(r => new URL(r.url).pathname));
+
 test("manifest is installable and scoped away from the Admin PWA", async ({ page, request }) => {
   const manifest = await (await request.get("/manifest.webmanifest")).json();
   expect(manifest).toMatchObject({ id: "/", scope: "/", start_url: "/", name: "Runner’s Garage", display: "standalone", background_color: "#eff1f5", theme_color: "#1e66f5" });
@@ -58,10 +61,12 @@ test("activity detail and calendar open offline from cache with the banner and l
   await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
   await expect(page.getByRole("menuitem", { name: "ประมวลผลใหม่" })).toBeEnabled();
   await expect(page.getByTestId("offline-banner")).toHaveCount(0);
+  await expect.poll(() => cachedApi(page)).toContain(`/api/v2/runs/${id}`);
   await page.clock.setFixedTime(NOW);
   await page.goto(CALENDAR);
   await expect(page.getByRole("button", { name: "แก้ไข Easy ออฟไลน์" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "เพิ่ม", exact: true })).toBeEnabled();
+  await expect.poll(() => cachedApi(page)).toContain("/api/v2/plan");
 
   network.up = false;
   await context.setOffline(true);
@@ -87,14 +92,13 @@ test("a different signed-in user never sees the previous user's cached answers",
   await page.clock.setFixedTime(NOW);
   await page.goto(CALENDAR);
   await expect(page.getByRole("article", { name: /Easy ออฟไลน์/ })).toBeVisible();
-  const cached = () => page.evaluate(async () => (await (await caches.open("rg-api")).keys()).map(r => new URL(r.url).pathname));
-  expect(await cached()).toContain("/api/v2/plan");
+  await expect.poll(() => cachedApi(page)).toContain("/api/v2/plan");
 
   // Same browser, new user: /auth/me answers with a different id, so alice's plan must be dropped.
   await context.unroute("**/api/**");
   await mockApi(context, "bob");
   await page.goto("/history");
-  await expect.poll(cached).not.toContain("/api/v2/plan");
+  await expect.poll(() => cachedApi(page)).not.toContain("/api/v2/plan");
 });
 
 test("the main service worker leaves /admin/ and /api/admin/ alone", async ({ page, context }) => {
