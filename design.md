@@ -23,8 +23,8 @@ a Catppuccin Blue accent for action and focus.
   triggers an automatic incremental Garmin sync.
 - **Runs** (`/history`): run history only, with order, paging, and selection.
   Adding data happens in sheets, not on this page body.
-- **Run detail** (`/extractions/:id`): summary, one main chart, laps with pace
-  bars, one HR-zone bar, limitations, and a `⋯` menu (reprocess, export, share
+- **Run detail** (`/extractions/:id`): summary, one main chart, a lap column
+  chart (taller = faster, width = distance), one HR-zone bar, limitations, and a `⋯` menu (reprocess, export, share
   card, delete). Raw JSON and `<pre>` blocks are never on screen.
 - **Calendar** (`/calendar`): month grid of planned workouts and phases, with a
   weekly planned-vs-actual chart; narrow screens turn it into an agenda.

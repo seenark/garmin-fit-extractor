@@ -109,6 +109,11 @@ export function formatCalories(value: number | null): string {
   return isFiniteNumber(value) ? quantity(value, "กิโลแคลอรี") : "ไม่มีข้อมูล";
 }
 
+/** Meters as kilometres with up to two decimals and no unit, e.g. 1000 -> "1", 1234 -> "1.23". */
+export function formatKm(meters: number): string {
+  return String(Number((meters / 1000).toFixed(2)));
+}
+
 export function formatHeartRate(value: number | null): string {
   return isFiniteNumber(value)
     ? `${numberFormatter.format(value)} ครั้งต่อนาที`

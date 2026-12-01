@@ -17,7 +17,7 @@ use super::{
     field_test::{save_run, window_start},
     oauth::{PLAN_SCOPE, READ_SCOPE, SYNC_SCOPE, mcp_resource, supported_scope},
     plan::{
-        BatchError, PhaseBody, PlanOp, WorkoutBody, Writer, apply_plan_ops, plan_range,
+        BatchError, PhaseBody, PlanOp, WorkoutBody, Writer, apply_plan_ops, error_text, plan_range,
         remove_phase, remove_workout, save_phase, save_workout,
     },
     runs::list_value,
@@ -204,10 +204,6 @@ fn tool_result(outcome: Result<Value, String>) -> Value {
     }
 }
 
-fn tool_error(error: crate::error::ApiError) -> String {
-    format!("{}: {}", error.code(), error.message())
-}
-
 fn arguments<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
     serde_json::from_value(if value.is_null() {
         json!({})
@@ -267,8 +263,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let from = args.from.as_deref().map(day).transpose()?;
             let to = args.to.as_deref().map(day).transpose()?;
             let page = list_value(&state.db, owner, limit, 0, false, (from, to))
-                .await
-                .map_err(tool_error)?;
+                .await.map_err(error_text)?;
             Ok(json!({"activities": page["items"], "total": page["total"], "limit": limit}))
         }
         Tool::GetActivity => {
@@ -276,8 +271,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
             export::coach_document(&state.db, owner, activity, args.include_samples)
-                .await
-                .map_err(tool_error)
+                .await.map_err(error_text)
         }
         Tool::GetActivitySamples => {
             let args: SamplesArguments = arguments(args)?;
@@ -310,20 +304,17 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                 args.resolution_seconds,
                 &metrics,
             )
-            .await
-            .map_err(tool_error)?
+            .await.map_err(error_text)?
         }
         Tool::GetThresholds => export::field_test_threshold(&state.db, owner)
-            .await
-            .map_err(tool_error),
+            .await.map_err(error_text),
         Tool::SetLtTestRun => {
             let args: LtTestRunArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
-            let start = window_start(args.window_start_minute).map_err(tool_error)?;
+            let start = window_start(args.window_start_minute).map_err(error_text)?;
             save_run(state, owner, activity, start, args.confirm)
-                .await
-                .map_err(tool_error)
+                .await.map_err(error_text)
         }
         Tool::SetLtThreshold => {
             let args: LtThresholdArguments = arguments(args)?;
@@ -341,30 +332,26 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             )
             .await
             .map_err(|error| match error {
-                SetError::Database(_) => tool_error(ApiError::database_error()),
+                SetError::Database(_) => error_text(ApiError::database_error()),
                 _ => "Give lthrBpm (80-230) and/or ltPaceSecondsPerKm (120-900) and a reason of at most 500 characters.".to_owned(),
             })?;
             export::field_test_threshold(&state.db, owner)
-                .await
-                .map_err(tool_error)
+                .await.map_err(error_text)
         }
         Tool::GetPlan => {
             let args: PlanArguments = arguments(args)?;
             plan_range(&state.db, owner, &args.from, &args.to)
-                .await
-                .map_err(tool_error)
+                .await.map_err(error_text)
         }
         Tool::UpsertPlannedWorkout => {
             let (item, writer, body) = plan_write::<WorkoutBody>(args)?;
             save_workout(&state.db, owner, item.as_deref(), body, writer)
-                .await
-                .map_err(tool_error)
+                .await.map_err(error_text)
         }
         Tool::UpsertTrainingPhase => {
             let (item, writer, body) = plan_write::<PhaseBody>(args)?;
             save_phase(&state.db, owner, item.as_deref(), body, writer)
-                .await
-                .map_err(tool_error)
+                .await.map_err(error_text)
         }
         Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
         Tool::DeletePlannedWorkout | Tool::DeleteTrainingPhase => {
@@ -377,7 +364,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             } else {
                 remove_phase(&state.db, owner, &args.id, writer).await
             };
-            removed.map_err(tool_error)?;
+            removed.map_err(error_text)?;
             Ok(json!({"deleted": true, "id": args.id}))
         }
         Tool::SyncGarmin => {
@@ -387,7 +374,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
         Tool::GetSyncStatus => {
             let args: StatusArguments = arguments(args)?;
             let owner = owner.to_string();
-            let failed = |_| tool_error(ApiError::database_error());
+            let failed = |_| error_text(ApiError::database_error());
             match args.job_id {
                 None => garmin_sync::latest_job(state, &owner)
                     .await
@@ -401,7 +388,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                         .await
                         .map_err(failed)?
                         .map(|job| json!({"job": job}))
-                        .ok_or_else(|| tool_error(ApiError::not_found()))
+                        .ok_or_else(|| error_text(ApiError::not_found()))
                 }
             }
         }
@@ -442,7 +429,7 @@ const FIRST_SYNC_HELP: &str = "ยังไม่เคยดึงจาก Gar
 /// Incremental pull through the same job as the web button; waits for it up to the configured time.
 async fn sync_garmin(state: &AppState, owner: Uuid) -> Result<Value, String> {
     let owner = owner.to_string();
-    let failed = |_| tool_error(ApiError::database_error());
+    let failed = |_| error_text(ApiError::database_error());
     match garmin_sync::mcp_blocker(state, &owner)
         .await
         .map_err(failed)?
@@ -468,7 +455,7 @@ async fn sync_garmin(state: &AppState, owner: Uuid) -> Result<Value, String> {
                 | GarminError::NotConnected
                 | GarminError::KeyUnreadable,
             ) => KEY_HELP.to_owned(),
-            SyncError::Garmin(error) => tool_error(error.into()),
+            SyncError::Garmin(error) => error_text(error.into()),
             SyncError::Invalid(message) => message.to_owned(),
         })?;
     let job = garmin_sync::wait_for_job(state, &owner, started.id, state.auth.garmin.mcp_sync_wait)
@@ -521,6 +508,8 @@ fn plan_write<T: serde::de::DeserializeOwned>(
     Ok((id, Writer::Ai { user_confirmed }, body))
 }
 
+const OP_NAMES: &str = "op must be upsert_workout, upsert_phase, delete_workout or delete_phase.";
+
 /// One entry of `apply_plan_changes`: `op` names the single-item tool whose fields the rest follows.
 fn plan_op(value: &Value) -> Result<PlanOp, String> {
     let mut fields = value
@@ -530,7 +519,7 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
     let op = fields
         .remove("op")
         .and_then(|op| op.as_str().map(str::to_owned))
-        .ok_or("op must be upsert_workout, upsert_phase, delete_workout or delete_phase.")?;
+        .ok_or(OP_NAMES)?;
     let ref_key = if op.starts_with("upsert_") {
         fields
             .remove("ref")
@@ -569,7 +558,7 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
         "delete_phase" => Ok(PlanOp::DeletePhase {
             item: arguments::<DeleteArguments>(&fields)?.id,
         }),
-        _ => Err("op must be upsert_workout, upsert_phase, delete_workout or delete_phase.".into()),
+        _ => Err(OP_NAMES.into()),
     }
 }
 
@@ -593,7 +582,7 @@ async fn apply_plan_changes(state: &AppState, owner: Uuid, args: &Value) -> Resu
     apply_plan_ops(&state.db, owner, ops)
         .await
         .map_err(|error| match error {
-            BatchError::Failed(error) => tool_error(error),
+            BatchError::Failed(error) => error_text(error),
             BatchError::Rejected(failures) => format!(
                 "INVALID_PLAN_BATCH: nothing was saved. {}",
                 json!({"errors": failures.iter().map(|(index, reason)| json!({"index": index, "reason": reason})).collect::<Vec<_>>()})

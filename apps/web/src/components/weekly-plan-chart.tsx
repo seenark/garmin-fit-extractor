@@ -60,7 +60,7 @@ export function WeeklyPlanChart({ weeks }: { weeks: readonly PlanWeek[] }) {
   return <section className="card weekly-plan" aria-labelledby="weekly-plan-title">
     <div className="section-heading">
       <h2 id="weekly-plan-title">แผนเทียบที่ทำจริงรายสัปดาห์</h2>
-      <div className="calendar-actions" role="group" aria-label="หน่วยของแท่ง">
+      <div className="weekly-plan-actions" role="group" aria-label="หน่วยของแท่ง">
         <button type="button" className="secondary" aria-pressed={metric === "distance"} onClick={() => setMetric("distance")}>ระยะทาง (กม.)</button>
         <button type="button" className="secondary" aria-pressed={metric === "time"} onClick={() => setMetric("time")}>เวลาจับ (นาที)</button>
       </div>

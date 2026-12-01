@@ -1,3 +1,4 @@
+import { formatKm } from "./formatters";
 import type { RunLap } from "./runs-types";
 
 /** Laps shorter than this (a stub final lap) don't set the height scale or the fastest/slowest pick. */
@@ -30,7 +31,10 @@ export interface LapChartModel {
   /** Distance- and time-weighted average pace in s/km. */
   averagePace: number | null;
   averageHeight: number | null;
+  /** Index of the fastest counted lap, or -1 when no counted lap has a pace. */
   fastest: number;
+  /** Lap to select first: the fastest, else the first lap. */
+  defaultPick: number;
   /** Index of the slowest counted lap, or -1 when fewer than two counted laps have a pace. */
   slowest: number;
   totalMeters: number;
@@ -82,7 +86,8 @@ export function buildLapChart(laps: readonly RunLap[]): LapChartModel {
     columns,
     averagePace,
     averageHeight: averagePace === null ? null : heightOf(averagePace),
-    fastest: Math.max(0, fastest),
+    fastest,
+    defaultPick: Math.max(0, fastest),
     slowest: slowest === fastest ? -1 : slowest,
     totalMeters: columns.reduce((sum, column) => sum + column.meters, 0),
   };
@@ -126,8 +131,4 @@ export function autoLapMeters(columns: readonly LapColumn[]): number | null {
   let bestCount = 0;
   for (const [key, count] of counts) if (count > bestCount) { best = key; bestCount = count; }
   return best;
-}
-
-function formatKm(meters: number): string {
-  return String(Number((meters / 1000).toFixed(2)));
 }

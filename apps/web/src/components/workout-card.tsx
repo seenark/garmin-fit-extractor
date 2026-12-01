@@ -1,8 +1,8 @@
 // The "Card" look for one day's training: emblem beside the title, sections ทำไม / ทำยังไง / ผล split by hairlines.
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { GENERIC_FEEL, KIND_LABEL, isDone, km, minutes, noteSteps, pace, parseIntensity } from "../lib/calendar-model";
-import type { PlanHrZones, PlanRun, PlannedWorkout } from "../lib/plan-api";
+import { KIND_LABEL, isDone, km, minutes, noteSteps, pace, parseIntensity } from "../lib/calendar-model";
+import { AUTHOR_LABEL, type PlanHrZones, type PlanRun, type PlannedWorkout } from "../lib/plan-api";
 import { WorkoutEmblem, type EmblemKind } from "./workout-emblem";
 
 const ZONE_COLORS = ["var(--color-zone-gray)", "var(--color-zone-blue)", "var(--color-zone-green)", "var(--color-zone-orange)", "var(--color-zone-red)"];
@@ -13,15 +13,18 @@ const CheckIcon = ({ size = 12 }: { size?: number }) => (
   <svg viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
 );
 
-function Frame({ kind, done, label, title, ariaLabel, children }: { kind: EmblemKind; done?: boolean; label: string; title: string; ariaLabel: string; children: ReactNode }) {
-  return <article className="cal-card" data-kind={kind} data-done={done || undefined} aria-label={ariaLabel}>
+function Frame({ kind, done, label, title, ariaLabel, ai, children }: { kind: EmblemKind; done?: boolean; label: string; title: string; ariaLabel: string; ai?: boolean; children: ReactNode }) {
+  return <article className="cal-card" data-kind={kind} data-done={done || undefined} aria-label={ai ? `${ariaLabel} สร้างโดย ${AUTHOR_LABEL.AI}` : ariaLabel}>
     <header className="cal-card-head">
       <span className="cal-card-emblem" aria-hidden="true"><WorkoutEmblem kind={kind} /></span>
       <div className="cal-card-titles">
         <p className="cal-label">{label}</p>
         <h3 className="cal-card-title">{title}</h3>
       </div>
-      {done ? <span className="cal-done-badge"><CheckIcon /> ทำแล้ว</span> : null}
+      {ai || done ? <span className="cal-badges">
+        {ai ? <span className="cal-ai-badge" data-testid="ai-badge">{AUTHOR_LABEL.AI}</span> : null}
+        {done ? <span className="cal-done-badge"><CheckIcon /> ทำแล้ว</span> : null}
+      </span> : null}
     </header>
     {children}
   </article>;
@@ -65,7 +68,7 @@ export function WorkoutCard({ workout: w, today, hrZones, offline, reason, onEdi
   </div>;
 
   if (w.kind === "Rest") {
-    return <Frame kind="Rest" label={`${KIND_LABEL.Rest}${slot}`} title={w.title} ariaLabel={`พัก ${w.title}`}>
+    return <Frame kind="Rest" ai={w.author === "AI"} label={`${KIND_LABEL.Rest}${slot}`} title={w.title} ariaLabel={`พัก ${w.title}`}>
       <Section label="ทำไม"><p className="cal-why">{purpose ?? REST_WHY}</p></Section>
       {steps.length > 0 ? <Section label="ทำยังไง"><Steps steps={steps} /></Section> : null}
       {edit}
@@ -77,9 +80,9 @@ export function WorkoutCard({ workout: w, today, hrZones, offline, reason, onEdi
   if (w.targetDurationSeconds !== null) stats.push({ label: "เวลา", value: minutes(w.targetDurationSeconds) });
   if (intensity) stats.push({ label: "ความหนัก", value: intensity.label });
   const a = w.matchedActivity;
-  const feel = intensity?.feel ?? (w.kind === "Run" ? GENERIC_FEEL : STRENGTH_FEEL);
+  const ai = w.author === "AI";
 
-  return <Frame kind={w.kind} done={done} label={`${KIND_LABEL[w.kind]}${slot}`} title={w.title} ariaLabel={`${KIND_LABEL[w.kind]} ${w.title}${done ? " ทำแล้ว" : ""}`}>
+  return <Frame kind={w.kind} done={done} ai={ai} label={`${KIND_LABEL[w.kind]}${slot}`} title={w.title} ariaLabel={`${KIND_LABEL[w.kind]} ${w.title}${done ? " ทำแล้ว" : ""}`}>
     {purpose ? <Section label="ทำไม"><p className="cal-why">{purpose}</p></Section> : null}
     {stats.length > 0 || intensity || steps.length > 0 ? <Section label="ทำยังไง">
       {stats.length > 0 ? <dl className="cal-stats">{stats.map(s => <div key={s.label}><dt>{s.label}</dt><dd>{s.value}</dd></div>)}</dl> : null}
@@ -98,7 +101,7 @@ export function WorkoutCard({ workout: w, today, hrZones, offline, reason, onEdi
       {w.kind === "Run" && done && a ? <Compare plan={w.targetDistanceMeters !== null ? km(w.targetDistanceMeters) : w.targetDurationSeconds !== null ? minutes(w.targetDurationSeconds) : "ไม่ได้ตั้ง"} distance={a.distanceMeters} seconds={a.timerTimeSeconds} /> : null}
       {w.kind === "Run" && done && !a ? <p className="cal-ok"><CheckIcon size={14} /> ทำแล้ว</p> : null}
       {w.kind === "Run" && !done ? (w.date >= today
-        ? <p className="cal-hint"><b>ความรู้สึกตอนวิ่ง</b> {feel}</p>
+        ? <p className="cal-hint"><b>หลังวิ่งจะเห็น</b> กม. เวลา และเพซที่วิ่งจริง เทียบกับแผนนี้</p>
         : <p className="cal-soft">ยังไม่พบการวิ่งที่ตรงกับรายการนี้</p>) : null}
       {w.kind === "Strength" ? (done
         ? <p className="cal-ok"><CheckIcon size={14} /> ทำแล้ว{w.targetDurationSeconds !== null ? ` · ${minutes(w.targetDurationSeconds)}` : ""}</p>

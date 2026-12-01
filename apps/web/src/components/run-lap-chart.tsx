@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
-import { formatDuration, formatHeartRate, formatPace, formatPaceTick } from "../lib/formatters";
+import { formatDuration, formatHeartRate, formatKm, formatPace, formatPaceTick } from "../lib/formatters";
 import { autoLapMeters, buildLapChart, compareText, triggerText, type LapColumn } from "../lib/lap-chart";
 import type { RunLap } from "../lib/runs-types";
 
-const kmText = (meters: number): string => `${(meters / 1000).toFixed(2)} กม.`;
+const kmText = (meters: number): string => `${formatKm(meters)} กม.`;
 
 function lapSummary(column: LapColumn, averagePace: number | null, autoMeters: number | null): string {
   const trigger = triggerText(column.lap.trigger, autoMeters);
@@ -18,7 +18,7 @@ export function RunLapChart({ laps }: { laps: readonly RunLap[] }) {
   const [pick, setPick] = useState<{ laps: readonly RunLap[]; index: number } | null>(null);
   const plot = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
-  const { columns, averagePace, averageHeight, fastest, slowest, totalMeters } = model;
+  const { columns, averagePace, averageHeight, fastest, defaultPick, slowest, totalMeters } = model;
 
   if (!columns.length) {
     return <section className="card lap-column" aria-labelledby="lap-column-title">
@@ -27,7 +27,7 @@ export function RunLapChart({ laps }: { laps: readonly RunLap[] }) {
     </section>;
   }
 
-  const selected = pick && pick.laps === laps ? Math.min(pick.index, columns.length - 1) : fastest;
+  const selected = pick && pick.laps === laps ? Math.min(pick.index, columns.length - 1) : defaultPick;
   const select = (index: number) => setPick({ laps, index: Math.max(0, Math.min(columns.length - 1, index)) });
   const column = columns[selected];
   const compare = compareText(column.pace, averagePace);
@@ -122,21 +122,21 @@ export function RunLapChart({ laps }: { laps: readonly RunLap[] }) {
       <br />ความสูงแท่งใช้เทียบ Lap กันเท่านั้น (ฐานกราฟไม่ได้เริ่มที่ศูนย์)
     </p>
 
-    <div className="lap-column-detail" aria-live="polite" aria-atomic="true">
+    <div className="lap-column-detail">
       <div className="lap-column-detail-head">
-        <button type="button" className="lap-column-step" onClick={() => select(selected - 1)} disabled={selected === 0} aria-label="Lap ก่อนหน้า">‹</button>
+        <button type="button" className="lap-column-step" onClick={() => select(selected - 1)} aria-disabled={selected === 0} aria-label="Lap ก่อนหน้า">‹</button>
         <div className="lap-column-title" key={column.number}>
           <strong>Lap {column.number}</strong>
           <span className="lap-column-dist">{kmText(column.meters)}</span>
-          {selected === fastest && columns.length > 1 ? <span className="lap-column-tag lap-column-tag-fast">เร็วที่สุด</span> : null}
+          {selected === fastest && fastest >= 0 && columns.length > 1 ? <span className="lap-column-tag lap-column-tag-fast">เร็วที่สุด</span> : null}
           {selected === slowest ? <span className="lap-column-tag">ช้าที่สุด</span> : null}
         </div>
-        <button type="button" className="lap-column-step" onClick={() => select(selected + 1)} disabled={selected === columns.length - 1} aria-label="Lap ถัดไป">›</button>
+        <button type="button" className="lap-column-step" onClick={() => select(selected + 1)} aria-disabled={selected === columns.length - 1} aria-label="Lap ถัดไป">›</button>
       </div>
       <dl className="lap-column-stats" key={`s${column.number}`}>
         <div><dt>เวลา</dt><dd>{formatDuration(column.lap.summary.timerTimeSeconds)}</dd></div>
         <div><dt>Pace (นาทีต่อกม.)</dt><dd>{formatPaceTick(column.pace)}</dd></div>
-        <div><dt>หัวใจเฉลี่ย</dt><dd>{column.lap.summary.averageHeartRateBpm === null ? "—" : `${Math.round(column.lap.summary.averageHeartRateBpm)} ครั้ง/นาที`}</dd></div>
+        <div><dt>หัวใจเฉลี่ย</dt><dd>{formatHeartRate(column.lap.summary.averageHeartRateBpm)}</dd></div>
       </dl>
       <p className="lap-column-compare" data-tone={compare.tone}>{compare.text}</p>
       <p className="lap-column-trigger">{trigger}</p>
