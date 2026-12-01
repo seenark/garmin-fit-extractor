@@ -85,6 +85,34 @@ pub fn edges(choice: &Choice, analysis: &Value) -> (&'static str, Option<Vec<i64
     }
 }
 
+/// The runner's current edges for pages that are not about one run (the calendar): source label and
+/// `boundariesBpm`, resolved from the same `Choice`. A device choice has no run to read, so it uses
+/// the newest live run that carries device edges; with none the source is `unknown` and no numbers.
+pub async fn current(pool: &sqlx::PgPool, owner: &str) -> Result<Value, ApiError> {
+    let choice = choice(pool, owner).await?;
+    let analysis = if matches!(choice, Choice::Device) {
+        let payload: Option<String> = sqlx::query_scalar(
+            "SELECT z.payload::text FROM runs_activities a \
+             JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id \
+             JOIN runs_revisions z ON z.id=m.analysis_revision_id \
+             WHERE a.owner_id=$1 AND jsonb_typeof(z.payload #> '{heartRateZones,device,boundariesBpm}')='array' \
+             AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id) \
+             ORDER BY a.start_order DESC, a.id DESC LIMIT 1",
+        )
+        .bind(owner)
+        .fetch_optional(pool)
+        .await
+        .map_err(database)?;
+        payload
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    let (source, edges) = edges(&choice, &analysis);
+    Ok(json!({"source":source,"boundariesBpm":edges}))
+}
+
 /// Run-detail `hrZones` for the user's `Choice`. Without usable edges the source is
 /// `unknown` and no numbers are invented. Seconds are a Derived Analysis of the records.
 pub fn resolve(choice: Choice, analysis: &Value) -> Value {

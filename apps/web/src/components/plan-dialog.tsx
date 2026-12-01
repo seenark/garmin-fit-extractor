@@ -46,7 +46,7 @@ export function PlanDialog({ editing, onClose, onSaved, onDelete }: Props) {
       if (type === "workout") {
         const minutes = text("minutes").trim(), km = text("km").trim();
         await saveWorkout({
-          date: text("date"), kind, slot: blank(text("slot")), title: text("title"),
+          date: text("date"), kind, slot: blank(text("slot")), title: text("title"), purpose: w?.purpose ?? null,
           targetDurationSeconds: minutes ? Math.round(Number(minutes) * 60) : null,
           targetDistanceMeters: km ? Math.round(Number(km) * 1000) : null,
           intensity: blank(text("intensity")), notes: blank(text("notes")),

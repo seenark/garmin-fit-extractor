@@ -47,7 +47,11 @@ const pairs: [string, string][] = [
   ["code-ink", "code"],
   ["accent-strong", "accent-soft"],
   ["success", "success-soft"],
+  // Lap chart and calendar: selected lap/day, pill and done toggle.
   ["ink", "accent-soft"],
+  ["ink-2", "accent-soft"],
+  ["muted", "accent-soft"],
+  ["success-soft", "success"],
   ["danger-ink", "danger-soft"],
 ];
 
