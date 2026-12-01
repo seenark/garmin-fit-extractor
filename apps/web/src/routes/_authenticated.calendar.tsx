@@ -17,12 +17,23 @@ const MAX_MARKS = 3;
 const SLIDE_MS = 280;
 const SPRING_MS = 200;
 const FADE_MS = 150;
-const MORPH_MS = 300;
-const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+
+const FALLBACK = { "--ease-out": "cubic-bezier(0.16, 1, 0.3, 1)", "--ease-in": "cubic-bezier(0.7, 0, 0.84, 0)", "--dur-short": "220ms", "--dur-medium": "300ms" } as const;
+type Token = keyof typeof FALLBACK;
+const tokenCache = new Map<Token, string>();
+/** Motion tokens from tokens.css, read once; WAAPI cannot take `var()` in easing or duration. */
+const token = (name: Token) => {
+  let value = tokenCache.get(name);
+  if (value === undefined) { value = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || FALLBACK[name]; tokenCache.set(name, value); }
+  return value;
+};
+const tokenMs = (name: "--dur-short" | "--dur-medium") => parseFloat(token(name));
+/** Stable per Training Phase, so the week strip and the month grid (which load different ranges) colour it alike. */
+const phaseTone = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % PHASE_COLORS.length;
 
 // Day changes animate through WAAPI (transform/opacity only) so a new tap can cancel the one in flight.
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const animate = (el: Element | null | undefined, keyframes: Keyframe[], options: KeyframeAnimationOptions) => el?.animate(keyframes, { easing: EASE, ...options }) ?? null;
+const animate = (el: Element | null | undefined, keyframes: Keyframe[], options: KeyframeAnimationOptions) => el?.animate(keyframes, { easing: token("--ease-out"), ...options }) ?? null;
 interface Leaving { id: number; dir: 1 | -1; from: number; node: ReactNode }
 /** A month <-> week change in flight: `rect` is the tapped month row (into the week) or the week strip (back to the month); `month` is the grid shown while it runs. */
 interface Flip { target: "week" | "month"; dir: "in" | "out"; rect: DOMRect; height: number; month: string }
@@ -82,7 +93,7 @@ function CalendarPage() {
   // The + menu closes on Escape or a press anywhere outside it.
   useEffect(() => {
     if (!menu) return;
-    const away = (event: globalThis.PointerEvent) => { if (!menuEl.current?.contains(event.target as Node)) setMenu(false); };
+    const away = (event: globalThis.PointerEvent) => { const t = event.target as Node; if (!menuEl.current?.contains(t) && !plusEl.current?.contains(t)) setMenu(false); };
     const esc = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") { setMenu(false); plusEl.current?.focus(); } };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
@@ -101,14 +112,18 @@ function CalendarPage() {
   const [from, to] = view === "month" ? [grid[0], grid[grid.length - 1]] : [days[0], days[6]];
   const planRef = useRef(plan);
   planRef.current = plan;
+  const rangeRef = useRef({ from, to });
+  rangeRef.current = { from, to };
   const covered = (p: typeof plan) => p !== null && p.from <= from && to <= p.to;
 
+  // Every reload (first load and after each save, toggle or delete) is dropped when the page has moved to another range meanwhile.
   const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    const stillHere = () => isCurrent() && rangeRef.current.from === from && rangeRef.current.to === to;
     try {
       const range = await getPlan(from, to);
-      if (isCurrent()) { setPlan({ ...range, from, to }); setError(null); }
+      if (stillHere()) { setPlan({ ...range, from, to }); setError(null); }
     } catch (cause) {
-      if (isCurrent()) setError(cause instanceof ApiError ? formatApiError(cause) : "โหลดตารางซ้อมไม่สำเร็จ");
+      if (stillHere()) setError(cause instanceof ApiError ? formatApiError(cause) : "โหลดตารางซ้อมไม่สำเร็จ");
     }
   }, [from, to]);
   // A month's answer already holds every week in it, so opening one of its weeks needs no new request.
@@ -192,12 +207,17 @@ function CalendarPage() {
 
   useLayoutEffect(() => {
     const f = flip.current;
-    if (!f) return;
     flip.current = null;
-    if (f.target !== view) return;
     flipAnims.current.forEach(a => a?.cancel());
     const id = ++flipToken.current;
     const st = stage.current;
+    // A view change with no morph of its own (browser Back/Forward) must not inherit the fill-forwards state of one still running.
+    if (!f || f.target !== view) {
+      flipAnims.current = [];
+      if (st) st.style.minHeight = "";
+      setTrans(null);
+      return;
+    }
     if (st) st.style.minHeight = `${f.height}px`;
     const [incoming, outgoing] = f.target === "week" ? [weekLayer.current, monthLayer.current] : [monthLayer.current, weekLayer.current];
     const rows = [...(monthLayer.current?.querySelectorAll<HTMLElement>("[data-cal-mrow]") ?? [])];
@@ -205,25 +225,29 @@ function CalendarPage() {
     const strip = stripEl.current;
     const chrome = monthLayer.current?.querySelectorAll(".cal-mweekdays, .cal-mrest") ?? [];
     const dayBody = weekLayer.current?.querySelector(".cal-day");
+    const medium = tokenMs("--dur-medium");
+    const short = tokenMs("--dur-short");
+    const late = { duration: short, delay: medium - short, fill: "backwards" } as const; // enters after the movers; ends with them
+    const exit = { easing: token("--ease-in"), fill: "forwards" } as const;
     const list: (Animation | null)[] = [];
     if (reducedMotion()) {
       list.push(animate(incoming, [{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS }), animate(outgoing, [{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: "forwards" }));
     } else if (f.dir === "in") {
       const dy = strip ? f.rect.top - strip.getBoundingClientRect().top : 0;
-      list.push(animate(strip, [{ transform: `translateY(${dy}px)`, opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "none", opacity: 1 }], { duration: MORPH_MS }));
-      list.push(animate(dayBody, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 90, fill: "backwards" }));
+      list.push(animate(strip, [{ transform: `translateY(${dy}px)`, opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "none", opacity: 1 }], { duration: medium }));
+      list.push(animate(dayBody, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], late));
       rows.forEach((r, i) => list.push(i === tapped
-        ? animate(r, [{ transform: "none", opacity: 1 }, { transform: `translateY(${-dy}px)`, opacity: 0 }], { duration: MORPH_MS, fill: "forwards" })
-        : animate(r, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${i < tapped ? -10 : 10}px)` }], { duration: 180, fill: "forwards" })));
-      chrome.forEach(el => list.push(animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" })));
+        ? animate(r, [{ transform: "none", opacity: 1 }, { transform: `translateY(${-dy}px)`, opacity: 0 }], { duration: medium, ...exit })
+        : animate(r, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${i < tapped ? -10 : 10}px)` }], { duration: short, ...exit })));
+      chrome.forEach(el => list.push(animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: short, ...exit })));
     } else {
       const dy = rows[tapped] ? f.rect.top - rows[tapped].getBoundingClientRect().top : 0;
       rows.forEach((r, i) => list.push(i === tapped
-        ? animate(r, [{ transform: `translateY(${dy}px)`, opacity: 0 }, { opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], { duration: MORPH_MS })
-        : animate(r, [{ opacity: 0, transform: `translateY(${i < tapped ? -10 : 10}px)` }, { opacity: 1, transform: "none" }], { duration: 240, delay: 90, fill: "backwards" })));
-      chrome.forEach(el => list.push(animate(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 90, fill: "backwards" })));
-      list.push(animate(strip, [{ transform: "none", opacity: 1 }, { transform: `translateY(${-dy}px)`, opacity: 0 }], { duration: MORPH_MS, fill: "forwards" }));
-      list.push(animate(dayBody, [{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: "forwards" }));
+        ? animate(r, [{ transform: `translateY(${dy}px)`, opacity: 0 }, { opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], { duration: medium })
+        : animate(r, [{ opacity: 0, transform: `translateY(${i < tapped ? -10 : 10}px)` }, { opacity: 1, transform: "none" }], late)));
+      chrome.forEach(el => list.push(animate(el, [{ opacity: 0 }, { opacity: 1 }], late)));
+      list.push(animate(strip, [{ transform: "none", opacity: 1 }, { transform: `translateY(${-dy}px)`, opacity: 0 }], { duration: medium, ...exit }));
+      list.push(animate(dayBody, [{ opacity: 1 }, { opacity: 0 }], { duration: short, ...exit }));
     }
     flipAnims.current = list;
     setTrans(f);
@@ -261,7 +285,7 @@ function CalendarPage() {
     ready ? plan.runs.filter(r => r.localDate === day && r.matchedWorkoutId === null) : [],
   );
   const phaseOf = (day: string): TrainingPhase | undefined => ready ? plan.phases.find(p => p.startDate <= day && day <= p.endDate) : undefined;
-  const phaseColor = (phase: TrainingPhase | undefined) => phase && plan ? PHASE_COLORS[plan.phases.indexOf(phase) % PHASE_COLORS.length] : undefined;
+  const phaseColor = (phase: TrainingPhase | undefined) => phase ? PHASE_COLORS[phaseTone(phase.id)] : undefined;
   const week = ready ? plan.weeks.find(w => w.weekStart === start) : undefined;
 
   const info = infoOf(selected);
@@ -299,7 +323,9 @@ function CalendarPage() {
     if (!track.style.height) track.style.height = `${heightNow.current ?? prev.height}px`;
     heightNow.current = null;
     const id = ++slideId.current;
-    setLeaving({ id, dir: selected > prev.day ? 1 : -1, from: fromX.current, node: prev.node });
+    const from = fromX.current;
+    fromX.current = 0;
+    setLeaving({ id, dir: selected > prev.day ? 1 : -1, from, node: prev.node });
   });
   useLayoutEffect(() => {
     if (!leaving) return;
@@ -377,12 +403,12 @@ function CalendarPage() {
         <button type="button" className="secondary cal-today" onClick={() => (monthView ? monthToday() : go(today))}>วันนี้</button>
         <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนก่อนหน้า" : "สัปดาห์ก่อนหน้า"} onClick={() => (monthView ? stepMonth(-1) : go(addDays(selected, -7)))}>‹</button>
         <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนถัดไป" : "สัปดาห์ถัดไป"} onClick={() => (monthView ? stepMonth(1) : go(addDays(selected, 7)))}>›</button>
-        <button ref={plusEl} type="button" className="secondary cal-plus" aria-label="เพิ่ม" aria-haspopup="menu" aria-expanded={menu} disabled={offline} title={reason} onClick={() => setMenu(open => !open)}>+</button>
+        <button ref={plusEl} type="button" className="secondary cal-plus" aria-label="เพิ่ม" aria-expanded={menu} aria-controls="cal-add-menu" disabled={offline} title={reason} onClick={() => setMenu(open => !open)}>+</button>
+        {menu ? <div ref={menuEl} id="cal-add-menu" className="cal-menu">
+          <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "workout", item: null, date: selected })}>เพิ่มรายการซ้อม</button>
+          <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "phase", item: null, date: selected })}>เพิ่มช่วงฝึก</button>
+        </div> : null}
       </div>
-      {menu ? <div ref={menuEl} className="cal-menu" role="menu">
-        <button type="button" role="menuitem" className="quiet cal-btn" onClick={() => openFromMenu({ type: "workout", item: null, date: selected })}>เพิ่มรายการซ้อม</button>
-        <button type="button" role="menuitem" className="quiet cal-btn" onClick={() => openFromMenu({ type: "phase", item: null, date: selected })}>เพิ่มช่วงฝึก</button>
-      </div> : null}
     </header>
     {error ? <p className="error" role="alert">{error}</p> : null}
 
@@ -410,9 +436,9 @@ function CalendarPage() {
                 </button>;
               })}
               {/* Phase bands: the seam for opening a phase's edit sheet from its name. */}
-              {row.map(s => <div key={s.phase.id} className="cal-mband" data-cal-phase={s.phase.id} style={{ gridColumn: `${s.from + 1} / ${s.to + 2}`, ["--cal-phase" as string]: PHASE_COLORS[s.colorIndex % PHASE_COLORS.length] }}>
+              {row.map(s => <div key={s.phase.id} className="cal-mband" data-cal-phase={s.phase.id} style={{ gridColumn: `${s.from + 1} / ${s.to + 2}`, ["--cal-phase" as string]: phaseColor(s.phase) }}>
                 {s.showName ? <button type="button" className="quiet cal-btn cal-mphase" aria-label={`แก้ไขช่วงฝึก ${s.phase.name}`} disabled={offline} title={reason}
-                  onClick={() => setEditing({ type: "phase", item: s.phase, date: s.phase.startDate })}>{s.phase.name}</button> : null}
+                  onClick={() => setEditing({ type: "phase", item: s.phase, date: s.phase.startDate })}><span>{s.phase.name}</span></button> : null}
               </div>)}
             </div>)}
           </div>

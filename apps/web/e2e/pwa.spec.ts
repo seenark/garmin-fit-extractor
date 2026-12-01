@@ -13,7 +13,10 @@ const detail: RunDetail = {
   view: { laps: [], timerEvents: [], series: { gapSeconds: 5, originalCount: 0, lines: [] }, deviceReportedThresholds: [], warnings: [] },
   hrZones: null,
 };
-const workout = { id: "w1", date: "2026-12-02", kind: "Run", slot: null, title: "Easy ออฟไลน์", targetDurationSeconds: null, targetDistanceMeters: null, intensity: null, notes: null, author: "User", completedManually: false, matchedRunActivityId: null, matchSource: "None", matchedActivity: null };
+const workout = { id: "w1", date: "2026-12-02", kind: "Run", slot: null, title: "Easy ออฟไลน์", purpose: null, targetDurationSeconds: null, targetDistanceMeters: null, intensity: null, notes: null, author: "User", completedManually: false, matchedRunActivityId: null, matchSource: "None", matchedActivity: null };
+// "Today" is fixed to Wednesday 2026-12-02; the calendar opens on its week (30 Nov – 6 Dec).
+const NOW = new Date("2026-12-02T10:00:00");
+const CALENDAR = "/calendar?date=2026-12-02";
 
 /** Mocks the API; once `network.up` is false every API call fails like a dead network. */
 async function mockApi(context: BrowserContext, userId = "runner") {
@@ -24,7 +27,7 @@ async function mockApi(context: BrowserContext, userId = "runner") {
     const json = (body: unknown) => route.fulfill({ json: body });
     if (pathname === "/api/v1/auth/me") return json({ user: { id: userId, email: "r@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false });
     if (pathname === `/api/v2/runs/${id}`) return json(detail);
-    if (pathname === "/api/v2/plan") return json({ workouts: [workout], phases: [], weeks: [], runs: [] });
+    if (pathname === "/api/v2/plan") return json({ workouts: [workout], phases: [], weeks: [], runs: [], hrZones: { source: "device", boundariesBpm: [120, 136, 151, 166, 181, 202] } });
     if (pathname === "/api/v2/garmin/connection") return json({ status: "none" });
     return route.fulfill({ status: 404, json: { error: { code: "NOT_FOUND", message: "no" } } });
   });
@@ -55,18 +58,22 @@ test("activity detail and calendar open offline from cache with the banner and l
   await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
   await expect(page.getByRole("menuitem", { name: "ประมวลผลใหม่" })).toBeEnabled();
   await expect(page.getByTestId("offline-banner")).toHaveCount(0);
-  await page.goto("/calendar?month=2026-12");
-  await expect(page.getByRole("button", { name: /Easy ออฟไลน์/ })).toBeEnabled();
+  await page.clock.setFixedTime(NOW);
+  await page.goto(CALENDAR);
+  await expect(page.getByRole("button", { name: "แก้ไข Easy ออฟไลน์" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "เพิ่ม", exact: true })).toBeEnabled();
 
   network.up = false;
   await context.setOffline(true);
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: /ปฏิทินซ้อม/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Easy ออฟไลน์/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
+  await expect(page.getByRole("article", { name: /Easy ออฟไลน์/ })).toBeVisible();
   await expect(page.getByTestId("offline-banner")).toHaveText("ออฟไลน์ — กำลังแสดงข้อมูลที่เก็บไว้");
-  await expect(page.getByRole("button", { name: "เพิ่มรายการ", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "เพิ่มรายการ", exact: true })).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
+  for (const locked of [page.getByRole("button", { name: "แก้ไข Easy ออฟไลน์" }), page.getByRole("button", { name: "เพิ่ม", exact: true }), page.getByRole("button", { name: "เพิ่มรายการ", exact: true })]) {
+    await expect(locked).toBeDisabled();
+    await expect(locked).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
+  }
 
   await page.goto(`/extractions/${id}`);
   await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
@@ -77,8 +84,9 @@ test("activity detail and calendar open offline from cache with the banner and l
 test("a different signed-in user never sees the previous user's cached answers", async ({ page, context }) => {
   await mockApi(context, "alice");
   await controlled(page);
-  await page.goto("/calendar?month=2026-12");
-  await expect(page.getByRole("button", { name: /Easy ออฟไลน์/ })).toBeVisible();
+  await page.clock.setFixedTime(NOW);
+  await page.goto(CALENDAR);
+  await expect(page.getByRole("article", { name: /Easy ออฟไลน์/ })).toBeVisible();
   const cached = () => page.evaluate(async () => (await (await caches.open("rg-api")).keys()).map(r => new URL(r.url).pathname));
   expect(await cached()).toContain("/api/v2/plan");
 

@@ -22,7 +22,7 @@ const failure = (cause: unknown, fallback: string) => (cause instanceof ApiError
 export function PlanSheet({ editing, onClose, onSaved, onDelete }: Props) {
   const isNew = editing.item === null;
   const noun = editing.type === "workout" ? "รายการซ้อม" : "ช่วงฝึก";
-  return <Sheet title={`${isNew ? "เพิ่ม" : "แก้ไข"}${noun}`} onClose={onClose} testId="plan-sheet">
+  return <Sheet title={`${isNew ? "เพิ่ม" : "แก้ไข"}${noun}`} onClose={onClose} testId="plan-sheet" closeButton={false}>
     {editing.type === "workout"
       ? <WorkoutForm workout={editing.item} date={editing.date} onClose={onClose} onSaved={onSaved} onDelete={onDelete} />
       : <PhaseForm phase={editing.item} date={editing.date} onClose={onClose} onSaved={onSaved} onDelete={onDelete} />}
@@ -85,7 +85,7 @@ function WorkoutForm({ workout: w, date, onClose, onSaved, onDelete }: { workout
   }
 
   // The folded part opens by itself when it already holds something, so nothing set earlier hides.
-  const extraUsed = Boolean(w?.slot) || w?.kind === "Run";
+  const extraUsed = Boolean(w?.slot || w?.matchedActivity);
   return <FormShell isNew={w === null} busy={busy} error={error} onSubmit={submit} onClose={onClose} onDelete={onDelete}>
     <label className="field-label">ชื่อรายการ<input name="title" required maxLength={200} defaultValue={w?.title ?? ""} placeholder="เช่น Easy 6 กม." /></label>
     <label className="field-label">ประเภท
@@ -97,7 +97,7 @@ function WorkoutForm({ workout: w, date, onClose, onSaved, onDelete }: { workout
     <label className="field-label">ระยะ (กม.)<input name="km" type="number" inputMode="decimal" min="0.001" step="any" defaultValue={w?.targetDistanceMeters ? w.targetDistanceMeters / 1000 : ""} /></label>
     <label className="field-label">เวลา (นาที)<input name="minutes" type="number" inputMode="decimal" min="1" step="any" defaultValue={w?.targetDurationSeconds ? w.targetDurationSeconds / 60 : ""} /></label>
     <label className="field-label">ความหนัก<input name="intensity" maxLength={100} defaultValue={w?.intensity ?? ""} placeholder="เช่น Z2 หรือ 60%" /></label>
-    <label className="field-label">ทำไมต้องซ้อมอันนี้<textarea name="purpose" maxLength={2000} rows={2} defaultValue={w?.purpose ?? ""} /></label>
+    <label className="field-label">ทำไมต้องซ้อมอันนี้<textarea name="purpose" maxLength={200} rows={2} defaultValue={w?.purpose ?? ""} /></label>
     <div className="plan-notes">
       <label className="field-label">โน้ต
         <textarea name="notes" maxLength={2000} rows={4} defaultValue={w?.notes ?? ""} aria-describedby="plan-notes-hint" />

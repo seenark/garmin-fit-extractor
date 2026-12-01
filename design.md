@@ -26,8 +26,10 @@ a Catppuccin Blue accent for action and focus.
 - **Run detail** (`/extractions/:id`): summary, one main chart, a lap column
   chart (taller = faster, width = distance), one HR-zone bar, limitations, and a `⋯` menu (reprocess, export, share
   card, delete). Raw JSON and `<pre>` blocks are never on screen.
-- **Calendar** (`/calendar`): month grid of planned workouts and phases, with a
-  weekly planned-vs-actual chart; narrow screens turn it into an agenda.
+- **Calendar** (`/calendar`): one week at a time (a day strip and that day's
+  workout cards), with the month grid behind "ดูทั้งเดือน" (phase bands, weekly
+  planned-vs-actual chart). Adding or editing a workout or phase happens in a
+  sheet, opened from `+` or a card.
 - **LT** (`/lt`): current LTHR and LT pace with its source, personal zones,
   the test list, and the LT test sheet.
 - **Settings** (`/settings`): theme (Latte/Mocha), HR zones, Garmin connection.

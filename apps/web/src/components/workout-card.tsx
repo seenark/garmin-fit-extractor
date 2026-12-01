@@ -1,7 +1,7 @@
 // The "Card" look for one day's training: emblem beside the title, sections ทำไม / ทำยังไง / ผล split by hairlines.
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { KIND_LABEL, isDone, km, minutes, noteSteps, pace, parseIntensity } from "../lib/calendar-model";
+import { GENERIC_FEEL, KIND_LABEL, isDone, km, minutes, noteSteps, pace, parseIntensity } from "../lib/calendar-model";
 import { AUTHOR_LABEL, type PlanHrZones, type PlanRun, type PlannedWorkout } from "../lib/plan-api";
 import { WorkoutEmblem, type EmblemKind } from "./workout-emblem";
 
@@ -101,7 +101,7 @@ export function WorkoutCard({ workout: w, today, hrZones, offline, reason, onEdi
       {w.kind === "Run" && done && a ? <Compare plan={w.targetDistanceMeters !== null ? km(w.targetDistanceMeters) : w.targetDurationSeconds !== null ? minutes(w.targetDurationSeconds) : "ไม่ได้ตั้ง"} distance={a.distanceMeters} seconds={a.timerTimeSeconds} /> : null}
       {w.kind === "Run" && done && !a ? <p className="cal-ok"><CheckIcon size={14} /> ทำแล้ว</p> : null}
       {w.kind === "Run" && !done ? (w.date >= today
-        ? <p className="cal-hint"><b>หลังวิ่งจะเห็น</b> กม. เวลา และเพซที่วิ่งจริง เทียบกับแผนนี้</p>
+        ? <p className="cal-hint"><b>ความรู้สึกตอนวิ่ง</b> {intensity?.feel ?? GENERIC_FEEL}</p>
         : <p className="cal-soft">ยังไม่พบการวิ่งที่ตรงกับรายการนี้</p>) : null}
       {w.kind === "Strength" ? (done
         ? <p className="cal-ok"><CheckIcon size={14} /> ทำแล้ว{w.targetDurationSeconds !== null ? ` · ${minutes(w.targetDurationSeconds)}` : ""}</p>
