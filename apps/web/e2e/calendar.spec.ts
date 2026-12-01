@@ -317,3 +317,138 @@ test("with reduced motion the day changes with a crossfade and no sideways movem
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as unknown as { __sideways: boolean }).__sideways)).toBe(false);
 });
+
+// ---- month view ----
+const monthGrid = (page: Page) => page.getByRole("region", { name: /^ปฏิทิน/ });
+const monthDay = (page: Page, label: RegExp) => monthGrid(page).getByRole("button", { name: label });
+const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+test("ดูทั้งเดือน opens a Monday-first grid with the phase band and the weekly chart; ดูทีละสัปดาห์ goes back", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  await page.goto("/calendar");
+  await page.getByRole("button", { name: "ดูทั้งเดือน" }).click();
+  await expect(page).toHaveURL(/view=month/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("ธันวาคม 2569");
+  const cells = monthGrid(page).locator("[data-cal-mday]");
+  await expect(cells).toHaveCount(35);
+  await expect(cells.first()).toHaveAccessibleName(/^จันทร์ 30 พฤศจิกายน 2569/);
+  await expect(cells.last()).toHaveAccessibleName(/^อาทิตย์ 3 มกราคม 2570/);
+  await expect(monthDay(page, /^พุธ 2 ธันวาคม/)).toHaveAccessibleName(/วันนี้, วิ่ง 1 เวท 1, เลือกอยู่/);
+  await expect(monthDay(page, /^อังคาร 1 ธันวาคม/)).toHaveAccessibleName(/ทำครบแล้ว/);
+  await expect(monthDay(page, /^พุธ 2 ธันวาคม/)).toHaveAttribute("aria-current", "date");
+  await expect(monthGrid(page).getByText("สร้างฐาน")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "แผนเทียบที่ทำจริงรายสัปดาห์" })).toBeVisible();
+  await expect(page.getByText("ทำแล้ว 1 จาก 5 รายการ")).toBeVisible();
+  expect(await noHorizontalScroll(page)).toBe(true);
+
+  await page.getByRole("button", { name: "ดูทีละสัปดาห์" }).click();
+  await expect(page).not.toHaveURL(/view=month/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
+  await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+  await expect(monthGrid(page)).toHaveCount(0);
+});
+
+test("‹ › change the month and วันนี้ comes back", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?view=month");
+  await page.getByRole("button", { name: "เดือนถัดไป" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("มกราคม 2570");
+  await expect(page).toHaveURL(/date=2027-01-01/);
+  await expect(monthDay(page, /^จันทร์ 28 ธันวาคม/)).toBeVisible();
+  await page.getByRole("button", { name: "เดือนก่อนหน้า" }).click();
+  await page.getByRole("button", { name: "เดือนก่อนหน้า" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("พฤศจิกายน 2569");
+  await page.getByRole("button", { name: "วันนี้", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("ธันวาคม 2569");
+  await expect(page).toHaveURL(/view=month/);
+  await expect(page).not.toHaveURL(/date=/);
+});
+
+test("swiping the month grid changes the month", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?view=month");
+  await expect(monthGrid(page).getByText("สร้างฐาน")).toBeVisible();
+  const box = (await monthGrid(page).locator(".cal-mgrid").boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + 30];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 80, y + 4, { steps: 4 });
+  await page.mouse.move(x - 160, y + 6, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("มกราคม 2570");
+  await expect(page).toHaveURL(/date=2027-01-01/);
+});
+
+test("tapping a day lands on that day's week with the day selected", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?view=month");
+  await monthDay(page, /^เสาร์ 5 ธันวาคม/).click();
+  await expect(page).toHaveURL(/date=2026-12-05/);
+  await expect(page).not.toHaveURL(/view=/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("เสาร์ 5 ธันวาคม 2569");
+  await expect(dayButton(page, /^เสาร์ 5 ธันวาคม/)).toHaveAttribute("aria-pressed", "true");
+  await expect(card(page, /LT Test Run/)).toBeVisible();
+  await expect(monthGrid(page)).toHaveCount(0);
+});
+
+test("tapping a day from the neighbouring month opens its own week", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?view=month");
+  await monthDay(page, /^อาทิตย์ 3 มกราคม/).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("28 ธ.ค. – 3 ม.ค. 2570");
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("อาทิตย์ 3 มกราคม 2570");
+});
+
+test("month view survives refresh and the browser back button", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await page.getByRole("button", { name: "ดูทั้งเดือน" }).click();
+  await page.getByRole("button", { name: "เดือนถัดไป" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("มกราคม 2570");
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("ธันวาคม 2569");
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
+  await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+});
+
+test("with reduced motion the month and week crossfade without moving", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mock(page);
+  await page.goto("/calendar?view=month");
+  await expect(monthGrid(page).getByText("สร้างฐาน")).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as { __moved: boolean };
+    w.__moved = false;
+    const tick = () => {
+      for (const a of document.getAnimations()) {
+        if ((a.effect as KeyframeEffect).getKeyframes().some(k => k.transform && k.transform !== "none")) w.__moved = true;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await monthDay(page, /^พฤหัสบดี 3 ธันวาคม/).click();
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("พฤหัสบดี 3 ธันวาคม 2569");
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as { __moved: boolean }).__moved)).toBe(false);
+});
+
+for (const theme of ["latte", "mocha"]) {
+  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }]) {
+    test(`month view at ${vp.name} in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
+      await mock(page);
+      await page.goto("/calendar?view=month");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(monthGrid(page).getByText("สร้างฐาน")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "แผนเทียบที่ทำจริงรายสัปดาห์" })).toBeVisible();
+      expect(await noHorizontalScroll(page)).toBe(true);
+      await page.screenshot({ path: `/tmp/gfe-tickets/out/26-month-${theme}-${vp.width}.png`, fullPage: true });
+    });
+  }
+}

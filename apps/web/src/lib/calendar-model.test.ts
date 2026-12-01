@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GENERIC_FEEL, addDays, dayInfo, noteSteps, parseIntensity, todayIso, weekDays, weekStart, weekTitle } from "./calendar-model";
+import { GENERIC_FEEL, addDays, dayInfo, monthGrid, noteSteps, parseIntensity, phaseSegments, shiftMonth, todayIso, weekDays, weekStart, weekTitle } from "./calendar-model";
 import type { PlanHrZones, PlannedWorkout } from "./plan-api";
 
 // Device edges: Z1 starts at 120 and Z5 ends at 202. LTHR edges are the four borders between Z1..Z5.
@@ -90,5 +90,56 @@ describe("day markers", () => {
     expect(dayInfo([], [run]).marks).toEqual([{ key: "u", kind: "Run", done: true }]);
     expect(dayInfo([workout({})], [run]).allDone).toBe(false);
     expect(dayInfo([], []).allDone).toBe(false);
+  });
+});
+
+describe("month grid", () => {
+  test("December 2026 starts on Monday 30 November and ends Sunday 3 January", () => {
+    const days = monthGrid("2026-12");
+    expect(days).toHaveLength(35);
+    expect(days[0]).toBe("2026-11-30");
+    expect(days[1]).toBe("2026-12-01");
+    expect(days[34]).toBe("2027-01-03");
+  });
+  test("a month that starts on Monday has no leading days; February of 28 days can fit four rows", () => {
+    expect(monthGrid("2026-06")[0]).toBe("2026-06-01");
+    const feb = monthGrid("2027-02");
+    expect(feb).toHaveLength(28);
+    expect([feb[0], feb[27]]).toEqual(["2027-02-01", "2027-02-28"]);
+  });
+  test("a month ending on Monday needs a last row of mostly trailing days", () => {
+    const days = monthGrid("2026-08"); // 31 Aug 2026 is a Monday
+    expect(days).toHaveLength(42);
+    expect(days.slice(-7)).toEqual(["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"]);
+  });
+  test("every row starts on a Monday", () => {
+    for (const month of ["2026-01", "2026-02", "2026-03", "2026-09", "2026-12", "2028-02"]) {
+      const days = monthGrid(month);
+      for (let w = 0; w < days.length; w += 7) expect(weekStart(days[w])).toBe(days[w]);
+    }
+  });
+  test("shiftMonth crosses year ends", () => {
+    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+  });
+});
+
+describe("phase segments", () => {
+  const phase = (id: string, startDate: string, endDate: string) => ({ id, name: id, startDate, endDate, notes: null, author: "User" as const });
+  test("a phase spanning rows is named once, on its first row with two or more days", () => {
+    const days = monthGrid("2026-12");
+    const rows = phaseSegments(days, [phase("base", "2026-12-03", "2026-12-10")]);
+    expect(rows[0]).toEqual([expect.objectContaining({ from: 3, to: 6, showName: true })]);
+    expect(rows[1]).toEqual([expect.objectContaining({ from: 0, to: 3, showName: false })]);
+    expect(rows[2]).toEqual([]);
+  });
+  test("a one-day sliver in the first row hands the name to the next row", () => {
+    const rows = phaseSegments(monthGrid("2026-12"), [phase("base", "2026-12-06", "2026-12-09")]);
+    expect(rows[0][0]).toMatchObject({ from: 6, to: 6, showName: false });
+    expect(rows[1][0]).toMatchObject({ from: 0, to: 2, showName: true });
+  });
+  test("a phase that is a single day still gets its name", () => {
+    const rows = phaseSegments(monthGrid("2026-12"), [phase("race", "2026-12-15", "2026-12-15")]);
+    expect(rows.flat()).toEqual([expect.objectContaining({ from: 1, to: 1, showName: true })]);
   });
 });

@@ -1,5 +1,5 @@
 // Pure calendar helpers: dates, intensity, notes and day markers. No React, no I/O.
-import type { PlanHrZones, PlanRun, PlannedWorkout, WorkoutKind } from "./plan-api";
+import type { PlanHrZones, PlanRun, PlannedWorkout, TrainingPhase, WorkoutKind } from "./plan-api";
 
 export const WEEKDAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
 const WEEKDAY_NAMES = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
@@ -37,6 +37,48 @@ export function weekTitle(start: string) {
   return m1 === m2
     ? `${Number(start.slice(8))}–${Number(end.slice(8))} ${MONTHS[m1]} ${year}`
     : `${Number(start.slice(8))} ${MONTHS_SHORT[m1]} – ${Number(end.slice(8))} ${MONTHS_SHORT[m2]} ${year}`;
+}
+
+// ---- month grid ----
+/** "2026-12" for any day in December 2026. */
+export const monthOf = (day: string) => day.slice(0, 7);
+export const monthTitle = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${Number(month.slice(0, 4)) + 543}`;
+/** The month `delta` months from `month` ("YYYY-MM"). */
+export function shiftMonth(month: string, delta: number) {
+  const d = utc(`${month}-01`);
+  d.setUTCMonth(d.getUTCMonth() + delta);
+  return iso(d).slice(0, 7);
+}
+/** Whole Monday-first weeks covering the month: leading and trailing days come from the neighbouring months. */
+export function monthGrid(month: string): string[] {
+  const start = weekStart(`${month}-01`);
+  const last = addDays(`${shiftMonth(month, 1)}-01`, -1);
+  const weeks = Math.round((utc(weekStart(last)).getTime() - utc(start).getTime()) / (7 * 86_400_000)) + 1;
+  return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i));
+}
+
+export interface PhaseSegment { phase: TrainingPhase; colorIndex: number; from: number; to: number; showName: boolean }
+/**
+ * Per grid row, the columns each Training Phase covers. Its name sits on the first row where it spans two or more days
+ * (a one-day sliver cannot hold a readable name), else on its first row at all.
+ */
+export function phaseSegments(days: string[], phases: TrainingPhase[]): PhaseSegment[][] {
+  const rows: PhaseSegment[][] = Array.from({ length: days.length / 7 }, () => []);
+  phases.forEach((phase, colorIndex) => {
+    let named = false;
+    rows.forEach((row, w) => {
+      const cols = [0, 1, 2, 3, 4, 5, 6].filter(c => days[w * 7 + c] >= phase.startDate && days[w * 7 + c] <= phase.endDate);
+      if (cols.length === 0) return;
+      const showName = !named && cols.length >= 2;
+      named ||= showName;
+      row.push({ phase, colorIndex, from: cols[0], to: cols[cols.length - 1], showName });
+    });
+    if (!named) {
+      const first = rows.flat().find(s => s.phase === phase);
+      if (first) first.showName = true;
+    }
+  });
+  return rows;
 }
 
 // ---- numbers ----

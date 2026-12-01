@@ -188,7 +188,59 @@
 .cal-root button.cal-edit { --bh: var(--color-paper-2); min-height: 2.75rem; min-width: 2.75rem; padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-pill); font-size: var(--text-sm); }
 .cal-link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-sm); color: var(--color-accent-strong); font-size: var(--text-sm); font-weight: var(--font-weight-semibold); }
 
+/* ---- month grid: week and month are layers of one stage; the leaving one floats above while it morphs out ---- */
+.cal-stage { position: relative; min-width: 0; }
+.cal-layer { display: grid; gap: var(--space-md); min-width: 0; }
+.cal-layer[data-leaving] { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
+.cal-root button.cal-viewlink { justify-self: start; min-height: 2.75rem; margin: 0 calc(var(--space-xs) * -1); padding: 0 var(--space-xs); --f: var(--color-accent-strong); --bh: var(--color-paper-2); font-size: var(--text-sm); font-weight: var(--font-weight-semibold); }
+.cal-mweekdays, .cal-mrow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: var(--space-3xs); }
+.cal-mweekdays span { text-align: center; padding: var(--space-2xs) 0; color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--font-weight-semibold); }
+.cal-mgrid { display: grid; gap: var(--space-3xs); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.cal-mgrid[data-dir="1"] { animation: cal-in-next var(--dur-short) var(--ease-out); }
+.cal-mgrid[data-dir="-1"] { animation: cal-in-prev var(--dur-short) var(--ease-out); }
+.cal-mrow { grid-template-rows: auto 1.5rem; }
+.cal-root button.cal-mcell {
+  --bh: var(--color-paper-2);
+  grid-row: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3xs);
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: var(--space-2xs) 0;
+  border: var(--rule-thin) solid transparent;
+  border-radius: var(--radius-control);
+  touch-action: pan-y;
+}
+.cal-root button.cal-mcell[data-selected] { --b: var(--color-accent-soft); --bh: var(--color-accent-soft); border-color: var(--color-accent); }
+.cal-root button.cal-mcell[data-outside] { --f: var(--color-muted); }
+.cal-root button.cal-mcell[data-outside] .cal-marks { opacity: 0.6; }
+/* A Training Phase is a coloured line under its days; its name sits on the first row wide enough to hold it. */
+.cal-mband { grid-row: 2; align-self: start; min-width: 0; margin: 3px 2px 0; border-top: 3px solid var(--cal-phase); border-radius: var(--radius-pill); }
+.cal-mband span {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 1px var(--space-xs);
+  border-radius: var(--radius-badge);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-mrest { display: grid; gap: var(--space-md); min-width: 0; }
+.cal-mrest .cal-legend { margin: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .cal-pill { transition: none; }
   .cal-strip-days[data-dir] { animation: none; }
+  .cal-mgrid[data-dir] { animation: none; }
 }
