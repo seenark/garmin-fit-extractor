@@ -86,7 +86,15 @@
 .cal-legend-note { margin-left: auto; }
 
 /* ---- the selected day ---- */
-.cal-day { display: grid; gap: var(--space-sm); min-width: 0; }
+.cal-day { min-width: 0; }
+/* The track clips the sideways slide, lets the page scroll vertically, and is pinned to its height (set by the route) while panels swap. */
+.cal-track { position: relative; overflow-x: clip; touch-action: pan-y; }
+.cal-panel { display: grid; gap: var(--space-sm); min-width: 0; }
+.cal-panel-leaving { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
+.cal-strip-days[data-dir="1"] { animation: cal-in-next var(--dur-short) var(--ease-out); }
+.cal-strip-days[data-dir="-1"] { animation: cal-in-prev var(--dur-short) var(--ease-out); }
+@keyframes cal-in-next { from { opacity: 0; transform: translateX(0.75rem); } }
+@keyframes cal-in-prev { from { opacity: 0; transform: translateX(-0.75rem); } }
 .cal-dayhead { display: grid; gap: var(--space-3xs); }
 .cal-daytitle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-md); line-height: var(--leading-heading); }
 .cal-badge { padding: 0 var(--space-xs); border-radius: var(--radius-badge); background: var(--color-accent); color: var(--color-accent-ink); font-size: var(--text-xs); font-weight: var(--font-weight-semibold); line-height: 1.5; }
@@ -182,4 +190,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cal-pill { transition: none; }
+  .cal-strip-days[data-dir] { animation: none; }
 }

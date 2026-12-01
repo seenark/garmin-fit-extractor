@@ -217,3 +217,103 @@ for (const theme of ["latte", "mocha"]) {
     });
   }
 }
+
+// Drag on the card with the pointer, as a thumb would: sideways by dx, with a little vertical drift.
+async function swipe(page: Page, dx: number, dy = 6) {
+  const box = (await page.locator(".cal-track").boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + 40;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+  await page.mouse.move(x + dx, y + dy, { steps: 4 });
+  await page.mouse.up();
+}
+
+test("swiping the card moves to the next and previous day and the URL follows", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await swipe(page, -150);
+  await expect(page).toHaveURL(/date=2026-12-03/);
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("พฤหัสบดี 3 ธันวาคม 2569");
+  await expect(dayButton(page, /^พฤหัสบดี 3 ธันวาคม/)).toHaveAttribute("aria-pressed", "true");
+  await swipe(page, 150);
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("พุธ 2 ธันวาคม 2569");
+  await swipe(page, 150);
+  await expect(page).toHaveURL(/date=2026-12-01/);
+  await expect(card(page, /Easy 6 กม\./)).toBeVisible();
+});
+
+test("a short drag springs back to the same day", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+  await swipe(page, -30);
+  await expect(page).not.toHaveURL(/date=/);
+  await expect(page.getByRole("heading", { level: 2 })).toContainText("พุธ 2 ธันวาคม 2569");
+  await expect.poll(() => page.locator("[data-cal-current]").evaluate(el => getComputedStyle(el).transform)).toBe("none");
+});
+
+test("swiping past the end of the week opens the next week", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?date=2026-12-06");
+  await swipe(page, -150);
+  await expect(page).toHaveURL(/date=2026-12-07/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("7–13 ธันวาคม 2569");
+  await expect(card(page, /Easy สัปดาห์หน้า/)).toBeVisible();
+});
+
+test("the card slides in from the right for a later day while the track keeps its height", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  await page.goto("/calendar");
+  await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+  await page.waitForTimeout(300);
+  // Sample the track height and the incoming card's offset on every frame.
+  await page.evaluate(() => {
+    const w = window as unknown as { __frames: { h: number; x: number }[] };
+    w.__frames = [];
+    const track = document.querySelector<HTMLElement>(".cal-track")!;
+    const tick = () => {
+      const cur = document.querySelector<HTMLElement>("[data-cal-current]")!;
+      w.__frames.push({ h: track.offsetHeight, x: cur.getBoundingClientRect().left - track.getBoundingClientRect().left });
+      if (w.__frames.length < 120) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await dayButton(page, /^เสาร์ 5 ธันวาคม/).click();
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: "test-results/calendar-slide-mid.png" });
+  await expect(card(page, /LT Test Run/)).toBeVisible();
+  await expect.poll(() => page.locator(".cal-track").evaluate(el => el.getAttribute("style") ?? "")).not.toContain("height");
+  const frames = await page.evaluate(() => (window as unknown as { __frames: { h: number; x: number }[] }).__frames);
+  const sliding = frames.filter(f => f.x > 1);
+  expect(sliding.length).toBeGreaterThan(2);
+  const lastSlide = frames.lastIndexOf(sliding.at(-1)!);
+  expect(frames.slice(0, lastSlide + 1).every(f => f.h === frames[0].h)).toBe(true);
+});
+
+test("with reduced motion the day changes with a crossfade and no sideways movement", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mock(page);
+  await page.goto("/calendar");
+  await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as { __sideways: boolean };
+    w.__sideways = false;
+    const tick = () => {
+      for (const a of document.querySelector(".cal-track")!.getAnimations({ subtree: true })) {
+        if ((a.effect as KeyframeEffect).getKeyframes().some(k => k.transform && k.transform !== "none")) w.__sideways = true;
+      }
+      for (const el of document.querySelectorAll<HTMLElement>(".cal-panel")) if (getComputedStyle(el).transform !== "none") w.__sideways = true;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await dayButton(page, /^อังคาร 1 ธันวาคม/).click();
+  await expect(card(page, /Easy 6 กม\./)).toContainText("ทำแล้ว");
+  await swipe(page, -150);
+  await expect(page).not.toHaveURL(/date=/);
+  await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as { __sideways: boolean }).__sideways)).toBe(false);
+});
