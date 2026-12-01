@@ -684,7 +684,7 @@ fn tools() -> Vec<(Tool, Value)> {
         tool(
             Tool::GetSyncStatus,
             "Get Garmin sync status",
-            "Get the state, Import Result counts (found, imported, duplicate, unsupported, failed) and the failures list (garminActivityId plus a reason code such as DOWNLOAD_HTTP_403 or INVALID_FIT) of a Garmin sync job, and when the last successful sync finished. Pass the jobId from sync_garmin; omit it for the latest job. state is queued, running, succeeded, partial or failed; poll again while it is queued or running.".into(),
+            "Get the state, Import Result counts (found, imported, duplicate, unsupported, failed) the failures list (garminActivityId plus a reason code such as DOWNLOAD_HTTP_403 or INVALID_FIT) and the skipped list (same shape; reason NOT_RUNNING_TYPE:<garmin typeKey> is final, any other code such as UNSUPPORTED_* is retried by the next sync or backfill that lists the activity) of a Garmin sync job, and when the last successful sync finished. Pass the jobId from sync_garmin; omit it for the latest job. state is queued, running, succeeded, partial or failed; poll again while it is queued or running.".into(),
             json!({"jobId": {"type": "string", "description": "Job id from sync_garmin; omit for the latest job."}}),
             &[],
         ),

@@ -18,6 +18,8 @@ use crate::{
 };
 
 /// Garmin documents no maximum range; OpenAthlete pulls at most 28 days at a time.
+/// Reason prefix of a skip decided from Garmin's activity list; it is final, the file is never downloaded.
+const NOT_RUNNING_TYPE: &str = "NOT_RUNNING_TYPE:";
 const CHUNK_DAYS: u64 = 28;
 const PAGE_LIMIT: usize = 99;
 const MAX_RANGE_DAYS: i64 = 3660;
@@ -167,6 +169,8 @@ pub struct SyncJob {
     pub error: Option<JobError>,
     /// Activities of this job that counted as `failed`, each with its reason code.
     pub failures: Vec<JobFailure>,
+    /// Activities of this job that counted as `unsupported`, each with why (`NOT_RUNNING_TYPE:<typeKey>` or the import's code).
+    pub skipped: Vec<JobFailure>,
     created_at: String,
     started_at: Option<String>,
     finished_at: Option<String>,
@@ -230,6 +234,7 @@ fn job_from_row(row: &sqlx::postgres::PgRow) -> SyncJob {
             .as_deref()
             .and_then(JobError::parse),
         failures: Vec::new(),
+        skipped: Vec::new(),
         created_at: row.get("created_at"),
         started_at: row.get("started_at"),
         finished_at: row.get("finished_at"),
@@ -377,7 +382,7 @@ async fn with_failures(
 ) -> Result<Option<SyncJob>, sqlx::Error> {
     match job {
         Some(mut job) => {
-            job.failures = failures_of(state, job.id).await?;
+            (job.failures, job.skipped) = reasons_of(state, job.id).await?;
             Ok(Some(job))
         }
         None => Ok(None),
@@ -683,20 +688,18 @@ async fn execute(
             let Some(garmin_id) = activity["activityId"].as_i64() else {
                 continue;
             };
-            let is_running = activity["activityType"]["typeKey"]
-                .as_str()
-                .is_some_and(|key| running.contains(key));
-            let processed = process(&mut api, user, garmin_id, is_running)
+            let type_key = activity["activityType"]["typeKey"].as_str();
+            let is_running = type_key.is_some_and(|key| running.contains(key));
+            let processed = process(&mut api, user, garmin_id, type_key, is_running)
                 .await
                 .map_err(fatal)?;
             record(state, owner, id, processed.outcome).await?;
-            let reason = processed.failure.as_ref().map(Failure::code);
-            if let Some(reason) = &reason {
+            if let (Outcome::Failed, Some(reason)) = (processed.outcome, &processed.reason) {
                 tracing::warn!(garmin_activity_id = garmin_id, reason = %reason, "garmin activity failed to import");
             }
             if let Some(run) = processed.new_receipt {
-                let failure = reason.as_deref().map(|reason| (id, reason));
-                receipt(state, owner, garmin_id, processed.outcome, run, failure).await?;
+                let reason = processed.reason.as_deref().map(|reason| (id, reason));
+                receipt(state, owner, garmin_id, processed.outcome, run, reason).await?;
             }
         }
     }
@@ -708,8 +711,8 @@ struct Processed {
     outcome: Outcome,
     /// Some = store a receipt (inner = its run activity id); None = the receipt already exists.
     new_receipt: Option<Option<String>>,
-    /// Set exactly when `outcome` is `Failed`.
-    failure: Option<Failure>,
+    /// Why the activity was not imported: set for `Failed` and for a skip that stores a new receipt.
+    reason: Option<String>,
 }
 
 impl Processed {
@@ -717,7 +720,14 @@ impl Processed {
         Self {
             outcome,
             new_receipt: Some(run),
-            failure: None,
+            reason: None,
+        }
+    }
+
+    fn skipped(reason: String, run: Option<String>) -> Self {
+        Self {
+            reason: Some(reason),
+            ..Self::receipt(Outcome::SkippedUnsupported, run)
         }
     }
 
@@ -725,7 +735,7 @@ impl Processed {
         Self {
             outcome: Outcome::Failed,
             new_receipt: Some(None),
-            failure: Some(failure),
+            reason: Some(failure.code()),
         }
     }
 }
@@ -734,10 +744,11 @@ async fn process(
     api: &mut Garmin<'_>,
     user: Uuid,
     garmin_id: i64,
+    type_key: Option<&str>,
     is_running: bool,
 ) -> Result<Processed, GarminError> {
-    let known: Option<String> = sqlx::query_scalar(
-        "SELECT outcome FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=$2",
+    let known: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT outcome, reason FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=$2",
     )
     .bind(api.owner)
     .bind(garmin_id)
@@ -746,15 +757,24 @@ async fn process(
     let existing = |outcome| Processed {
         outcome,
         new_receipt: None,
-        failure: None,
+        reason: None,
     };
-    match known.as_deref() {
-        Some("skipped_unsupported") => return Ok(existing(Outcome::SkippedUnsupported)),
-        Some("imported" | "duplicate") => return Ok(existing(Outcome::Duplicate)),
+    match known
+        .as_ref()
+        .map(|(outcome, reason)| (outcome.as_str(), reason.as_deref()))
+    {
+        // Only a skip decided from the list is final; a content skip or a legacy row without a reason is retried.
+        Some(("skipped_unsupported", Some(reason))) if reason.starts_with(NOT_RUNNING_TYPE) => {
+            return Ok(existing(Outcome::SkippedUnsupported));
+        }
+        Some(("imported" | "duplicate", _)) => return Ok(existing(Outcome::Duplicate)),
         _ => {}
     }
     if !is_running {
-        return Ok(Processed::receipt(Outcome::SkippedUnsupported, None));
+        return Ok(Processed::skipped(
+            format!("{NOT_RUNNING_TYPE}{}", type_key.unwrap_or("unknown")),
+            None,
+        ));
     }
     let response = api
         .get(&format!("/download-service/files/activity/{garmin_id}"))
@@ -801,22 +821,27 @@ async fn process(
     if count("duplicate") > 0 {
         return Ok(Processed::receipt(Outcome::Duplicate, run));
     }
+    // The import's own per-item code (INVALID_ZIP, UNSUPPORTED_*, a decode error, ...) is the reason.
+    let reason_of = |status: &str| {
+        items
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|i| i["status"] == status)
+                    .and_then(|i| i["reason"].as_str())
+            })
+            .map(str::to_owned)
+    };
     if count("unsupported") > 0 {
-        return Ok(Processed::receipt(Outcome::SkippedUnsupported, run));
+        let reason = reason_of("unsupported").unwrap_or_else(|| "UNSUPPORTED".into());
+        tracing::warn!(garmin_activity_id = garmin_id, reason = %reason, "garmin activity skipped as unsupported");
+        return Ok(Processed::skipped(reason, run));
     }
-    // The import's own per-item code (INVALID_ZIP, a decode error, ...) is the reason.
-    let reason = items
-        .and_then(|items| {
-            items
-                .iter()
-                .find(|i| i["status"] == "failed")
-                .and_then(|i| i["reason"].as_str())
-        })
-        .map(str::to_owned);
+    let reason = reason_of("failed");
     Ok(Processed {
         outcome: Outcome::Failed,
         new_receipt: Some(run),
-        failure: Some(reason.map_or(Failure::ImportFailed, Failure::Item)),
+        reason: Some(reason.map_or(Failure::ImportFailed, Failure::Item).code()),
     })
 }
 
@@ -878,39 +903,49 @@ async fn receipt(
     garmin_id: i64,
     outcome: Outcome,
     run: Option<String>,
-    failure: Option<(Uuid, &str)>,
+    reason: Option<(Uuid, &str)>,
 ) -> Result<(), JobError> {
     sqlx::query(
-        "INSERT INTO garmin_activity_receipts(owner_id,garmin_activity_id,outcome,run_activity_id,failure_job_id,failure_reason) VALUES($1,$2,$3,$4,$5,$6) \
-         ON CONFLICT (owner_id,garmin_activity_id) DO UPDATE SET outcome=$3, run_activity_id=$4, failure_job_id=$5, failure_reason=$6",
+        "INSERT INTO garmin_activity_receipts(owner_id,garmin_activity_id,outcome,run_activity_id,reason_job_id,reason) VALUES($1,$2,$3,$4,$5,$6) \
+         ON CONFLICT (owner_id,garmin_activity_id) DO UPDATE SET outcome=$3, run_activity_id=$4, reason_job_id=$5, reason=$6",
     )
     .bind(owner)
     .bind(garmin_id)
     .bind(outcome.as_str())
     .bind(run)
-    .bind(failure.map(|(job, _)| job))
-    .bind(failure.map(|(_, reason)| reason))
+    .bind(reason.map(|(job, _)| job))
+    .bind(reason.map(|(_, reason)| reason))
     .execute(&state.db)
     .await
     .map_err(|_| JobError::Database)?;
     Ok(())
 }
 
-async fn failures_of(state: &AppState, id: Uuid) -> Result<Vec<JobFailure>, sqlx::Error> {
+/// The job's failed and skipped activities, each with the reason its receipt recorded.
+async fn reasons_of(
+    state: &AppState,
+    id: Uuid,
+) -> Result<(Vec<JobFailure>, Vec<JobFailure>), sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT garmin_activity_id, failure_reason FROM garmin_activity_receipts \
-         WHERE failure_job_id=$1 AND outcome='failed' ORDER BY garmin_activity_id",
+        "SELECT garmin_activity_id, outcome, reason FROM garmin_activity_receipts \
+         WHERE reason_job_id=$1 AND outcome IN ('failed','skipped_unsupported') ORDER BY garmin_activity_id",
     )
     .bind(id)
     .fetch_all(&state.db)
     .await?;
-    Ok(rows
-        .iter()
-        .map(|row| JobFailure {
+    let (mut failures, mut skipped) = (Vec::new(), Vec::new());
+    for row in &rows {
+        let entry = JobFailure {
             garmin_activity_id: row.get("garmin_activity_id"),
-            reason: row.get("failure_reason"),
-        })
-        .collect())
+            reason: row.get("reason"),
+        };
+        if row.get::<String, _>("outcome") == "failed" {
+            failures.push(entry);
+        } else {
+            skipped.push(entry);
+        }
+    }
+    Ok((failures, skipped))
 }
 
 #[cfg(test)]

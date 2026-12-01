@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
-import { formatApiError, syncFailureMessage } from "../lib/copy";
+import { formatApiError, syncFailureMessage, syncSkipMessage } from "../lib/copy";
 import { useOffline } from "../lib/offline";
 import {
   getLatestSync, isSyncActive, startGarminSync, syncSummary, type SyncJob, type SyncLatest,
@@ -90,6 +90,14 @@ export function GarminSyncPanel() {
         {job.failures.map(failure => <li key={failure.garminActivityId}>
           กิจกรรม {failure.garminActivityId} · {syncFailureMessage(failure.reason)}
           {syncFailureMessage(failure.reason) === failure.reason ? null : <> <code>{failure.reason}</code></>}
+        </li>)}
+      </ul>
+    </div> : null}
+    {job && !active && job.skipped.length > 0 ? <div data-testid="garmin-sync-skipped">
+      <p className="muted">กิจกรรมที่ข้ามไป</p>
+      <ul>
+        {job.skipped.map(item => <li key={item.garminActivityId}>
+          กิจกรรม {item.garminActivityId} · {syncSkipMessage(item.reason)} <code>{item.reason}</code>
         </li>)}
       </ul>
     </div> : null}

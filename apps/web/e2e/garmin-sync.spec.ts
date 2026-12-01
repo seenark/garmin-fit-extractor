@@ -20,7 +20,7 @@ test("first sync asks for a range, shows progress and Import Result counts, then
   await page.route("**/api/v2/garmin/sync", route => {
     posts.push(route.request().postDataJSON());
     polls = 0;
-    job = { id: "job-1", kind: "incremental", state: "running", from: "2026-11-01", to: "2026-11-30", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [] };
+    job = { id: "job-1", kind: "incremental", state: "running", from: "2026-11-01", to: "2026-11-30", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] };
     return route.fulfill({ status: 202, json: job });
   });
 
@@ -82,6 +82,7 @@ test("a partial sync lists each failed activity with a Thai reason and says pres
         { garminActivityId: 1111, reason: "DOWNLOAD_HTTP_403" },
         { garminActivityId: 2222, reason: "SOMETHING_NEW" },
       ],
+      skipped: [{ garminActivityId: 3333, reason: "NOT_RUNNING_TYPE:cycling" }],
     },
   } }));
   await page.goto("/upload");
@@ -89,5 +90,6 @@ test("a partial sync lists each failed activity with a Thai reason and says pres
   await expect(failures).toContainText("กิจกรรม 1111");
   await expect(failures).toContainText("Garmin ปฏิเสธการดาวน์โหลดไฟล์ (HTTP 403)");
   await expect(failures).toContainText("กิจกรรม 2222 · SOMETHING_NEW");
+  await expect(page.getByTestId("garmin-sync-skipped")).toContainText("กิจกรรม 3333 · ไม่ใช่กิจกรรมวิ่ง (ประเภทใน Garmin: cycling)");
   await expect(failures).toContainText("กดปุ่มดึงจาก Garmin อีกครั้งเพื่อลองใหม่");
 });

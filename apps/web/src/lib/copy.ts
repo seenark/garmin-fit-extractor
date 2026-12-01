@@ -58,6 +58,13 @@ const syncFailureMessages: Record<string, string> = {
   DECODE_TIMEOUT: "ถอดรหัสไฟล์ FIT นานเกินเวลาที่กำหนด",
 };
 
+/** Thai reason for one skipped Garmin activity; a skip from the activity list names Garmin's type key. */
+export function syncSkipMessage(reason: string): string {
+  const type = /^NOT_RUNNING_TYPE:(.+)$/.exec(reason);
+  if (type) return `ไม่ใช่กิจกรรมวิ่ง (ประเภทใน Garmin: ${type[1]}) ระบบจึงไม่ดาวน์โหลด`;
+  return "ระบบอ่านไฟล์กิจกรรมนี้แล้วแต่ยังไม่รองรับ จะลองใหม่เมื่อดึงย้อนหลังครอบคลุมวันที่นี้";
+}
+
 /** Thai reason for one failed Garmin activity; an unknown code is shown as is so the owner can report it. */
 export function syncFailureMessage(reason: string): string {
   const http = /^DOWNLOAD_HTTP_(\d{3})$/.exec(reason);

@@ -413,8 +413,13 @@ async fn failed_items_carry_a_reason_that_a_later_success_clears() {
     assert_eq!(job["counts"]["duplicate"], 2, "{raw}");
     let found = failures(&job);
     assert!(found.iter().all(|(id, _)| *id != 4002), "{raw}");
-    let reason: Option<String> = sqlx::query_scalar("SELECT failure_reason FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=4002")
-        .bind(&who.id).fetch_one(&pool).await.unwrap();
+    let reason: Option<String> = sqlx::query_scalar(
+        "SELECT reason FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=4002",
+    )
+    .bind(&who.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(reason, None);
 }
 
@@ -688,4 +693,107 @@ async fn manually_uploaded_then_deleted_run_is_not_pulled_by_sync_but_can_be_reu
     let report = upload(&app, &who, &zip).await;
     assert_eq!(report["counts"]["imported"], 1, "{report}");
     assert_eq!(run_count(&pool, &who).await, 1);
+}
+
+fn skipped(job: &Value) -> Vec<(i64, String)> {
+    job["skipped"]
+        .as_array()
+        .expect("skipped array")
+        .iter()
+        .map(|f| {
+            (
+                f["garminActivityId"].as_i64().unwrap(),
+                f["reason"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+async fn receipt_row(pool: &PgPool, who: &Runner, id: i64) -> (String, Option<String>) {
+    sqlx::query_as("SELECT outcome, reason FROM garmin_activity_receipts WHERE owner_id=$1 AND garmin_activity_id=$2")
+        .bind(&who.id)
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn skips_record_why_and_only_content_skips_are_retried() {
+    // 5001 is typed running but its FIT is a cycling file the import rejects as unsupported.
+    let (base, garmin) = stub(vec![
+        run(5001, "running", CYCLING, -3),
+        run(5002, "cycling", CYCLING, -3),
+    ])
+    .await;
+    let (app, pool, who) = app(&base).await;
+
+    let (job, raw) = sync_once(&app, &who).await;
+    assert_eq!(job["state"], "succeeded", "{raw}");
+    assert_eq!(job["counts"]["unsupported"], 2, "{raw}");
+    let found = skipped(&job);
+    assert!(
+        found.contains(&(5002, "NOT_RUNNING_TYPE:cycling".to_owned())),
+        "{raw}"
+    );
+    let content = found.iter().find(|(id, _)| *id == 5001).expect(&raw);
+    assert!(content.1.starts_with("UNSUPPORTED_"), "{raw}");
+    assert!(failures(&job).is_empty(), "{raw}");
+    assert_eq!(
+        receipt_row(&pool, &who, 5001).await,
+        ("skipped_unsupported".into(), Some(content.1.clone()))
+    );
+    assert_eq!(
+        receipt_row(&pool, &who, 5002).await,
+        (
+            "skipped_unsupported".into(),
+            Some("NOT_RUNNING_TYPE:cycling".into())
+        )
+    );
+    let (_, latest) = send(&app, "GET", "/api/v2/garmin/sync/latest", &who, None).await;
+    assert_eq!(skipped(&json_of(&latest)["job"]).len(), 2);
+    assert_eq!(*garmin.downloads.lock().unwrap(), vec![5001]);
+
+    // Garmin now serves a good FIT for 5001: the content skip is retried and imports.
+    garmin.activities.lock().unwrap()[0].zip = zipped("5001_ACTIVITY.fit", RUN);
+    let (job, raw) = sync_once(&app, &who).await;
+    assert_eq!(job["counts"]["imported"], 1, "{raw}");
+    assert_eq!(job["counts"]["unsupported"], 1, "{raw}");
+    // The final classification skip was reported by the first job and is not listed again.
+    assert!(skipped(&job).is_empty(), "{raw}");
+    assert_eq!(*garmin.downloads.lock().unwrap(), vec![5001, 5001]);
+    assert_eq!(run_count(&pool, &who).await, 1);
+    assert_eq!(
+        receipt_row(&pool, &who, 5001).await,
+        ("imported".into(), None)
+    );
+}
+
+#[tokio::test]
+async fn legacy_skipped_receipt_without_reason_is_retried() {
+    let (base, garmin) = stub(vec![
+        run(5101, "running", RUN, -3),
+        run(5102, "cycling", CYCLING, -3),
+    ])
+    .await;
+    let (app, pool, who) = app(&base).await;
+    for id in [5101, 5102] {
+        sqlx::query("INSERT INTO garmin_activity_receipts(owner_id,garmin_activity_id,outcome) VALUES($1,$2,'skipped_unsupported')")
+            .bind(&who.id)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let (job, raw) = sync_once(&app, &who).await;
+    assert_eq!(job["counts"]["imported"], 1, "{raw}");
+    assert_eq!(*garmin.downloads.lock().unwrap(), vec![5101]);
+    // The legacy non-running row is reclassified without a download and now says why.
+    assert_eq!(
+        receipt_row(&pool, &who, 5102).await,
+        (
+            "skipped_unsupported".into(),
+            Some("NOT_RUNNING_TYPE:cycling".into())
+        )
+    );
 }
