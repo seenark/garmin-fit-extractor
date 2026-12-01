@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { GarminKeyGuide } from "./garmin-key-guide";
 import "../garmin.css";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
 import {
-  GARMIN_CHANGED_EVENT, GARMIN_KEY_URL, datePlus, deleteGarminConnection, getGarminConnection, needsWarning, openGarminSheet,
+  GARMIN_CHANGED_EVENT, datePlus, deleteGarminConnection, getGarminConnection, needsWarning, openGarminSheet,
   saveGarminConnection, warningText, type GarminConnection,
 } from "../lib/garmin-api";
 
@@ -47,14 +48,12 @@ export function GarminConnectionPanel({ connection, onChanged }: { connection: G
     </p>
     {needsWarning(connection) ? <p className="error" role="alert">{warningText(connection)}</p> : null}
     {error ? <p className="error" role="alert">{error}</p> : null}
-    {showForm ? <form className="garmin-form" onSubmit={submit}>
-      <ol className="garmin-steps">
-        <li>เปิด{" "}<a href={GARMIN_KEY_URL} target="_blank" rel="noreferrer">หน้า Personal API token ของ Garmin</a>{" "}
-          แล้วสร้าง key (Garmin แสดง key ครั้งเดียว ให้คัดลอกไว้)</li>
+    {showForm ? <><GarminKeyGuide /><form className="garmin-form" onSubmit={submit}>
+      <ul className="garmin-steps garmin-fields">
         <li><label className="field-label">Personal API key
           <input name="apiKey" type="password" autoComplete="off" required />
         </label></li>
-        <li>เลือกวันหมดอายุของ key ที่ตั้งไว้ใน Garmin เพื่อให้เราเตือนก่อนหมดอายุ
+        <li>เลือกวันหมดอายุเดียวกับที่เลือกไว้ใน Garmin เพื่อให้เราเตือนก่อนหมดอายุ
           <label className="field-label">ช่วงอายุ key
             <select value={PRESETS.find(d => datePlus(d) === expiresOn) ?? ""}
               onChange={e => e.target.value && setExpiresOn(datePlus(Number(e.target.value)))}>
@@ -65,12 +64,12 @@ export function GarminConnectionPanel({ connection, onChanged }: { connection: G
           <label className="field-label">วันหมดอายุ
             <input type="date" required value={expiresOn} min={datePlus(0)} onChange={e => setExpiresOn(e.target.value)} />
           </label></li>
-      </ol>
+      </ul>
       <div className="dialog-actions">
         <button type="submit" disabled={busy || offline} title={reason}>{connected ? "เปลี่ยน key" : "เชื่อมต่อ"}</button>
         {editing ? <button type="button" className="quiet" onClick={() => setEditing(false)}>ยกเลิก</button> : null}
       </div>
-    </form> : <div className="dialog-actions">
+    </form></> : <div className="dialog-actions">
       <button type="button" className="secondary" disabled={busy || offline} title={reason} onClick={() => setEditing(true)}>เปลี่ยน key</button>
       <button type="button" className="quiet" disabled={busy || offline} title={reason}
         onClick={() => { if (window.confirm("ลบ Garmin API key ที่บันทึกไว้?")) void run(deleteGarminConnection, "ลบ key ไม่สำเร็จ"); }}>ลบ key</button>
