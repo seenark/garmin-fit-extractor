@@ -1489,6 +1489,68 @@ async fn apply_plan_changes_saves_nothing_when_any_operation_fails() {
     assert_eq!(unchanged().await, (2, 101));
 }
 
+#[tokio::test]
+async fn apply_plan_changes_lets_later_operations_use_refs_of_earlier_creates() {
+    let (app, pool) = app().await;
+    let alice = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &alice, "activities:read plan:write").await;
+    let rw = write["access_token"].as_str().unwrap();
+    let (date, later) = ("2031-05-05", "2031-05-11");
+    let counts = || async {
+        let plan = plan_of(&app, &alice, date, later).await;
+        (plan["workouts"].as_array().unwrap().len(), plan["phases"].as_array().unwrap().len())
+    };
+
+    // Create a phase and workouts together, then change and delete them through their refs.
+    let result = payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":[
+                {"op":"upsert_phase","ref":"block","name":"Base","startDate":date,"endDate":later},
+                {"op":"upsert_workout","ref":"long","date":date,"kind":"Run","title":"Long"},
+                {"op":"upsert_workout","ref":"temp","date":later,"kind":"Run","title":"Temp"},
+                {"op":"upsert_workout","id":"long","date":date,"kind":"Run","title":"Long easy","purpose":"สร้างฐาน"},
+                {"op":"delete_workout","id":"temp"},
+                {"op":"upsert_phase","id":"block","name":"Base 1","startDate":date,"endDate":later},
+            ]}),
+        )
+        .await,
+    );
+    let refs = result["refs"].as_object().unwrap();
+    assert_eq!(refs.len(), 3);
+    let created = result["created"].as_array().unwrap();
+    for entry in created {
+        assert_eq!(refs[entry["ref"].as_str().unwrap()], entry["id"]);
+    }
+    assert_eq!(result["updated"].as_array().unwrap().len(), 2);
+    assert_eq!(result["deleted"][0]["id"], refs["temp"]);
+    let plan = plan_of(&app, &alice, date, later).await;
+    assert_eq!(counts().await, (1, 1));
+    assert_eq!(plan["workouts"][0]["id"], refs["long"]);
+    assert_eq!((plan["workouts"][0]["title"].as_str(), plan["workouts"][0]["purpose"].as_str()), (Some("Long easy"), Some("สร้างฐาน")));
+    assert_eq!(plan["phases"][0]["name"], "Base 1");
+
+    // Unknown, forward, duplicate, wrong-kind and update-with-ref all fail with their index; nothing is saved.
+    let failing = json!({"operations":[
+        {"op":"upsert_workout","ref":"ok","date":date,"kind":"Run","title":"fine"},
+        {"op":"delete_workout","id":"nowhere"},
+        {"op":"upsert_workout","id":"later","date":date,"kind":"Run","title":"too early"},
+        {"op":"upsert_workout","ref":"later","date":date,"kind":"Run","title":"late"},
+        {"op":"upsert_workout","ref":"ok","date":date,"kind":"Run","title":"again"},
+        {"op":"delete_phase","id":"ok"},
+        {"op":"upsert_workout","id":refs["long"],"ref":"x","date":date,"kind":"Run","title":"both"},
+    ]});
+    let refused = call(&app, rw, "apply_plan_changes", failing).await;
+    assert_eq!(refused["isError"], true);
+    let text = refused["content"][0]["text"].as_str().unwrap();
+    let errors = serde_json::from_str::<Value>(text.split_once("nothing was saved. ").unwrap().1).unwrap();
+    let indexes: Vec<u64> = errors["errors"].as_array().unwrap().iter().map(|e| e["index"].as_u64().unwrap()).collect();
+    assert_eq!(indexes, [1, 2, 4, 5, 6]);
+    assert_eq!(counts().await, (1, 1));
+}
+
 const GARMIN_KEY: &str = "mcp-sync-test-personal-api-key-1234567890";
 const RUN_FIT: &[u8] = include_bytes!("fixtures/runs/garmin_run.fit");
 const TREADMILL_FIT: &[u8] = include_bytes!("fixtures/runs/garmin_treadmill.fit");

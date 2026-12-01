@@ -688,15 +688,18 @@ async fn delete_phase(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// One plan change inside `apply_plan_ops`; `item` None creates.
+/// One plan change inside `apply_plan_ops`. Creating has no `item`; `ref_key` names the created item
+/// for later operations. An `item` is an item id, or the `ref_key` of an earlier create in the batch.
 pub enum PlanOp {
     Workout {
         item: Option<String>,
+        ref_key: Option<String>,
         body: WorkoutBody,
         writer: Writer,
     },
     Phase {
         item: Option<String>,
+        ref_key: Option<String>,
         body: PhaseBody,
         writer: Writer,
     },
@@ -708,20 +711,28 @@ pub enum PlanOp {
     },
 }
 
+enum Target {
+    New,
+    Id(String),
+    Ref(String),
+}
+
 enum Step {
     Workout {
-        item: Option<String>,
+        target: Target,
+        ref_key: Option<String>,
         w: Workout,
         writer: Writer,
     },
     Phase {
-        item: Option<String>,
+        target: Target,
+        ref_key: Option<String>,
         p: Phase,
         writer: Writer,
     },
     Delete {
         table: &'static str,
-        item: String,
+        target: Target,
     },
 }
 
@@ -735,31 +746,112 @@ fn reason(error: &ApiError) -> String {
     format!("{}: {}", error.code(), error.message())
 }
 
-fn check_op(op: PlanOp) -> Result<Step, ApiError> {
+const WORKOUT: &str = "workout";
+const PHASE: &str = "phase";
+
+/// Refs created so far in the batch (with their kind) and every ref the batch ever creates.
+struct Refs {
+    defined: std::collections::HashMap<String, &'static str>,
+    all: std::collections::HashSet<String>,
+}
+impl Refs {
+    fn of(ops: &[Result<PlanOp, String>]) -> Refs {
+        Refs {
+            defined: Default::default(),
+            all: ops
+                .iter()
+                .flatten()
+                .filter_map(|op| match op {
+                    PlanOp::Workout { ref_key, .. } | PlanOp::Phase { ref_key, .. } => {
+                        ref_key.clone()
+                    }
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+    fn define(&mut self, key: &str, kind: &'static str) -> Result<(), String> {
+        if key.is_empty() || key.chars().count() > MAX_LABEL_CHARS || Uuid::parse_str(key).is_ok() {
+            return Err("ref must be 1-100 characters and not look like an id.".into());
+        }
+        match self.defined.insert(key.to_owned(), kind) {
+            None => Ok(()),
+            Some(_) => Err(format!("ref {key:?} is used by more than one operation.")),
+        }
+    }
+    fn resolve(&self, text: &str, kind: &'static str) -> Result<Target, String> {
+        if let Ok(uuid) = Uuid::parse_str(text) {
+            return Ok(Target::Id(uuid.to_string()));
+        }
+        match self.defined.get(text) {
+            Some(found) if *found == kind => Ok(Target::Ref(text.to_owned())),
+            Some(found) => Err(format!("ref {text:?} is a {found}, not a {kind}.")),
+            None if self.all.contains(text) => Err(format!(
+                "ref {text:?} is created by a later operation; create it first."
+            )),
+            None => Err(format!(
+                "{text:?} is neither an item id nor a ref created earlier in this batch."
+            )),
+        }
+    }
+    /// Where an upsert writes: an existing item (id or ref), or a new one that may be named by a ref.
+    fn upsert_target(
+        &mut self,
+        item: Option<String>,
+        ref_key: &Option<String>,
+        kind: &'static str,
+    ) -> Result<Target, String> {
+        match (item, ref_key) {
+            (Some(_), Some(_)) => {
+                Err("ref is only for creating an item; use id to update it.".into())
+            }
+            (Some(item), None) => self.resolve(&item, kind),
+            (None, Some(key)) => self.define(key, kind).map(|()| Target::New),
+            (None, None) => Ok(Target::New),
+        }
+    }
+}
+
+fn check_op(op: PlanOp, refs: &mut Refs) -> Result<Step, String> {
     Ok(match op {
-        PlanOp::Workout { item, body, writer } => Step::Workout {
-            item: item
-                .map(|text| id(&text).map(|uuid| uuid.to_string()))
-                .transpose()?,
-            w: validate_workout(body)?,
+        PlanOp::Workout {
+            item,
+            ref_key,
+            body,
+            writer,
+        } => Step::Workout {
+            target: refs.upsert_target(item, &ref_key, WORKOUT)?,
+            w: validate_workout(body).map_err(|e| reason(&e))?,
+            ref_key,
             writer,
         },
-        PlanOp::Phase { item, body, writer } => Step::Phase {
-            item: item
-                .map(|text| id(&text).map(|uuid| uuid.to_string()))
-                .transpose()?,
-            p: validate_phase(body)?,
+        PlanOp::Phase {
+            item,
+            ref_key,
+            body,
+            writer,
+        } => Step::Phase {
+            target: refs.upsert_target(item, &ref_key, PHASE)?,
+            p: validate_phase(body).map_err(|e| reason(&e))?,
+            ref_key,
             writer,
         },
         PlanOp::DeleteWorkout { item } => Step::Delete {
             table: "planned_workouts",
-            item: id(&item)?.to_string(),
+            target: refs.resolve(&item, WORKOUT)?,
         },
         PlanOp::DeletePhase { item } => Step::Delete {
             table: "training_phases",
-            item: id(&item)?.to_string(),
+            target: refs.resolve(&item, PHASE)?,
         },
     })
+}
+
+#[derive(Clone, Copy)]
+enum Change {
+    Created,
+    Updated,
+    Deleted,
 }
 
 /// Applies the operations all-or-nothing in one transaction. Operations that already failed to parse
@@ -770,53 +862,87 @@ pub async fn apply_plan_ops(
     owner: Uuid,
     ops: Vec<Result<PlanOp, String>>,
 ) -> Result<Value, BatchError> {
+    let mut refs = Refs::of(&ops);
     let mut failures: Vec<(usize, String)> = Vec::new();
     let mut steps = Vec::new();
     for (index, op) in ops.into_iter().enumerate() {
-        match op
-            .and_then(|op| check_op(op).map_err(|error| reason(&error)))
-        {
+        match op.and_then(|op| check_op(op, &mut refs)) {
             Ok(step) => steps.push((index, step)),
             Err(why) => failures.push((index, why)),
         }
     }
     let owner = owner.to_string();
-    let mut tx = pool.begin().await.map_err(|e| BatchError::Failed(database(e)))?;
-    let (mut created, mut updated, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| BatchError::Failed(database(e)))?;
+    let [mut created, mut updated, mut deleted] = [(); 3].map(|()| Vec::new());
+    let mut ids = serde_json::Map::new();
     let mut workouts_written = false;
     for (index, step) in steps {
-        let (list, kind, outcome) = match step {
-            Step::Workout { item, w, writer } => {
+        let (change, ref_key, kind, outcome) = match step {
+            Step::Workout {
+                target,
+                ref_key,
+                w,
+                writer,
+            } => {
                 workouts_written = true;
-                let list = if item.is_some() { &mut updated } else { &mut created };
-                (list, "workout", write_workout(&mut tx, &owner, item.as_deref(), w, writer).await)
+                let Some(item) = item_of(&target, &ids) else {
+                    continue;
+                };
+                let change = if item.is_some() { Change::Updated } else { Change::Created };
+                let outcome = write_workout(&mut tx, &owner, item.as_deref(), w, writer).await;
+                (change, ref_key, WORKOUT, outcome)
             }
-            Step::Phase { item, p, writer } => {
-                let list = if item.is_some() { &mut updated } else { &mut created };
-                (
-                    list,
-                    "phase",
-                    write_phase(&mut tx, &owner, item.as_deref(), p, writer)
-                        .await
-                        .map(|row| row.get::<String, _>("id")),
-                )
+            Step::Phase {
+                target,
+                ref_key,
+                p,
+                writer,
+            } => {
+                let Some(item) = item_of(&target, &ids) else {
+                    continue;
+                };
+                let change = if item.is_some() { Change::Updated } else { Change::Created };
+                let outcome = write_phase(&mut tx, &owner, item.as_deref(), p, writer)
+                    .await
+                    .map(|row| row.get::<String, _>("id"));
+                (change, ref_key, PHASE, outcome)
             }
-            Step::Delete { table, item } => {
-                let kind = if table == "planned_workouts" { "workout" } else { "phase" };
-                let writer = Writer::Ai { user_confirmed: false };
-                (
-                    &mut deleted,
-                    kind,
-                    delete_from(table, &mut tx, &owner, &item, writer)
-                        .await
-                        .map(|()| item),
-                )
+            Step::Delete { table, target } => {
+                let Some(Some(item)) = item_of(&target, &ids) else {
+                    continue;
+                };
+                let kind = if table == "planned_workouts" { WORKOUT } else { PHASE };
+                let writer = Writer::Ai {
+                    user_confirmed: false,
+                };
+                let outcome = delete_from(table, &mut tx, &owner, &item, writer)
+                    .await
+                    .map(|()| item);
+                (Change::Deleted, None, kind, outcome)
             }
         };
         match outcome {
-            Ok(id) => list.push(json!({"index": index, "kind": kind, "id": id})),
-            // A broken statement aborts the transaction, so later operations cannot be judged.
-            Err(error) if error.code() == "DATABASE_ERROR" => return Err(BatchError::Failed(error)),
+            Ok(id) => {
+                let mut entry = json!({"index": index, "kind": kind, "id": id});
+                if let Some(key) = ref_key {
+                    entry["ref"] = json!(key);
+                    ids.insert(key, json!(id));
+                }
+                match change {
+                    Change::Created => &mut created,
+                    Change::Updated => &mut updated,
+                    Change::Deleted => &mut deleted,
+                }
+                .push(entry);
+            }
+            // A broken statement aborts the transaction, so later operations cannot be judged;
+            // anything else is a rejected operation, collected so the caller sees every one.
+            Err(error) if error.code() == "DATABASE_ERROR" => {
+                return Err(BatchError::Failed(error));
+            }
             Err(error) => failures.push((index, reason(&error))),
         }
     }
@@ -829,6 +955,21 @@ pub async fn apply_plan_ops(
             .await
             .map_err(|e| BatchError::Failed(database(e)))?;
     }
-    tx.commit().await.map_err(|e| BatchError::Failed(database(e)))?;
-    Ok(json!({"created": created, "updated": updated, "deleted": deleted}))
+    tx.commit()
+        .await
+        .map_err(|e| BatchError::Failed(database(e)))?;
+    Ok(json!({"created": created, "updated": updated, "deleted": deleted, "refs": ids}))
+}
+
+/// The item id an operation writes to: `Some(None)` creates. `None` means its ref was never created,
+/// which the creating operation's own failure already reports.
+fn item_of(target: &Target, ids: &serde_json::Map<String, Value>) -> Option<Option<String>> {
+    match target {
+        Target::New => Some(None),
+        Target::Id(id) => Some(Some(id.clone())),
+        Target::Ref(key) => ids
+            .get(key)
+            .and_then(Value::as_str)
+            .map(|id| Some(id.to_owned())),
+    }
 }

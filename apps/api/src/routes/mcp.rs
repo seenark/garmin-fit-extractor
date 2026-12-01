@@ -531,15 +531,23 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
         .remove("op")
         .and_then(|op| op.as_str().map(str::to_owned))
         .ok_or("op must be upsert_workout, upsert_phase, delete_workout or delete_phase.")?;
+    let ref_key = if op.starts_with("upsert_") {
+        fields
+            .remove("ref")
+            .map(|key| key.as_str().map(str::to_owned).ok_or("ref must be a string."))
+            .transpose()?
+    } else {
+        None
+    };
     let fields = Value::Object(fields);
     match op.as_str() {
         "upsert_workout" => {
             let (item, writer, body) = plan_write::<WorkoutBody>(&fields)?;
-            Ok(PlanOp::Workout { item, body, writer })
+            Ok(PlanOp::Workout { item, ref_key, body, writer })
         }
         "upsert_phase" => {
             let (item, writer, body) = plan_write::<PhaseBody>(&fields)?;
-            Ok(PlanOp::Phase { item, body, writer })
+            Ok(PlanOp::Phase { item, ref_key, body, writer })
         }
         "delete_workout" => Ok(PlanOp::DeleteWorkout {
             item: arguments::<DeleteArguments>(&fields)?.id,
@@ -817,7 +825,7 @@ fn tools() -> Vec<(Tool, Value)> {
             tool(
                 Tool::ApplyPlanChanges,
                 "Apply many plan changes at once",
-                "Apply 1-100 plan changes in one call, all or nothing: use it instead of repeated single-item calls whenever you change several Planned Workouts or Training Phases (for example a whole training block). Each operation has op (upsert_workout, upsert_phase, delete_workout or delete_phase) and the same fields as the matching single-item tool (id to update, omit it to create; userConfirmed as there). Every operation is checked first with the same rules as the single-item tools (AI label, the runner's own items need userConfirmed to be edited and can never be deleted by you); if any operation fails nothing is saved and the error lists each failing operation as {index, reason} (index counts from 0), so fix those and send the whole batch again. Returns the created, updated and deleted ids per operation index.".into(),
+                "Apply 1-100 plan changes in one call, all or nothing: use it instead of repeated single-item calls whenever you change several Planned Workouts or Training Phases (for example a whole training block). Each operation has op (upsert_workout, upsert_phase, delete_workout or delete_phase) and the same fields as the matching single-item tool (id to update, omit it to create; userConfirmed as there). Every operation is checked first with the same rules as the single-item tools (AI label, the runner's own items need userConfirmed to be edited and can never be deleted by you); if any operation fails nothing is saved and the error lists each failing operation as {index, reason} (index counts from 0), so fix those and send the whole batch again. To create things that point at each other (a phase and its workouts) or to change an item right after creating it, give the creating upsert a ref of your choice (a unique short key, not an id) and use that ref as id in later operations of the same batch; a ref that is unknown or used before it is created fails the batch. Returns the created, updated and deleted ids per operation index, and refs mapping each ref to its new id.".into(),
                 json!({
                     "operations": {
                         "type": "array",
@@ -827,7 +835,8 @@ fn tools() -> Vec<(Tool, Value)> {
                             "type": "object",
                             "properties": {
                                 "op": {"type": "string", "enum": ["upsert_workout", "upsert_phase", "delete_workout", "delete_phase"]},
-                                "id": {"type": "string", "description": "Existing item id to update or delete; omit to create."},
+                                "id": {"type": "string", "description": "Existing item id, or a ref created earlier in this batch, to update or delete; omit to create."},
+                                "ref": {"type": "string", "description": "Upserts that create: your key for the new item, for later operations in this batch to use as id."},
                                 "date": {"type": "string", "description": "upsert_workout: YYYY-MM-DD."},
                                 "kind": {"type": "string", "enum": ["Run", "Strength", "Rest"], "description": "upsert_workout."},
                                 "slot": {"type": "string", "description": "upsert_workout: optional time of day label, at most 100 characters."},
