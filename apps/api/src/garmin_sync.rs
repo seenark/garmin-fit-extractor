@@ -180,7 +180,7 @@ pub struct SyncJob {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Latest {
-    job: Option<SyncJob>,
+    pub job: Option<SyncJob>,
     last_success_sync_at: Option<String>,
 }
 
@@ -415,14 +415,17 @@ pub async fn mcp_blocker(state: &AppState, owner: &str) -> Result<Option<Blocker
         .then_some(Blocker::FirstSyncNeeded))
 }
 
-/// MCP `sync_garmin` runs at most once per account in this many seconds.
-const MCP_SYNC_INTERVAL_SECONDS: f64 = 300.0;
+/// Incremental syncs (MCP `sync_garmin` and the web) share one window: at most once per account in this many seconds.
+const INCREMENTAL_SYNC_INTERVAL_SECONDS: f64 = 300.0;
 
-/// Records an AI-triggered sync, or returns the seconds until the next one is allowed.
-pub async fn claim_mcp_sync(state: &AppState, owner: &str) -> Result<Result<(), u64>, sqlx::Error> {
+/// Records an incremental sync (MCP or web; one shared window), or returns the seconds until the next one is allowed.
+pub async fn claim_incremental_sync(
+    state: &AppState,
+    owner: &str,
+) -> Result<Result<(), u64>, sqlx::Error> {
     let claimed = sqlx::query("UPDATE garmin_connections SET last_mcp_sync_at=now() WHERE owner_id=$1 AND (last_mcp_sync_at IS NULL OR last_mcp_sync_at <= now() - make_interval(secs => $2))")
         .bind(owner)
-        .bind(MCP_SYNC_INTERVAL_SECONDS)
+        .bind(INCREMENTAL_SYNC_INTERVAL_SECONDS)
         .execute(&state.db)
         .await?
         .rows_affected();
@@ -431,9 +434,10 @@ pub async fn claim_mcp_sync(state: &AppState, owner: &str) -> Result<Result<(), 
     }
     let left: Option<f64> = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM last_mcp_sync_at + make_interval(secs => $2) - now())::float8 FROM garmin_connections WHERE owner_id=$1")
         .bind(owner)
-        .bind(MCP_SYNC_INTERVAL_SECONDS)
-        .fetch_one(&state.db)
-        .await?;
+        .bind(INCREMENTAL_SYNC_INTERVAL_SECONDS)
+        .fetch_optional(&state.db)
+        .await?
+        .flatten();
     Ok(Err(left.unwrap_or(1.0).ceil().max(1.0) as u64))
 }
 
@@ -961,5 +965,39 @@ mod tests {
         assert_eq!(windows[1].0, d("2026-01-29"));
         assert_eq!(windows[2].1, d("2026-03-11"));
         assert_eq!(chunks(d("2026-01-01"), d("2026-01-01")).len(), 1);
+    }
+
+    /// Failure codes the sync itself produces must be listed in the web's reason-codes.json (exact or by prefix).
+    #[test]
+    fn own_failure_and_skip_codes_are_listed() {
+        let list: serde_json::Value =
+            serde_json::from_str(include_str!("../../web/src/lib/reason-codes.json")).unwrap();
+        let has = |key: &str, hit: &dyn Fn(&str) -> bool| {
+            list[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| hit(v.as_str().unwrap()))
+        };
+        for failure in [
+            Failure::DownloadHttp(403),
+            Failure::DownloadTooLarge,
+            Failure::DownloadReadFailed,
+            Failure::DownloadEmpty,
+            Failure::Staging("STAGING_FAILED"),
+            Failure::ImportBusy,
+            Failure::ImportFailed,
+        ] {
+            let code = failure.code();
+            assert!(
+                has("codes", &|c| c == code) || has("prefixes", &|p| code.starts_with(p)),
+                "{code} is not listed"
+            );
+        }
+        let skip = format!("{NOT_RUNNING_TYPE}cycling");
+        assert!(
+            has("prefixes", &|p| skip.starts_with(p)),
+            "{skip} needs a listed prefix"
+        );
     }
 }

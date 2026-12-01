@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 export type Theme = "latte" | "mocha";
 
 export const THEME_KEY = "rg-theme";
@@ -16,4 +18,17 @@ export function setTheme(theme: Theme): void {
   } catch {
     // Storage blocked: the choice still applies for this page view.
   }
+  listeners.forEach((l) => l());
+}
+
+const listeners = new Set<() => void>();
+
+/** For useSyncExternalStore: every reader of the theme re-renders when setTheme runs. */
+export function subscribeTheme(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useTheme(): Theme {
+  return useSyncExternalStore(subscribeTheme, currentTheme, () => "latte");
 }

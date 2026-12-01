@@ -13,8 +13,8 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated.index'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated.calendar'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated.history'
+import { Route as AuthenticatedLtRouteImport } from './routes/_authenticated.lt'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated.settings'
-import { Route as AuthenticatedUploadRouteImport } from './routes/_authenticated.upload'
 import { Route as AuthenticatedExtractionsIdRouteImport } from './routes/_authenticated.extractions.$id'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
@@ -36,14 +36,14 @@ const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
   path: '/history',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedLtRoute = AuthenticatedLtRouteImport.update({
+  id: '/lt',
+  path: '/lt',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => AuthenticatedRoute,
-} as any)
-const AuthenticatedUploadRoute = AuthenticatedUploadRouteImport.update({
-  id: '/upload',
-  path: '/upload',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedExtractionsIdRoute =
@@ -57,15 +57,15 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/lt': typeof AuthenticatedLtRoute
   '/settings': typeof AuthenticatedSettingsRoute
-  '/upload': typeof AuthenticatedUploadRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
 }
 export interface FileRoutesByTo {
   '/calendar': typeof AuthenticatedCalendarRoute
   '/history': typeof AuthenticatedHistoryRoute
+  '/lt': typeof AuthenticatedLtRoute
   '/settings': typeof AuthenticatedSettingsRoute
-  '/upload': typeof AuthenticatedUploadRoute
   '/': typeof AuthenticatedIndexRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
 }
@@ -74,35 +74,24 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
+  '/_authenticated/lt': typeof AuthenticatedLtRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
-  '/_authenticated/upload': typeof AuthenticatedUploadRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/extractions/$id': typeof AuthenticatedExtractionsIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | '/'
-    | '/calendar'
-    | '/history'
-    | '/settings'
-    | '/upload'
-    | '/extractions/$id'
+    '/' | '/calendar' | '/history' | '/lt' | '/settings' | '/extractions/$id'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/calendar'
-    | '/history'
-    | '/settings'
-    | '/upload'
-    | '/'
-    | '/extractions/$id'
+  to: '/calendar' | '/history' | '/lt' | '/settings' | '/' | '/extractions/$id'
   id:
     | '__root__'
     | '/_authenticated'
     | '/_authenticated/calendar'
     | '/_authenticated/history'
+    | '/_authenticated/lt'
     | '/_authenticated/settings'
-    | '/_authenticated/upload'
     | '/_authenticated/'
     | '/_authenticated/extractions/$id'
   fileRoutesById: FileRoutesById
@@ -141,18 +130,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedHistoryRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/lt': {
+      id: '/_authenticated/lt'
+      path: '/lt'
+      fullPath: '/lt'
+      preLoaderRoute: typeof AuthenticatedLtRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/settings': {
       id: '/_authenticated/settings'
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/upload': {
-      id: '/_authenticated/upload'
-      path: '/upload'
-      fullPath: '/upload'
-      preLoaderRoute: typeof AuthenticatedUploadRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/extractions/$id': {
@@ -168,8 +157,8 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteChildren {
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
+  AuthenticatedLtRoute: typeof AuthenticatedLtRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
-  AuthenticatedUploadRoute: typeof AuthenticatedUploadRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedExtractionsIdRoute: typeof AuthenticatedExtractionsIdRoute
 }
@@ -177,8 +166,8 @@ interface AuthenticatedRouteChildren {
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
+  AuthenticatedLtRoute: AuthenticatedLtRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
-  AuthenticatedUploadRoute: AuthenticatedUploadRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedExtractionsIdRoute: AuthenticatedExtractionsIdRoute,
 }

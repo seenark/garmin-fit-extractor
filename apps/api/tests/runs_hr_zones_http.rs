@@ -252,3 +252,91 @@ async fn device_zones_user_override_and_unknown() {
         "unknown"
     );
 }
+
+#[tokio::test]
+async fn lthr_source_percent_edges_and_four_week_totals() {
+    let (app, pool, owner, token) = app().await;
+    let zoned = upload(&app, &pool, &token, "garmin_run_zones.fit").await;
+    let source = |body: Value| {
+        send(
+            &app,
+            "PUT",
+            "/api/v2/settings/hr-zone-source",
+            Some(&token),
+            Some(body),
+        )
+    };
+
+    // No LTHR: the choice is unavailable and totals have nothing to sum.
+    let (status, error) = source(json!({"source":"lthr"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"]["code"], "LTHR_UNAVAILABLE");
+    let (status, _) = send(&app, "GET", "/api/v2/lt/zone-time", Some(&token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = source(json!({"source":"custom"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = source(json!({"source":"nope"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A saved test with LTHR 160 and a run dated today.
+    sqlx::query("UPDATE runs_activities SET start_order=now() WHERE id=$1")
+        .bind(&zoned)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO lt_field_tests(id,owner_id,activity_id,window_method,window_start_seconds,window_end_seconds,lthr_bpm,moving_seconds,status,checks,confirmed) VALUES('t1',$1,$2,'manual-lap-20',0,1200,160,1200,'ok','[]'::jsonb,false)")
+        .bind(owner.to_string()).bind(&zoned).execute(&pool).await.unwrap();
+    let (_, view) = send(
+        &app,
+        "GET",
+        "/api/v2/settings/hr-zone-source",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(view, json!({"source":"device","lthrBpm":160.0}));
+    let (status, view) = source(json!({"source":"lthr"})).await;
+    assert_eq!(
+        (status, view),
+        (StatusCode::OK, json!({"source":"lthr","lthrBpm":160.0}))
+    );
+
+    // Z1 <85%, Z2 85–89%, Z3 90–94%, Z4 95–99%, Z5 >=100% of 160 bpm; HR 110/130/145/160/175 for 60 s each.
+    let zones = detail_zones(&app, &token, &zoned).await;
+    assert_eq!(zones["source"], "lthr");
+    assert_eq!(zones["boundariesBpm"], json!([136, 144, 152, 160]));
+    assert_eq!(
+        seconds(&zones, "seconds"),
+        vec![120.0, 0.0, 60.0, 0.0, 120.0]
+    );
+    assert_eq!(zones["buckets"][4]["label"], "Z5");
+
+    let (status, totals) = send(&app, "GET", "/api/v2/lt/zone-time", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (totals["lthrBpm"].clone(), totals["runCount"].clone()),
+        (json!(160.0), json!(1))
+    );
+    let sums: Vec<f64> = totals["zones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|z| z["seconds"].as_f64().unwrap())
+        .collect();
+    assert_eq!(sums, vec![120.0, 0.0, 60.0, 0.0, 120.0]);
+    assert_eq!(totals["zones"][0]["upperBpmExclusive"], 136);
+    assert!(totals["zones"][4]["upperBpmExclusive"].is_null());
+
+    // Runs older than 28 days drop out of the totals.
+    sqlx::query("UPDATE runs_activities SET start_order=now()-interval '29 days' WHERE id=$1")
+        .bind(&zoned)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, totals) = send(&app, "GET", "/api/v2/lt/zone-time", Some(&token), None).await;
+    assert_eq!(totals["runCount"], 0);
+
+    // Choosing the device again restores the watch edges.
+    source(json!({"source":"device"})).await;
+    assert_eq!(detail_zones(&app, &token, &zoned).await["source"], "device");
+}

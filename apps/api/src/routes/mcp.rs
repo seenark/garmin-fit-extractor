@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
+    field_test::{save_run, window_start},
     oauth::{PLAN_SCOPE, READ_SCOPE, SYNC_SCOPE, mcp_resource, supported_scope},
     plan::{
         PhaseBody, WorkoutBody, Writer, plan_range, remove_phase, remove_workout, save_phase,
@@ -27,13 +28,16 @@ use crate::{
     error::ApiError,
     garmin::GarminError,
     garmin_sync::{self, Blocker, JobError, JobState, Kind, SyncError},
-    runs::{export, history},
+    runs::{
+        export,
+        field_test_current::{self, Selection, SetError},
+    },
 };
 
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 /// Claude drops tool results above roughly this many characters.
 const RESULT_CHAR_LIMIT: usize = 150_000;
-const READING_RULES: &str = "Reading rules: every value has provenance. A Recorded Metric is a value present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a threshold or setting the device wrote in the FIT; it is not an LT Estimate and does not prove a new test. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, LT estimates, extremes). Anything else is unknown, so never present it as measured. An LT estimate whose status is Low Confidence or Insufficient Data is a rough estimate or missing, never an exact number. State recorded facts first, then give coaching interpretation clearly labelled as your own.";
+const READING_RULES: &str = "Reading rules: every value has provenance. A Recorded Metric is a value present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a threshold or setting the device wrote in the FIT; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the Field-test Threshold of an LT Test Run). The runner's current Field-test Threshold (LTHR and pace at lactate threshold) has a source: latest-test, average-of-two, manual (typed by the runner) or ai (set by an AI assistant through set_lt_threshold with a reason; the web labels it as AI-set and the runner can change or remove it). Anything else is unknown, so never present it as measured. State recorded facts first, then give coaching interpretation clearly labelled as your own.";
 
 pub fn router() -> Router<AppState> {
     // Other methods get axum's 405: this server offers no GET stream and keeps no session.
@@ -152,7 +156,7 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": {"name": "runners-garage", "title": "Runner's Garage", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Access to one runner's Run Activities, lactate-threshold estimates and training plan; depending on the granted scopes it can also write the plan (always labelled AI) and pull new runs from Garmin. Start with list_activities, read laps and segments from get_activity before asking for samples. Never change or delete the owner's own plan items unless the owner asked you to in this chat.",
+                    "instructions": "Access to one runner's Run Activities, current Field-test Threshold (LTHR, pace, source, test date and the heart-rate zone edges from it) and training plan; there are no LT1/LT2 estimates. Depending on the granted scopes it can also write the plan (always labelled AI), save an LT Test Run as the Field-test Threshold, set the threshold with a reason (labelled AI-set on the web) and pull new runs from Garmin. Start with list_activities, read laps and segments from get_activity before asking for samples. Never change or delete the owner's own plan items, and never set a threshold, unless the owner asked you to in this chat.",
                 }),
             )
         }
@@ -309,10 +313,41 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             .await
             .map_err(tool_error)?
         }
-        Tool::GetThresholds => Ok(json!({
-            "latest": history::latest(&state.db, owner).await.map_err(tool_error)?,
-            "trend": history::trend(&state.db, owner).await.map_err(tool_error)?,
-        })),
+        Tool::GetThresholds => export::field_test_threshold(&state.db, owner)
+            .await
+            .map_err(tool_error),
+        Tool::SetLtTestRun => {
+            let args: LtTestRunArguments = arguments(args)?;
+            let activity = Uuid::parse_str(&args.activity_id)
+                .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
+            let start = window_start(args.window_start_minute).map_err(tool_error)?;
+            save_run(state, owner, activity, start, args.confirm)
+                .await
+                .map_err(tool_error)
+        }
+        Tool::SetLtThreshold => {
+            let args: LtThresholdArguments = arguments(args)?;
+            if args.reason.trim().is_empty() {
+                return Err("reason is required: say why the threshold is set.".into());
+            }
+            field_test_current::set(
+                &state.db,
+                owner,
+                Selection::Ai {
+                    lthr_bpm: args.lthr_bpm,
+                    lt_pace_seconds_per_km: args.lt_pace_seconds_per_km,
+                    reason: args.reason,
+                },
+            )
+            .await
+            .map_err(|error| match error {
+                SetError::Database(_) => tool_error(ApiError::database_error()),
+                _ => "Give lthrBpm (80-230) and/or ltPaceSecondsPerKm (120-900) and a reason of at most 500 characters.".to_owned(),
+            })?;
+            export::field_test_threshold(&state.db, owner)
+                .await
+                .map_err(tool_error)
+        }
         Tool::GetPlan => {
             let args: PlanArguments = arguments(args)?;
             plan_range(&state.db, owner, &args.from, &args.to)
@@ -372,6 +407,23 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct LtTestRunArguments {
+    activity_id: String,
+    window_start_minute: Option<f64>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct LtThresholdArguments {
+    lthr_bpm: Option<f64>,
+    lt_pace_seconds_per_km: Option<f64>,
+    reason: String,
+}
+
 /// An empty input: unknown fields are refused, so the AI cannot ask for a date range.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -398,7 +450,7 @@ async fn sync_garmin(state: &AppState, owner: Uuid) -> Result<Value, String> {
         Some(Blocker::FirstSyncNeeded) => return Err(FIRST_SYNC_HELP.into()),
         None => {}
     }
-    if let Err(seconds) = garmin_sync::claim_mcp_sync(state, &owner)
+    if let Err(seconds) = garmin_sync::claim_incremental_sync(state, &owner)
         .await
         .map_err(failed)?
     {
@@ -474,6 +526,8 @@ enum Tool {
     GetActivity,
     GetActivitySamples,
     GetThresholds,
+    SetLtTestRun,
+    SetLtThreshold,
     GetPlan,
     UpsertPlannedWorkout,
     DeletePlannedWorkout,
@@ -484,11 +538,13 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 11] = [
+    const ALL: [Tool; 13] = [
         Tool::ListActivities,
         Tool::GetActivity,
         Tool::GetActivitySamples,
         Tool::GetThresholds,
+        Tool::SetLtTestRun,
+        Tool::SetLtThreshold,
         Tool::GetPlan,
         Tool::UpsertPlannedWorkout,
         Tool::DeletePlannedWorkout,
@@ -504,6 +560,8 @@ impl Tool {
             Tool::GetActivity => "get_activity",
             Tool::GetActivitySamples => "get_activity_samples",
             Tool::GetThresholds => "get_thresholds",
+            Tool::SetLtTestRun => "set_lt_test_run",
+            Tool::SetLtThreshold => "set_lt_threshold",
             Tool::GetPlan => "get_plan",
             Tool::UpsertPlannedWorkout => "upsert_planned_workout",
             Tool::DeletePlannedWorkout => "delete_planned_workout",
@@ -521,7 +579,9 @@ impl Tool {
     /// A token holding any one of these scopes may call the tool, and only then is it listed.
     fn scopes(self) -> &'static [&'static str] {
         match self {
-            Tool::UpsertPlannedWorkout
+            Tool::SetLtTestRun
+            | Tool::SetLtThreshold
+            | Tool::UpsertPlannedWorkout
             | Tool::DeletePlannedWorkout
             | Tool::UpsertTrainingPhase
             | Tool::DeleteTrainingPhase => &[PLAN_SCOPE],
@@ -575,7 +635,7 @@ fn tools() -> Vec<(Tool, Value)> {
         tool(
             Tool::GetActivity,
             "Get one run activity",
-            "Get the AI-coach JSON (schemaVersion 2.1.0) for one Run Activity: summary, laps, segments, quality, thresholds, interval extremes, lap statistics, heart-rate zones, the matched Planned Workout and a provenance map. Read laps and segments first. Samples are omitted by default; set includeSamples=true only when laps and segments cannot answer the question. Samples are 30-second aggregated intervals, can be large, and a result over the size limit is refused.".into(),
+            "Get the AI-coach JSON (schemaVersion 2.1.0) for one Run Activity: summary, laps, segments, quality, the current Field-test Threshold with zone edges, interval extremes, lap statistics, heart-rate zones, the matched Planned Workout and a provenance map. Read laps and segments first. Samples are omitted by default; set includeSamples=true only when laps and segments cannot answer the question. Samples are 30-second aggregated intervals, can be large, and a result over the size limit is refused.".into(),
             json!({
                 "activityId": {"type": "string", "description": "Activity id from list_activities."},
                 "includeSamples": {"type": "boolean", "description": "Add 30-second sample intervals. Default false."},
@@ -597,10 +657,38 @@ fn tools() -> Vec<(Tool, Value)> {
         ),
         tool(
             Tool::GetThresholds,
-            "Get lactate thresholds",
-            "Get the latest LT1 and LT2 estimates and their trend over all activities. These are method-based estimates from running data, not blood-lactate measurements; read each estimate's status, method and evidence before quoting a number.".into(),
+            "Get Field-test Threshold",
+            "Get the runner's current Field-test Threshold: current.lthrBpm, current.ltPaceSecondsPerKm, current.source (latest-test, average-of-two, manual or ai), current.testedAt (run date of the test, null for typed values), current.note (why the value deserves care: a window the runner chose, or a result the runner confirmed although the data was incomplete; null otherwise), and the heart-rate zone edges (zoneEdgesBpm) computed from the LTHR. current is null when the runner has no test or typed value yet. It comes from a field test run, not a blood-lactate measurement.".into(),
             json!({}),
             &[],
+        ),
+        writing(
+            tool(
+                Tool::SetLtTestRun,
+                "Save an LT Test Run",
+                "Save one Run Activity as an LT Test Run with the same rule as the web app: the test window is found from the laps, or from windowStartMinute (a minute of the run, 0 or more) when the laps do not show it. The result becomes the latest Field-test Threshold. If the result needs confirmation the call is refused with LT_TEST_NEEDS_CONFIRMATION; ask the runner, and only if they agree call again with confirm=true. A run with no usable result is refused. Returns the saved test and the current Field-test Threshold.".into(),
+                json!({
+                    "activityId": {"type": "string", "description": "Activity id from list_activities."},
+                    "windowStartMinute": {"type": "number", "minimum": 0, "description": "Test start in minutes of the run, when the laps do not show it."},
+                    "confirm": {"type": "boolean", "description": "Set true only when the runner agreed to keep a result that needs confirmation."},
+                }),
+                &["activityId"],
+            ),
+            false,
+        ),
+        writing(
+            tool(
+                Tool::SetLtThreshold,
+                "Set the Field-test Threshold",
+                "Set the runner's current Field-test Threshold by hand, only when the runner asked you to in this chat. Give lthrBpm (80-230) and/or ltPaceSecondsPerKm (120-900) and a non-empty reason (at most 500 characters); a call without a reason is refused. It is stored with source ai, shown as AI-set on the web, and the runner can change or remove it. Returns the current Field-test Threshold with its zone edges.".into(),
+                json!({
+                    "lthrBpm": {"type": "number", "minimum": 80, "maximum": 230},
+                    "ltPaceSecondsPerKm": {"type": "number", "minimum": 120, "maximum": 900},
+                    "reason": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Why the threshold is set."},
+                }),
+                &["reason"],
+            ),
+            false,
         ),
         tool(
             Tool::GetPlan,

@@ -3,14 +3,16 @@ import {
   Outlet,
   createRootRoute,
   useRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
 import { GarminKeyBanner } from "../components/garmin-connection";
+import { GarminSheet } from "../components/garmin-sheet";
 import { HeroScene } from "../components/HeroScene";
 import { formatApiError } from "../lib/copy";
 import { OfflineBanner, clearApiCache } from "../lib/offline";
-import { currentTheme, setTheme, type Theme } from "../lib/theme";
+import { setTheme, useTheme, type Theme } from "../lib/theme";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
 
@@ -100,7 +102,7 @@ export function SignInScreen({
 }
 
 function ThemeToggle() {
-  const [theme, setCurrent] = useState<Theme>(currentTheme);
+  const theme = useTheme();
   const next: Theme = theme === "mocha" ? "latte" : "mocha";
   return (
     <button
@@ -110,7 +112,6 @@ function ThemeToggle() {
       aria-label={`สลับเป็นธีม ${next === "mocha" ? "Mocha (มืด)" : "Latte (สว่าง)"}`}
       onClick={() => {
         setTheme(next);
-        setCurrent(next);
       }}
     >
       {theme === "mocha" ? "Mocha" : "Latte"}
@@ -120,15 +121,40 @@ function ThemeToggle() {
 
 type ShellUser = { displayName: string | null; email: string } | null;
 
-// Hero scene, header and page frame. Shared by the app and its error screens so both always carry the theme toggle.
+const icon = (d: string) => (
+  <svg className="nav-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
+const ICON_HOME = icon("M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10");
+const ICON_RUNS = icon("M4 19h16M6 15l4-4 3 3 5-6");
+const ICON_PLAN = icon("M4 6h16v14H4zM4 10h16M8 3v4M16 3v4");
+const ICON_LT = icon("M3 12h4l3-8 4 16 3-8h4");
+const ICON_SETTINGS = icon("M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4");
+
+function NavLabel({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <>
+      {icon}
+      <span>{label}</span>
+    </>
+  );
+}
+
+// Hero scene (home only), header and page frame. Shared by the app and its error screens so both always carry the theme toggle.
 function SiteShell({ user, children }: { user: ShellUser; children: ReactNode }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const pathname = useRouterState({ select: s => s.location.pathname });
+  const isHome = pathname === "/";
+  // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
+  const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
+  const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
 
   return (
     <>
-    <HeroScene />
-    <div className="shell has-scene">
+    {isHome ? <HeroScene /> : null}
+    <div className={isHome ? "shell has-scene" : "shell"}>
       <header className="site-header">
         <Link className="brand" to="/" aria-label="Runner’s Garage กลับหน้าหลัก">
           <img className="brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
@@ -137,18 +163,22 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
             <span className="brand-byline">by น้ำเน่ารันคลับ</span>
           </span>
         </Link>
+        {/* Top nav on desktop, fixed bottom tab bar on narrow screens. Add future items here. */}
         <nav aria-label="เมนูหลัก">
-          <Link
-            to="/history"
-            search={{ offset: 0, order: "desc" }}
-            activeProps={{ "aria-current": "page" }}
-          >
-            Runs
+          <Link to="/" {...current(isHome)}>
+            <NavLabel icon={ICON_HOME} label="Home" />
           </Link>
-          <Link to="/calendar" search={{}}>ปฏิทิน</Link>
-          <Link to="/settings">ตั้งค่า</Link>
-          <Link className="nav-add-run" to="/upload">
-            เพิ่มข้อมูลวิ่ง
+          <Link to="/history" search={{ offset: 0, order: "desc" }} {...current(under("/history") || under("/extractions"))}>
+            <NavLabel icon={ICON_RUNS} label="Runs" />
+          </Link>
+          <Link to="/calendar" search={{}} {...current(under("/calendar"))}>
+            <NavLabel icon={ICON_PLAN} label="แผนซ้อม" />
+          </Link>
+          <Link to="/lt" {...current(under("/lt"))}>
+            <NavLabel icon={ICON_LT} label="LT" />
+          </Link>
+          <Link to="/settings" {...current(under("/settings"))}>
+            <NavLabel icon={ICON_SETTINGS} label="ตั้งค่า" />
           </Link>
         </nav>
         <div className="account-area">
@@ -188,7 +218,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
       </header>
       <main className="page">
         <OfflineBanner />
-        {user ? <GarminKeyBanner /> : null}
+        {user ? <><GarminKeyBanner /><GarminSheet /></> : null}
         {children}
       </main>
     </div>

@@ -1,0 +1,6 @@
+.lt-average { align-items: center; border-top: var(--rule-thin) solid var(--color-rule); display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); margin-top: var(--space-md); padding-top: var(--space-md); }
+.lt-average p { margin: 0; }
+.lt-manual { display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); margin-top: var(--space-sm); }
+.lt-manual label { display: grid; gap: var(--space-3xs); }
+.lt-manual button { align-self: end; justify-self: start; }
+.lt-history-actions { display: inline-flex; gap: var(--space-xs); margin-inline-start: auto; }

@@ -1,0 +1,153 @@
+import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import "../dashboard.css";
+import { datePlus, needsWarning, openGarminSheet, warningText } from "../lib/garmin-api";
+import { formatDate, formatDateTime, formatDuration, formatHeartRate, formatPace } from "../lib/formatters";
+import { getPlan, type PlanRange, type PlannedWorkout } from "../lib/plan-api";
+import { listRuns } from "../lib/runs-api";
+import type { RunSummary } from "../lib/runs-types";
+import { LtDashboardCard } from "./lt-dashboard-card";
+import { useGarminConnection, useLatestSync } from "./garmin-sync";
+import { WeeklyPlanChart } from "./weekly-plan-chart";
+
+const km = (meters: number | null) => meters === null ? "ไม่มีข้อมูล" : `${(meters / 1000).toFixed(2)} กม.`;
+const WORKOUT_KIND = { Run: "วิ่ง", Strength: "เสริมแรง", Rest: "พัก" } as const;
+
+type Load<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T };
+
+/** One request per card; a failed card says so without taking the others down. */
+function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): Load<T> {
+  const [result, setResult] = useState<Load<T>>({ state: "loading" });
+  useEffect(() => {
+    let live = true;
+    load().then((data) => live && setResult({ state: "ready", data }), () => live && setResult({ state: "error" }));
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return result;
+}
+
+function Card({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return <section className="card dash-card" aria-labelledby={`dash-${id}-title`} data-testid={`dash-${id}`}>
+    <h2 id={`dash-${id}-title`}>{title}</h2>
+    {children}
+  </section>;
+}
+
+const Pending = () => <p className="dash-note" role="status">กำลังโหลด…</p>;
+const Failed = ({ what }: { what: string }) => <p className="dash-note" role="alert">โหลด{what}ไม่สำเร็จ ลองรีเฟรชหน้านี้อีกครั้ง</p>;
+
+function LatestRun() {
+  const result = useLoad(() => listRuns({ limit: 1 }));
+  return <Card id="latest-run" title="Run ล่าสุด">
+    {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="run ล่าสุด" /> : <LatestRunBody run={result.data.items[0]} />}
+  </Card>;
+}
+
+function LatestRunBody({ run }: { run: RunSummary | undefined }) {
+  if (!run) return <div className="dash-empty">
+    <p>ยังไม่มี run ในบัญชีนี้</p>
+    <p className="dash-note">ซิงก์จาก Garmin ด้านล่าง หรือเพิ่มไฟล์ FIT ในหน้า Runs แล้ว run แรกจะมาแสดงที่นี่</p>
+    <Link className="button secondary" to="/history" search={{ offset: 0, order: "desc" }}>ไปหน้า Runs</Link>
+  </div>;
+  const { summary } = run;
+  return <Link className="dash-run" to="/extractions/$id" params={{ id: run.id }} search={{ offset: 0, order: "desc" }} data-testid="dash-run-link">
+    <span className="dash-run-date">{formatDateTime(run.startTime)}</span>
+    <strong className="dash-run-distance">{km(summary.distanceMeters)}</strong>
+    <dl className="dash-run-stats">
+      <div><dt>Pace</dt><dd>{formatPace(summary.averagePaceSecondsPerKm)}</dd></div>
+      <div><dt>หัวใจเฉลี่ย</dt><dd>{formatHeartRate(summary.averageHeartRateBpm)}</dd></div>
+    </dl>
+    <span className="dash-run-open">ดูรายละเอียด →</span>
+  </Link>;
+}
+
+/** Monday-start week containing today, plus four weeks ahead so the next three workouts are almost always in range. */
+const weekStart = () => datePlus(-((new Date().getDay() + 6) % 7));
+
+function Plan() {
+  const monday = weekStart();
+  const result = useLoad(() => getPlan(monday, datePlus(28)), [monday]);
+  return <>
+    <Card id="week" title="สัปดาห์นี้">
+      {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="แผนซ้อม" /> : <WeekBody plan={result.data} monday={monday} />}
+    </Card>
+    <Card id="next" title="แผนซ้อมถัดไป">
+      {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="แผนซ้อม" /> : <NextWorkouts workouts={result.data.workouts} />}
+    </Card>
+  </>;
+}
+
+function WeekBody({ plan, monday }: { plan: PlanRange; monday: string }) {
+  const week = plan.weeks.find((w) => w.weekStart === monday);
+  const actual = week?.actualDistanceMeters ?? 0;
+  const planned = week?.plannedDistanceMeters ?? 0;
+  return <>
+    <p className="dash-week-actual"><strong>{km(actual)}</strong> <span>ที่วิ่งแล้ว</span></p>
+    {week && week.plannedRuns > 0
+      ? <>
+        <WeeklyPlanChart weeks={[week]} />
+        <p className="dash-note">แผน {km(planned)} · เหลืออีก {km(Math.max(0, planned - actual))}</p>
+      </>
+      : <div className="dash-empty">
+        <p>สัปดาห์นี้ยังไม่มีแผนวิ่ง</p>
+        <p className="dash-note">วางแผนซ้อมแล้วระยะที่วิ่งจริงจะเทียบกับแผนให้อัตโนมัติ</p>
+        <Link className="button secondary" to="/calendar" search={{}}>วางแผนซ้อม</Link>
+      </div>}
+  </>;
+}
+
+function NextWorkouts({ workouts }: { workouts: PlannedWorkout[] }) {
+  const today = datePlus(0);
+  const next = workouts
+    .filter((w) => w.date >= today && w.kind !== "Rest" && !w.completedManually && !w.matchedRunActivityId)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 3);
+  if (!next.length) return <div className="dash-empty">
+    <p>ยังไม่มีแผนซ้อมที่รออยู่</p>
+    <p className="dash-note">เพิ่มวันซ้อมในปฏิทิน แล้ว 3 รายการถัดไปจะขึ้นที่นี่</p>
+    <Link className="button secondary" to="/calendar" search={{}}>เปิดแผนซ้อม</Link>
+  </div>;
+  return <ul className="dash-workouts">{next.map((w) => <li key={w.id} data-testid="dash-workout">
+    <time dateTime={w.date}>{formatDate(w.date)}</time>
+    <strong>{w.title}</strong>
+    <span className="dash-note">
+      {[WORKOUT_KIND[w.kind], w.targetDistanceMeters ? km(w.targetDistanceMeters) : null, w.targetDurationSeconds ? formatDuration(w.targetDurationSeconds) : null].filter(Boolean).join(" · ")}
+    </span>
+  </li>)}</ul>;
+}
+
+function GarminStatus() {
+  const connection = useGarminConnection();
+  const { latest, active, error } = useLatestSync();
+  let body: React.ReactNode;
+  if (connection === "error" || (connection !== null && connection.status !== "none" && latest === null && error)) body = <Failed what="สถานะ Garmin" />;
+  else if (connection === null || (connection.status !== "none" && latest === null)) body = <Pending />;
+  else if (connection.status === "none") body = <div className="dash-empty">
+    <p>ยังไม่ได้เชื่อม Garmin</p>
+    <p className="dash-note">ใส่ Garmin API key ครั้งเดียว แล้ว run ใหม่จะเข้ามาเองโดยไม่ต้องอัปโหลดไฟล์</p>
+    <button type="button" onClick={openGarminSheet}>เชื่อม Garmin</button>
+  </div>;
+  else body = <>
+    {active
+      ? <p role="status">กำลังดึงข้อมูลจาก Garmin…</p>
+      : latest?.lastSuccessSyncAt
+        ? <p>ซิงก์ล่าสุด <time dateTime={latest.lastSuccessSyncAt}>{formatDateTime(latest.lastSuccessSyncAt)}</time></p>
+        : <p>ยังไม่เคยซิงก์ ลองดึงข้อมูลครั้งแรกได้ที่การตั้งค่า Garmin</p>}
+    {latest?.job?.state === "failed" && !active ? <p className="dash-note" role="alert">การซิงก์ครั้งล่าสุดไม่สำเร็จ ลองซิงก์อีกครั้งจากการตั้งค่า Garmin</p> : null}
+    {needsWarning(connection) ? <p className="dash-note" role="alert">{warningText(connection)}</p> : null}
+    <button type="button" className="secondary" onClick={openGarminSheet}>ตั้งค่า Garmin</button>
+  </>;
+  return <Card id="garmin" title="Garmin">{body}</Card>;
+}
+
+/** Signed-in home: only what each card shows is loaded; the run detail payload is never fetched. */
+export function Dashboard() {
+  return <div className="dashboard" data-testid="dashboard">
+    <h1 className="dash-title">ภาพรวมการซ้อม</h1>
+    <LatestRun />
+    <Plan />
+    <LtDashboardCard />
+    <GarminStatus />
+  </div>;
+}

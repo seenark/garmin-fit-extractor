@@ -81,11 +81,11 @@ async function authenticate(page: Page) {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
     user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" },
   } }));
-  await page.route("**/api/v2/runs/thresholds/latest", route => route.fulfill({ json: {
-    evidenceCutoff: null, latestAttempt: null, lastAvailable: { lt1: null, lt2: null },
-    stale: false, engineStatus: "unavailable",
-  } }));
-  await page.route("**/api/v2/runs/thresholds/trend", route => route.fulfill({ json: { items: [] } }));
+}
+
+// Checkboxes and export actions only exist in select mode.
+async function enterSelectMode(page: Page) {
+  await page.getByRole("button", { name: "เลือกเพื่อส่งออก", exact: true }).click();
 }
 
 async function history(page: Page) {
@@ -118,19 +118,20 @@ test("pending ascending history keeps current URL order when opening an existing
   await page.route(`**/api/v2/runs/${firstId}`, route => route.fulfill({ json: {
     ...rows[0], sourceUnavailable: !detailPending, revisionId: null,
     processing: { ...rows[0].processing, historyStatus: detailPending ? "pending" : "ready" },
-    view: null, analysis: null, historicalThresholds: null,
+    view: null,
     fidelityWarnings: detailPending ? [] : ["LEGACY_SOURCE_UNAVAILABLE"],
   } }));
   try {
     await page.goto("/history?offset=0&order=desc");
     await expect(page.getByTestId("history-table")).toBeVisible();
+    await enterSelectMode(page);
     const selectedRun = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
     await selectedRun.check();
     await expect(page.getByText("เลือก 1 กิจกรรม", { exact: true })).toBeVisible();
     await page.getByLabel("เรียงลำดับ").selectOption("asc");
     await expect(page).toHaveURL(/\/history\?.*order=asc/);
     // Ascending data stays blocked. Do not wait for link rewriting: click the still-rendered row.
-    await page.getByTestId("history-table").getByRole("link", { name: "เปิดดู" }).click();
+    await page.getByTestId("history-table").getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`/extractions/${firstId}\\?.*order=asc`));
     await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
     await expect(page).toHaveURL(/\/history\?.*order=asc/);
@@ -144,15 +145,16 @@ test("pending ascending history keeps current URL order when opening an existing
     // Detail polling revalidates the root loader without a document reload.
     await selectedRun.check();
     detailPending = true;
-    await page.getByTestId("history-table").getByRole("link", { name: "เปิดดู" }).click();
+    await page.getByTestId("history-table").getByRole("link").first().click();
     await expect(page.getByRole("link", { name: "กลับไปประวัติ", exact: true })).toBeVisible();
     currentUser = { id: "next-runner", email: "next@example.test", displayName: "Next Runner", status: "Approved" };
     await expect(page.getByText("Next Runner", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
-    await expect(selectedRun).not.toBeChecked();
-    await expect(page.getByText("เลือก 0 กิจกรรม", { exact: true })).toBeVisible();
+    await expect(selectedRun).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "เลือกเพื่อส่งออก", exact: true })).toBeVisible();
 
     // Logout on a public sibling removes the owner while its outlet stays visible.
+    await enterSelectMode(page);
     await selectedRun.check();
     await page.getByRole("link", { name: "Runner’s Garage กลับหน้าหลัก", exact: true }).click();
     await page.getByRole("button", { name: "ออกจากระบบ", exact: true }).click();
@@ -160,6 +162,66 @@ test("pending ascending history keeps current URL order when opening an existing
   } finally {
     releaseAscending();
   }
+});
+
+test("rows are links to the run, show avg HR, and carry no LT card, thresholds request or row actions", async ({ page }) => {
+  await authenticate(page);
+  const thresholdRequests: string[] = [];
+  await page.route("**/api/v2/runs/thresholds/**", route => { thresholdRequests.push(route.request().url()); return route.fulfill({ json: {} }); });
+  await history(page);
+  for (const id of [firstId, secondId]) {
+    await page.route(`**/api/v2/runs/${id}`, route => route.fulfill({ json: {
+      ...rows.find(row => row.id === id), view: null, analysis: null, historicalThresholds: null,
+    } }));
+  }
+  await page.goto("/history?offset=0&order=asc");
+  const list = page.getByTestId("history-table");
+  await expect(list.getByRole("link")).toHaveCount(50);
+  await expect(list.getByRole("link").first()).toContainText("150 ครั้งต่อนาที");
+  await expect(list.getByRole("link").first()).toContainText("เวลาจับ");
+  await expect(page.getByRole("heading", { name: /LT/ })).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^ลบ/ })).toHaveCount(0);
+  await expect(list.getByText("พร้อมอ่าน")).toHaveCount(0);
+
+  // Keyboard: Enter on the focused row opens the run.
+  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+  await expect(page).toHaveURL(/offset=50/);
+  await list.getByRole("link").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/extractions/${secondId}\\?.*offset=50.*order=asc|/extractions/${secondId}\\?.*order=asc.*offset=50`));
+  await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
+  await expect(page).toHaveURL(/offset=50/);
+  await expect(page).toHaveURL(/order=asc/);
+  expect(thresholdRequests).toEqual([]);
+});
+
+test("select mode reveals checkboxes and export, and leaving it clears the selection", async ({ page }) => {
+  await authenticate(page);
+  await history(page);
+  await page.goto("/history");
+  await expect(page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก" })).toHaveCount(0);
+  await enterSelectMode(page);
+  await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
+  const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
+  await expect(actions.getByRole("region", { name: "ส่งออก Coach JSON" })).toBeVisible();
+  await expect(actions.getByRole("region", { name: "ส่งออก Full JSON" })).toBeVisible();
+  await page.getByRole("button", { name: "เสร็จสิ้นการเลือก", exact: true }).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+  await enterSelectMode(page);
+  await expect(page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` })).not.toBeChecked();
+});
+
+test("history rows stay readable at 390px", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await authenticate(page);
+  await history(page);
+  await page.goto("/history");
+  const row = page.getByTestId("history-table").getByRole("link").first();
+  await expect(row).toBeVisible();
+  expect(await row.evaluate(element => element.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 const generatedAt = "2026-10-05T12:00:00Z";
@@ -217,6 +279,7 @@ test("selection survives pages and copy plus download preserve pinned Coach and 
     return route.fulfill({ json: snapshot(body.mode, body.mode === "coach" ? coachBytes : fullBytes) });
   });
   await page.goto(`${exportTransport.url}/history`);
+  await enterSelectMode(page);
   await expect(page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` })).not.toBeChecked();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
   await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
@@ -230,7 +293,12 @@ test("selection survives pages and copy plus download preserve pinned Coach and 
     await section.getByRole("button", { name: `เตรียม ${mode} JSON`, exact: true }).click();
     await expect(section.getByRole("button", { name: `Copy ${mode} JSON` })).toBeDisabled();
     expect(exportTransport.requests.filter(request => request.token === mode.toLowerCase() && request.method === "GET")).toHaveLength(0);
-    if (mode === "Coach") await expect(section).toContainText("activities.*.samples.*.positionLat");
+    if (mode === "Coach") {
+      await expect(section).toContainText("ข้อมูลตำแหน่ง · 2 ค่า");
+      await expect(section).not.toContainText("positionLat");
+      await expect(section).not.toContainText("2026-10-05T");
+      await expect(section.locator("code")).toHaveCount(0);
+    }
     // Full uses metadata-only download; Coach downloads after preview/copy.
     const bytes = mode === "Coach" ? coachBytes : fullBytes;
     if (mode === "Full") {
@@ -268,9 +336,9 @@ test("failed complete-selection exports never remove selected activities or expo
   await page.route(`**/api/v2/runs/${firstId}`, route => { removed = true; return route.fulfill({ status: 204 }); });
   const bodies: unknown[] = [];
   const errors = [
-    { status: 404, code: "RUN_NOT_FOUND", message: "Selected activity no longer exists." },
-    { status: 409, code: "RUN_NOT_READY", message: "Selected activity is not ready." },
-    { status: 422, code: "LEGACY_EXPORT_UNSUPPORTED", message: "Original source unavailable." },
+    { status: 404, code: "RUN_NOT_FOUND", message: "Selected activity no longer exists.", thai: "ไม่พบกิจกรรม" },
+    { status: 409, code: "RUN_NOT_READY", message: "Selected activity is not ready.", thai: "ยังประมวลผลไม่เสร็จ" },
+    { status: 422, code: "LEGACY_EXPORT_UNSUPPORTED", message: "Original source unavailable.", thai: "ส่งออกไม่ได้" },
   ];
   await page.route("**/api/v2/runs/exports", route => {
     bodies.push(route.request().postDataJSON());
@@ -278,18 +346,17 @@ test("failed complete-selection exports never remove selected activities or expo
     return route.fulfill({ status: error.status, json: { error: { code: error.code, message: error.message } } });
   });
   await page.goto("/history");
+  await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
   await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
   await page.getByRole("button", { name: "ก่อนหน้า", exact: true }).click();
-  await page.getByRole("button", { name: `ลบกิจกรรม ${firstId}`, exact: true }).click();
-  await page.getByTestId("confirm-delete").getByRole("button", { name: "ลบรายการ", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` })).toHaveCount(0);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
   for (const error of errors) {
     await coach.getByRole("button", { name: "เตรียม Coach JSON", exact: true }).click();
-    await expect(coach.getByRole("alert")).toContainText(error.code);
+    await expect(coach.getByRole("alert")).toContainText(error.thai);
+    await expect(coach.getByRole("alert")).not.toContainText(error.code);
     await expect(actions).toContainText("เลือกไว้ 2 กิจกรรม");
     await expect(coach.getByRole("button", { name: "Copy Coach JSON", exact: true })).toHaveCount(0);
     await expect(coach.getByRole("button", { name: "Download Coach JSON", exact: true })).toHaveCount(0);
@@ -308,6 +375,7 @@ test("privacy switches stay independent and changing either invalidates the prev
     return route.fulfill({ json: snapshot(`privacy-${policies.length}`) });
   });
   await page.goto("/history");
+  await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
@@ -344,6 +412,7 @@ test("clipboard denial preserves snapshot download while revoked tokens block bo
     return route.fulfill({ json: snapshot(`clipboard-${preparations}`) });
   });
   await page.goto(`${exportTransport.url}/history`);
+  await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
   await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
@@ -394,6 +463,7 @@ test("ready activity with pending historical thresholds keeps selection and unlo
     total: 1, limit: 50, offset: 0,
   } }));
   await page.goto("/history?offset=0&order=desc");
+  await enterSelectMode(page);
   const selected = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
   await selected.check();
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
@@ -423,6 +493,7 @@ test("browser text-capacity failure leaves clipboard untouched and preserves the
     return route.fulfill({ json: snapshot("text-capacity") });
   });
   await page.goto(`${exportTransport.url}/history`);
+  await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true }).check();
   await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}`, exact: true }).check();
@@ -466,6 +537,7 @@ test("native download HTTP and midstream failures never save error JSON or a tru
   exportTransport.documents.set("native-failure", coachBytes);
   await page.route("**/api/v2/runs/exports", route => route.fulfill({ json: snapshot("native-failure") }));
   await page.goto(`${exportTransport.url}/history`);
+  await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true }).check();
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
@@ -513,6 +585,7 @@ test("failed history refresh retains rows, selection, and pinned snapshot throug
     return route.fulfill({ json: snapshot("poll-retained") });
   });
   await page.goto("/history?offset=0&order=desc");
+  await enterSelectMode(page);
   const selected = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
   await selected.check();
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
@@ -539,41 +612,4 @@ test("failed history refresh retains rows, selection, and pinned snapshot throug
   await expect(coach.locator(`time[datetime="${generatedAt}"]`)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(preparations).toBe(1);
-});
-
-test("successful deletion queues a fresh history read behind an older in-flight refresh", async ({ page }) => {
-  await authenticate(page);
-  await page.route("**/api/v2/runs/thresholds/latest", route => route.fulfill({
-    status: 503, json: { error: { code: "REQUEST_FAILED", message: "Thresholds temporarily unavailable." } },
-  }));
-  let deleted = false;
-  let reads = 0;
-  let release!: () => void;
-  let captured!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const held = new Promise<void>(resolve => { captured = resolve; });
-  await page.route("**/api/v2/runs?*", async route => {
-    const items = deleted ? [] : [rows[0]];
-    if (++reads === 2) { captured(); await gate; }
-    await route.fulfill({ json: { items, total: items.length, limit: 50, offset: 0 } });
-  });
-  await page.route(`**/api/v2/runs/${firstId}`, route => {
-    deleted = true;
-    return route.fulfill({ status: 204 });
-  });
-  try {
-    await page.goto("/history");
-    const selected = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
-    await selected.check();
-    await page.getByRole("button", { name: "ลองโหลดอีกครั้ง", exact: true }).click();
-    await held;
-    await page.getByRole("button", { name: `ลบกิจกรรม ${firstId}`, exact: true }).click();
-    const committed = page.waitForResponse(response =>
-      new URL(response.url()).pathname === `/api/v2/runs/${firstId}` && response.request().method() === "DELETE");
-    await page.getByTestId("confirm-delete").getByRole("button", { name: "ลบรายการ", exact: true }).click();
-    await committed;
-    release();
-    await expect(selected).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true })).toContainText("เลือกไว้ 1 กิจกรรม");
-  } finally { release(); }
 });

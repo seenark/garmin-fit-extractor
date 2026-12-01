@@ -217,8 +217,8 @@ async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Resul
             .transpose()?
             .unwrap_or(Value::Null);
         detail["hrZones"] = if detail["analysis"].is_object() {
-            let user = super::hr_zones::user_edges(pool, &owner.to_string()).await?;
-            super::hr_zones::resolve(user, &detail["analysis"])
+            let choice = crate::runs::zones::choice(pool, &owner.to_string()).await?;
+            crate::runs::zones::resolve(choice, &detail["analysis"])
         } else {
             Value::Null
         };
@@ -266,13 +266,13 @@ async fn detail(
     Ok(Json(value))
 }
 
-/// Reads the pinned archive document, verifies its integrity, and reduces it to the light view.
-async fn load_view(
+/// Reads the pinned archive document and verifies its integrity.
+pub(crate) async fn load_archive(
     pool: &sqlx::PgPool,
     owner: Uuid,
     activity: Uuid,
     manifest: &str,
-) -> Result<Value, ApiError> {
+) -> Result<Vec<u8>, ApiError> {
     // Pin the same immutable manifest used by summary, analysis, and evidence.
     let row=sqlx::query("SELECT n.id,(n.payload->'documents'->'archive')::text AS document FROM runs_manifests m JOIN runs_activities a ON a.id=m.activity_id AND a.owner_id=m.owner_id JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=m.owner_id WHERE m.id=$1 AND m.activity_id=$2 AND m.owner_id=$3")
         .bind(manifest).bind(activity.to_string()).bind(owner.to_string()).fetch_optional(pool).await.map_err(database)?.ok_or_else(ApiError::not_found)?;
@@ -308,6 +308,17 @@ async fn load_view(
     {
         return Err(ApiError::processing_error());
     }
+    Ok(bytes)
+}
+
+/// Reduces the pinned archive to the light view.
+async fn load_view(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    manifest: &str,
+) -> Result<Value, ApiError> {
+    let bytes = load_archive(pool, owner, activity, manifest).await?;
     tokio::task::spawn_blocking(move || view::build(&bytes))
         .await
         .map_err(|_| ApiError::processing_error())?

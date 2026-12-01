@@ -1,3 +1,5 @@
+mod common;
+
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -324,6 +326,12 @@ async fn first_sync_imports_runs_skips_cycling_and_second_sync_adds_nothing() {
     assert!(latest["lastSuccessSyncAt"].is_string());
 
     // No range: continues from the last success (minus one day of overlap), everything is already known.
+    // The earlier rangeless request opened the shared 5-minute window; move past it.
+    sqlx::query("UPDATE garmin_connections SET last_mcp_sync_at=now()-interval '6 minutes' WHERE owner_id=$1")
+        .bind(&who.id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let (status, again) = sync(&app, &who, json!({"kind":"incremental"})).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(again["from"], day(-1));
@@ -359,10 +367,9 @@ fn failures(job: &Value) -> Vec<(i64, String)> {
         .expect("failures array")
         .iter()
         .map(|f| {
-            (
-                f["garminActivityId"].as_i64().unwrap(),
-                f["reason"].as_str().unwrap().to_owned(),
-            )
+            let reason = f["reason"].as_str().unwrap();
+            common::assert_listed_reason(reason);
+            (f["garminActivityId"].as_i64().unwrap(), reason.to_owned())
         })
         .collect()
 }
@@ -701,10 +708,9 @@ fn skipped(job: &Value) -> Vec<(i64, String)> {
         .expect("skipped array")
         .iter()
         .map(|f| {
-            (
-                f["garminActivityId"].as_i64().unwrap(),
-                f["reason"].as_str().unwrap().to_owned(),
-            )
+            let reason = f["reason"].as_str().unwrap();
+            common::assert_listed_reason(reason);
+            (f["garminActivityId"].as_i64().unwrap(), reason.to_owned())
         })
         .collect()
 }
@@ -796,4 +802,48 @@ async fn legacy_skipped_receipt_without_reason_is_retried() {
             Some("NOT_RUNNING_TYPE:cycling".into())
         )
     );
+}
+
+async fn job_count(pool: &PgPool, who: &Runner) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM garmin_sync_jobs WHERE owner_id=$1")
+        .bind(&who.id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn web_incremental_sync_is_limited_per_account_but_backfill_is_not() {
+    let (base, _garmin) = stub(vec![run(5001, "running", RUN, -1)]).await;
+    let (app, pool, who) = app(&base).await;
+    sync_once(&app, &who).await; // first pull with a range: not limited, gives the account a last success
+    let incremental = json!({"kind":"incremental"});
+
+    let (status, first) = sync(&app, &who, incremental.clone()).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    finished(&app, &who, first["id"].as_str().unwrap()).await;
+    assert_eq!(job_count(&pool, &who).await, 2);
+
+    // Inside the window: the latest job comes back, no new job, no error.
+    let (status, again) = sync(&app, &who, incremental.clone()).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(again["id"], first["id"]);
+    assert_eq!(job_count(&pool, &who).await, 2);
+
+    // Backfill ignores the limit.
+    let (_, filled) = sync(&app, &who, range(-5)).await;
+    assert_ne!(filled["id"], first["id"]);
+    finished(&app, &who, filled["id"].as_str().unwrap()).await;
+    assert_eq!(job_count(&pool, &who).await, 3);
+
+    // After the window a new incremental job starts.
+    sqlx::query("UPDATE garmin_connections SET last_mcp_sync_at=now()-interval '6 minutes' WHERE owner_id=$1")
+        .bind(&who.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, later) = sync(&app, &who, incremental).await;
+    assert_ne!(later["id"], filled["id"]);
+    finished(&app, &who, later["id"].as_str().unwrap()).await;
+    assert_eq!(job_count(&pool, &who).await, 4);
 }

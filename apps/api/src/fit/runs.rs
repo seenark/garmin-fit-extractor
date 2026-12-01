@@ -7,7 +7,7 @@ pub const DECODER_VERSION: &str = "0.11.0+runs.2";
 pub const PROFILE_VERSION: &str = fitparser::profile::VERSION;
 pub const ARCHIVE_SCHEMA_VERSION: &str = "2.0.0";
 pub const NORMALIZED_SCHEMA_VERSION: &str = "2.0.0";
-pub const NORMALIZER_VERSION: &str = "native-runs-stream.4";
+pub const NORMALIZER_VERSION: &str = "native-runs-stream.5";
 pub const DECODE_OPTIONS: &[&str] = &[
     "KeepCompositeFields",
     "PreserveInvalidValues",

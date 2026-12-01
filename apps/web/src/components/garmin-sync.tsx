@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
-import { formatApiError, syncFailureMessage, syncSkipMessage } from "../lib/copy";
+import { formatApiError } from "../lib/copy";
+import { reasonMessage } from "../lib/reason-copy";
 import { useOffline } from "../lib/offline";
 import {
-  getLatestSync, isSyncActive, startGarminSync, syncSummary, type SyncJob, type SyncLatest,
+  GARMIN_CHANGED_EVENT, GARMIN_SYNC_EVENT, datePlus, getGarminConnection, getLatestSync, isSyncActive, startGarminSync, syncSummary, type GarminConnection, type SyncJob, type SyncLatest,
 } from "../lib/garmin-api";
 
 const POLL_MS = 1500;
@@ -11,31 +12,97 @@ const STATE_LABEL = {
   queued: "รอเริ่ม", running: "กำลังดึงจาก Garmin", succeeded: "ดึงเสร็จแล้ว", partial: "ดึงเสร็จบางส่วน", failed: "ดึงไม่สำเร็จ",
 } as const;
 
-function datePlus(days: number) {
-  const d = new Date(); d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+interface SyncStore { latest: SyncLatest | null; error: string | null }
+const EMPTY_STORE: SyncStore = { latest: null, error: null };
+let store = EMPTY_STORE;
+const listeners = new Set<() => void>();
+let stopPolling: (() => void) | null = null;
+
+function publish(next: Partial<SyncStore>) {
+  if (listeners.size === 0) return; // a late response after the last subscriber left must not leak into the next session
+  store = { ...store, ...next };
+  listeners.forEach(listener => listener());
+}
+function loadLatest() {
+  return getLatestSync().then(latest => publish({ latest, error: null }), cause =>
+    publish({ error: cause instanceof ApiError ? formatApiError(cause) : "โหลดสถานะการดึงข้อมูลไม่สำเร็จ" }));
+}
+function setLatest(next: SyncLatest | ((current: SyncLatest | null) => SyncLatest)) {
+  publish({ latest: typeof next === "function" ? next(store.latest) : next });
+}
+const setError = (error: string | null) => publish({ error });
+
+/** One fetch, one poll and one event listener for every subscriber; the first subscriber starts them, the last stops them. */
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (listeners.size === 1) {
+    void loadLatest();
+    const timer = window.setInterval(() => { if (isSyncActive(store.latest?.job ?? null)) void loadLatest(); }, POLL_MS);
+    const refresh = () => { void loadLatest(); };
+    window.addEventListener(GARMIN_SYNC_EVENT, refresh);
+    stopPolling = () => { window.clearInterval(timer); window.removeEventListener(GARMIN_SYNC_EVENT, refresh); };
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) { stopPolling?.(); stopPolling = null; store = EMPTY_STORE; }
+  };
+}
+const snapshot = () => store;
+
+/** Latest sync job from the shared store: polled while it runs and refreshed whenever any surface starts a sync. */
+export function useLatestSync() {
+  const { latest, error } = useSyncExternalStore(subscribe, snapshot);
+  return { latest, setLatest, error, setError, active: isSyncActive(latest?.job ?? null) };
 }
 
-/** "ดึงจาก Garmin": incremental from the last success (first time asks for a range) or an explicit backfill range. */
+/** Garmin key status, refreshed when the key changes; "error" when it cannot be loaded. */
+export function useGarminConnection() {
+  const [connection, setConnection] = useState<GarminConnection | null | "error">(null);
+  useEffect(() => {
+    const load = () => getGarminConnection().then(setConnection, () => setConnection("error"));
+    void load();
+    window.addEventListener(GARMIN_CHANGED_EVENT, load);
+    return () => window.removeEventListener(GARMIN_CHANGED_EVENT, load);
+  }, []);
+  return connection;
+}
+
+/**
+ * Starts one incremental sync when Runs or Home opens (connected, online, synced before).
+ * The server limits it to once per 5 minutes and answers with the latest job, so there is no error to show.
+ * `onDone` fires when a running sync finishes.
+ */
+export function useAutoSync(onDone?: () => void) {
+  const { offline } = useOffline();
+  const { latest, active } = useLatestSync();
+  const started = useRef(false);
+  const wasActive = useRef(false);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    if (started.current || latest === null || offline) return;
+    started.current = true;
+    // Never synced: the first pull needs a date range, which only the sheet asks for.
+    if (latest.lastSuccessSyncAt === null) return;
+    void getGarminConnection()
+      .then(c => (c.status === "connected" || c.status === "expiring" ? startGarminSync("incremental") : undefined))
+      .catch(() => {});
+  }, [latest, offline]);
+  useEffect(() => {
+    if (wasActive.current && !active) done.current?.();
+    wasActive.current = active;
+  }, [active]);
+}
+
+/** Sync part of the Garmin sheet: incremental from the last success (first time asks for a range) or an explicit backfill range. */
 export function GarminSyncPanel() {
   const { offline, reason } = useOffline();
-  const [latest, setLatest] = useState<SyncLatest | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { latest, setLatest, error, setError, active } = useLatestSync();
   const [busy, setBusy] = useState(false);
   const [from, setFrom] = useState(() => datePlus(-28));
   const [to, setTo] = useState(() => datePlus(0));
   const job: SyncJob | null = latest?.job ?? null;
-  const active = isSyncActive(job);
   const firstTime = latest !== null && latest.lastSuccessSyncAt === null;
-
-  const load = useCallback(() => getLatestSync().then(setLatest, cause =>
-    setError(cause instanceof ApiError ? formatApiError(cause) : "โหลดสถานะการดึงข้อมูลไม่สำเร็จ")), []);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => { void load(); }, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [active, load]);
 
   async function start(kind: "incremental" | "backfill", withRange: boolean) {
     setBusy(true); setError(null);
@@ -59,9 +126,9 @@ export function GarminSyncPanel() {
     event.preventDefault(); void start(kind, withRange);
   };
 
-  return <section className="card garmin-sync" aria-labelledby="garmin-sync-title" data-testid="garmin-sync">
-    <h2 id="garmin-sync-title">ดึงจาก Garmin</h2>
-    <p className="muted">ดึงกิจกรรมวิ่งจาก Garmin Connect โดยตรง ระบบข้ามกิจกรรมที่ดึงแล้วหรือไม่ใช่การวิ่ง และกิจกรรมที่ลบไปแล้วจะไม่กลับมา การอัปโหลด ZIP ด้วยมือยังใช้ได้ตามเดิม</p>
+  return <section className="garmin-sync" aria-labelledby="garmin-sync-title" data-testid="garmin-sync">
+    <h3 id="garmin-sync-title">ดึงกิจกรรมจาก Garmin</h3>
+    <p className="muted">ดึงกิจกรรมวิ่งจาก Garmin Connect โดยตรง ระบบข้ามกิจกรรมที่ดึงแล้วหรือไม่ใช่การวิ่ง และกิจกรรมที่ลบไปแล้วจะไม่กลับมา </p>
     {firstTime
       ? <form className="garmin-form" onSubmit={submit("incremental", true)}>
         <p className="muted">ยังไม่เคยดึงสำเร็จ เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก</p>
@@ -88,8 +155,7 @@ export function GarminSyncPanel() {
       <p className="muted">กิจกรรมที่ดึงไม่สำเร็จ กดปุ่มดึงจาก Garmin อีกครั้งเพื่อลองใหม่เฉพาะรายการเหล่านี้</p>
       <ul>
         {job.failures.map(failure => <li key={failure.garminActivityId}>
-          กิจกรรม {failure.garminActivityId} · {syncFailureMessage(failure.reason)}
-          {syncFailureMessage(failure.reason) === failure.reason ? null : <> <code>{failure.reason}</code></>}
+          กิจกรรม {failure.garminActivityId} · {reasonMessage(failure.reason)}
         </li>)}
       </ul>
     </div> : null}
@@ -97,7 +163,7 @@ export function GarminSyncPanel() {
       <p className="muted">กิจกรรมที่ข้ามไป</p>
       <ul>
         {job.skipped.map(item => <li key={item.garminActivityId}>
-          กิจกรรม {item.garminActivityId} · {syncSkipMessage(item.reason)} <code>{item.reason}</code>
+          กิจกรรม {item.garminActivityId} · {reasonMessage(item.reason)}
         </li>)}
       </ul>
     </div> : null}

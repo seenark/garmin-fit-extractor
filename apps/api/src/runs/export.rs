@@ -4,6 +4,7 @@ use super::{
         CHUNK_BYTES, OBSERVATION_RULE, RevisionReader, SourceProof, project_document,
         visit_document,
     },
+    zones as hr_zones,
 };
 use crate::error::ApiError;
 use axum::{
@@ -228,7 +229,7 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     let mut contexts = Vec::new();
     if request.mode == ExportMode::Coach {
         for id in ids.iter() {
-            contexts.push(coach_context(&mut transaction, &owner, id).await?);
+            contexts.push(coach_context(pool, &mut transaction, &owner, id).await?);
         }
     }
     let snapshot_token = token.clone();
@@ -573,18 +574,16 @@ pub fn snapshot(
         } else {
             let normalized = &safe["normalized"];
             let analysis = &safe["analysis"];
-            let user_edges: Option<Vec<i64>> = activity["userHrZoneEdges"]
-                .as_array()
-                .map(|edges| edges.iter().filter_map(Value::as_i64).collect());
-            let zones = zone_edges(user_edges.as_deref(), &activity["analysis"]);
+            let choice: hr_zones::Choice =
+                serde_json::from_value(activity["hrZoneChoice"].clone()).unwrap_or_default();
+            let zones = hr_zones::edges(&choice, &activity["analysis"]);
             let (samples, transformation, stats) = coach_samples(normalized, analysis, zones);
             let extras = stats.extras(
                 &normalized["summary"],
-                &analysis["thresholds"],
-                &safe["historicalThresholds"],
+                &activity["fieldTestThreshold"],
                 &activity["plannedWorkout"],
             );
-            let mut coach = json!({"id":id,"startTime":normalized["startTime"],"endTime":normalized["endTime"],"subtype":normalized["subtype"],"summary":normalized["summary"],"laps":normalized["laps"],"segments":analysis["segments"],"samples":samples,"quality":analysis["quality"],"thresholds":analysis["thresholds"],"historicalThresholds":safe["historicalThresholds"],"transformations":analysis["transformations"].as_array().cloned().unwrap_or_default()});
+            let mut coach = json!({"id":id,"startTime":normalized["startTime"],"endTime":normalized["endTime"],"subtype":normalized["subtype"],"summary":normalized["summary"],"laps":normalized["laps"],"segments":analysis["segments"],"samples":samples,"quality":analysis["quality"],"transformations":analysis["transformations"].as_array().cloned().unwrap_or_default()});
             coach["transformations"]
                 .as_array_mut()
                 .unwrap()
@@ -1249,44 +1248,47 @@ impl Stats {
     }
 }
 
-/// Zone edges: user override, else device-recorded, else unknown (no numbers invented).
-fn zone_edges(user: Option<&[i64]>, raw_analysis: &Value) -> (&'static str, Option<Vec<i64>>) {
-    let device = raw_analysis["heartRateZones"]["device"]["boundariesBpm"]
-        .as_array()
-        .map(|edges| edges.iter().filter_map(Value::as_i64).collect::<Vec<_>>());
-    match (user, device) {
-        (Some(edges), _) => ("user", Some(edges.to_vec())),
-        (None, Some(edges)) => ("device", Some(edges)),
-        (None, None) => ("unknown", None),
-    }
-}
-
 /// Per-activity context the export reads outside the run revisions.
 #[derive(Default)]
 struct CoachContext {
-    user_edges: Option<Vec<i64>>,
+    zone_choice: hr_zones::Choice,
     plan: Value,
+    field_test: Value,
+}
+
+/// The current Field-test Threshold (ADR 0009) with the zone edges taken from its LTHR (ADR 0010).
+/// `current` is null until the runner has a test or a typed value; coach JSON and the MCP read tool share it.
+pub async fn field_test_threshold(pool: &PgPool, owner: Uuid) -> Result<Value, ApiError> {
+    let (current, _) = super::field_test_current::current(pool, owner)
+        .await
+        .map_err(|_| internal())?;
+    let edges = current
+        .as_ref()
+        .and_then(|current| current.lthr_bpm)
+        .map(hr_zones::lthr_edges);
+    Ok(
+        json!({"current":current,"zoneEdgesBpm":edges,"zoneRule":"Five zones from LTHR: Z1 below 85%, Z2 85-89%, Z3 90-94%, Z4 95-99%, Z5 100% and above; zoneEdgesBpm are the four boundaries between them."}),
+    )
 }
 
 async fn coach_context(
+    pool: &PgPool,
     transaction: &mut Transaction<'static, Postgres>,
     owner: &str,
     activity: &str,
 ) -> Result<CoachContext, ApiError> {
-    let user_edges: Option<Vec<i32>> =
-        sqlx::query_scalar("SELECT boundaries_bpm FROM user_hr_zones WHERE owner_id=$1")
-            .bind(owner)
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(|_| internal())?;
+    let zone_choice = hr_zones::choice(pool, owner).await?;
     let plan = sqlx::query("SELECT title,kind,slot,date::text AS date,target_duration_seconds,target_distance_meters,intensity,notes,match_source FROM planned_workouts WHERE owner_id=$1 AND matched_run_activity_id=$2")
         .bind(owner).bind(activity).fetch_optional(&mut **transaction).await.map_err(|_| internal())?
         .map(|row| -> Result<Value, sqlx::Error> {
             Ok(json!({"title":row.try_get::<String,_>("title")?,"kind":row.try_get::<String,_>("kind")?,"slot":row.try_get::<Option<String>,_>("slot")?,"date":row.try_get::<String,_>("date")?,"targetDurationSeconds":row.try_get::<Option<i32>,_>("target_duration_seconds")?,"targetDistanceMeters":row.try_get::<Option<i32>,_>("target_distance_meters")?,"intensity":row.try_get::<Option<String>,_>("intensity")?,"notes":row.try_get::<Option<String>,_>("notes")?,"matchSource":row.try_get::<String,_>("match_source")?}))
         })
         .transpose().map_err(|_| internal())?;
+    let field_test =
+        field_test_threshold(pool, Uuid::parse_str(owner).map_err(|_| internal())?).await?;
     Ok(CoachContext {
-        user_edges: user_edges.map(|edges| edges.into_iter().map(i64::from).collect()),
+        field_test,
+        zone_choice,
         plan: plan.unwrap_or(Value::Null),
     })
 }
@@ -1299,15 +1301,15 @@ fn coach_definitions() -> Value {
         "intervalExtremes":"extremes.<metric>.{min,max} are the lowest and highest recorded values held over each 30 s interval, using the same boundary split as the time-weighted mean.",
         "lapStats":"Per Garmin lap from records inside [startElapsedSeconds,endElapsedSeconds). averageHeartRateBpm and averagePaceSecondsPerKm are time-weighted over timer-running record intervals (pace = 1000 / time-weighted mean speed). timerTimeSeconds and distanceMeters are the lap's own summary values; recordTimerRunningSeconds is the timer-running time covered by records.",
         "hrDrift":"Pace:HR decoupling per lap. The lap is cut at its elapsed-time midpoint; each half gets time-weighted mean heart rate H and speed S. decouplingPercent = ((S1/H1) - (S2/H2)) / (S1/H1) * 100. Positive means heart rate rose relative to speed in the second half. Null when either half lacks heart rate or speed.",
-        "hrZones":"Seconds at each zone bucket i, edges[i-1] <= bpm < edges[i], over timer-running record intervals. noHeartRateSeconds covers intervals without heart rate, so seconds plus noHeartRateSeconds equals timerRunningSeconds. source is user (saved edges), device (session time_in_zone edges) or unknown (no zone seconds).",
+        "hrZones":"Seconds at each zone bucket i, edges[i-1] <= bpm < edges[i], over timer-running record intervals. noHeartRateSeconds covers intervals without heart rate, so seconds plus noHeartRateSeconds equals timerRunningSeconds. source is user (saved custom edges), lthr (edges from the current Field-test LTHR), device (session time_in_zone edges) or unknown (no zone seconds); it follows the zone source the runner chose.",
         "distanceCheck":"Session distance is compared with the sum of lap distances and with last minus first record distance. status is mismatch when either differs by more than 5% of the larger value. Every value is reported; none is chosen.",
         "provenance":"Labels: Recorded Metric (a value present in the FIT, including values the device computed; not a direct physiological measurement), Device-reported Threshold (a threshold or setting the device wrote in the FIT; not an LT Estimate), Derived Analysis (computed by Runner's Garage from the activity data), Planned (a plan entered by the owner or the AI; neither recorded nor derived), unknown (none of these, such as zone edges the user saved). Entries apply to a section or to a nested path; the most specific path wins."})
 }
 
 fn provenance() -> Value {
     json!({"summary":"Recorded Metric","summary.derived":"Derived Analysis","laps":"Recorded Metric","laps[].summary.derived":"Derived Analysis",
-        "samples":"Derived Analysis","samples[].recordedEndValues":"Recorded Metric","lapStats":"Derived Analysis","lapStats[].distanceMeters":"Recorded Metric","lapStats[].timerTimeSeconds":"Recorded Metric","hrZones":"Derived Analysis","hrZones.boundariesBpm":"Recorded Metric when source is device, unknown when source is user",
-        "segments":"Derived Analysis","quality":"Derived Analysis","thresholds":"Derived Analysis","historicalThresholds":"Derived Analysis","ltStatus":"Derived Analysis",
+        "samples":"Derived Analysis","samples[].recordedEndValues":"Recorded Metric","lapStats":"Derived Analysis","lapStats[].distanceMeters":"Recorded Metric","lapStats[].timerTimeSeconds":"Recorded Metric","hrZones":"Derived Analysis","hrZones.boundariesBpm":"Recorded Metric when source is device, Derived Analysis when source is lthr, unknown when source is user",
+        "segments":"Derived Analysis","quality":"Derived Analysis","fieldTestThreshold":"Derived Analysis when current.source is latest-test or average-of-two, unknown when it is manual or ai (a value typed by the runner or set by the AI, not computed)",
         "dataQuality":"Derived Analysis","dataQuality.distanceCheck.sessionMeters":"Recorded Metric","dataQuality.distanceCheck.lapSumMeters":"Recorded Metric","dataQuality.distanceCheck.recordDeltaMeters":"Recorded Metric",
         "plannedWorkout":"Planned"})
 }
@@ -1437,13 +1439,7 @@ impl Coach {
     }
 
     /// Sections that need the whole activity; computed once the samples have streamed.
-    fn extras(
-        &self,
-        summary: &Value,
-        thresholds: &Value,
-        historical: &Value,
-        plan: &Value,
-    ) -> Value {
+    fn extras(&self, summary: &Value, field_test: &Value, plan: &Value) -> Value {
         let stats = &self.stats;
         let laps = stats.lap_values();
         let session = summary["distanceMeters"].as_f64();
@@ -1472,12 +1468,11 @@ impl Coach {
         } else {
             json!([])
         };
-        let status = |target: &Value, key: &str| target[key]["status"].clone();
         json!({
             "lapStats": laps,
             "hrZones": {"source":stats.source,"boundariesBpm":stats.edges,"timerRunningSeconds":stats.timer_running,"seconds":stats.zones.value(stats.edges.is_some())["seconds"],"noHeartRateSeconds":stats.zones.no_heart_rate},
             "dataQuality": {"warnings":warnings,"distanceCheck":{"status":if worst.is_none() {"unavailable"} else if mismatch {"mismatch"} else {"ok"},"sessionMeters":session,"lapSumMeters":lap_sum,"recordDeltaMeters":record_delta,"maxRelativeDifference":worst,"threshold":DISTANCE_MISMATCH_THRESHOLD}},
-            "ltStatus": {"activity":{"lt1":status(thresholds,"lt1"),"lt2":status(thresholds,"lt2")},"historical":{"lt1":status(historical,"lt1"),"lt2":status(historical,"lt2")}},
+            "fieldTestThreshold": field_test,
             "plannedWorkout": plan,
             "provenance": provenance(),
         })
@@ -1906,8 +1901,9 @@ fn write_snapshot(
                 CoachInput {
                     normalized: &normalized,
                     safe: &safe,
-                    zones: zone_edges(context.user_edges.as_deref(), &analysis),
+                    zones: hr_zones::edges(&context.zone_choice, &analysis),
                     plan: &context.plan,
+                    field_test: &context.field_test,
                 },
                 &mut omissions,
                 Projection::with_source(Document::Normalized, policy, &source),
@@ -1950,6 +1946,7 @@ struct CoachInput<'a> {
     safe: &'a Value,
     zones: (&'static str, Option<Vec<i64>>),
     plan: &'a Value,
+    field_test: &'a Value,
 }
 
 fn write_coach(
@@ -1965,6 +1962,7 @@ fn write_coach(
         safe,
         zones,
         plan,
+        field_test,
     } = input;
     let root = projection
         .try_value(
@@ -1974,8 +1972,6 @@ fn write_coach(
         .ok_or_else(internal)?;
     literal(writer, b"{\"endTime\":")?;
     encoded(writer, &root["endTime"])?;
-    literal(writer, b",\"historicalThresholds\":")?;
-    encoded(writer, &safe["historicalThresholds"])?;
     literal(writer, b",\"id\":")?;
     encoded(writer, &json!(pin.id))?;
     literal(writer, b",\"laps\":[")?;
@@ -2058,12 +2054,7 @@ fn write_coach(
     result?;
     let transformation = coach.finish(&mut emit)?;
     merge_omissions(omissions, projection.finish_checked()?)?;
-    let extras = coach.extras(
-        &root["summary"],
-        &safe["analysis"]["thresholds"],
-        &safe["historicalThresholds"],
-        plan,
-    );
+    let extras = coach.extras(&root["summary"], field_test, plan);
     literal(writer, b"]")?;
     for (key, value) in extras.as_object().ok_or_else(internal)? {
         literal(writer, b",")?;
@@ -2079,8 +2070,6 @@ fn write_coach(
     encoded(writer, &root["subtype"])?;
     literal(writer, b",\"summary\":")?;
     encoded(writer, &root["summary"])?;
-    literal(writer, b",\"thresholds\":")?;
-    encoded(writer, &safe["analysis"]["thresholds"])?;
     literal(writer, b",\"transformations\":")?;
     let mut values = safe["analysis"]["transformations"]
         .as_array()
@@ -2120,8 +2109,7 @@ mod tests {
         let (samples, _, coach) = coach_samples(normalized, &json!({}), edges);
         let extras = coach.extras(
             &normalized["summary"],
-            &json!({"lt1":{"status":"estimated"}}),
-            &json!({}),
+            &json!({"current":null,"zoneEdgesBpm":null}),
             plan,
         );
         (samples, extras)
@@ -2344,8 +2332,8 @@ mod tests {
                 "missing provenance {key}"
             );
         }
-        assert_eq!(extras["ltStatus"]["activity"]["lt1"], "estimated");
-        assert!(extras["ltStatus"]["historical"]["lt2"].is_null());
+        assert!(extras["fieldTestThreshold"]["current"].is_null());
+        assert!(extras.get("ltStatus").is_none());
     }
 
     #[test]

@@ -1,5 +1,7 @@
 pub mod analysis;
 pub mod export;
+pub mod field_test;
+pub mod field_test_current;
 pub mod history;
 pub mod import;
 pub mod ingest;
@@ -11,6 +13,7 @@ pub mod store;
 pub mod stream;
 pub mod thresholds;
 pub mod view;
+pub mod zones;
 
 use crate::error::ApiError;
 use serde_json::{Value, json};

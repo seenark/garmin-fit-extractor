@@ -194,7 +194,7 @@ async fn seed_run(pool: &PgPool, owner: Uuid, extensions: usize) -> Uuid {
         .bind(source.to_string()).bind(owner.to_string()).bind(&digest).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO runs_activities(id,owner_id,source_id,session_index,start_time,end_time,start_order,end_order,summary,observation_group_id,observation_fingerprint,desired_versions,processing_status) VALUES($1,$2,$3,0,'2026-01-01T00:00:00Z','2026-01-01T00:30:00Z','2026-01-01T00:00:00Z','2026-01-01T00:30:00Z',$4::jsonb,$1,$5,'{}','ready')")
         .bind(activity.to_string()).bind(owner.to_string()).bind(source.to_string())
-        .bind(json!({"distanceMeters":5400.0}).to_string()).bind(&digest).execute(pool).await.unwrap();
+        .bind(json!({"distanceMeters":5400.0,"averageHeartRateBpm":142.5}).to_string()).bind(&digest).execute(pool).await.unwrap();
     let mut revisions = Vec::new();
     for stage in ["decoded", "normalized", "analysis"] {
         let revision = Uuid::new_v4().to_string();
@@ -228,6 +228,20 @@ async fn seed_run(pool: &PgPool, owner: Uuid, extensions: usize) -> Uuid {
         .await
         .unwrap();
     activity
+}
+
+#[tokio::test]
+async fn list_items_carry_average_heart_rate_without_detail_fetch() {
+    let (app, pool, owner, token) = app().await;
+    seed_run(&pool, owner, 0).await;
+    let (status, page) = send(&app, "GET", "/api/v2/runs?limit=10", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["items"][0]["summary"]["averageHeartRateBpm"], 142.5);
+    sqlx::query("DELETE FROM users WHERE id=$1")
+        .bind(owner.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

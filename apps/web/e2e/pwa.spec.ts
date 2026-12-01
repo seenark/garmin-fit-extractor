@@ -11,7 +11,7 @@ const detail: RunDetail = {
   id, startTime: "2026-12-02T06:00:00Z", endTime: "2026-12-02T06:25:00Z", summary, sourceUnavailable: false,
   processing: { status: "ready", stale: false, updateFailed: false, errorCode: null }, revisionId: "rev",
   view: { laps: [], timerEvents: [], series: { gapSeconds: 5, originalCount: 0, lines: [] }, deviceReportedThresholds: [], warnings: [] },
-  analysis: { schemaVersion: "2.0.0", quality: {}, segments: [], thresholds: {}, transformations: [] }, historicalThresholds: null, hrZones: null,
+  hrZones: null,
 };
 const workout = { id: "w1", date: "2026-12-02", kind: "Run", slot: null, title: "Easy ออฟไลน์", targetDurationSeconds: null, targetDistanceMeters: null, intensity: null, notes: null, author: "User", completedManually: false, matchedRunActivityId: null, matchSource: "None", matchedActivity: null };
 
@@ -52,7 +52,8 @@ test("activity detail and calendar open offline from cache with the banner and l
   await controlled(page);
 
   await page.goto(`/extractions/${id}`);
-  await expect(page.getByRole("button", { name: "ประมวลผลใหม่" })).toBeEnabled();
+  await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
+  await expect(page.getByRole("menuitem", { name: "ประมวลผลใหม่" })).toBeEnabled();
   await expect(page.getByTestId("offline-banner")).toHaveCount(0);
   await page.goto("/calendar?month=2026-12");
   await expect(page.getByRole("button", { name: /Easy ออฟไลน์/ })).toBeEnabled();
@@ -68,7 +69,8 @@ test("activity detail and calendar open offline from cache with the banner and l
   await expect(page.getByRole("button", { name: "เพิ่มรายการ", exact: true })).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
 
   await page.goto(`/extractions/${id}`);
-  await expect(page.getByRole("button", { name: "ประมวลผลใหม่" })).toBeDisabled();
+  await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
+  await expect(page.getByRole("menuitem", { name: "ประมวลผลใหม่" })).toBeDisabled();
   await expect(page.getByTestId("offline-banner")).toBeVisible();
 });
 

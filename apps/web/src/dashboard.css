@@ -1,0 +1,32 @@
+/* Signed-in home: one column on phones, two on wide screens; every colour comes from tokens. */
+.dashboard { display: grid; gap: var(--space-md); min-width: 0; }
+.dash-title { font-family: var(--font-display); font-size: clamp(var(--text-2xl), 1.2rem + 3vw, var(--text-3xl)); margin: 0; }
+.dash-card { display: grid; gap: var(--space-sm); margin-bottom: var(--space-sm); min-width: 0; }
+.dash-card p { margin: 0; }
+.dash-note { color: var(--color-muted); font-size: var(--text-sm); }
+.dash-empty { display: grid; gap: var(--space-xs); justify-items: start; }
+
+.dash-run { color: inherit; display: grid; gap: var(--space-xs); min-height: 2.75rem; text-decoration: none; }
+.dash-run:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; border-radius: var(--radius-control); }
+.dash-run-date { color: var(--color-muted); font-size: var(--text-sm); }
+.dash-run-distance { font-family: var(--font-display); font-size: var(--text-3xl); font-variant-numeric: tabular-nums; line-height: var(--leading-tight); }
+.dash-run-stats { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin: 0; }
+.dash-run-stats dt { color: var(--color-muted); font-size: var(--text-sm); }
+.dash-run-stats dd { font-variant-numeric: tabular-nums; margin: 0; }
+.dash-run-open { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
+.dash-run:hover .dash-run-open { text-decoration: underline; }
+
+.dash-week-actual strong { font-family: var(--font-display); font-size: var(--text-2xl); font-variant-numeric: tabular-nums; }
+/* The shared chart brings its own card; inside a dashboard card it should not nest another. */
+.dash-card .weekly-plan { background: none; border: 0; box-shadow: none; padding: 0; }
+
+.dash-workouts { display: grid; gap: var(--space-sm); list-style: none; margin: 0; padding: 0; }
+.dash-workouts li { display: grid; gap: var(--space-3xs); }
+.dash-workouts time { color: var(--color-muted); font-size: var(--text-sm); }
+
+.dash-card button, .dash-card .button { justify-self: start; }
+
+@media (min-width: 60rem) {
+  .dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-title { grid-column: 1 / -1; }
+}

@@ -217,14 +217,24 @@ async fn start_sync(
     body: Result<Json<SyncBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<SyncJob>), ApiError> {
     let Json(body) = body.map_err(|_| invalid("kind must be incremental or backfill."))?;
-    let job = garmin_sync::start_sync(
-        &state,
-        &user_id.to_string(),
-        body.kind,
-        date(body.from)?,
-        date(body.to)?,
-    )
-    .await?;
+    let owner = user_id.to_string();
+    let (from, to) = (date(body.from)?, date(body.to)?);
+    // Inside the window the latest job is the answer; a range is an explicit request and never limited.
+    if matches!(body.kind, Kind::Incremental)
+        && from.is_none()
+        && to.is_none()
+        && garmin_sync::claim_incremental_sync(&state, &owner)
+            .await
+            .map_err(|_| GarminError::Database)?
+            .is_err()
+        && let Some(job) = garmin_sync::latest_job(&state, &owner)
+            .await
+            .map_err(|_| GarminError::Database)?
+            .job
+    {
+        return Ok((StatusCode::ACCEPTED, Json(job)));
+    }
+    let job = garmin_sync::start_sync(&state, &owner, body.kind, from, to).await?;
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 

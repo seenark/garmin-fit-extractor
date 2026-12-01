@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — Beginner LT field test
+
+- LT page explains what the runner gets, why, and the 55–60 minute road LT Test Run step by step (warm-up, Lap at 15:00, 25:00 and 45:00, cool-down); one tap adds it to the training plan.
+- "ใช้ run นี้คำนวณ LT" in a run's ⋯ menu computes the Field-test Threshold (LTHR and LT pace) from the 20 minutes between the 2nd and 3rd manual laps (Auto Lap ignored), falls back to the last 20 minutes of a ~30-minute manual lap or a runner-chosen start minute, and explains pauses, HR gaps or uneven pacing politely. Flawed results can still be kept with a permanent note (migration `0025`).
+- The current value is the latest test; the runner can choose the average of two tests within 14 days, type a value, or let the AI set one with a reason; every value shows its source (migration `0026`).
+- HR zones can come from LTHR (Friel %, migration `0027`); the LT page shows zones, descriptive guidance and the last 4 weeks' time in zone.
+- MCP: `set_lt_test_run` and `set_lt_threshold` (plan scope); `get_thresholds` returns the Field-test Threshold and zone edges. Coach JSON carries `fieldTestThreshold` and no longer the DFA-a1 estimates (Full JSON unchanged).
+- Normalized laps record their FIT lap trigger (normalizer `native-runs-stream.5`; stored runs reprocess).
+- ADR 0009 (field test replaces DFA in the UI) and ADR 0010 (zones from LTHR, descriptive guidance).
+
+## Unreleased — UI revamp
+
+- Visitors get a landing page; signed-in `/` is a dashboard (latest run, this week vs plan, next workouts, LT, Garmin status).
+- Navigation: Home · Runs · แผนซ้อม · LT · ตั้งค่า, a bottom tab bar on phones; the paper scene shows only on `/`.
+- Runs is the run history: tap a row to open it, select mode for exports, a sync button and a "+" menu (add files, Garmin), drop files anywhere. The upload page is gone. Import and sync failures read as Thai reasons, never codes.
+- Garmin is managed from a step-by-step sheet; Runs and Home start an incremental sync on open, limited to once per 5 minutes per account (shared with MCP).
+- Run detail: summary cards, one chart with a Pace/HR/Cadence/Elevation switch over kilometres, a lap table with pace bars, one HR-zone bar, and a ⋯ menu for delete and reprocess. Detected Segments, LT1/LT2 cards and raw JSON are no longer shown.
+- Weekly plan vs actual: actual as solid bars, plan as dashed outlines, values on the bars.
+- Settings holds HR zones, theme and account.
+
+## Unreleased — Run pages load what they show
+
+- `GET /api/v2/runs/{id}` returns a light server-built view (a 31-minute run went from 12 MB to under 500 KB) and the service worker never fails a response when a cache write fails.
+
 ## Unreleased — Remote MCP for Claude
 
 - `POST /mcp` (Streamable HTTP, stateless JSON-RPC) with OAuth discovery (RFC 9728/8414), dynamic client registration limited to the Claude callback and loopback, PKCE S256, resource-bound tokens and a per-scope consent page (`activities:read` required; `plan:write`, `garmin:sync` optional). Migrations `0018`, `0019`, `0021`.

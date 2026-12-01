@@ -1,0 +1,38 @@
+/* Visitor landing. Colours are tokens only; SVG mocks are coloured through the classes below. */
+.lp { display: grid; gap: var(--space-2xl); min-width: 0; padding-block: var(--space-lg); }
+.lp-hero { display: grid; gap: var(--space-md); justify-items: start; }
+.lp-hero h1 { color: var(--color-ink); font-family: var(--font-display); font-size: clamp(var(--text-3xl), 6vw, var(--text-display)); letter-spacing: var(--tracking-tight); line-height: 1.05; margin: 0; max-width: 20ch; text-wrap: balance; }
+.lp-features { display: grid; gap: var(--space-xl); }
+.lp-feature { align-items: center; display: grid; gap: var(--space-lg); }
+.lp-feature h2, .lp-steps h2 { color: var(--color-ink); font-family: var(--font-display); font-size: clamp(var(--text-xl), 4vw, var(--text-3xl)); margin: 0; text-wrap: balance; }
+.lp-feature p { color: var(--color-ink-2); line-height: var(--leading-body); margin: var(--space-xs) 0 0; max-width: 48ch; }
+.lp-mock { display: block; filter: drop-shadow(0 6px 0 var(--art-shadow)); height: auto; max-width: 28rem; width: 100%; }
+.lp-steps ol { counter-reset: step; display: grid; gap: var(--space-sm); list-style: none; margin: var(--space-md) 0 0; padding: 0; }
+.lp-steps li { align-items: center; background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); color: var(--color-ink); counter-increment: step; display: flex; font-weight: var(--font-weight-semibold); gap: var(--space-sm); padding: var(--space-sm) var(--space-md); }
+.lp-steps li::before { background: var(--color-accent); border-radius: 50%; color: var(--color-accent-ink); content: counter(step); display: grid; flex: none; height: 2rem; place-items: center; width: 2rem; }
+.lp-final { display: flex; justify-content: center; padding-bottom: var(--space-xl); }
+
+.lp-paper { fill: var(--color-paper-2); stroke: var(--color-rule); stroke-width: 2; }
+.lp-sheet { fill: var(--color-surface-raised); }
+.lp-accent { fill: var(--color-accent); }
+.lp-muted { fill: var(--color-muted-2); }
+.lp-rule { fill: var(--color-rule); }
+.lp-ink-stroke { stroke: var(--color-ink); }
+.lp-ink-fill { fill: var(--color-ink); }
+.lp-pace { stroke: var(--color-pace); }
+.lp-hr { stroke: var(--color-hr); }
+.lp-cad { stroke: var(--color-cadence); }
+.lp-code { fill: var(--color-code); }
+.lp-code-line { fill: var(--color-code-ink); opacity: 0.5; }
+.lp-z1 { fill: var(--color-zone-gray); }
+.lp-z2 { fill: var(--color-zone-blue); }
+.lp-z3 { fill: var(--color-zone-green); }
+.lp-z4 { fill: var(--color-zone-orange); }
+.lp-z5 { fill: var(--color-zone-red); }
+
+@media (min-width: 48.01rem) {
+  .lp-feature { grid-template-columns: 1fr 1fr; }
+  .lp-feature:nth-child(even) .lp-mock { order: -1; justify-self: start; }
+  .lp-feature .lp-mock { justify-self: end; }
+  .lp-steps ol { grid-template-columns: repeat(3, 1fr); }
+}

@@ -1,0 +1,127 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const viewports = [{ name: "mobile", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }];
+const themes = ["latte", "mocha"] as const;
+const RUN_ID = "33333333-3333-4333-8333-333333333333";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const day = (offset: number) => {
+  const d = new Date(); d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+const monday = day(-((new Date().getDay() + 6) % 7));
+
+const metrics = { distanceMeters: 10240, timerTimeSeconds: 3000, elapsedTimeSeconds: 3000, movingTimeSeconds: null, averageSpeedMps: 3.4, averagePaceSecondsPerKm: 293, averageHeartRateBpm: 151, averagePowerWatts: null, averageCadenceStepsPerMinute: null };
+const run = { id: RUN_ID, startTime: "2026-11-30T06:00:00Z", endTime: "2026-11-30T06:50:00Z", summary: metrics, sourceUnavailable: false, processing: { status: "ready", stale: false, updateFailed: false, errorCode: null }, revisionId: "r1" };
+const workout = (id: string, offset: number, title: string, extra: Record<string, unknown> = {}) => ({
+  id, date: day(offset), kind: "Run", slot: null, title, targetDurationSeconds: null, targetDistanceMeters: 8000, intensity: null, notes: null,
+  author: "User", completedManually: false, matchedRunActivityId: null, matchSource: "None", matchedActivity: null, ...extra,
+});
+const week = { weekStart: monday, plannedRuns: 3, plannedDistanceMeters: 30000, plannedDurationSeconds: 10800, actualRuns: 1, actualDistanceMeters: 12000, actualTimerTimeSeconds: 3600 };
+const ltValue = { source: "latest-test", lthrBpm: 165, ltPaceSecondsPerKm: 312.5, testedAt: "2026-11-28T06:00:00Z", updatedAt: null, reason: null, activityIds: [] };
+
+interface Mock {
+  runs: unknown[]; plan: { workouts: unknown[]; weeks: unknown[] };
+  connection: { status: string; keyExpiresOn: string | null; daysLeft: number | null };
+  sync: { job: unknown; lastSuccessSyncAt: string | null };
+}
+const full: Mock = {
+  runs: [run],
+  plan: { workouts: [workout("w0", -2, "วิ่งผ่านมาแล้ว"), workout("w1", 3, "วิ่งเบา"), workout("w2", 1, "ช่วงความเร็ว"), workout("w3", 5, "วิ่งยาว"), workout("w4", 6, "วิ่งเกินสาม"), workout("w5", 2, "ทำแล้ว", { completedManually: true })], weeks: [week] },
+  connection: { status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 },
+  sync: { job: null, lastSuccessSyncAt: new Date(Date.now() - 3600_000).toISOString() },
+};
+const empty: Mock = {
+  runs: [], plan: { workouts: [], weeks: [] }, connection: { status: "none", keyExpiresOn: null, daysLeft: null }, sync: { job: null, lastSuccessSyncAt: null },
+};
+
+/** Mocks every API the signed-in home loads and records requests that were not mocked or failed. */
+async function mock(page: Page, data: Mock) {
+  const seen: string[] = [];
+  const failed: string[] = [];
+  page.on("request", (req) => { const u = new URL(req.url()); if (u.pathname.startsWith("/api/")) seen.push(`${req.method()} ${u.pathname}`); });
+  page.on("requestfailed", (req) => failed.push(req.url()));
+  page.on("response", (res) => { if (res.url().includes("/api/") && res.status() >= 400) failed.push(res.url()); });
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
+  await page.route("**/api/v2/runs?*", (route) => route.fulfill({ json: { items: data.runs, total: data.runs.length, limit: 1, offset: 0 } }));
+  await page.route(`**/api/v2/runs/${RUN_ID}`, (route) => route.fulfill({ json: { ...run, view: null } }));
+  await page.route("**/api/v2/plan?*", (route) => route.fulfill({ json: { phases: [], runs: [], ...data.plan } }));
+  await page.route("**/api/v2/garmin/connection", (route) => route.fulfill({ json: data.connection }));
+  await page.route("**/api/v2/garmin/sync/latest", (route) => route.fulfill({ json: data.sync }));
+  await page.route("**/api/v2/garmin/sync", (route) => route.fulfill({ json: data.sync.job ?? { id: "j", kind: "incremental", state: "succeeded", from: day(-1), to: day(0), found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] } }));
+  // The LT card belongs to the LT area; give it whatever it loads.
+  await page.route("**/api/v2/lt/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({ json: path.endsWith("/current") ? { current: data === full ? ltValue : null, average: null } : path.endsWith("/tests") ? { items: [] } : {} });
+  });
+  return { seen, failed };
+}
+
+test("dashboard shows the latest run, week vs plan, next three workouts, LT and Garmin status without fetching run detail", async ({ page }) => {
+  const { seen, failed } = await mock(page, full);
+  await page.goto("/");
+
+  const card = page.getByTestId("dash-run-link");
+  await expect(card).toContainText("10.24 กม.");
+  await expect(card).toContainText("4:53");
+  await expect(card).toContainText("151");
+
+  // The same chart the calendar uses, for the current week only.
+  await expect(page.getByTestId("dash-week").locator(".weekly-plan")).toBeVisible();
+  await expect(page.getByTestId("dash-week").locator(".weekly-plan-values li")).toHaveCount(1);
+  await expect(page.getByTestId("dash-week")).toContainText("12.00 กม.");
+  await expect(page.getByTestId("dash-week")).toContainText("แผน 30.00 กม. · เหลืออีก 18.00 กม.");
+
+  // Past, manually completed and the fourth upcoming workout are left out; the rest are in date order.
+  await expect(page.getByTestId("dash-workout").locator("strong")).toHaveText(["ช่วงความเร็ว", "วิ่งเบา", "วิ่งยาว"]);
+
+  await expect(page.getByTestId("dash-garmin")).toContainText("ซิงก์ล่าสุด");
+  await expect(page.getByTestId("dash-garmin").getByRole("button", { name: "ตั้งค่า Garmin" })).toBeVisible();
+  await expect(page.getByTestId("dash-garmin")).not.toContainText("ยังไม่ได้เชื่อม Garmin");
+
+  expect(seen.filter((r) => r.includes(`/api/v2/runs/`))).toEqual([]);
+  expect(failed).toEqual([]);
+});
+
+test("Garmin card says so when the sync status cannot be loaded instead of staying on loading", async ({ page }) => {
+  await mock(page, full);
+  await page.route("**/api/v2/garmin/sync/latest", (route) => route.fulfill({ status: 500, json: { error: { code: "REQUEST_FAILED", message: "x" } } }));
+  await page.goto("/");
+  await expect(page.getByTestId("dash-garmin")).toContainText(/โหลดสถานะ Garmin\s*ไม่สำเร็จ/);
+  await expect(page.getByTestId("dash-garmin")).not.toContainText("กำลังโหลด");
+});
+
+test("tapping the latest run opens its page", async ({ page }) => {
+  await mock(page, full);
+  await page.goto("/");
+  await page.getByTestId("dash-run-link").click();
+  await expect(page).toHaveURL(new RegExp(`/extractions/${RUN_ID}`));
+});
+
+test("empty dashboard says what to do next and offers the Garmin sheet", async ({ page }) => {
+  const { failed } = await mock(page, empty);
+  await page.goto("/");
+  await expect(page.getByTestId("dash-latest-run")).toContainText("ยังไม่มี run");
+  await expect(page.getByTestId("dash-week")).toContainText("สัปดาห์นี้ยังไม่มีแผนวิ่ง");
+  await expect(page.getByTestId("dash-next")).toContainText("ยังไม่มีแผนซ้อมที่รออยู่");
+  await expect(page.getByTestId("dash-garmin")).toContainText("ยังไม่ได้เชื่อม Garmin");
+  await page.getByTestId("dash-garmin").getByRole("button", { name: "เชื่อม Garmin" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(failed).toEqual([]);
+});
+
+for (const theme of themes) {
+  for (const vp of viewports) {
+    test(`dashboard at ${vp.name} in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.addInitScript((t) => localStorage.setItem("rg-theme", t), theme);
+      const { failed } = await mock(page, full);
+      await page.goto("/");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page.getByTestId("dash-garmin")).toContainText("ซิงก์ล่าสุด");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: `test-results/dashboard-${theme}-${vp.width}.png`, fullPage: true });
+      expect(failed).toEqual([]);
+    });
+  }
+}
