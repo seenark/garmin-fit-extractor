@@ -348,7 +348,14 @@ async fn detail_view_laps_carry_the_trigger_that_ended_them() {
         }
     }
     let id = report["items"][0]["activityId"].as_str().unwrap();
-    let (status, detail) = send(&app, "GET", &format!("/api/v2/runs/{id}"), Some(&token), None).await;
+    let (status, detail) = send(
+        &app,
+        "GET",
+        &format!("/api/v2/runs/{id}"),
+        Some(&token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let triggers: Vec<&str> = detail["view"]["laps"]
         .as_array()
@@ -358,7 +365,14 @@ async fn detail_view_laps_carry_the_trigger_that_ended_them() {
         .collect();
     assert_eq!(
         triggers,
-        ["distance", "distance", "manual", "manual", "manual", "session_end"]
+        [
+            "distance",
+            "distance",
+            "manual",
+            "manual",
+            "manual",
+            "session_end"
+        ]
     );
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(owner.to_string())

@@ -515,7 +515,14 @@ pub async fn remove_workout(
     writer: Writer,
 ) -> Result<(), ApiError> {
     let mut conn = pool.acquire().await.map_err(database)?;
-    delete_from("planned_workouts", &mut conn, &owner.to_string(), item, writer).await
+    delete_from(
+        "planned_workouts",
+        &mut conn,
+        &owner.to_string(),
+        item,
+        writer,
+    )
+    .await
 }
 
 pub async fn remove_phase(
@@ -525,7 +532,14 @@ pub async fn remove_phase(
     writer: Writer,
 ) -> Result<(), ApiError> {
     let mut conn = pool.acquire().await.map_err(database)?;
-    delete_from("training_phases", &mut conn, &owner.to_string(), item, writer).await
+    delete_from(
+        "training_phases",
+        &mut conn,
+        &owner.to_string(),
+        item,
+        writer,
+    )
+    .await
 }
 
 /// The AI deletes only what it authored; confirmation never unlocks deleting an owner item.
@@ -891,7 +905,11 @@ pub async fn apply_plan_ops(
                 let Some(item) = item_of(&target, &ids) else {
                     continue;
                 };
-                let change = if item.is_some() { Change::Updated } else { Change::Created };
+                let change = if item.is_some() {
+                    Change::Updated
+                } else {
+                    Change::Created
+                };
                 let outcome = write_workout(&mut tx, &owner, item.as_deref(), w, writer).await;
                 (change, ref_key, WORKOUT, outcome)
             }
@@ -904,7 +922,11 @@ pub async fn apply_plan_ops(
                 let Some(item) = item_of(&target, &ids) else {
                     continue;
                 };
-                let change = if item.is_some() { Change::Updated } else { Change::Created };
+                let change = if item.is_some() {
+                    Change::Updated
+                } else {
+                    Change::Created
+                };
                 let outcome = write_phase(&mut tx, &owner, item.as_deref(), p, writer)
                     .await
                     .map(|row| row.get::<String, _>("id"));
@@ -914,7 +936,11 @@ pub async fn apply_plan_ops(
                 let Some(Some(item)) = item_of(&target, &ids) else {
                     continue;
                 };
-                let kind = if table == "planned_workouts" { WORKOUT } else { PHASE };
+                let kind = if table == "planned_workouts" {
+                    WORKOUT
+                } else {
+                    PHASE
+                };
                 let writer = Writer::Ai {
                     user_confirmed: false,
                 };

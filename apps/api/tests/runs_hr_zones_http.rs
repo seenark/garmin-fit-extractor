@@ -346,7 +346,10 @@ async fn plan_range_carries_the_device_edges_of_the_newest_run() {
     let (app, pool, _, token) = app().await;
     let range = "/api/v2/plan?from=2026-12-01&to=2026-12-07";
     let (_, before) = send(&app, "GET", range, Some(&token), None).await;
-    assert_eq!(before["hrZones"], json!({"source":"unknown","boundariesBpm":null}));
+    assert_eq!(
+        before["hrZones"],
+        json!({"source":"unknown","boundariesBpm":null})
+    );
     upload(&app, &pool, &token, "garmin_run_zones.fit").await;
     let (status, after) = send(&app, "GET", range, Some(&token), None).await;
     assert_eq!(status, StatusCode::OK);

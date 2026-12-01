@@ -534,7 +534,11 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
     let ref_key = if op.starts_with("upsert_") {
         fields
             .remove("ref")
-            .map(|key| key.as_str().map(str::to_owned).ok_or("ref must be a string."))
+            .map(|key| {
+                key.as_str()
+                    .map(str::to_owned)
+                    .ok_or("ref must be a string.")
+            })
             .transpose()?
     } else {
         None
@@ -543,11 +547,21 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
     match op.as_str() {
         "upsert_workout" => {
             let (item, writer, body) = plan_write::<WorkoutBody>(&fields)?;
-            Ok(PlanOp::Workout { item, ref_key, body, writer })
+            Ok(PlanOp::Workout {
+                item,
+                ref_key,
+                body,
+                writer,
+            })
         }
         "upsert_phase" => {
             let (item, writer, body) = plan_write::<PhaseBody>(&fields)?;
-            Ok(PlanOp::Phase { item, ref_key, body, writer })
+            Ok(PlanOp::Phase {
+                item,
+                ref_key,
+                body,
+                writer,
+            })
         }
         "delete_workout" => Ok(PlanOp::DeleteWorkout {
             item: arguments::<DeleteArguments>(&fields)?.id,

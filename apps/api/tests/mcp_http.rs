@@ -1066,7 +1066,13 @@ async fn plan_write_tools_enforce_scope_authorship_and_owner_isolation() {
     );
     assert_eq!(with_purpose["purpose"], "คุมชีพจร");
     assert_eq!(
-        call(&app, rw, "upsert_planned_workout", json!({"date":date,"kind":"Run","title":"x","purpose":"y".repeat(201)})).await["isError"],
+        call(
+            &app,
+            rw,
+            "upsert_planned_workout",
+            json!({"date":date,"kind":"Run","title":"x","purpose":"y".repeat(201)})
+        )
+        .await["isError"],
         true
     );
     let (_, plan) = http_json(
@@ -1272,9 +1278,15 @@ async fn plan_write_tools_enforce_scope_authorship_and_owner_isolation() {
 }
 
 async fn plan_of(app: &axum::Router, who: &Runner, from: &str, to: &str) -> Value {
-    http_json(app, who, "GET", &format!("/api/v2/plan?from={from}&to={to}"), None)
-        .await
-        .1
+    http_json(
+        app,
+        who,
+        "GET",
+        &format!("/api/v2/plan?from={from}&to={to}"),
+        None,
+    )
+    .await
+    .1
 }
 
 #[tokio::test]
@@ -1289,7 +1301,12 @@ async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_sc
     );
     let (date, later) = ("2031-03-03", "2031-03-09");
 
-    let (_, _, listed) = rpc(&app, ro, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await;
+    let (_, _, listed) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
     assert!(
         listed["result"]["tools"]
             .as_array()
@@ -1304,9 +1321,19 @@ async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_sc
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(headers[header::WWW_AUTHENTICATE].to_str().unwrap().contains("insufficient_scope"));
+    assert!(
+        headers[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .contains("insufficient_scope")
+    );
 
-    let (_, _, listed) = rpc(&app, rw, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await;
+    let (_, _, listed) = rpc(
+        &app,
+        rw,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    )
+    .await;
     let tool = listed["result"]["tools"]
         .as_array()
         .unwrap()
@@ -1322,7 +1349,12 @@ async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_sc
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
     )
     .await;
-    assert!(init["result"]["instructions"].as_str().unwrap().contains("apply_plan_changes"));
+    assert!(
+        init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("apply_plan_changes")
+    );
 
     // A whole batch: creates of both kinds, with purpose, then update and delete of earlier AI items.
     let first = payload(
@@ -1340,13 +1372,27 @@ async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_sc
     );
     let created = first["created"].as_array().unwrap();
     assert_eq!(
-        created.iter().map(|c| (c["index"].as_u64().unwrap(), c["kind"].as_str().unwrap())).collect::<Vec<_>>(),
+        created
+            .iter()
+            .map(|c| (c["index"].as_u64().unwrap(), c["kind"].as_str().unwrap()))
+            .collect::<Vec<_>>(),
         [(0, "workout"), (1, "workout"), (2, "phase")]
     );
-    assert!(first["updated"].as_array().unwrap().is_empty() && first["deleted"].as_array().unwrap().is_empty());
+    assert!(
+        first["updated"].as_array().unwrap().is_empty()
+            && first["deleted"].as_array().unwrap().is_empty()
+    );
     let plan = plan_of(&app, &alice, date, later).await;
-    let easy = plan["workouts"].as_array().unwrap().iter().find(|w| w["title"] == "Easy").unwrap();
-    assert_eq!((easy["purpose"].as_str(), easy["author"].as_str()), (Some("คุมชีพจร"), Some("AI")));
+    let easy = plan["workouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["title"] == "Easy")
+        .unwrap();
+    assert_eq!(
+        (easy["purpose"].as_str(), easy["author"].as_str()),
+        (Some("คุมชีพจร"), Some("AI"))
+    );
     assert_eq!(plan["workouts"].as_array().unwrap().len(), 2);
     assert_eq!(plan["phases"][0]["name"], "Base");
     assert_eq!(plan["phases"][0]["author"], "AI");
@@ -1370,10 +1416,22 @@ async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_sc
         .await,
     );
     assert_eq!(second["updated"].as_array().unwrap().len(), 2);
-    assert_eq!((second["deleted"][0]["index"].as_u64(), second["deleted"][0]["id"].as_str()), (Some(1), Some(rest_id)));
+    assert_eq!(
+        (
+            second["deleted"][0]["index"].as_u64(),
+            second["deleted"][0]["id"].as_str()
+        ),
+        (Some(1), Some(rest_id))
+    );
     let plan = plan_of(&app, &alice, date, later).await;
     assert_eq!(plan["workouts"].as_array().unwrap().len(), 1);
-    assert_eq!((plan["workouts"][0]["title"].as_str(), plan["workouts"][0]["purpose"].as_str()), (Some("Tempo"), Some("ฝึกความเร็ว")));
+    assert_eq!(
+        (
+            plan["workouts"][0]["title"].as_str(),
+            plan["workouts"][0]["purpose"].as_str()
+        ),
+        (Some("Tempo"), Some("ฝึกความเร็ว"))
+    );
     assert_eq!(plan["phases"][0]["name"], "Build");
 }
 
@@ -1407,17 +1465,28 @@ async fn apply_plan_changes_saves_nothing_when_any_operation_fails() {
     let errors_of = |result: &Value| -> Vec<(u64, String)> {
         assert_eq!(result["isError"], true, "{result}");
         let text = result["content"][0]["text"].as_str().unwrap();
-        let json = text.split_once("nothing was saved. ").expect("batch error").1;
+        let json = text
+            .split_once("nothing was saved. ")
+            .expect("batch error")
+            .1;
         serde_json::from_str::<Value>(json).unwrap()["errors"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|e| (e["index"].as_u64().unwrap(), e["reason"].as_str().unwrap().to_owned()))
+            .map(|e| {
+                (
+                    e["index"].as_u64().unwrap(),
+                    e["reason"].as_str().unwrap().to_owned(),
+                )
+            })
             .collect()
     };
     let unchanged = || async {
         let plan = plan_of(&app, &alice, date, date).await;
-        (plan["workouts"].as_array().unwrap().len(), plan["phases"].as_array().unwrap().len())
+        (
+            plan["workouts"].as_array().unwrap().len(),
+            plan["phases"].as_array().unwrap().len(),
+        )
     };
 
     // Validation: invalid body (index 1) and unknown field (index 3); the good ones around them are not saved.
@@ -1435,9 +1504,16 @@ async fn apply_plan_changes_saves_nothing_when_any_operation_fails() {
     )
     .await;
     let errors = errors_of(&result);
-    assert_eq!(errors.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 3, 4]);
+    assert_eq!(
+        errors.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        [1, 3, 4]
+    );
     assert!(errors[0].1.contains("title"));
-    assert_eq!(unchanged().await, (1, 1), "only the owner's own items exist");
+    assert_eq!(
+        unchanged().await,
+        (1, 1),
+        "only the owner's own items exist"
+    );
 
     // Authorship: editing a user item without userConfirmed, and deleting user items, roll back the rest.
     let result = call(
@@ -1454,7 +1530,10 @@ async fn apply_plan_changes_saves_nothing_when_any_operation_fails() {
     )
     .await;
     let errors = errors_of(&result);
-    assert_eq!(errors.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert_eq!(
+        errors.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
     assert!(errors[0].1.contains("userConfirmed"));
     let plan = plan_of(&app, &alice, date, date).await;
     assert_eq!(unchanged().await, (1, 1));
@@ -1473,19 +1552,46 @@ async fn apply_plan_changes_saves_nothing_when_any_operation_fails() {
         )
         .await,
     );
-    assert_eq!((result["created"].as_array().unwrap().len(), result["updated"].as_array().unwrap().len()), (1, 1));
+    assert_eq!(
+        (
+            result["created"].as_array().unwrap().len(),
+            result["updated"].as_array().unwrap().len()
+        ),
+        (1, 1)
+    );
     assert_eq!(unchanged().await, (2, 1));
 
     // Size: 0 and 101 operations are refused whole.
     for count in [0usize, 101] {
-        let operations = vec![json!({"op":"upsert_phase","name":"P","startDate":date,"endDate":date}); count];
-        let refused = call(&app, rw, "apply_plan_changes", json!({"operations":operations})).await;
+        let operations =
+            vec![json!({"op":"upsert_phase","name":"P","startDate":date,"endDate":date}); count];
+        let refused = call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":operations}),
+        )
+        .await;
         assert_eq!(refused["isError"], true);
-        assert!(refused["content"][0]["text"].as_str().unwrap().contains("1-100"));
+        assert!(
+            refused["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("1-100")
+        );
     }
     assert_eq!(unchanged().await, (2, 1));
-    let hundred = vec![json!({"op":"upsert_phase","name":"P","startDate":date,"endDate":date}); 100];
-    payload(&call(&app, rw, "apply_plan_changes", json!({"operations":hundred})).await);
+    let hundred =
+        vec![json!({"op":"upsert_phase","name":"P","startDate":date,"endDate":date}); 100];
+    payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":hundred}),
+        )
+        .await,
+    );
     assert_eq!(unchanged().await, (2, 101));
 }
 
@@ -1498,7 +1604,10 @@ async fn apply_plan_changes_lets_later_operations_use_refs_of_earlier_creates() 
     let (date, later) = ("2031-05-05", "2031-05-11");
     let counts = || async {
         let plan = plan_of(&app, &alice, date, later).await;
-        (plan["workouts"].as_array().unwrap().len(), plan["phases"].as_array().unwrap().len())
+        (
+            plan["workouts"].as_array().unwrap().len(),
+            plan["phases"].as_array().unwrap().len(),
+        )
     };
 
     // Create a phase and workouts together, then change and delete them through their refs.
@@ -1529,7 +1638,13 @@ async fn apply_plan_changes_lets_later_operations_use_refs_of_earlier_creates() 
     let plan = plan_of(&app, &alice, date, later).await;
     assert_eq!(counts().await, (1, 1));
     assert_eq!(plan["workouts"][0]["id"], refs["long"]);
-    assert_eq!((plan["workouts"][0]["title"].as_str(), plan["workouts"][0]["purpose"].as_str()), (Some("Long easy"), Some("สร้างฐาน")));
+    assert_eq!(
+        (
+            plan["workouts"][0]["title"].as_str(),
+            plan["workouts"][0]["purpose"].as_str()
+        ),
+        (Some("Long easy"), Some("สร้างฐาน"))
+    );
     assert_eq!(plan["phases"][0]["name"], "Base 1");
 
     // Unknown, forward, duplicate, wrong-kind and update-with-ref all fail with their index; nothing is saved.
@@ -1545,8 +1660,14 @@ async fn apply_plan_changes_lets_later_operations_use_refs_of_earlier_creates() 
     let refused = call(&app, rw, "apply_plan_changes", failing).await;
     assert_eq!(refused["isError"], true);
     let text = refused["content"][0]["text"].as_str().unwrap();
-    let errors = serde_json::from_str::<Value>(text.split_once("nothing was saved. ").unwrap().1).unwrap();
-    let indexes: Vec<u64> = errors["errors"].as_array().unwrap().iter().map(|e| e["index"].as_u64().unwrap()).collect();
+    let errors =
+        serde_json::from_str::<Value>(text.split_once("nothing was saved. ").unwrap().1).unwrap();
+    let indexes: Vec<u64> = errors["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["index"].as_u64().unwrap())
+        .collect();
     assert_eq!(indexes, [1, 2, 4, 5, 6]);
     assert_eq!(counts().await, (1, 1));
 }
