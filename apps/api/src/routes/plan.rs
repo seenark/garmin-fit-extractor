@@ -517,7 +517,7 @@ pub async fn remove_workout(
 ) -> Result<(), ApiError> {
     let mut conn = pool.acquire().await.map_err(database)?;
     delete_from(
-        "planned_workouts",
+        ItemKind::Workout,
         &mut conn,
         &owner.to_string(),
         item,
@@ -534,7 +534,7 @@ pub async fn remove_phase(
 ) -> Result<(), ApiError> {
     let mut conn = pool.acquire().await.map_err(database)?;
     delete_from(
-        "training_phases",
+        ItemKind::Phase,
         &mut conn,
         &owner.to_string(),
         item,
@@ -545,13 +545,14 @@ pub async fn remove_phase(
 
 /// The AI deletes only what it authored; confirmation never unlocks deleting an owner item.
 async fn delete_from(
-    table: &'static str,
+    kind: ItemKind,
     conn: &mut sqlx::PgConnection,
     owner: &str,
     item: &str,
     writer: Writer,
 ) -> Result<(), ApiError> {
     let item = id(item)?.to_string();
+    let table = kind.table();
     let done = sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM {table} WHERE id=$1 AND owner_id=$2 AND ($3 OR author='AI')"
     )))
@@ -956,7 +957,7 @@ pub async fn apply_plan_ops(
                 let writer = Writer::Ai {
                     user_confirmed: false,
                 };
-                let outcome = delete_from(kind.table(), &mut tx, &owner, &item, writer)
+                let outcome = delete_from(kind, &mut tx, &owner, &item, writer)
                     .await
                     .map(|()| item);
                 (Change::Deleted, None, kind, outcome)
