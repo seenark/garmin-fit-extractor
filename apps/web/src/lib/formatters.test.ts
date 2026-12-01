@@ -8,6 +8,7 @@ import {
   formatActivityType,
   formatHeartRate,
   formatHeartRateBucketRange,
+  formatKm,
   formatMetric,
   formatPace,
   formatPaceTick,
@@ -15,6 +16,12 @@ import {
 } from "./formatters";
 
 describe("human-readable formatters", () => {
+  test("formats metres as kilometres without trailing zeros", () => {
+    expect(formatKm(1000)).toBe("1");
+    expect(formatKm(1234)).toBe("1.23");
+    expect(formatKm(500)).toBe("0.5");
+  });
+
   test("turns durations and paces into readable values", () => {
     expect(formatDuration(312)).toBe("5 นาที 12 วินาที");
     expect(formatDuration(3_661)).toBe("1 ชั่วโมง 1 นาที 1 วินาที");

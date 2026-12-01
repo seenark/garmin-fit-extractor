@@ -6,6 +6,7 @@ import { formatDate, formatDateTime, formatDuration, formatHeartRate, formatPace
 import { getPlan, type PlanRange, type PlannedWorkout } from "../lib/plan-api";
 import { listRuns } from "../lib/runs-api";
 import type { RunSummary } from "../lib/runs-types";
+import { AI_GUIDE_ID } from "./ai-guide";
 import { LtDashboardCard } from "./lt-dashboard-card";
 import { useGarminConnection, useLatestSync } from "./garmin-sync";
 import { WeeklyPlanChart } from "./weekly-plan-chart";
@@ -144,7 +145,7 @@ function GarminStatus() {
 function AiLink() {
   return <Card id="ai" title="เชื่อมกับ AI">
     <p className="dash-note">ให้ผู้ช่วย AI อย่าง Claude อ่านการวิ่งและช่วยวางแผนซ้อมให้</p>
-    <Link to="/settings" hash="ai-guide" className="button secondary">ดูวิธีเชื่อมกับ AI</Link>
+    <Link to="/settings" hash={AI_GUIDE_ID} className="button secondary">ดูวิธีเชื่อมกับ AI</Link>
   </Card>;
 }
 

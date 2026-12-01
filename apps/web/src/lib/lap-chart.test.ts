@@ -45,6 +45,12 @@ describe("buildLapChart", () => {
     expect(one.slowest).toBe(-1);
   });
 
+  test("with no pace anywhere nothing is tagged fastest, but the first lap is the default pick", () => {
+    const model = buildLapChart([lap(0, 1000, null), lap(1, 1000, null)]);
+    expect(model.fastest).toBe(-1);
+    expect(model.defaultPick).toBe(0);
+  });
+
   test("a lap without pace is drawn low and never picked", () => {
     const model = buildLapChart([lap(0, 1000, null), lap(1, 1000, 300)]);
     expect(model.fastest).toBe(1);

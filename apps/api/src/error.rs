@@ -57,6 +57,11 @@ impl ApiError {
         self.message
     }
 
+    /// True for a failed database statement, which aborts any open transaction.
+    pub fn is_database_error(&self) -> bool {
+        self.code == "DATABASE_ERROR"
+    }
+
     pub const fn invalid_multipart() -> Self {
         Self::new(
             StatusCode::BAD_REQUEST,
