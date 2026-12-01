@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { elevationGain, lapRows, limitationMessages, zoneSegments } from "./run-detail";
-import type { RunLap, RunSeriesPoint } from "./runs-types";
+import { elevationGain, limitationMessages, zoneSegments } from "./run-detail";
+import type { RunSeriesPoint } from "./runs-types";
 
 const point = (altitudeMeters: number | null): RunSeriesPoint => ({ elapsedSeconds: 0, distanceMeters: null, paceSecondsPerKm: null, heartRateBpm: null, powerWatts: null, cadenceStepsPerMinute: null, altitudeMeters });
-const lap = (index: number, pace: number | null): RunLap => ({ index, startTime: null, endTime: null, startElapsedSeconds: null, endElapsedSeconds: null, summary: { distanceMeters: 1000, timerTimeSeconds: null, elapsedTimeSeconds: null, movingTimeSeconds: null, averageSpeedMps: null, averagePaceSecondsPerKm: pace, averageHeartRateBpm: 150, averagePowerWatts: null, averageCadenceStepsPerMinute: null } });
 
 describe("elevationGain", () => {
   test("sums climbs per line and never bridges a pause", () => {
@@ -11,12 +10,6 @@ describe("elevationGain", () => {
   });
   test("null when no altitude was recorded", () => {
     expect(elevationGain([[point(null), point(null)]])).toBeNull();
-  });
-});
-
-describe("lapRows", () => {
-  test("fastest lap fills the bar, missing pace has none", () => {
-    expect(lapRows([lap(0, 300), lap(1, 240), lap(2, null)]).map((row) => row.barPercent)).toEqual([80, 100, null]);
   });
 });
 

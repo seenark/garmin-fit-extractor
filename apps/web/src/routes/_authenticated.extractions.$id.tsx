@@ -5,7 +5,7 @@ import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LtTestSheet } from "../components/lt-test-sheet";
 import { RunActionsMenu } from "../components/run-actions-menu";
 import { RunCharts } from "../components/run-charts";
-import { RunLapTable } from "../components/run-lap-table";
+import { RunLapChart } from "../components/run-lap-chart";
 import { HrZoneBar } from "../components/run-zone-charts";
 import { RunShareCard } from "../components/run-share-card";
 import { RunExportActions } from "../components/run-export-actions";
@@ -74,7 +74,7 @@ function ExtractionDetailPage() {
       <dl className="runs-metrics">{metrics.map(metric => <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value} <span>{metric.unit}</span></dd></div>)}</dl>
     </section>
     {detail.view ? <RunCharts key={`${detail.id}:${detail.revisionId}`} view={detail.view} /> : <section className="card"><h2>ข้อมูลกราฟ</h2><p>{detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน และไม่มีข้อมูลรายจุดให้ทำกราฟ ระบบจึงไม่สร้างกราฟหรือเดาข้อมูลที่ขาด" : processing ? "กราฟจะแสดงเมื่อประมวลผลกิจกรรมนี้เสร็จ" : "ยังไม่มีข้อมูลสำหรับทำกราฟของกิจกรรมนี้"}</p></section>}
-    {detail.view ? <RunLapTable laps={detail.view.laps} /> : null}
+    {detail.view ? <RunLapChart laps={detail.view.laps} /> : null}
     {detail.view ? <HrZoneBar zones={detail.hrZones} /> : null}
     {limitations.length ? <section className="card run-limitations"><h2>ข้อจำกัดของข้อมูล</h2><ul>{limitations.map((text) => <li key={text}>{text}</li>)}</ul></section> : null}
     {detail.revisionId && !detail.sourceUnavailable ? <RunShareCard key={detail.id} run={{ revisionId: detail.revisionId, startTime: detail.startTime, summary: detail.summary }} /> : <section className="card"><h2>PNG</h2><p>สร้างภาพได้เมื่อประมวลผลกิจกรรมนี้เสร็จ ภาพจะใช้ข้อมูลชุดเดียวกับที่แสดงในหน้านี้</p></section>}

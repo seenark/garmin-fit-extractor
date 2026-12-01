@@ -42,6 +42,8 @@ struct Lap {
     end_time: Option<String>,
     start_elapsed_seconds: Option<f64>,
     end_elapsed_seconds: Option<f64>,
+    /// FIT lap trigger name (manual, distance, session_end, ...).
+    trigger: Option<String>,
     summary: LapSummary,
 }
 

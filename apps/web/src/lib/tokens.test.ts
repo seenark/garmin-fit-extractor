@@ -47,6 +47,7 @@ const pairs: [string, string][] = [
   ["code-ink", "code"],
   ["accent-strong", "accent-soft"],
   ["success", "success-soft"],
+  ["ink", "accent-soft"],
   ["danger-ink", "danger-soft"],
 ];
 

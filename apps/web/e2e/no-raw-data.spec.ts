@@ -6,7 +6,7 @@ const summary = { distanceMeters: 5000, timerTimeSeconds: 1500, elapsedTimeSecon
 const processing = { status: "ready", stale: false, updateFailed: false, errorCode: null };
 const run = { id, startTime: "2026-11-30T06:00:00Z", endTime: "2026-11-30T06:26:00Z", summary, sourceUnavailable: false, processing, revisionId: "r1" };
 const point = (t: number) => ({ elapsedSeconds: t, distanceMeters: t * 3, paceSecondsPerKm: 300, heartRateBpm: 148, powerWatts: null, cadenceStepsPerMinute: null, altitudeMeters: 100 + t / 10 });
-const lap = (index: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, summary: { ...summary, distanceMeters: 1000 } });
+const lap = (index: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, trigger: "distance", summary: { ...summary, distanceMeters: 1000 } });
 const detail = {
   ...run, hrZones: null,
   view: { laps: [lap(0), lap(1)], timerEvents: [], series: { gapSeconds: 5, originalCount: 3, lines: [[point(0), point(60), point(120)]] }, deviceReportedThresholds: [], warnings: [{ code: "SESSION_DISTANCE_MISMATCH" }, { code: "SOMETHING_NEW" }] },

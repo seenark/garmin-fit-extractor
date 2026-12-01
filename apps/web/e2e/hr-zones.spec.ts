@@ -3,7 +3,7 @@ import type { RunDetail, RunHrZones } from "../src/lib/runs-types";
 
 const id = "22222222-2222-4222-8222-222222222222";
 const summary = { distanceMeters: 2000, timerTimeSeconds: 600, elapsedTimeSeconds: 600, movingTimeSeconds: null, averageSpeedMps: 3.3, averagePaceSecondsPerKm: 300, averageHeartRateBpm: 140, averagePowerWatts: null, averageCadenceStepsPerMinute: null };
-const lap = (index: number, pace: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, summary: { ...summary, averagePaceSecondsPerKm: pace } });
+const lap = (index: number, pace: number) => ({ index, startTime: null, endTime: null, startElapsedSeconds: index * 300, endElapsedSeconds: index * 300 + 300, trigger: "distance", summary: { ...summary, averagePaceSecondsPerKm: pace } });
 const detail = (hrZones: RunHrZones): RunDetail => ({
   id, startTime: "2026-08-31T06:00:00Z", endTime: "2026-08-31T06:10:00Z", summary, sourceUnavailable: false,
   processing: { status: "ready", stale: false, updateFailed: false, errorCode: null }, revisionId: "zone-revision",
@@ -23,15 +23,14 @@ async function open(page: Page, hrZones: RunHrZones) {
   await page.goto(`/extractions/${id}`);
 }
 
-test("one stacked bar shows device zones with time per zone, beside the lap table", async ({ page }) => {
+test("one stacked bar shows device zones with time per zone, beside the lap chart", async ({ page }) => {
   await open(page, deviceZones);
   const zones = page.locator(".runs-hr-zones");
   await expect(zones.locator(".zone-bar-segment")).toHaveCount(3);
   await expect(zones).toContainText("ขอบเขตจากนาฬิกา");
   await expect(zones.getByRole("listitem").filter({ hasText: /^Z1/ })).toContainText(/120–140 bpm.*4 นาที/);
-  await expect(page.locator(".run-laps tbody tr")).toHaveCount(2);
-  await expect(page.locator(".run-laps tbody tr").nth(0)).toContainText("5:10");
-  await expect(page.locator(".run-laps tbody tr").nth(1).locator(".lap-pace-bar")).toHaveCSS("width", /\d+(\.\d+)?px/);
+  await expect(page.locator(".lap-column-slot")).toHaveCount(2);
+  await expect(page.locator(".lap-column-detail")).toContainText("4:50");
 });
 
 test("without device or user zones the page says unknown and shows no zone numbers", async ({ page }) => {
