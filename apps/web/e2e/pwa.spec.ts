@@ -10,7 +10,7 @@ const summary = { distanceMeters: 5000, timerTimeSeconds: 1500, elapsedTimeSecon
 const detail: RunDetail = {
   id, startTime: "2026-12-02T06:00:00Z", endTime: "2026-12-02T06:25:00Z", summary, sourceUnavailable: false,
   processing: { status: "ready", stale: false, updateFailed: false, errorCode: null }, revisionId: "rev",
-  normalized: { schemaVersion: "2.0.0", session: {}, startTime: "2026-12-02T06:00:00Z", endTime: "2026-12-02T06:25:00Z", sport: "running", subtype: null, summary, samples: [], laps: [], timerEvents: [], rr: { intervals: [], alignmentEligible: false, reasons: [] }, sensors: [], zones: [], deviceReportedThresholds: [], extensions: {}, warnings: [] },
+  view: { laps: [], timerEvents: [], series: { gapSeconds: 5, originalCount: 0, lines: [] }, deviceReportedThresholds: [], warnings: [] },
   analysis: { schemaVersion: "2.0.0", quality: {}, segments: [], thresholds: {}, transformations: [] }, historicalThresholds: null, hrZones: null,
 };
 const workout = { id: "w1", date: "2026-12-02", kind: "Run", slot: null, title: "Easy ออฟไลน์", targetDurationSeconds: null, targetDistanceMeters: null, intensity: null, notes: null, author: "User", completedManually: false, matchedRunActivityId: null, matchSource: "None", matchedActivity: null };

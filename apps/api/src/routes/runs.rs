@@ -2,7 +2,7 @@ use crate::{
     app::AppState,
     auth::AuthenticatedUser,
     error::ApiError,
-    runs::{export, history, import, ingest, jobs, legacy, store, stream::OBSERVATION_RULE},
+    runs::{export, history, import, ingest, jobs, legacy, store, stream::OBSERVATION_RULE, view},
 };
 use axum::{
     Json, Router,
@@ -193,7 +193,7 @@ fn activity_row(row: &sqlx::postgres::PgRow) -> Result<Value, ApiError> {
         "id":row.try_get::<String,_>("id").map_err(database)?,
         "startTime":row.try_get::<Option<String>,_>("start_time").map_err(database)?,
         "endTime":row.try_get::<Option<String>,_>("end_time").map_err(database)?,
-        "summary":serde_json::from_str::<Value>(&summary).map_err(|_|ApiError::database_error())?,
+        "summary":crate::runs::view::without_references(serde_json::from_str::<Value>(&summary).map_err(|_|ApiError::database_error())?),
         "processing":{"status":status,"stale":manifest.is_some()&&current!=Some(desired),"updateFailed":status=="failed"&&manifest.is_some(),"errorCode":row.try_get::<Option<String>,_>("error_code").map_err(database)?},
         "sourceUnavailable":source_unavailable,"revisionId":manifest,
         "possibleDuplicate":duplicate.as_array().is_some_and(|items|!items.is_empty())
@@ -209,7 +209,7 @@ async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Resul
         .bind(owner.to_string()).bind(activity.to_string()).bind(OBSERVATION_RULE).fetch_optional(pool).await.map_err(database)?;
     if let Some(row) = row {
         let mut detail = activity_row(&row)?;
-        detail["normalized"] = Value::Null;
+        detail["view"] = Value::Null;
         detail["analysis"] = row
             .try_get::<Option<String>, _>("analysis")
             .map_err(database)?
@@ -247,7 +247,7 @@ async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Resul
     let row=sqlx::query("SELECT id,start_time,end_time,summary::text,processing_status,error_code FROM runs_legacy_summaries WHERE owner_id=$1 AND id=$2")
         .bind(owner.to_string()).bind(activity.to_string()).fetch_optional(pool).await.map_err(database)?.ok_or_else(ApiError::not_found)?;
     let mut detail = legacy::row_json(&row)?;
-    for field in ["normalized", "analysis", "historicalThresholds", "hrZones"] {
+    for field in ["view", "analysis", "historicalThresholds", "hrZones"] {
         detail[field] = Value::Null;
     }
     Ok(detail)
@@ -257,16 +257,25 @@ async fn detail(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(activity): Path<String>,
-) -> Result<Response, ApiError> {
-    use axum::response::IntoResponse;
+) -> Result<Json<Value>, ApiError> {
     let activity = id(&activity)?;
     let mut value = detail_value(&state.db, user_id, activity).await?;
-    let Some(manifest) = value["revisionId"].as_str() else {
-        return Ok(Json(value).into_response());
-    };
+    if let Some(manifest) = value["revisionId"].as_str().map(str::to_owned) {
+        value["view"] = load_view(&state.db, user_id, activity, &manifest).await?;
+    }
+    Ok(Json(value))
+}
+
+/// Reads the pinned archive document, verifies its integrity, and reduces it to the light view.
+async fn load_view(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    manifest: &str,
+) -> Result<Value, ApiError> {
     // Pin the same immutable manifest used by summary, analysis, and evidence.
     let row=sqlx::query("SELECT n.id,(n.payload->'documents'->'archive')::text AS document FROM runs_manifests m JOIN runs_activities a ON a.id=m.activity_id AND a.owner_id=m.owner_id JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=m.owner_id WHERE m.id=$1 AND m.activity_id=$2 AND m.owner_id=$3")
-        .bind(manifest).bind(activity.to_string()).bind(user_id.to_string()).fetch_optional(&state.db).await.map_err(database)?.ok_or_else(ApiError::not_found)?;
+        .bind(manifest).bind(activity.to_string()).bind(owner.to_string()).fetch_optional(pool).await.map_err(database)?.ok_or_else(ApiError::not_found)?;
     let document: String = row.try_get("document").map_err(database)?;
     let document: Value =
         serde_json::from_str(&document).map_err(|_| ApiError::processing_error())?;
@@ -281,99 +290,30 @@ async fn detail(
     let expected_hash = document["sha256"]
         .as_str()
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(ApiError::processing_error)?
-        .to_owned();
-    value
-        .as_object_mut()
-        .ok_or_else(ApiError::processing_error)?
-        .remove("normalized");
-    let mut prefix = serde_json::to_vec(&value).map_err(|_| ApiError::processing_error())?;
-    if prefix.pop() != Some(b'}') {
+        .ok_or_else(ApiError::processing_error)?;
+    let revision: String = row.try_get("id").map_err(database)?;
+    let mut bytes = Vec::new();
+    for position in 0..chunk_count {
+        let chunk=sqlx::query_scalar::<_,Vec<u8>>("SELECT payload FROM runs_revision_chunks WHERE owner_id=$1 AND revision_id=$2 AND document='archive' AND position=$3")
+            .bind(owner.to_string()).bind(&revision).bind(position as i64).fetch_optional(pool).await.map_err(store::database_error)?;
+        match chunk {
+            Some(chunk) if !chunk.is_empty() && chunk.len() <= 65536 => {
+                bytes.extend_from_slice(&chunk)
+            }
+            _ => return Err(ApiError::processing_error()),
+        }
+    }
+    if bytes.len() as u64 != expected_bytes
+        || format!("{:x}", Sha256::digest(&bytes)) != expected_hash
+    {
         return Err(ApiError::processing_error());
     }
-    prefix.extend_from_slice(b",\"normalized\":");
-    let content_length = prefix.len() as u64 + expected_bytes + 2;
-    let stream = futures_util::stream::unfold(
-        Some(DetailStream {
-            pool: state.db,
-            owner: user_id.to_string(),
-            revision: row.try_get("id").map_err(database)?,
-            prefix: Some(prefix),
-            position: 0,
-            chunk_count,
-            expected_bytes,
-            expected_hash,
-            emitted_bytes: 0,
-            hasher: Sha256::new(),
-        }),
-        |state| async move {
-            let mut state = state?;
-            if let Some(prefix) = state.prefix.take() {
-                return Some((
-                    Ok::<_, std::io::Error>(axum::body::Bytes::from(prefix)),
-                    Some(state),
-                ));
-            }
-            if state.position < state.chunk_count {
-                let chunk=sqlx::query_scalar::<_,Vec<u8>>("SELECT payload FROM runs_revision_chunks WHERE owner_id=$1 AND revision_id=$2 AND document='archive' AND position=$3")
-                .bind(&state.owner).bind(&state.revision).bind(state.position as i64).fetch_optional(&state.pool).await;
-                let chunk = match chunk {
-                    Ok(Some(chunk)) if !chunk.is_empty() && chunk.len() <= 65536 => chunk,
-                    _ => {
-                        return Some((
-                            Err(std::io::Error::other(
-                                "Run document is no longer available.",
-                            )),
-                            None,
-                        ));
-                    }
-                };
-                state.emitted_bytes += chunk.len() as u64;
-                if state.emitted_bytes > state.expected_bytes {
-                    return Some((
-                        Err(std::io::Error::other(
-                            "Run document failed integrity verification.",
-                        )),
-                        None,
-                    ));
-                }
-                state.hasher.update(&chunk);
-                state.position += 1;
-                return Some((Ok(axum::body::Bytes::from(chunk)), Some(state)));
-            }
-            if state.emitted_bytes != state.expected_bytes
-                || format!("{:x}", state.hasher.finalize()) != state.expected_hash
-            {
-                return Some((
-                    Err(std::io::Error::other(
-                        "Run document failed integrity verification.",
-                    )),
-                    None,
-                ));
-            }
-            Some((Ok(axum::body::Bytes::from_static(b"}\n")), None))
-        },
-    );
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(axum::http::header::CONTENT_TYPE, "application/json")
-        .header(axum::http::header::CONTENT_LENGTH, content_length)
-        .body(axum::body::Body::from_stream(stream))
+    tokio::task::spawn_blocking(move || view::build(&bytes))
+        .await
+        .map_err(|_| ApiError::processing_error())?
         .map_err(|_| ApiError::processing_error())
 }
 
-struct DetailStream {
-    pool: sqlx::PgPool,
-    owner: String,
-    revision: String,
-    prefix: Option<Vec<u8>>,
-    position: u64,
-    chunk_count: u64,
-    expected_bytes: u64,
-    expected_hash: String,
-    emitted_bytes: u64,
-    hasher: Sha256,
-}
 async fn delete(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,

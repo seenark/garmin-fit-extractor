@@ -551,7 +551,7 @@ async fn failed_revocation_returns_503_without_claiming_successful_erasure() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_chunk_storage_failure_is_http_500_and_aborts_detail_body_without_publication() {
+async fn native_chunk_storage_failure_is_http_500_for_detail_and_export_without_publication() {
     let (admin, pool, schema, owner, activity, existing_token, session) = fixture().await;
     let app = router(
         AppState {
@@ -579,7 +579,7 @@ async fn native_chunk_storage_failure_is_http_500_and_aborts_detail_body_without
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(baseline["normalized"]["schemaVersion"], "2.0.0");
+    assert!(baseline["view"]["series"]["lines"].is_array());
     let request = serde_json::json!({
         "activityIds": [activity],
         "mode": "full",
@@ -634,7 +634,12 @@ async fn native_chunk_storage_failure_is_http_500_and_aborts_detail_body_without
     .await
     .unwrap();
     let detail_status = failed_detail.status();
-    let detail_body = axum::body::to_bytes(failed_detail.into_body(), 16 * 1024 * 1024).await;
+    let detail_error: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(failed_detail.into_body(), 65536)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     // Restore before outcome assertions so a regression leaves no operational
     // break in even this disposable schema.
     sqlx::query("ALTER TABLE runs_revision_chunks RENAME COLUMN unavailable_owner_id TO owner_id")
@@ -647,15 +652,8 @@ async fn native_chunk_storage_failure_is_http_500_and_aborts_detail_body_without
         !falsely_published,
         "failed native reads must not publish a snapshot"
     );
-    assert_eq!(
-        detail_status,
-        StatusCode::OK,
-        "stream headers precede the failed chunk read"
-    );
-    assert!(
-        detail_body.is_err(),
-        "a failed native read must abort the Body, not invent a successful or semantic-error document"
-    );
+    assert_eq!(detail_status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(detail_error["error"]["code"], "RUNS_STORAGE_FAILED");
 
     let recovered_detail = Box::pin(
         app.clone().oneshot(
@@ -675,7 +673,7 @@ async fn native_chunk_storage_failure_is_http_500_and_aborts_detail_body_without
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(recovered_detail["normalized"], baseline["normalized"]);
+    assert_eq!(recovered_detail["view"], baseline["view"]);
     let recovered_export = Box::pin(
         app.clone().oneshot(
             Request::builder()

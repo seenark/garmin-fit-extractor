@@ -664,7 +664,7 @@ async fn retained_manifest_history_survives_processing_failure(version_scan: boo
     assert_eq!(failed["processing"]["updateFailed"], true);
     assert_eq!(failed["processing"]["historyStatus"], "pending");
     assert_eq!(failed["revisionId"], manifest);
-    assert_eq!(failed["normalized"], original["normalized"]);
+    assert_eq!(failed["view"], original["view"]);
     assert_eq!(failed["analysis"], original["analysis"]);
     assert!(failed["historicalThresholds"].is_null());
     sqlx::query("UPDATE runs_jobs SET next_attempt_at=now() WHERE id=$1")
@@ -921,7 +921,7 @@ async fn publication_commits_while_heartbeat_waits_for_its_job_row_lock() {
     );
     assert_eq!(
         document["activities"][0]["normalized"]["startTime"],
-        detail["normalized"]["startTime"]
+        detail["startTime"]
     );
     close_store_pool(admin, pool, schema).await;
 }
@@ -1072,7 +1072,7 @@ async fn revision_query_timeout_retries_real_processing_without_failing_the_run(
     );
     assert_eq!(
         document["activities"][0]["normalized"]["startTime"],
-        detail["normalized"]["startTime"]
+        detail["startTime"]
     );
     close_store_pool(admin, pool, schema).await;
 }
