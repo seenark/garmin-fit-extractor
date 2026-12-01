@@ -10,7 +10,7 @@ use garmin_fit_extractor_api::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::{path::PathBuf, sync::Arc};
+use std::{io::Write, path::PathBuf, sync::Arc};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -297,6 +297,69 @@ async fn detail_serves_a_light_view_that_breaks_at_pauses_and_ignores_extensions
     );
     // Size depends on the run, not on how many extensions the archive carries.
     assert_eq!(details[0]["view"], details[1]["view"]);
+    sqlx::query("DELETE FROM users WHERE id=$1")
+        .bind(owner.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn detail_view_laps_carry_the_trigger_that_ended_them() {
+    const BOUNDARY: &str = "----lap-trigger-test";
+    let (app, pool, owner, token) = app().await;
+    let fit = std::fs::read("tests/fixtures/runs/garmin_lap_triggers.fit").unwrap();
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer
+        .start_file("activity.fit", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(&fit).unwrap();
+    let archive = writer.finish().unwrap().into_inner();
+    let mut body = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.zip\"\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(&archive);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/api/v2/runs/imports")
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .header(header::COOKIE, format!("garmin_fit_session={token}"))
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let report: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!(report["items"][0]["status"], "imported", "{report}");
+    for _ in 0..64 {
+        if !garmin_fit_extractor_api::runs::jobs::run_once(&pool)
+            .await
+            .unwrap()
+        {
+            break;
+        }
+    }
+    let id = report["items"][0]["activityId"].as_str().unwrap();
+    let (status, detail) = send(&app, "GET", &format!("/api/v2/runs/{id}"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let triggers: Vec<&str> = detail["view"]["laps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lap| lap["trigger"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        ["distance", "distance", "manual", "manual", "manual", "session_end"]
+    );
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(owner.to_string())
         .execute(&pool)

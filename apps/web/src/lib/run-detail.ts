@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { RunHrZoneBucket, RunLap, RunSeriesPoint } from "./runs-types";
+import type { RunHrZoneBucket, RunSeriesPoint } from "./runs-types";
 
 const finite = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -18,23 +18,6 @@ export function elevationGain(lines: readonly (readonly RunSeriesPoint[])[]): nu
     }
   }
   return seen ? gain : null;
-}
-
-export interface LapRow { index: number; distanceMeters: number | null; paceSecondsPerKm: number | null; heartRateBpm: number | null; /** 0-100; the fastest lap fills the row, slower laps are shorter. */ barPercent: number | null; }
-
-export function lapRows(laps: readonly RunLap[]): LapRow[] {
-  const paces = laps.map((lap) => lap.summary.averagePaceSecondsPerKm).filter((pace): pace is number => finite(pace) && pace > 0);
-  const fastest = paces.length ? Math.min(...paces) : null;
-  return laps.map((lap) => {
-    const pace = lap.summary.averagePaceSecondsPerKm;
-    return {
-      index: lap.index,
-      distanceMeters: lap.summary.distanceMeters,
-      paceSecondsPerKm: pace,
-      heartRateBpm: lap.summary.averageHeartRateBpm,
-      barPercent: fastest !== null && finite(pace) && pace > 0 ? Math.round((fastest / pace) * 100) : null,
-    };
-  });
 }
 
 export interface ZoneSegment { index: number; label: string; seconds: number; }
