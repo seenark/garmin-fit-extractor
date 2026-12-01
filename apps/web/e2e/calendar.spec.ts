@@ -556,7 +556,9 @@ test("with reduced motion the month and week crossfade without moving", async ({
     const w = window as unknown as { __moved: boolean };
     w.__moved = false;
     const tick = () => {
+      // Button press feedback (a CSS transition on :active) is not the calendar moving; only animations count.
       for (const a of document.getAnimations()) {
+        if (a instanceof CSSTransition) continue;
         if ((a.effect as KeyframeEffect).getKeyframes().some(k => k.transform && k.transform !== "none")) w.__moved = true;
       }
       requestAnimationFrame(tick);
