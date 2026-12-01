@@ -12,73 +12,26 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
 }, testInfo) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 
-  await page.goto("/");
-  await expect(page.locator("h1")).toHaveCount(1);
-  await expect(page.locator("h1")).toHaveText(
-    "เรื่องวิ่งของคุณ มีอะไรให้ดูมากกว่าที่คิด",
-  );
-  await expect(page.getByText("Runner’s Garage", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("by น้ำเน่ารันคลับ", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Runs", exact: true })).toHaveAttribute(
-    "href",
-    "/history?offset=0&order=desc",
-  );
-  await expect(
-    page
-      .getByRole("navigation", { name: "เมนูหลัก" })
-      .getByRole("link", { name: "เพิ่มข้อมูลวิ่ง", exact: true }),
-  ).toHaveAttribute(
-    "href",
-    "/upload",
-  );
-  await expect(page.getByRole("link", { name: "หน้าหลัก", exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("home-runs-cta")).toHaveAttribute(
-    "href",
-    "/history?offset=0&order=desc",
-  );
-  await expect(page.getByTestId("home-run-visualization")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "หยิบใช้ทีละเรื่อง ไม่ต้องเปิดทุกอย่างพร้อมกัน" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "เก็บข้อมูลของเราเอง ดูให้ลึกขึ้น" })).toBeVisible();
   await page.goto("/history");
   await expect(
     page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" }),
   ).toBeVisible();
-  await page.goto("/upload");
-  await expect(page.getByTestId("upload-dropzone")).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "เข้าสู่ระบบเพื่ออัปโหลด" }),
-  ).toBeVisible();
-
   await page.goto("/api/v1/auth/test-login?user=alice");
   await expect(page.getByText("alice", { exact: true })).toBeVisible();
-  await page
-    .getByRole("navigation", { name: "เมนูหลัก" })
-    .getByRole("link", { name: "เพิ่มข้อมูลวิ่ง", exact: true })
-    .click();
-  await expect(page).toHaveURL(/\/upload$/);
-
+  await page.goto("/history");
+  await page.getByRole("button", { name: "เพิ่มไฟล์" }).click();
+  const sheet = page.getByRole("dialog", { name: "เพิ่มไฟล์" });
   const activityBytes = await readFile(activityArchive);
-  const uploadInput = page
-    .getByTestId("upload-dropzone")
-    .locator('input[type="file"]');
-  await uploadInput.setInputFiles([
-    {
-      name: "activity.zip",
-      mimeType: "application/zip",
-      buffer: activityBytes,
-    },
-    {
-      name: "corrupt.zip",
-      mimeType: "application/zip",
-      buffer: Buffer.from("not a ZIP archive"),
-    },
+  await sheet.getByLabel("เลือกไฟล์ FIT หรือ ZIP").setInputFiles([
+    { name: "activity.zip", mimeType: "application/zip", buffer: activityBytes },
+    { name: "corrupt.zip", mimeType: "application/zip", buffer: Buffer.from("not a ZIP archive") },
   ]);
 
   await expect(page.getByTestId("selected-file")).toHaveCount(2);
   const importedResponse = page.waitForResponse(response =>
     new URL(response.url()).pathname === "/api/v2/runs/imports" &&
     response.request().method() === "POST");
-  await page.getByTestId("upload-submit").click();
+  await sheet.getByTestId("add-files-submit").click();
   const batch = await (await importedResponse).json();
   expect(batch.counts).toEqual({ imported: 1, duplicate: 0, unsupported: 2, failed: 2 });
   const imported = batch.items.find((item: { status: string }) => item.status === "imported");
@@ -91,7 +44,7 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await expect(page.locator('[data-testid="batch-result"][data-status="failed"]')).toHaveCount(2);
   await page.locator('[data-testid="batch-result"][data-status="imported"]').getByRole("link", { name: "ดูรายละเอียด" }).click();
   await expect(page).toHaveURL(/\/extractions\/[0-9a-f-]{36}(?:\?.*)?$/i);
-  await expect(page.getByRole("region", { name: "Pace / HR / Power", exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("region", { name: "กราฟการวิ่ง", exact: true })).toBeVisible({ timeout: 45_000 });
   const detailResponse = await context.request.get(`/api/v2/runs/${activityId}`);
   expect(detailResponse.ok()).toBe(true);
   const detail = await detailResponse.json();
@@ -132,13 +85,13 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(page).toHaveURL(/\/history(?:\?.*)?$/);
   const historyTable = page.getByTestId("history-table");
-  const successfulRow = historyTable.locator("tr").filter({
-    has: page.getByRole("checkbox", { name: `เลือกกิจกรรม ${activityId}`, exact: true }),
+  const successfulRow = historyTable.locator("li").filter({
+    has: page.locator(`a[href^="/extractions/${activityId}"]`),
   });
   await expect(successfulRow).toBeVisible();
   await page.getByLabel("เรียงลำดับ").selectOption("asc");
   await expect(page).toHaveURL(/\/history\?.*order=asc/);
-  await successfulRow.getByRole("link", { name: "เปิดดู" }).click();
+  await successfulRow.getByRole("link").click();
   await expect(page).toHaveURL(/\/extractions\/[0-9a-f-]{36}\?.*order=asc/i);
   await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
   await expect(page.getByLabel("เรียงลำดับ")).toHaveValue("asc");
@@ -149,7 +102,7 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await expect(page.getByText("bob", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(historyTable).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "เตรียม Coach JSON", exact: true })).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "ยังไม่มีกิจกรรมวิ่ง" })).toBeVisible();
   const denied = await context.request.get(`/api/v2/runs/${activityId}`);
   expect(denied.status()).toBe(404);
   await page.getByRole("button", { name: "ออกจากระบบ" }).click();
@@ -157,13 +110,9 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await expect(page.getByText("alice", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(successfulRow).toBeVisible();
-  await successfulRow.getByRole("button", { name: `ลบกิจกรรม ${activityId}`, exact: true }).click();
-  const confirmation = page.getByTestId("confirm-delete");
-  const deleted = page.waitForResponse(response =>
-    new URL(response.url()).pathname === `/api/v2/runs/${activityId}` &&
-    response.request().method() === "DELETE");
-  await confirmation.getByRole("button", { name: "ลบรายการ", exact: true }).click();
-  expect((await deleted).status()).toBe(204);
+  // Row delete moved to the run detail page; the API contract stays covered here.
+  expect((await context.request.delete(`/api/v2/runs/${activityId}`)).status()).toBe(204);
+  await page.reload();
   await expect(successfulRow).toHaveCount(0);
   expect((await context.request.get(`/api/v2/runs/${activityId}`)).status()).toBe(404);
   await testInfo.attach("final-url", {
@@ -175,7 +124,6 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
 test("pending user sees the pending page and can sign out", async ({ page }) => {
   await page.goto("/api/v1/auth/test-login?user=pending-user&status=Pending");
   await expect(page.getByRole("heading", { name: "รออนุมัติ" })).toBeVisible();
-  await expect(page.getByTestId("upload-dropzone")).toHaveCount(0);
   await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page.getByRole("heading", { name: "รออนุมัติ" })).toHaveCount(0);
 });

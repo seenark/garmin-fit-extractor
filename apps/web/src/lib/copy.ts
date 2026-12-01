@@ -30,8 +30,16 @@ const apiErrorMessages: Record<string, string> = {
   GARMIN_UNAVAILABLE: "ติดต่อ Garmin ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง",
   INVALID_GARMIN_SYNC: "ช่วงวันที่ที่เลือกไม่ถูกต้อง ตรวจวันที่เริ่มและวันที่สิ้นสุดอีกครั้ง",
   SYNC_INTERRUPTED: "การดึงข้อมูลหยุดกลางคัน ลองดึงใหม่อีกครั้ง",
-  GARMIN_NOT_CONNECTED: "ยังไม่ได้เชื่อมต่อ Garmin ไปที่หน้าตั้งค่าแล้วใส่ Garmin API key ก่อน",
-  GARMIN_KEY_UNREADABLE: "อ่าน Garmin API key ที่บันทึกไว้ไม่ได้ (ค่าลับของเซิร์ฟเวอร์เปลี่ยน) ไปที่หน้าตั้งค่าแล้วใส่ key ใหม่",
+  GARMIN_NOT_CONNECTED: "ยังไม่ได้เชื่อมต่อ Garmin ไปที่หน้า Runs กด + แล้วเลือก ตั้งค่า Garmin เพื่อใส่ Garmin API key ก่อน",
+  GARMIN_KEY_UNREADABLE: "อ่าน Garmin API key ที่บันทึกไว้ไม่ได้ (ค่าลับของเซิร์ฟเวอร์เปลี่ยน) ไปที่หน้า Runs กด + แล้วเลือก ตั้งค่า Garmin เพื่อใส่ key ใหม่",
+  RUN_NOT_FOUND: "ไม่พบกิจกรรมนี้ อาจถูกลบไปแล้ว รีเฟรชหน้ารายการแล้วเลือกใหม่",
+  RUN_NOT_READY: "กิจกรรมนี้ยังประมวลผลไม่เสร็จ รอสักครู่แล้วลองใหม่อีกครั้ง",
+  LEGACY_EXPORT_UNSUPPORTED: "กิจกรรมนี้ไม่มีไฟล์ต้นฉบับ จึงส่งออกไม่ได้ เอาออกจากรายการที่เลือกแล้วลองใหม่",
+  LT_TEST_UNUSABLE: "run นี้ใช้คำนวณ LT ไม่ได้ เพราะข้อมูลไม่ตรงตามขั้นตอนเทสต์ เลือก run ที่วิ่งเทสต์ตามขั้นตอน (กด Lap ที่นาทีที่ 15, 25 และ 45) แล้วลองใหม่",
+  LT_TEST_NEEDS_CONFIRMATION: "ผลเทสต์นี้ยังไม่สมบูรณ์ตามเกณฑ์ ตรวจรายการที่แจ้งแล้วกด ใช้ผลนี้ต่อ ถ้ายอมรับผลนี้",
+  LT_NO_AVERAGE: "ยังไม่มีค่าเฉลี่ย LT เพราะยังไม่มีผลเทสต์ที่ใช้ได้ ทำ LT Test Run แล้วบันทึกผลก่อน",
+  LTHR_UNAVAILABLE: "ยังไม่มี LTHR ให้คำนวณโซนหัวใจ ทำ LT Test Run แล้วบันทึกผลก่อน",
+  CUSTOM_ZONES_UNAVAILABLE: "ยังไม่ได้กำหนดโซนหัวใจเอง ไปที่หน้าตั้งค่าเพื่อกำหนดโซนก่อน",
   NO_FIT_FILES: "ใน ZIP นี้ไม่พบไฟล์ FIT",
 };
 
@@ -40,34 +48,4 @@ export function formatApiError(
 ): string {
   if (!detail) return "เกิดข้อผิดพลาด ลองใหม่อีกครั้ง";
   return apiErrorMessages[detail.code] ?? "ระบบทำรายการนี้ไม่สำเร็จ ลองใหม่อีกครั้ง";
-}
-
-const syncFailureMessages: Record<string, string> = {
-  DOWNLOAD_TOO_LARGE: "ไฟล์จาก Garmin ใหญ่เกิน 20 เมกะไบต์ ระบบจึงไม่ดาวน์โหลด",
-  DOWNLOAD_READ_FAILED: "ดาวน์โหลดไฟล์จาก Garmin ไม่จบหรืออ่านไฟล์ไม่ได้",
-  DOWNLOAD_EMPTY: "Garmin ส่งไฟล์ว่างกลับมา",
-  INVALID_ZIP: "ไฟล์ที่ได้จาก Garmin ไม่ใช่ ZIP ที่ถูกต้อง หรือไฟล์เสียหาย",
-  NO_FIT_FILES: "ZIP จาก Garmin ไม่มีไฟล์ FIT",
-  INVALID_FIT: "ไฟล์ FIT จาก Garmin เสียหายหรืออ่านไม่ได้",
-  ARCHIVE_LIMIT_EXCEEDED: "ZIP จาก Garmin มีข้อมูลมากเกินกว่าที่ระบบรองรับ",
-  IMPORT_TIMEOUT: "ตรวจไฟล์จาก Garmin นานเกินเวลาที่กำหนด",
-  STAGING_FAILED: "เตรียมไฟล์จาก Garmin ไม่สำเร็จ",
-  IMPORT_BUSY: "ระบบกำลังนำเข้าไฟล์อื่นอยู่นานเกินไป",
-  IMPORT_FAILED: "นำเข้ากิจกรรมนี้ไม่สำเร็จ",
-  DECODE_FAILED: "ถอดรหัสไฟล์ FIT ไม่สำเร็จ",
-  DECODE_TIMEOUT: "ถอดรหัสไฟล์ FIT นานเกินเวลาที่กำหนด",
-};
-
-/** Thai reason for one skipped Garmin activity; a skip from the activity list names Garmin's type key. */
-export function syncSkipMessage(reason: string): string {
-  const type = /^NOT_RUNNING_TYPE:(.+)$/.exec(reason);
-  if (type) return `ไม่ใช่กิจกรรมวิ่ง (ประเภทใน Garmin: ${type[1]}) ระบบจึงไม่ดาวน์โหลด`;
-  return "ระบบอ่านไฟล์กิจกรรมนี้แล้วแต่ยังไม่รองรับ จะลองใหม่เมื่อดึงย้อนหลังครอบคลุมวันที่นี้";
-}
-
-/** Thai reason for one failed Garmin activity; an unknown code is shown as is so the owner can report it. */
-export function syncFailureMessage(reason: string): string {
-  const http = /^DOWNLOAD_HTTP_(\d{3})$/.exec(reason);
-  if (http) return `Garmin ปฏิเสธการดาวน์โหลดไฟล์ (HTTP ${http[1]})`;
-  return syncFailureMessages[reason] ?? reason;
 }

@@ -1,0 +1,8 @@
+.lt-zones h3 { font-size: var(--text-base); margin: var(--space-lg) 0 var(--space-xs); }
+.lt-zones-table { border-collapse: collapse; margin-top: var(--space-sm); width: 100%; }
+.lt-zones-table th, .lt-zones-table td { border-bottom: var(--rule-thin) solid var(--color-rule); font-variant-numeric: tabular-nums; padding: var(--space-xs) var(--space-sm); text-align: left; }
+.lt-zones-guidance { color: var(--color-ink-2); line-height: var(--leading-body); margin: 0; padding-left: var(--space-lg); }
+.lt-zones-share { display: grid; gap: var(--space-xs); list-style: none; margin: 0; padding: 0; }
+.lt-zones-share li { align-items: center; display: flex; font-variant-numeric: tabular-nums; gap: var(--space-sm); }
+.hr-zone-source { border: 0; display: grid; gap: var(--space-xs); margin: var(--space-md) 0; padding: 0; }
+.hr-zone-source legend { font-weight: 600; margin-bottom: var(--space-xs); padding: 0; }

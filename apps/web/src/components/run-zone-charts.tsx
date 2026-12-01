@@ -1,62 +1,28 @@
-import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
-import { barY, defineChart } from "@tanstack/charts";
-import { Chart } from "@tanstack/charts/react";
-import { scaleBand } from "@tanstack/charts/scales/band";
-import { scaleLinear } from "@tanstack/charts/scales/linear";
-import type { RunHrZones, RunLap } from "../lib/runs-types";
-import { formatDuration, formatPace, formatPaceTick } from "../lib/formatters";
+import { zoneLabel, zoneSegments, zoneShade } from "../lib/run-detail";
+import { formatDuration } from "../lib/formatters";
+import type { RunHrZones } from "../lib/runs-types";
 
-interface Bar { label: string; value: number; }
-const theme = { background: "transparent", foreground: "var(--color-ink)", muted: "var(--color-muted)", grid: "var(--color-rule)" };
+const SOURCE = { device: "ขอบเขตจากนาฬิกา (บันทึกในไฟล์ FIT)", user: "ขอบเขตที่คุณกำหนดเองในหน้าตั้งค่า", lthr: "โซนจาก LTHR ของเทสต์ LT (ค่าประมาณจากสูตร)" } as const;
 
-function BarChart({ bars, color, ariaLabel, yTick }: { bars: Bar[]; color: string; ariaLabel: string; yTick: (value: number) => string }) {
-  const definition = useMemo(() => defineChart({
-    marks: [barY(bars, { x: "label", y: "value", inset: 3, fill: color })],
-    scales: {
-      x: { scale: () => scaleBand<string>().domain(bars.map((bar) => bar.label)).padding(0.16) },
-      y: { scale: scaleLinear, nice: true, grid: true, axis: { ticks: { format: (value) => yTick(Number(value)) } } },
-    },
-    theme, margin: { left: 58, right: 16, top: 12, bottom: 32 }, focus: false, tooltip: false,
-  }), [bars, color, yTick]);
-  return <Chart definition={definition} ariaLabel={ariaLabel} height={180} tabIndex={-1} />;
-}
-
-const paceTick = (value: number) => formatPaceTick(value);
-const durationTick = (value: number) => `${Math.round(value / 60)} น.`;
-
-/** Recorded Garmin Laps only; laps without a recorded pace are omitted, never filled in. */
-export function LapPaceChart({ laps }: { laps: readonly RunLap[] }) {
-  const bars = useMemo(() => laps.flatMap((lap) => typeof lap.summary.averagePaceSecondsPerKm === "number" ? [{ label: `Lap ${lap.index + 1}`, value: lap.summary.averagePaceSecondsPerKm }] : []), [laps]);
-  return <section className="card runs-lap-pace" aria-label="Pace ต่อ Lap">
-    <h2>Pace ต่อ Lap</h2>
-    {bars.length ? <>
-      <p className="muted">ค่าเฉลี่ยจาก recorded lap summary · นาทีต่อกิโลเมตร · แท่งสั้นกว่าคือเร็วกว่า</p>
-      <BarChart bars={bars} color="var(--color-pace)" ariaLabel="Pace ต่อ Lap" yTick={paceTick} />
-      <ul className="runs-zone-values">{bars.map((bar) => <li key={bar.label}>{bar.label}: {formatPace(bar.value)}</li>)}</ul>
-    </> : <p className="muted">ไม่มี Pace ต่อ Lap ที่บันทึกไว้</p>}
-  </section>;
-}
-
-const SOURCE = { device: "ขอบเขตจากนาฬิกา (บันทึกในไฟล์ FIT)", user: "ขอบเขตที่คุณกำหนดเองในหน้าตั้งค่า" } as const;
-
-function bucketLabel(index: number, count: number): string {
-  return index === 0 ? "ต่ำกว่า Z1" : index === count - 1 ? `สูงกว่า Z${count - 2}` : `Z${index}`;
-}
-
-export function HrZoneChart({ zones }: { zones: RunHrZones | null | undefined }) {
-  const bars = useMemo(() => zones?.buckets?.flatMap((bucket) => bucket.seconds === null ? [] : [{ label: bucketLabel(bucket.index, zones.buckets.length), value: bucket.seconds }]) ?? [], [zones]);
+export function HrZoneBar({ zones }: { zones: RunHrZones | null | undefined }) {
+  const segments = zones?.buckets ? zoneSegments(zones.buckets) : [];
+  const total = segments.reduce((sum, segment) => sum + segment.seconds, 0);
   return <section className="card runs-hr-zones" aria-label="เวลาใน HR Zone">
     <h2>เวลาใน HR Zone</h2>
     {!zones ? <p className="muted">ยังไม่มีผลวิเคราะห์สำหรับ HR Zone</p>
       : zones.source === "unknown" ? <p data-testid="hr-zones-unknown">ไม่ทราบ — ไฟล์นี้ไม่มีขอบเขต HR Zone จากนาฬิกา และยังไม่ได้ตั้งค่าเอง จึงไม่แสดงตัวเลข (ตั้งค่าได้ที่หน้า <Link to="/settings">ตั้งค่า</Link>)</p>
       : <>
-        <p className="muted">{SOURCE[zones.source]} · Derived Analysis: นับเวลาจากบันทึกที่ต่อเนื่อง ไม่รวมช่วง timer หยุดและช่องว่างข้อมูล</p>
-        {bars.length ? <BarChart bars={bars} color="var(--color-hr)" ariaLabel="เวลาในแต่ละ HR Zone" yTick={durationTick} /> : <p className="muted">ยังไม่มีผลเวลาใน zone ให้คำนวณใหม่ในหน้ากิจกรรมนี้</p>}
-        <table className="runs-zone-values"><thead><tr><th scope="col">Zone</th><th scope="col">bpm</th><th scope="col">คำนวณจากบันทึก</th>{zones.source === "device" && <th scope="col">นาฬิกาบันทึก</th>}</tr></thead>
-          <tbody>{zones.buckets.map((bucket) => <tr key={bucket.index}><th scope="row">{bucketLabel(bucket.index, zones.buckets.length)}</th>
-            <td>{bucket.lowerBpm === null ? "<" : bucket.lowerBpm}{bucket.upperBpmExclusive === null ? "+" : `–${bucket.upperBpmExclusive}`}</td>
-            <td>{formatDuration(bucket.seconds)}</td>{zones.source === "device" && <td>{formatDuration(bucket.deviceSeconds)}</td>}</tr>)}</tbody></table>
+        <p className="muted">{SOURCE[zones.source]} · นับเวลาจากบันทึกที่ต่อเนื่อง ไม่รวมช่วง timer หยุดและช่องว่างข้อมูล</p>
+        {total > 0 ? <div className="zone-bar" role="img" aria-label={segments.filter((s) => s.seconds > 0).map((s) => `${s.label} ${formatDuration(s.seconds)}`).join(", ")}>
+          {segments.filter((segment) => segment.seconds > 0).map((segment) => <span key={segment.index} className="zone-bar-segment" style={{ ...zoneShade(segment.index, zones.buckets.length), flexGrow: segment.seconds }} />)}
+        </div> : <p className="muted">ยังไม่มีเวลาใน zone ให้แสดง</p>}
+        <ul className="zone-legend">{zones.buckets.map((bucket) => <li key={bucket.index}>
+          <span className="zone-swatch" style={zoneShade(bucket.index, zones.buckets.length)} aria-hidden="true" />
+          <span className="zone-name">{bucket.label ?? zoneLabel(bucket.index, zones.buckets.length)}</span>
+          <span className="zone-range muted">{bucket.lowerBpm === null ? "<" : bucket.lowerBpm}{bucket.upperBpmExclusive === null ? "+" : `–${bucket.upperBpmExclusive}`} bpm</span>
+          <span className="zone-time">{bucket.seconds === null ? "ไม่มีข้อมูล" : formatDuration(bucket.seconds)}</span>
+        </li>)}</ul>
       </>}
   </section>;
 }

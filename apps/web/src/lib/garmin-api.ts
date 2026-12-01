@@ -4,8 +4,21 @@ export type GarminStatus = "none" | "connected" | "expiring" | "expired" | "need
 export interface GarminConnection { status: GarminStatus; keyExpiresOn: string | null; daysLeft: number | null }
 
 export const GARMIN_KEY_URL = "https://connect.garmin.com/app/settings/personalApiToken";
-// Settings and the site-wide banner stay in sync through this window event.
+// The sheet, the Runs header and the site-wide banner stay in sync through these window events.
 export const GARMIN_CHANGED_EVENT = "garmin-connection-changed";
+export const GARMIN_SYNC_EVENT = "garmin-sync-started";
+const OPEN_SHEET_EVENT = "garmin-sheet-open";
+/** The single <GarminSheet/> in the shell listens for this. */
+export const openGarminSheet = () => window.dispatchEvent(new Event(OPEN_SHEET_EVENT));
+export const onOpenGarminSheet = (handler: () => void) => {
+  window.addEventListener(OPEN_SHEET_EVENT, handler);
+  return () => window.removeEventListener(OPEN_SHEET_EVENT, handler);
+};
+
+export function datePlus(days: number) {
+  const d = new Date(); d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 async function request<T>(init?: RequestInit, path = "/api/v2/garmin/connection"): Promise<T> {
   const response = await responseOrError(await fetch(path, { credentials: "same-origin", cache: "no-store", ...init }));
@@ -46,8 +59,11 @@ export const isSyncActive = (job: SyncJob | null) => job?.state === "queued" || 
 export const getLatestSync = () => request<SyncLatest>(undefined, "/api/v2/garmin/sync/latest");
 export const getSyncJob = (id: string) => request<SyncJob>(undefined, `/api/v2/garmin/sync/${id}`);
 /** Without a range the server continues from the last succeeded sync; the first sync needs one. */
-export const startGarminSync = (kind: "incremental" | "backfill", range?: { from: string; to: string }) =>
-  request<SyncJob>({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, ...range }) }, "/api/v2/garmin/sync");
+export const startGarminSync = async (kind: "incremental" | "backfill", range?: { from: string; to: string }) => {
+  const job = await request<SyncJob>({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, ...range }) }, "/api/v2/garmin/sync");
+  window.dispatchEvent(new Event(GARMIN_SYNC_EVENT));
+  return job;
+};
 
 export function syncSummary(job: SyncJob): string {
   const { imported, duplicate, unsupported, failed } = job.counts;

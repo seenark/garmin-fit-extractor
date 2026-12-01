@@ -12,7 +12,7 @@ function AuthenticatedLayout() {
   const { user } = RootRoute.useLoaderData();
   const { authError } = RootRoute.useSearch();
   const { pathname } = useLocation();
-  const isPublicRoute = pathname === "/" || pathname === "/upload";
+  const isPublicRoute = pathname === "/";
 
   if (!user && !isPublicRoute) {
     const isHistoryRoute = pathname === "/history";

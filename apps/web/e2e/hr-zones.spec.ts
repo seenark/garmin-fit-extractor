@@ -8,7 +8,7 @@ const detail = (hrZones: RunHrZones): RunDetail => ({
   id, startTime: "2026-08-31T06:00:00Z", endTime: "2026-08-31T06:10:00Z", summary, sourceUnavailable: false,
   processing: { status: "ready", stale: false, updateFailed: false, errorCode: null }, revisionId: "zone-revision",
   view: { laps: [lap(0, 310), lap(1, 290)], timerEvents: [], series: { gapSeconds: 5, originalCount: 0, lines: [] }, deviceReportedThresholds: [], warnings: [] },
-  analysis: { schemaVersion: "2.0.0", quality: {}, segments: [], thresholds: {}, transformations: [] }, historicalThresholds: null, hrZones,
+  hrZones,
 });
 
 const deviceZones: RunHrZones = { source: "device", boundariesBpm: [120, 140, 160], basis: "derivedFromRecords", buckets: [
@@ -23,14 +23,15 @@ async function open(page: Page, hrZones: RunHrZones) {
   await page.goto(`/extractions/${id}`);
 }
 
-test("HR zone bars show device zones, labelled as Derived Analysis, beside pace per lap", async ({ page }) => {
+test("one stacked bar shows device zones with time per zone, beside the lap table", async ({ page }) => {
   await open(page, deviceZones);
   const zones = page.locator(".runs-hr-zones");
-  await expect(zones.locator("svg .ts-chart__bar, svg rect").first()).toBeVisible();
-  await expect(zones).toContainText("Derived Analysis");
+  await expect(zones.locator(".zone-bar-segment")).toHaveCount(3);
   await expect(zones).toContainText("ขอบเขตจากนาฬิกา");
-  await expect(zones.getByRole("row", { name: /Z1.*120–140.*4 นาที.*4 นาที/ })).toBeVisible();
-  await expect(page.locator(".runs-lap-pace li")).toHaveText(["Lap 1: 5:10 นาทีต่อกิโลเมตร", "Lap 2: 4:50 นาทีต่อกิโลเมตร"]);
+  await expect(zones.getByRole("listitem").filter({ hasText: /^Z1/ })).toContainText(/120–140 bpm.*4 นาที/);
+  await expect(page.locator(".run-laps tbody tr")).toHaveCount(2);
+  await expect(page.locator(".run-laps tbody tr").nth(0)).toContainText("5:10");
+  await expect(page.locator(".run-laps tbody tr").nth(1).locator(".lap-pace-bar")).toHaveCSS("width", /\d+(\.\d+)?px/);
 });
 
 test("without device or user zones the page says unknown and shows no zone numbers", async ({ page }) => {

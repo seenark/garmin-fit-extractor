@@ -1,0 +1,14 @@
+.runs-drop-zone { display: grid; gap: var(--space-md); }
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: center;
+  background: var(--color-overlay);
+  color: var(--color-ink);
+  border: 3px dashed var(--color-accent);
+  font-size: 1.25rem;
+  font-weight: 600;
+  pointer-events: none;
+}

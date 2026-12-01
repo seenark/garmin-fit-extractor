@@ -19,17 +19,10 @@ export interface RunLap { index: number; startTime: string | null; endTime: stri
 export interface RunEvent { index: number; timestamp: string | null; elapsedSeconds: number | null; event: number | null; eventType: number | null; }
 /** The server-built detail view: each line is continuous; timer pauses and gaps start a new line. */
 export interface RunView { laps: RunLap[]; timerEvents: RunEvent[]; series: { gapSeconds: number; originalCount: number; lines: RunSeriesPoint[][] }; deviceReportedThresholds: unknown; warnings: unknown[]; }
-export interface RunSegment { index: number; startElapsedSeconds: number; endElapsedSeconds: number; kind: string; durationSeconds: number; timeBasis: "elapsed"; version: string; features: Record<string, unknown>; eligibility: { lt1: { accepted: boolean; reasons: string[] }; lt2: { accepted: boolean; reasons: string[] } }; }
-export interface RunThresholdTarget { status: "estimated" | "low_confidence" | "insufficient_data"; engineStatus: string; method: { id: string; version: string; configurationHash: string }; targetDefinition: string; value: { heartRateBpm: number } | null; uncertainty: unknown; reasons: string[]; evidence: { independentActivityCount: number; startTime: string | null; endTime: string | null; ageDays: number | null }; trace: Record<string, unknown> | null; suggestions: unknown[]; [key: string]: unknown; }
-export interface RunHistoricalThresholds { evidenceCutoff: string | null; computedAt: string | null; lt1: RunThresholdTarget; lt2: RunThresholdTarget; [key: string]: unknown; }
-export interface RunAnalysis { schemaVersion: string; quality: unknown; segments: RunSegment[]; thresholds: unknown; transformations: unknown[]; [key: string]: unknown; }
-export interface RunHrZoneBucket { index: number; lowerBpm: number | null; upperBpmExclusive: number | null; seconds: number | null; deviceSeconds: number | null; }
+export interface RunHrZoneBucket { index: number; lowerBpm: number | null; upperBpmExclusive: number | null; seconds: number | null; deviceSeconds: number | null; /** Set for LTHR zones, which are Z1–Z5 with no "below Z1" bucket. */ label?: string; }
 /** source "unknown" carries no numbers; "user" edges override the device edges. */
-export type RunHrZones = { source: "unknown"; boundariesBpm: null; buckets: null } | { source: "device" | "user"; boundariesBpm: number[]; buckets: RunHrZoneBucket[]; basis: "derivedFromRecords" };
-export interface RunDetail extends RunSummary { view: RunView | null; analysis: RunAnalysis | null; hrZones?: RunHrZones | null; historicalThresholds: RunHistoricalThresholds | null; fidelityWarnings?: string[]; }
-export interface RunTargetWithDates extends RunThresholdTarget { activityId: string | null; evidenceCutoff: string; computedAt: string; stale: boolean; }
-export interface RunLatestThresholds { evidenceCutoff: string | null; latestAttempt: RunHistoricalThresholds | null; lastAvailable: { lt1: RunTargetWithDates | null; lt2: RunTargetWithDates | null }; stale: boolean; engineStatus: string; }
-export interface RunTrend { items: Array<RunHistoricalThresholds & { activityId: string }>; }
+export type RunHrZones = { source: "unknown"; boundariesBpm: null; buckets: null } | { source: "device" | "user" | "lthr"; boundariesBpm: number[]; buckets: RunHrZoneBucket[]; basis: "derivedFromRecords" };
+export interface RunDetail extends RunSummary { view: RunView | null; hrZones?: RunHrZones | null; fidelityWarnings?: string[]; }
 export interface RunImportResult { batchId: string; items: Array<{ index: number; name: string; status: "imported" | "duplicate" | "unsupported" | "failed"; reason: string | null; activityId: string | null; warnings: string[] }>; counts: { imported: number; duplicate: number; unsupported: number; failed: number }; }
 export type RunExportMode = "coach" | "full";
 export interface RunPrivacyOmission { category: "location" | "deviceIdentifiers" | "unclassified"; pathPattern: string; count: number; reason: string; }

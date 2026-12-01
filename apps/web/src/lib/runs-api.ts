@@ -1,6 +1,6 @@
 import { ApiError } from "./api";
 import type { ApiErrorDetail } from "./api-types";
-import type { RunDetail, RunExportMode, RunExportSnapshot, RunImportResult, RunLatestThresholds, RunOrder, RunPage, RunTrend } from "./runs-types";
+import type { RunDetail, RunExportMode, RunExportSnapshot, RunImportResult, RunOrder, RunPage } from "./runs-types";
 const BASE = "/api/v2/runs";
 export async function responseOrError(response: Response): Promise<Response> {
   if (!response.ok) {
@@ -20,8 +20,6 @@ export function listRuns({ limit = 50, offset = 0, order = "desc" }: { limit?: n
   return request(`${BASE}?limit=${limit}&offset=${offset}&sort=startTime&order=${order}`);
 }
 export function getRun(id: string): Promise<RunDetail> { return request(`${BASE}/${encodeURIComponent(id)}`); }
-export function getLatestThresholds(): Promise<RunLatestThresholds> { return request(`${BASE}/thresholds/latest`); }
-export function getThresholdTrend(): Promise<RunTrend> { return request(`${BASE}/thresholds/trend`); }
 export async function deleteRun(id: string): Promise<void> { await responseOrError(await fetch(`${BASE}/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" })); }
 export function reprocessRun(id: string): Promise<{ activityId: string; status: "queued" }> { return request(`${BASE}/${encodeURIComponent(id)}/reprocess`, { method: "POST" }); }
 export function importRuns(files: File[]): Promise<RunImportResult> {

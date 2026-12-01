@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
+import { reasonMessage } from "../lib/reason-copy";
 import type { RunImportResult } from "../lib/runs-types";
 
 export function BatchResults({ result }: { result: RunImportResult }) {
@@ -48,7 +49,7 @@ export function BatchResults({ result }: { result: RunImportResult }) {
                   <strong>{item.name}</strong>
                   <span className={statusClass}> · {labels[item.status]}</span>
                   {item.reason ? (
-                    <div className={item.status === "failed" ? "result-error" : "section-note"}>{item.reason}</div>
+                    <div className={item.status === "failed" ? "result-error" : "section-note"}>{reasonMessage(item.reason)}</div>
                   ) : null}
                   {item.warnings.length > 0 ? (
                     <ul className="section-note" aria-label={`คำเตือนของ ${item.name}`}>

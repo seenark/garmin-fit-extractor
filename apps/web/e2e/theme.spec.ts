@@ -47,11 +47,65 @@ test("favicon and app icons are served", async ({ page, request }) => {
 
 test("sign-in and error screens keep the shell and theme toggle", async ({ page }) => {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
-  await page.route("**/api/v2/runs/thresholds/**", route => route.fulfill({ json: { items: [] } }));
   // A session that expires mid-navigation makes the history loader throw AUTH_REQUIRED into the root error screen.
   await page.route("**/api/v2/runs?*", route => route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED", message: "x" } } }));
   await page.goto("/history");
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" })).toBeVisible();
   await expect(page.getByTestId("theme-toggle")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toBeVisible();
+});
+
+// Shell navigation: top nav on desktop, fixed bottom tab bar at 390px, in both themes.
+const mockApp = async (page: import("@playwright/test").Page) => {
+  await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], workouts: [], phases: [], weeks: [], runs: [], boundariesBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
+};
+
+const navCases = [
+  { path: "/", item: "Home" },
+  { path: "/history", item: "Runs" },
+  { path: "/calendar", item: "แผนซ้อม" },
+  { path: "/settings", item: "ตั้งค่า" },
+];
+
+for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["390px", { width: 390, height: 844 }]] as const) {
+  for (const theme of ["latte", "mocha"] as const) {
+    test(`shell nav at ${name} in ${theme}: five items, one active, no add-run pill`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
+      await mockApp(page);
+      for (const { path, item } of navCases) {
+        await page.goto(path);
+        const nav = page.getByRole("navigation", { name: "เมนูหลัก" });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "LT", "ตั้งค่า"]);
+        await expect(nav.locator('[aria-current="page"]')).toHaveText(item);
+        await expect(nav.getByRole("link", { name: "เพิ่มข้อมูลวิ่ง" })).toHaveCount(0);
+        // HeroScene is for the home page only.
+        await expect(page.locator(".scene-band")).toHaveCount(path === "/" ? 1 : 0);
+        if (name === "390px") {
+          const bar = (await nav.boundingBox())!;
+          expect(bar.y + bar.height).toBeCloseTo(844, 0);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+          // Scrolled to the bottom, the last content must sit above the bar.
+          // html has scroll-behavior: smooth; jump instantly so geometry is measured at rest.
+          await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+          const main = (await page.locator("main.page").boundingBox())!;
+          expect(main.y + main.height).toBeLessThanOrEqual(bar.y + 1);
+          // Header never covers the page title.
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+          const header = (await page.locator("header.site-header").boundingBox())!;
+          const top = (await page.locator("main.page").boundingBox())!;
+          expect(top.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+        }
+      }
+    });
+  }
+}
+
+test("Runs stays active on a run detail page", async ({ page }) => {
+  await mockApp(page);
+  await page.goto("/extractions/does-not-exist");
+  await expect(page.getByRole("navigation", { name: "เมนูหลัก" }).locator('[aria-current="page"]')).toHaveText("Runs");
+  await expect(page.locator(".scene-band")).toHaveCount(0);
 });

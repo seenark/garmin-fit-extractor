@@ -110,6 +110,13 @@ test("weekly plan vs actual bars render and toggle between distance and time", a
   await expect(values.nth(0)).toContainText("ทำจริง 12.0 กม.");
   await expect(values.nth(1)).toContainText("ไม่มีแผน");
   await expect(values.nth(1)).toContainText("ทำจริง 8.0 กม.");
+  // Values are printed on the bars themselves, no hover needed, at desktop and phone widths.
+  const labels = chart.locator(".weekly-plan-chart svg text");
+  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await expect(labels.filter({ hasText: /^15\.0$/ })).toBeVisible();
+    await expect(labels.filter({ hasText: /^12\.0$/ })).toBeVisible();
+  }
 
   await chart.getByRole("button", { name: "เวลาจับ (นาที)" }).click();
   await expect(chart.getByRole("button", { name: "เวลาจับ (นาที)" })).toHaveAttribute("aria-pressed", "true");
@@ -117,28 +124,6 @@ test("weekly plan vs actual bars render and toggle between distance and time", a
   await expect(values.nth(0)).toContainText("แผน 90 นาที");
   await expect(values.nth(0)).toContainText("ทำจริง 70 นาที");
   await expect(values.nth(1)).toContainText("ทำจริง 50 นาที");
-});
-
-test("overview shows the last 8 weeks of plan vs actual bars", async ({ page }) => {
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
-    user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false,
-  } }));
-  let requested = "";
-  await page.route("**/api/v2/plan?*", route => {
-    requested = route.request().url();
-    const start = new Date(Date.UTC(2026, 0, 5));
-    const weeks = Array.from({ length: 8 }, (_, i) => ({
-      weekStart: new Date(start.getTime() + i * 7 * 86_400_000).toISOString().slice(0, 10),
-      plannedRuns: 1, plannedDistanceMeters: 10_000, plannedDurationSeconds: 3600,
-      actualRuns: 1, actualDistanceMeters: 8000, actualTimerTimeSeconds: 2700,
-    }));
-    return route.fulfill({ json: { workouts: [], phases: [], weeks, runs: [] } });
-  });
-
-  await page.goto("/");
-  const chart = page.getByRole("region", { name: "แผนเทียบที่ทำจริงรายสัปดาห์" });
-  await expect(chart.locator(".weekly-plan-values li")).toHaveCount(8);
-  const { searchParams } = new URL(requested);
-  const days = (new Date(`${searchParams.get("to")}T00:00:00Z`).getTime() - new Date(`${searchParams.get("from")}T00:00:00Z`).getTime()) / 86_400_000;
-  expect(days).toBe(8 * 7 - 1);
+  await expect(chart.locator(".weekly-plan-chart svg text").filter({ hasText: /^90$/ })).toBeVisible();
+  await expect(chart.locator(".weekly-plan-chart svg text").filter({ hasText: /^70$/ })).toBeVisible();
 });

@@ -1,0 +1,20 @@
+/* Garmin: Runs header actions, invite card, settings account block. */
+.garmin-form { display: grid; gap: var(--space-sm); }
+.garmin-banner { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.garmin-steps { display: grid; gap: var(--space-md); margin: 0; padding-inline-start: var(--space-lg); }
+.garmin-steps li { display: grid; gap: var(--space-xs); }
+.sheet h3 { margin: 0 0 var(--space-xs); }
+.garmin-connection, .garmin-sync { border-top: var(--rule-thin) solid var(--color-rule); padding-top: var(--space-md); }
+.garmin-connection { display: grid; gap: var(--space-sm); }
+.garmin-sync { display: grid; gap: var(--space-sm); }
+
+.garmin-sync-button { display: grid; gap: 0; justify-items: start; line-height: 1.2; }
+.garmin-sync-button small { color: var(--color-muted); font-size: var(--text-xs); }
+.runs-add-menu { position: relative; }
+.runs-add-list { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-card); display: grid; inset-block-start: calc(100% + var(--space-2xs)); inset-inline-end: 0; min-width: 12rem; padding: var(--space-2xs); position: absolute; z-index: var(--z-dropdown); }
+.runs-add-list button { justify-content: flex-start; text-align: start; }
+.garmin-invite { display: grid; gap: var(--space-sm); justify-items: start; }
+.garmin-invite h2, .garmin-invite p { margin: 0; }
+
+.settings-theme { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.settings-account { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-sm); justify-content: space-between; }

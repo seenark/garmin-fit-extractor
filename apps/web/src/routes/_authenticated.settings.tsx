@@ -1,11 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { GarminConnectionSettings } from "../components/garmin-connection";
-import { GarminSyncPanel } from "../components/garmin-sync";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError } from "../lib/api";
+import { ApiError, getCurrentUser, logout } from "../lib/api";
 import { formatApiError } from "../lib/copy";
-import { useOffline } from "../lib/offline";
-import { getUserHrZones, parseHrEdges, saveUserHrZones } from "../lib/hr-zones-api";
+import { clearApiCache, useOffline } from "../lib/offline";
+import { setTheme, useTheme, type Theme } from "../lib/theme";
+import "../garmin.css";
+import "../lt-zones.css";
+import { getHrZoneSource, getUserHrZones, parseHrEdges, saveHrZoneSource, saveUserHrZones, type HrZoneSource, type HrZoneSourceView } from "../lib/hr-zones-api";
 
 export const Route = createFileRoute("/_authenticated/settings")({ component: SettingsPage });
 
@@ -15,11 +16,22 @@ function SettingsPage() {
   const [saved, setSaved] = useState<number[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState<HrZoneSourceView | null>(null);
+  const refreshSource = () => getHrZoneSource().then(setSource, () => setError("โหลดการตั้งค่าไม่สำเร็จ"));
+  useEffect(() => { void refreshSource(); }, []);
   useEffect(() => { void getUserHrZones().then(({ boundariesBpm }) => { setSaved(boundariesBpm); setText(boundariesBpm?.join(", ") ?? ""); }, () => setError("โหลดการตั้งค่าไม่สำเร็จ")); }, []);
   async function save(edges: number[] | null) {
     setError(null); setMessage(null);
-    try { const result = await saveUserHrZones(edges); setSaved(result.boundariesBpm); setText(result.boundariesBpm?.join(", ") ?? ""); setMessage(edges ? "บันทึกแล้ว" : "ล้างแล้ว กลับไปใช้ขอบเขตจากนาฬิกา"); }
+    try { const result = await saveUserHrZones(edges); setSaved(result.boundariesBpm); setText(result.boundariesBpm?.join(", ") ?? ""); setMessage(edges ? "บันทึกแล้ว" : "ล้างแล้ว กลับไปใช้ขอบเขตจากนาฬิกา"); await refreshSource(); }
     catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "บันทึกไม่สำเร็จ"); }
+  }
+  async function choose(next: HrZoneSource) {
+    const previous = source;
+    setError(null); setMessage(null);
+    // Optimistic: a controlled radio must show the click at once; revert if the save fails.
+    setSource((current) => current && { ...current, source: next });
+    try { setSource(await saveHrZoneSource(next)); setMessage("บันทึกแล้ว"); }
+    catch (cause) { setSource(previous); setError(cause instanceof ApiError ? formatApiError(cause) : "บันทึกไม่สำเร็จ"); }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -29,11 +41,18 @@ function SettingsPage() {
   }
   return <div className="page-stack">
     <header className="page-intro"><div><h1>ตั้งค่า</h1></div></header>
-    <GarminConnectionSettings />
-    <GarminSyncPanel />
+    <AppearanceSection />
+    <AccountSection />
     <section className="card" aria-labelledby="hr-zones-title">
       <h2 id="hr-zones-title">ขอบเขต HR Zone</h2>
       <p className="muted">ถ้ากำหนดเอง จะใช้แทนค่าที่นาฬิกาบันทึกในไฟล์ FIT ทุกกิจกรรม ถ้าไม่ใส่ จะใช้ค่าจากนาฬิกา และถ้าไฟล์ไม่มี จะแสดงว่าไม่ทราบ</p>
+      <fieldset className="hr-zone-source" disabled={offline || source === null} title={reason}>
+        <legend>แหล่งโซนที่ใช้ในหน้า run</legend>
+        {([["device", "ค่าจากนาฬิกา", null], ["custom", "กำหนดเอง", saved === null ? "บันทึกขอบเขตที่กำหนดเองด้านล่างก่อน จึงจะเลือกได้" : null], ["lthr", "ใช้โซนจาก LTHR", source?.lthrBpm == null ? "ยังไม่มี LTHR จากเทสต์ LT ทำเทสต์และบันทึกผลก่อน จึงจะเลือกได้" : `คำนวณจาก LTHR ${Math.round(source.lthrBpm)} bpm (ค่าประมาณจากสูตร)`]] as const).map(([value, label, hint]) => {
+          const blocked = (value === "custom" && saved === null) || (value === "lthr" && source?.lthrBpm == null);
+          return <label key={value}><input type="radio" name="hr-zone-source" value={value} checked={source?.source === value} disabled={blocked} onChange={() => void choose(value)} /> {label}{hint ? <span className="muted"> · {hint}</span> : null}</label>;
+        })}
+      </fieldset>
       <form className="actions" onSubmit={submit}>
         <label>ขอบเขต (bpm คั่นด้วยจุลภาค) <input name="hr-edges" value={text} onChange={(event) => setText(event.target.value)} placeholder="120, 136, 151, 166, 181, 202" inputMode="numeric" /></label>
         <button type="submit" disabled={offline} title={reason}>บันทึก</button>
@@ -44,4 +63,36 @@ function SettingsPage() {
       {error ? <p className="error" role="alert">{error}</p> : null}
     </section>
   </div>;
+}
+
+const THEMES: ReadonlyArray<{ value: Theme; label: string }> = [{ value: "latte", label: "Latte (สว่าง)" }, { value: "mocha", label: "Mocha (มืด)" }];
+
+function AppearanceSection() {
+  const theme = useTheme();
+  return <section className="card" aria-labelledby="theme-title">
+    <h2 id="theme-title">ธีม</h2>
+    <div className="settings-theme" role="group" aria-labelledby="theme-title">
+      {THEMES.map(({ value, label }) => <button key={value} type="button" className={theme === value ? "primary" : "secondary"} aria-pressed={theme === value} data-testid={`theme-${value}`}
+        onClick={() => setTheme(value)}>{label}</button>)}
+    </div>
+  </section>;
+}
+
+function AccountSection() {
+  const router = useRouter();
+  const [name, setName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void getCurrentUser().then(({ user }) => setName(user ? user.displayName ?? user.email : null), () => {}); }, []);
+  async function signOut() {
+    setBusy(true);
+    try { await logout(); await clearApiCache(); await router.invalidate(); }
+    finally { setBusy(false); }
+  }
+  return <section className="card settings-account" aria-labelledby="account-title">
+    <div>
+      <h2 id="account-title">บัญชี</h2>
+      {name ? <p className="muted" data-testid="account-name">{name}</p> : null}
+    </div>
+    <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => void signOut()}>ออกจากระบบ</button>
+  </section>;
 }

@@ -1,5 +1,18 @@
-/* Small multiples: one metric per chart, stacked on a shared time axis and cursor. */
-.runs-chart-timelines { gap: var(--space-sm); }
-.runs-chart-plot { padding-block: var(--space-xs); border-top: var(--rule-thin) solid var(--color-rule); }
-.runs-chart-heading h3 { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); }
-.runs-chart-heading h3::before { content: ''; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--metric-color); }
+/* Run detail: one chart, a metric switch, and a readout line. */
+.runs-charts { min-width: 0; padding: var(--space-md); background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-card); }
+.runs-charts h2 { margin: 0 0 var(--space-sm); }
+.runs-chart-switch { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.runs-chart-switch button { flex: 1 1 auto; min-height: 2.75rem; }
+.runs-chart-readout { margin: var(--space-sm) 0; min-height: 1.5em; font-variant-numeric: tabular-nums; }
+.runs-chart-axis { margin: var(--space-xs) 0 0; font-size: var(--text-sm); }
+.runs-chart-interaction { min-width: 0; height: 220px; touch-action: pan-y; }
+.runs-chart-interaction:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; border-radius: var(--radius-control); }
+
+/* Weekly plan vs actual: actual = solid bar, plan = dashed outline bar. */
+.weekly-legend span { border-radius: var(--radius-control); display: inline-block; margin-right: var(--space-xs); padding: 0 var(--space-xs); }
+.weekly-legend [data-series="plan"] { background: transparent; border: 2px dashed var(--color-ink-2); }
+.weekly-legend [data-series="actual"] { background: var(--color-pace); color: var(--color-paper); }
+.weekly-plan-chart text { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.weekly-plan-values { display: grid; gap: var(--space-2xs); list-style: none; margin: var(--space-sm) 0 0; padding: 0; }
+.weekly-plan-values li { align-items: baseline; display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-sm); }
+.weekly-plan-values strong { font-family: var(--font-mono); min-width: 4.5rem; }

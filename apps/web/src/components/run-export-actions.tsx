@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../lib/api";
+import { formatApiError } from "../lib/copy";
+import { formatDateTime } from "../lib/formatters";
 import { useOffline } from "../lib/offline";
 import { ClipboardExportError, createRunExportSession, ExportChangedError, ExportExpiredError } from "../lib/run-export";
 import type { RunExportPreview, RunExportSession } from "../lib/run-export";
-import type { RunExportMode, RunExportSnapshot } from "../lib/runs-types";
+import type { RunExportMode, RunExportSnapshot, RunPrivacyOmission } from "../lib/runs-types";
 import { RunExportTextReadError } from "../lib/runs-api";
 
 interface ExportProps { activityIds: string[]; historyReady?: boolean; }
 interface ModeProps extends ExportProps { mode: RunExportMode; includeLocation: boolean; includeDeviceIdentifiers: boolean; }
 type Action = "prepare" | "preview" | "copy" | "download";
+const OMISSION: Record<RunPrivacyOmission["category"], { label: string; reason: string }> = {
+  location: { label: "ข้อมูลตำแหน่ง", reason: "ละไว้เพราะไม่ได้เลือกรวมข้อมูลตำแหน่ง" },
+  deviceIdentifiers: { label: "ตัวระบุอุปกรณ์", reason: "ละไว้เพราะไม่ได้เลือกรวมตัวระบุอุปกรณ์" },
+  unclassified: { label: "ข้อมูลที่ยังไม่จัดหมวด", reason: "ละไว้เพื่อความปลอดภัย เพราะระบบยังไม่รู้ว่าเป็นข้อมูลประเภทใด" },
+};
 
 function exportError(error: unknown): string {
   if (error instanceof ClipboardExportError) return "คัดลอกไม่สำเร็จ ดาวน์โหลด snapshot เดิมได้ ข้อมูลที่เลือกยังอยู่ครบ";
@@ -16,7 +23,7 @@ function exportError(error: unknown): string {
     ? `เบราว์เซอร์ไม่สามารถอ่าน JSON ขนาด ${error.byteLength.toLocaleString("th-TH")} bytes เป็นข้อความทั้งหมดได้เพราะข้อจำกัดขนาดข้อความ ยังไม่ได้คัดลอก ดาวน์โหลด snapshot เดิมแบบเต็มได้`
     : `อ่าน JSON ขนาด ${error.byteLength.toLocaleString("th-TH")} bytes ไม่ครบถ้วน ยังไม่ได้คัดลอก ดาวน์โหลด snapshot เดิมได้`;
   if (error instanceof ExportExpiredError || (error instanceof ApiError && error.status === 410)) return "Snapshot หมดอายุหรือถูกเพิกถอนแล้ว กดสร้าง snapshot ใหม่ก่อนส่งออกอีกครั้ง";
-  if (error instanceof ApiError) return `${error.message} (${error.code}) — ยังไม่ส่งออกบางส่วนและยังคงรายการที่เลือกไว้`;
+  if (error instanceof ApiError) return `${formatApiError(error)} ยังไม่ได้ส่งออกอะไร และรายการที่เลือกยังอยู่ครบ`;
   return "ส่งออกไม่สำเร็จ ลองอีกครั้ง รายการที่เลือกยังอยู่ครบ";
 }
 
@@ -79,15 +86,15 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
 
   return <section className="run-export-mode" aria-label={`ส่งออก ${mode === "coach" ? "Coach JSON" : "Full JSON"}`}>
     <h3>{mode === "coach" ? "Coach JSON" : "Full JSON"}</h3>
-    <p>{mode === "coach" ? "ข้อมูลสำหรับโค้ช v2: ช่วง 30 วินาทีพร้อม min/max, สถิติต่อ lap, เวลาใน HR zone, แผนซ้อมที่จับคู่ และป้ายบอกที่มาของค่า" : "ข้อมูล decoded, normalized และผลวิเคราะห์ ตามส่วนที่ decoder รองรับ"}</p>
+    <p>{mode === "coach" ? "ข้อมูลสำหรับโค้ช v2: ช่วง 30 วินาทีพร้อม min/max, สถิติต่อ lap, เวลาใน HR zone, แผนซ้อมที่จับคู่ และป้ายบอกที่มาของค่า" : "ข้อมูลดิบที่ถอดจากไฟล์ FIT ข้อมูลที่จัดรูปแล้ว และผลวิเคราะห์ ตามส่วนที่ระบบถอดได้"}</p>
     {!snapshot ? <button type="button" className="secondary" disabled={!!busy || offline || activityIds.length === 0 || !historyReady} title={reason} aria-busy={busy === "prepare"} onClick={() => perform("prepare")}>
       {busy === "prepare" ? "กำลังสร้าง snapshot…" : `เตรียม ${mode === "coach" ? "Coach" : "Full"} JSON`}
     </button> : <>
       <dl className="run-export-metadata">
         <div><dt>รายการที่ตรึงไว้</dt><dd>{activityIds.length.toLocaleString("th-TH")} กิจกรรม</dd></div>
         <div><dt>ขนาด JSON</dt><dd>{snapshot.byteLength.toLocaleString("th-TH")} bytes</dd></div>
-        <div><dt>generatedAt</dt><dd><time dateTime={snapshot.generatedAt}>{snapshot.generatedAt}</time></dd></div>
-        <div><dt>หมดอายุ</dt><dd><time dateTime={snapshot.expiresAt}>{snapshot.expiresAt}</time></dd></div>
+        <div><dt>สร้างเมื่อ</dt><dd><time dateTime={snapshot.generatedAt}>{formatDateTime(snapshot.generatedAt)}</time></dd></div>
+        <div><dt>หมดอายุ</dt><dd><time dateTime={snapshot.expiresAt}>{formatDateTime(snapshot.expiresAt)}</time></dd></div>
       </dl>
       <p className="run-export-note">Snapshot ตรึง revisions และ generatedAt ไว้ Copy และ Download ใช้ snapshot เดียวกัน แม้ข้อมูลกิจกรรมจะประมวลผลใหม่</p>
       {!preview && <>
@@ -98,9 +105,9 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
       </>}
       <div className="run-export-omissions">
         <h4>รายการที่ละไว้จริงใน snapshot</h4>
-        {(preview?.omissions ?? snapshot.privacyOmissions).length === 0 ? <p>ไม่มีรายการที่ละไว้ตามข้อมูลจากเซิร์ฟเวอร์</p> : <ul>{(preview?.omissions ?? snapshot.privacyOmissions).map((omission, index) => <li key={`${omission.category}-${omission.pathPattern}-${index}`}>
-          <strong>{omission.category}</strong> · {omission.count.toLocaleString("th-TH")} ค่า
-          <code>{omission.pathPattern}</code><span>{omission.reason}</span>
+        {(preview?.omissions ?? snapshot.privacyOmissions).length === 0 ? <p>ไม่มีรายการที่ละไว้ตามข้อมูลจากเซิร์ฟเวอร์</p> : <ul>{(preview?.omissions ?? snapshot.privacyOmissions).map((omission, index) => <li key={`${omission.category}-${index}`}>
+          <strong>{OMISSION[omission.category].label}</strong> · {omission.count.toLocaleString("th-TH")} ค่า
+          <span>{OMISSION[omission.category].reason}</span>
         </li>)}</ul>}
       </div>
       <div className="run-export-buttons">
