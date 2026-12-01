@@ -80,7 +80,7 @@ test("opens on today's week with markers and the selected day's card", async ({ 
   await expect(tempo.getByRole("listitem")).toHaveText(["1วอร์มอัพ 10 นาที", "2วิ่ง 4 รอบ", "3คูลดาวน์ 5 นาที"]);
   await expect(tempo).toContainText("151–180 ครั้ง/นาที");
   await expect(tempo).toContainText("รู้สึกประมาณ เริ่มหอบ พูดได้เป็นวลี ไปจนถึง หนัก พูดได้ทีละคำ");
-  await expect(tempo).toContainText("หลังวิ่งจะเห็น");
+  await expect(tempo).toContainText("ความรู้สึกตอนวิ่ง");
   await expect(tempo.getByText("ทำแล้ว")).toHaveCount(0);
 });
 
@@ -213,15 +213,22 @@ test("deleting a workout asks first and only removes it after confirming", async
 test("the + menu adds a workout on the selected day or a training phase", async ({ page }) => {
   await mock(page);
   await page.goto("/calendar?date=2026-12-04");
-  await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["เพิ่มรายการซ้อม", "เพิ่มช่วงฝึก"]);
-  await page.getByRole("menuitem", { name: "เพิ่มรายการซ้อม" }).click();
+  const plus = page.getByRole("button", { name: "เพิ่ม", exact: true });
+  await plus.click();
+  await expect(plus).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".cal-menu").getByRole("button")).toHaveText(["เพิ่มรายการซ้อม", "เพิ่มช่วงฝึก"]);
+  // + again closes the menu (it must not close on press and reopen on click).
+  await plus.click();
+  await expect(plus).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".cal-menu")).toHaveCount(0);
+  await plus.click();
+  await page.locator(".cal-menu").getByRole("button", { name: "เพิ่มรายการซ้อม" }).click();
   await expect(page.getByRole("dialog", { name: "เพิ่มรายการซ้อม" }).getByLabel("วันที่")).toHaveValue("2026-12-04");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "เพิ่ม", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "เพิ่มช่วงฝึก" }).click();
+  await page.locator(".cal-menu").getByRole("button", { name: "เพิ่มช่วงฝึก" }).click();
   await expect(page.getByRole("dialog", { name: "เพิ่มช่วงฝึก" }).getByLabel("เริ่ม")).toHaveValue("2026-12-04");
 });
 
@@ -242,7 +249,7 @@ test("add, edit and delete a training phase from the month grid", async ({ page 
   await mock(page, undefined, phases);
   await page.goto("/calendar?view=month");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "เพิ่มช่วงฝึก" }).click();
+  await page.locator(".cal-menu").getByRole("button", { name: "เพิ่มช่วงฝึก" }).click();
   const add = page.getByRole("dialog", { name: "เพิ่มช่วงฝึก" });
   await add.getByLabel("ชื่อช่วงฝึก").fill("พีค");
   await add.getByLabel("เริ่ม").fill("2026-12-14");
@@ -433,6 +440,10 @@ test("ดูทั้งเดือน opens a Monday-first grid with the phase
   await page.setViewportSize({ width: 390, height: 844 });
   await mock(page);
   await page.goto("/calendar");
+  // At phone width the week title stays on one line.
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
+  expect(await title.evaluate(el => el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).fontSize))).toBe(true);
   await page.getByRole("button", { name: "ดูทั้งเดือน" }).click();
   await expect(page).toHaveURL(/view=month/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("ธันวาคม 2569");
@@ -521,6 +532,21 @@ test("month view survives refresh and the browser back button", async ({ page })
   await expect(card(page, /Tempo 4 รอบ/)).toBeVisible();
 });
 
+test("Back right after tapping a month day leaves the month grid visible", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?view=month");
+  await expect(monthGrid(page).getByText("สร้างฐาน")).toBeVisible();
+  await monthDay(page, /^พฤหัสบดี 3 ธันวาคม/).click();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("ธันวาคม 2569");
+  // A morph that was cut short must not leave its fill-forwards state hiding the grid.
+  await page.waitForTimeout(400);
+  const opacities = await page.evaluate(() => [...document.querySelectorAll("[data-cal-mrow], .cal-mweekdays")].map(el => getComputedStyle(el).opacity));
+  expect(opacities.length).toBeGreaterThan(0);
+  expect(opacities.every(o => o === "1")).toBe(true);
+  await expect(monthDay(page, /^พฤหัสบดี 3 ธันวาคม/)).toBeVisible();
+});
+
 test("with reduced motion the month and week crossfade without moving", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mock(page);
@@ -554,7 +580,7 @@ for (const theme of ["latte", "mocha"]) {
       await expect(monthGrid(page).getByText("สร้างฐาน")).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "แผนเทียบที่ทำจริงรายสัปดาห์" })).toBeVisible();
       expect(await noHorizontalScroll(page)).toBe(true);
-      await page.screenshot({ path: `/tmp/gfe-tickets/out/26-month-${theme}-${vp.width}.png`, fullPage: true });
+      await page.screenshot({ path: `test-results/month-${theme}-${vp.width}.png`, fullPage: true });
     });
   }
 }

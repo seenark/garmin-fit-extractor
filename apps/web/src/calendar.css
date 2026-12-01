@@ -24,7 +24,15 @@
 .cal-heading { min-width: 0; display: grid; }
 .cal-title { margin: 0; font-size: var(--text-lg); line-height: var(--leading-heading); letter-spacing: var(--tracking-heading); }
 .cal-summary { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
-.cal-nav { display: flex; gap: var(--space-xs); flex: none; }
+.cal-nav { position: relative; display: flex; gap: var(--space-xs); flex: none; }
+/* Phone width: the nav shares a row with ดูทั้งเดือน, so the title gets the full width and stays on one line. */
+@media (max-width: 30rem) {
+  .cal-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .cal-heading { display: contents; }
+  .cal-viewlink { grid-column: 1; grid-row: 1; }
+  .cal-nav { grid-column: 2; grid-row: 1; }
+  .cal-title, .cal-summary { grid-column: 1 / -1; }
+}
 .cal-root button.cal-step, .cal-root button.cal-today { min-height: 2.75rem; padding: 0 var(--space-sm); margin: 0; }
 .cal-root button.cal-step { min-width: 2.75rem; font-size: var(--text-lg); line-height: 1; padding: 0 0 var(--space-3xs); }
 
@@ -221,30 +229,29 @@
 .cal-root button.cal-mcell[data-outside] { --f: var(--color-muted); }
 .cal-root button.cal-mcell[data-outside] .cal-marks { opacity: 0.6; }
 /* A Training Phase is a coloured line under its days; its name sits on the first row wide enough to hold it. */
-.cal-mband { grid-row: 2; align-self: start; min-width: 0; margin: 3px 2px 0; border-top: 3px solid var(--cal-phase); border-radius: var(--radius-pill); }
-/* The phase name is the way into that phase's edit sheet. */
+.cal-mband { grid-row: 2; align-self: start; min-width: 0; margin: var(--space-3xs) var(--space-3xs) 0; border-top: 3px solid var(--cal-phase); border-radius: var(--radius-pill); }
+/* The phase name is the way into that phase's edit sheet. The pill keeps its small look; ::before stretches the hit area up into the row above to 2.75rem. */
 .cal-root button.cal-mphase {
   --b: var(--color-paper-2);
   --bh: var(--color-accent-soft);
+  position: relative;
   display: block;
   width: fit-content;
   max-width: 100%;
   min-height: 1.25rem;
-  margin: 2px 0 0;
-  padding: 1px var(--space-xs);
+  margin: var(--space-3xs) 0 0;
+  padding: 0 var(--space-xs);
   border: 0;
   border-radius: var(--radius-badge);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
   line-height: 1.6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
+.cal-root button.cal-mphase::before { content: ""; position: absolute; top: -1.5rem; bottom: 0; left: calc(var(--space-xs) * -1); right: calc(var(--space-xs) * -1); }
+.cal-root button.cal-mphase > span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cal-root button.cal-mphase:disabled { opacity: 1; cursor: default; }
 
 /* ---- the + menu ---- */
-.cal-header { position: relative; }
 .cal-root button.cal-plus { min-width: 2.75rem; min-height: 2.75rem; margin: 0; padding: 0 0 var(--space-3xs); font-size: var(--text-lg); line-height: 1; }
 .cal-menu { position: absolute; top: 100%; right: 0; z-index: 5; display: grid; min-width: 12rem; margin-top: var(--space-2xs); padding: var(--space-2xs); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-control); background: var(--color-surface); box-shadow: var(--shadow-nav); animation: cal-menu-in var(--dur-short) var(--ease-out); transform-origin: top right; }
 .cal-root .cal-menu button.cal-btn { --bh: var(--color-paper-2); min-height: 2.75rem; padding: 0 var(--space-sm); justify-content: flex-start; text-align: left; }
