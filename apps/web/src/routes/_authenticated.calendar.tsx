@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
-import { PlanDialog, type PlanEditing } from "../components/plan-dialog";
+import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
 import { WeeklyPlanChart } from "../components/weekly-plan-chart";
 import { EmptyCard, RunCard, WorkoutCard } from "../components/workout-card";
 import { ApiError } from "../lib/api";
@@ -76,6 +76,20 @@ function CalendarPage() {
   const anims = useRef<(Animation | null)[]>([]);
   const drag = useRef<{ x: number; y: number; id: number; lock: "x" | "y" | null } | null>(null);
   const { offline, reason } = useOffline();
+  const [menu, setMenu] = useState(false);
+  const menuEl = useRef<HTMLDivElement>(null);
+  const plusEl = useRef<HTMLButtonElement>(null);
+  // The + menu closes on Escape or a press anywhere outside it.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: globalThis.PointerEvent) => { if (!menuEl.current?.contains(event.target as Node)) setMenu(false); };
+    const esc = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") { setMenu(false); plusEl.current?.focus(); } };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [menu]);
+  // Focus goes back to + first, so the sheet's own focus return lands on a button that still exists.
+  const openFromMenu = (next: PlanEditing) => { setMenu(false); plusEl.current?.focus(); setEditing(next); };
 
   // Month <-> week morph: while it runs both layers are on screen. `pending` covers the render between the tap and the effect that starts it.
   const pending = flip.current?.target === view ? flip.current : null;
@@ -363,7 +377,12 @@ function CalendarPage() {
         <button type="button" className="secondary cal-today" onClick={() => (monthView ? monthToday() : go(today))}>วันนี้</button>
         <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนก่อนหน้า" : "สัปดาห์ก่อนหน้า"} onClick={() => (monthView ? stepMonth(-1) : go(addDays(selected, -7)))}>‹</button>
         <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนถัดไป" : "สัปดาห์ถัดไป"} onClick={() => (monthView ? stepMonth(1) : go(addDays(selected, 7)))}>›</button>
+        <button ref={plusEl} type="button" className="secondary cal-plus" aria-label="เพิ่ม" aria-haspopup="menu" aria-expanded={menu} disabled={offline} title={reason} onClick={() => setMenu(open => !open)}>+</button>
       </div>
+      {menu ? <div ref={menuEl} className="cal-menu" role="menu">
+        <button type="button" role="menuitem" className="quiet cal-btn" onClick={() => openFromMenu({ type: "workout", item: null, date: selected })}>เพิ่มรายการซ้อม</button>
+        <button type="button" role="menuitem" className="quiet cal-btn" onClick={() => openFromMenu({ type: "phase", item: null, date: selected })}>เพิ่มช่วงฝึก</button>
+      </div> : null}
     </header>
     {error ? <p className="error" role="alert">{error}</p> : null}
 
@@ -392,7 +411,8 @@ function CalendarPage() {
               })}
               {/* Phase bands: the seam for opening a phase's edit sheet from its name. */}
               {row.map(s => <div key={s.phase.id} className="cal-mband" data-cal-phase={s.phase.id} style={{ gridColumn: `${s.from + 1} / ${s.to + 2}`, ["--cal-phase" as string]: PHASE_COLORS[s.colorIndex % PHASE_COLORS.length] }}>
-                {s.showName ? <span>{s.phase.name}</span> : null}
+                {s.showName ? <button type="button" className="quiet cal-btn cal-mphase" aria-label={`แก้ไขช่วงฝึก ${s.phase.name}`} disabled={offline} title={reason}
+                  onClick={() => setEditing({ type: "phase", item: s.phase, date: s.phase.startDate })}>{s.phase.name}</button> : null}
               </div>)}
             </div>)}
           </div>
@@ -441,8 +461,8 @@ function CalendarPage() {
       </div> : null}
     </div>
 
-    {editing ? <PlanDialog editing={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} onDelete={() => setDeleting(editing)} /> : null}
-    {deleting ? <ConfirmDeleteDialog title="ลบรายการนี้?" description={deleting.type === "workout" ? (deleting.item as PlannedWorkout).title : (deleting.item as TrainingPhase).name} confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} />
+    {editing ? <PlanSheet editing={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} onDelete={() => setDeleting(editing)} /> : null}
+    {deleting ? <ConfirmDeleteDialog title={deleting.type === "workout" ? "ลบรายการซ้อมนี้?" : "ลบช่วงฝึกนี้?"} description={deleting.type === "workout" ? (deleting.item as PlannedWorkout).title : (deleting.item as TrainingPhase).name} confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} />
       : null}
   </section></div>;
 }

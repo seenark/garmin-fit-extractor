@@ -1198,7 +1198,11 @@ select {
 .run-export-actions button[data-state="success"] { border-color: var(--color-success); }
 @media (max-width: 48rem) { .run-export-modes { grid-template-columns: minmax(0, 1fr); } }
 
-.plan-form { display: grid; gap: var(--space-sm); max-height: 90vh; overflow-y: auto; }
+.plan-form { display: grid; gap: var(--space-sm); }
+.plan-form .plan-notes { display: grid; gap: var(--space-2xs); }
+.plan-more { border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-card); padding: 0 var(--space-sm); }
+.plan-more summary { cursor: pointer; font-weight: var(--font-weight-semibold); min-height: 2.75rem; display: flex; align-items: center; }
+.plan-more-body { display: grid; gap: var(--space-sm); padding-bottom: var(--space-sm); }
 .plan-form select { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-control); color: var(--color-ink); font-family: var(--font-body); min-height: 2.75rem; padding: var(--space-xs) var(--space-sm); width: 100%; }
 .plan-form fieldset { background: var(--color-paper-2); border: 0; border-radius: var(--radius-card); display: grid; gap: var(--space-xs); margin: 0; padding: var(--space-sm); }
 .plan-form legend { font-weight: var(--font-weight-semibold); padding: 0 var(--space-2xs); }
