@@ -170,9 +170,11 @@ def developer_definitions():
     return body
 
 
-def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False, zones=False, late_stop=False):
+def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False, zones=False, late_stop=False,
+             lap_overlap=False):
     # device_quirks mimics real Garmin files: summary timestamp == start, plus a non-timer start/stop event.
     # late_stop: elapsed has a fractional second, so the whole-second timer stop lands after start + elapsed.
+    # lap_overlap: three laps; lap 2 start + elapsed runs 1.7 s past lap 3's recorded start.
     body = definition(0, 23, [(253, 4, U32), (0, 1, U8), (1, 1, U8), (2, 2, U16),
                              (3, 4, 0x8C), (4, 2, U16), (5, 2, U16), (25, 1, 0)])
     body += data(0, struct.pack("<IBBHIHHB", T, 0, 0, 1, 123456, 65534, 1234, 5))
@@ -209,8 +211,13 @@ def run_body(sport=1, subtype=0, sessions=1, avg_speed=None, device_quirks=False
         body += data(7, struct.pack("<IHH7I6B", T + 360, 18, 0, 60000, 60000, 60000, 60000, 60000, 0, 0,
                                     120, 136, 151, 166, 181, 202))
     body += definition(4, 19, fields)
-    for index, start, end, timer, distance in [(0, 0, 180, 120, 400), (1, 180, 360, 180, 600)]:
-        body += data(4, struct.pack("<HIIIIIBBBB", index, T + (start if device_quirks else end), T + start, 180000,
+    laps = [(0, 0, 180, 120, 400), (1, 180, 360, 180, 600)]
+    if lap_overlap:  # (index, start, end, timer, distance, elapsed ms)
+        laps = [(0, 0, 120, 100, 300, 120000), (1, 120, 240, 110, 400, 121700), (2, 240, 360, 90, 300, 120000)]
+    for lap in laps:
+        index, start, end, timer, distance = lap[:5]
+        elapsed_ms = lap[5] if len(lap) > 5 else 180000
+        body += data(4, struct.pack("<HIIIIIBBBB", index, T + (start if device_quirks else end), T + start, elapsed_ms,
                                    timer * 1000, distance * 100, sport, subtype, 9, 1))
     fields = [(254, 2, U16), (253, 4, U32), (2, 4, U32), (5, 1, 0), (6, 1, 0),
               (7, 4, U32), (8, 4, U32), (9, 4, U32), (25, 2, U16), (26, 2, U16),
@@ -294,6 +301,11 @@ def run_cases():
         features + ["summary_timestamp_equals_start", "fractional_elapsed", "timer_stop_after_start_plus_elapsed"],
         {**run_oracle(), "session_elapsed_seconds": 360.653,
          "arithmetic": "Summary timestamp equals start and elapsed is 360.653 s; the whole-second timer stop at 361 s is the real end, so end=start+361."})
+    add("garmin_lap_overlap.fit", wrap(run_body(device_quirks=True, lap_overlap=True), full_identity=True),
+        features + ["summary_timestamp_equals_start", "lap_elapsed_overlaps_next_lap_start"],
+        {**run_oracle(), "lap_count": 3, "lap_start_offsets_seconds": [0, 120, 240],
+         "lap_end_offsets_seconds": [120, 240, 360],
+         "arithmetic": "Lap 2 starts at 120 s with elapsed 121.7 s, so start+elapsed=241.7 s is 1.7 s past lap 3's start at 240 s; lap 2 ends at 240 s with warning LAP_END_CLAMPED_TO_NEXT_START."})
     valid = FILES["garmin_run.fit"][0]
     add("garmin_header12.fit", wrap(run_body(), header_size=12, full_identity=True),
         features + ["twelve_byte_header"], {**run_oracle(), "accepted": True, "valid_crc": True})

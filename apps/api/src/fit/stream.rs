@@ -561,20 +561,26 @@ pub(super) fn decode_run_to_writer(input: &[u8], out: &mut dyn Write) -> Result<
     }
     let gap = gap_limit(&samples);
     let session_summary = summary(session, &samples, &timer_points, start, end, start, gap);
-    let mut previous_lap_end = start;
+    let lap_starts = laps
+        .iter()
+        .map(|message| field_time(message, 2).ok_or_else(layout_error))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut previous_lap_start = start;
     let mut normalized_laps = Vec::new();
-    for message in &laps {
-        let lap_start = field_time(message, 2).ok_or_else(layout_error)?;
-        // start_time has 1 s resolution, so start + elapsed can overshoot the next lap/session by up to 1 s.
-        let lap_end = end_time(message, lap_start)?.min(end);
-        if lap_start < start
-            || lap_end > end
-            || lap_end < lap_start
-            || lap_start + 1.0 < previous_lap_end
-        {
+    for (index, message) in laps.iter().enumerate() {
+        let lap_start = lap_starts[index];
+        // The recorded next lap start bounds this lap: start + elapsed can run past it, by up to
+        // 1 s from start_time rounding and by more when the device's lap elapsed overlaps.
+        let next_start = lap_starts.get(index + 1).copied().unwrap_or(end);
+        let derived_end = end_time(message, lap_start)?;
+        if lap_start < start || lap_start < previous_lap_start || next_start < lap_start {
             return Err(layout_error());
         }
-        previous_lap_end = lap_end;
+        if derived_end > next_start + 1.0 {
+            warnings.push(&json!({"code":"LAP_END_CLAMPED_TO_NEXT_START","lapIndex":index,"overlapSeconds":derived_end-next_start,"sourceReference":field(message,2).map(source)}))?;
+        }
+        let lap_end = derived_end.min(next_start).max(lap_start);
+        previous_lap_start = lap_start;
         normalized_laps.push(json!({"index":normalized_laps.len(),"startTime":utc_string(lap_start),"endTime":utc_string(lap_end),"startElapsedSeconds":lap_start-start,"endElapsedSeconds":lap_end-start,"summary":summary(message,&samples,&timer_points,lap_start,lap_end,start,gap),"sourceReferences":references(message,&[("startTime",2),("endTime",253)])}));
     }
     let properties = session_properties(session, &activities, &contexts);

@@ -472,3 +472,9 @@ async fn garmin_derived_end_after_fractional_elapsed_imports_through_the_decoder
     let fit = include_bytes!("fixtures/runs/garmin_late_timer_stop.fit");
     assert_eq!(imported_window_seconds(fit).await, 361.0);
 }
+
+#[tokio::test]
+async fn garmin_lap_overlapping_the_next_lap_imports_through_the_decoder_worker() {
+    let fit = include_bytes!("fixtures/runs/garmin_lap_overlap.fit");
+    assert_eq!(imported_window_seconds(fit).await, 360.0);
+}

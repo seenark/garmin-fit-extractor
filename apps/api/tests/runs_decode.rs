@@ -525,6 +525,27 @@ fn derived_end_rounds_up_to_the_whole_second_of_the_timer_stop() {
 }
 
 #[test]
+fn lap_whose_elapsed_overlaps_the_next_lap_start_is_clamped_with_a_warning() {
+    let run = decode_run(include_bytes!("fixtures/runs/garmin_lap_overlap.fit")).unwrap();
+    let n = &run.normalized;
+    assert_eq!(n["laps"].as_array().unwrap().len(), 3);
+    assert_eq!(n["laps"][1]["startElapsedSeconds"], 120.0);
+    assert_eq!(
+        n["laps"][1]["endElapsedSeconds"],
+        n["laps"][2]["startElapsedSeconds"]
+    );
+    assert_eq!(n["laps"][1]["endElapsedSeconds"], 240.0);
+    let clamped: Vec<_> = n["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|warning| warning["code"] == "LAP_END_CLAMPED_TO_NEXT_START")
+        .collect();
+    assert_eq!(clamped.len(), 1);
+    assert_eq!(clamped[0]["lapIndex"], 1);
+}
+
+#[test]
 fn summary_timestamp_equal_to_start_uses_elapsed_and_alert_events_do_not_pause_the_timer() {
     let run = decode_run(include_bytes!("fixtures/runs/garmin_device_timestamps.fit")).unwrap();
     let n = &run.normalized;

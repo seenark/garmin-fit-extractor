@@ -7,7 +7,7 @@ pub const DECODER_VERSION: &str = "0.11.0+runs.2";
 pub const PROFILE_VERSION: &str = fitparser::profile::VERSION;
 pub const ARCHIVE_SCHEMA_VERSION: &str = "2.0.0";
 pub const NORMALIZED_SCHEMA_VERSION: &str = "2.0.0";
-pub const NORMALIZER_VERSION: &str = "native-runs-stream.3";
+pub const NORMALIZER_VERSION: &str = "native-runs-stream.4";
 pub const DECODE_OPTIONS: &[&str] = &[
     "KeepCompositeFields",
     "PreserveInvalidValues",
@@ -21,7 +21,7 @@ pub const VENDOR_SOURCE_SHA256: &str =
 pub const PROFILE_SOURCE_SHA256: &str =
     "fe9695a0ee955c4cdfad275bf11bc83706bdd87868a497894f8327e527145f9e";
 pub const NORMALIZER_SOURCE_SHA256: &str =
-    "c5da8190ec95f608e66cdcda80dc59d0575365028fb27ffc79e0591e90c476c8";
+    "44d0fbe9f68ed2d8f02472262320cca864cda7679ea0678b7284f763e9bd4ca7";
 pub const ARCHIVE_SOURCE_SHA256: &str =
     "b6fd415c583265a5e2ea66f9be749f2aeec0a5c1aacf76314728a11a19b63373";
 pub const RAW_PROJECTION_SOURCE_SHA256: &str =
