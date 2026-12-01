@@ -17,12 +17,12 @@ export function CopyBlock({ label, text }: { label: string; text: string }) {
     catch { setState("failed"); }
     finally { setCopies((n) => n + 1); }
   }
-  return <div className="copy-block">
+  return <div className="copy-block" data-copy-block>
     <p className="copy-block-label">{label}</p>
     <pre className="copy-block-text" tabIndex={0}>{text}</pre>
     <div className="copy-block-actions">
       <button type="button" className="secondary" aria-label={`คัดลอก${label}`} onClick={() => void copy()}>คัดลอก</button>
-      <span role="status" className={state === "failed" ? "error" : "muted"}>
+      <span aria-live="polite" className={state === "failed" ? "error" : "muted"}>
         {state === "copied" ? "คัดลอกแล้ว" : state === "failed" ? "คัดลอกไม่สำเร็จ ลองเลือกข้อความด้านบนแล้วคัดลอกเอง" : ""}
       </span>
     </div>

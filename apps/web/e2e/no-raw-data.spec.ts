@@ -32,12 +32,17 @@ async function mockSignedIn(page: Page) {
   });
 }
 
-const signedIn = [["dashboard", "/"], ["Runs", "/history"], ["run detail", `/extractions/${id}`], ["calendar", "/calendar?month=2026-12"], ["LT", "/lt"], ["settings", "/settings"]] as const;
+const signedIn = [["dashboard", "/"], ["Runs", "/history"], ["run detail", `/extractions/${id}`], ["calendar", "/calendar?date=2026-12-02"], ["LT", "/lt"], ["settings", "/settings"]] as const;
 
 async function expectNoRawData(page: Page) {
   await page.waitForLoadState("networkidle");
-  await expect(page.locator("pre")).toHaveCount(0);
-  const text = await page.locator("body").innerText();
+  // The AI guide's copy blocks are instructional text (config snippet, URL), not user data.
+  await expect(page.locator("pre:not([data-copy-block] pre)")).toHaveCount(0);
+  const text = await page.locator("body").evaluate((body) => {
+    const clone = body.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("[data-copy-block]").forEach((node) => node.remove());
+    return clone.innerText;
+  });
   expect(text).not.toContain('{"');
   expect(text.match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) ?? []).toEqual([]);
 }
