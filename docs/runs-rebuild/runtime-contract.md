@@ -1,6 +1,6 @@
 # Implemented Runs runtime contract
 
-This contract describes the software cutover. LT1/LT2 methods remain experimental; reproducible synthetic/native FIT evidence does not establish clinical accuracy or replace the independently licensed human-reference gate in [ADR 0005](../adr/0005-runs-threshold-methods.md).
+This contract describes the software cutover. LT1/LT2 DFA-a1 methods remain experimental and are not shown in the UI or Coach JSON (they stay in Full JSON); the Field-test Threshold of [ADR 0009](../adr/0009-lt-beginner-field-test.md) is what Coach JSON and the MCP server report. Reproducible synthetic/native FIT evidence does not establish clinical accuracy or replace the independently licensed human-reference gate in [ADR 0005](../adr/0005-runs-threshold-methods.md).
 
 ## Browser API and compatibility
 
