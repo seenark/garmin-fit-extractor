@@ -57,21 +57,21 @@ export function monthGrid(month: string): string[] {
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i));
 }
 
-export interface PhaseSegment { phase: TrainingPhase; colorIndex: number; from: number; to: number; showName: boolean }
+export interface PhaseSegment { phase: TrainingPhase; from: number; to: number; showName: boolean }
 /**
  * Per grid row, the columns each Training Phase covers. Its name sits on the first row where it spans two or more days
  * (a one-day sliver cannot hold a readable name), else on its first row at all.
  */
 export function phaseSegments(days: string[], phases: TrainingPhase[]): PhaseSegment[][] {
   const rows: PhaseSegment[][] = Array.from({ length: days.length / 7 }, () => []);
-  phases.forEach((phase, colorIndex) => {
+  phases.forEach((phase) => {
     let named = false;
     rows.forEach((row, w) => {
       const cols = [0, 1, 2, 3, 4, 5, 6].filter(c => days[w * 7 + c] >= phase.startDate && days[w * 7 + c] <= phase.endDate);
       if (cols.length === 0) return;
       const showName = !named && cols.length >= 2;
       named ||= showName;
-      row.push({ phase, colorIndex, from: cols[0], to: cols[cols.length - 1], showName });
+      row.push({ phase, from: cols[0], to: cols[cols.length - 1], showName });
     });
     if (!named) {
       const first = rows.flat().find(s => s.phase === phase);
