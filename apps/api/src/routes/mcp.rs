@@ -263,7 +263,8 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let from = args.from.as_deref().map(day).transpose()?;
             let to = args.to.as_deref().map(day).transpose()?;
             let page = list_value(&state.db, owner, limit, 0, false, (from, to))
-                .await.map_err(error_text)?;
+                .await
+                .map_err(error_text)?;
             Ok(json!({"activities": page["items"], "total": page["total"], "limit": limit}))
         }
         Tool::GetActivity => {
@@ -271,7 +272,8 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
             export::coach_document(&state.db, owner, activity, args.include_samples)
-                .await.map_err(error_text)
+                .await
+                .map_err(error_text)
         }
         Tool::GetActivitySamples => {
             let args: SamplesArguments = arguments(args)?;
@@ -304,17 +306,20 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                 args.resolution_seconds,
                 &metrics,
             )
-            .await.map_err(error_text)?
+            .await
+            .map_err(error_text)?
         }
         Tool::GetThresholds => export::field_test_threshold(&state.db, owner)
-            .await.map_err(error_text),
+            .await
+            .map_err(error_text),
         Tool::SetLtTestRun => {
             let args: LtTestRunArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
             let start = window_start(args.window_start_minute).map_err(error_text)?;
             save_run(state, owner, activity, start, args.confirm)
-                .await.map_err(error_text)
+                .await
+                .map_err(error_text)
         }
         Tool::SetLtThreshold => {
             let args: LtThresholdArguments = arguments(args)?;
@@ -336,22 +341,26 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                 _ => "Give lthrBpm (80-230) and/or ltPaceSecondsPerKm (120-900) and a reason of at most 500 characters.".to_owned(),
             })?;
             export::field_test_threshold(&state.db, owner)
-                .await.map_err(error_text)
+                .await
+                .map_err(error_text)
         }
         Tool::GetPlan => {
             let args: PlanArguments = arguments(args)?;
             plan_range(&state.db, owner, &args.from, &args.to)
-                .await.map_err(error_text)
+                .await
+                .map_err(error_text)
         }
         Tool::UpsertPlannedWorkout => {
             let (item, writer, body) = plan_write::<WorkoutBody>(args)?;
             save_workout(&state.db, owner, item.as_deref(), body, writer)
-                .await.map_err(error_text)
+                .await
+                .map_err(error_text)
         }
         Tool::UpsertTrainingPhase => {
             let (item, writer, body) = plan_write::<PhaseBody>(args)?;
             save_phase(&state.db, owner, item.as_deref(), body, writer)
-                .await.map_err(error_text)
+                .await
+                .map_err(error_text)
         }
         Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
         Tool::DeletePlannedWorkout | Tool::DeleteTrainingPhase => {
