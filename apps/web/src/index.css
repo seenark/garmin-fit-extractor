@@ -1137,36 +1137,7 @@ select {
 .runs-processing { min-width: 0; max-width: 36ch; }
 .runs-processing p { font-size: var(--text-sm); margin-block: var(--space-xs); }
 .runs-check { display: flex; align-items: center; gap: var(--space-xs); min-height: 2.75rem; }
-.runs-check input,
-.runs-share-check input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-accent); }
-.runs-share { min-width: 0; }
-.runs-share-heading h2 { margin: 0 0 var(--space-sm); font-family: var(--font-display); }
-.runs-share-heading p { max-width: var(--measure-copy); }
-.runs-share-workspace { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 1.5fr); gap: var(--space-xl); align-items: start; }
-.runs-share-controls { display: grid; gap: var(--space-lg); min-width: 0; }
-.runs-share-controls fieldset { display: grid; gap: var(--space-sm); border: 0; border-top: var(--rule-thin) solid var(--color-rule); margin: 0; padding: var(--space-md) 0 0; min-width: 0; }
-.runs-share-controls legend { font-weight: var(--font-weight-semibold); padding-right: var(--space-sm); }
-.runs-share-controls label { display: grid; gap: var(--space-xs); }
-.runs-share-controls input:not([type=checkbox]),
-.runs-share-controls select { width: 100%; min-width: 0; min-height: 2.75rem; }
-.runs-share-controls input[type=file] { white-space: normal; }
-.runs-share-controls .runs-share-check { display: flex; align-items: center; gap: var(--space-sm); min-height: 2.75rem; }
-.runs-share-controls p { margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); }
-.runs-share-output { min-width: 0; display: grid; gap: var(--space-md); }
-.runs-share-preview { overflow: hidden; border: var(--rule-thin) solid var(--color-rule-strong); background: var(--color-surface); }
-.runs-share-preview canvas { display: block; width: 100%; height: auto; }
-.runs-share-preview canvas[hidden] { display: none; }
-/* Alpha checkerboard belongs only to preview, never Canvas PNG pixels. */
-.runs-share-alpha { background-color: var(--color-paper); background-image: conic-gradient(var(--color-rule) 25%, transparent 0 50%, var(--color-rule) 0 75%, transparent 0); background-size: var(--space-lg) var(--space-lg); }
-.runs-share-values { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-md) var(--space-lg); }
-.runs-share-values div { min-width: 0; max-width: 100%; }
-.runs-share-values dt { font-size: var(--text-sm); }
-.runs-share-values dd { margin: var(--space-xs) 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.runs-share-status { margin: 0; min-height: 1.5em; }
-@media (max-width: 48rem) {
-  .runs-share-workspace { grid-template-columns: minmax(0, 1fr); }
-  .runs-share-output { grid-row: 1; }
-}
+.runs-check input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-accent); }
 .run-export-actions { min-width: 0; }
 .run-export-actions p { max-width: var(--measure-copy); line-height: var(--leading-body); }
 .run-export-actions h2 { font-family: var(--font-display); font-size: var(--text-xl); margin-bottom: var(--space-md); overflow-wrap: anywhere; }

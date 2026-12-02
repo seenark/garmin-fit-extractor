@@ -1,0 +1,67 @@
+import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { pinShareInput } from "../../lib/share-card/model";
+import type { ShareOptions } from "../../lib/share-card/options";
+import { downloadPng } from "../../lib/share-card/raster";
+import { loadShareOptions, saveShareOptions } from "../../lib/share-card/storage";
+import type { RunDetail, RunOrder } from "../../lib/runs-types";
+import { CustomizeDrawer } from "./customize-drawer";
+import { StyleStrip } from "./style-strip";
+import { ThemeChips } from "./theme-chips";
+import { useSharePng } from "./use-share-png";
+
+interface Props {
+  detail: RunDetail & { revisionId: string };
+  back: { offset: number; order: RunOrder };
+}
+
+/** Full-screen Share Card maker. The image is drawn from the revision pinned on open until the user asks for the latest. */
+export function ShareScreen({ detail, back }: Props) {
+  const [pinned, setPinned] = useState(() => pinShareInput(detail));
+  const [options, setOptions] = useState<ShareOptions>(loadShareOptions);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState("");
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const { png, rendering, error } = useSharePng(pinned, options, attempt);
+
+  useEffect(() => saveShareOptions(options), [options]);
+  const change = (patch: Partial<ShareOptions>) => { setStatus(""); setOptions((current) => ({ ...current, ...patch })); };
+
+  function download() {
+    if (!png) return;
+    setDownloadError(null);
+    try {
+      downloadPng(png.blob);
+      setStatus("ส่ง PNG ให้เบราว์เซอร์แล้ว ตรวจรายการดาวน์โหลด");
+    } catch {
+      setDownloadError("ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง");
+    }
+  }
+
+  const newer = detail.revisionId !== pinned.revisionId;
+  const message = error ?? downloadError ?? status;
+  return <div className="share-screen" data-testid="share-screen">
+    <header className="share-top">
+      <Link className="button quiet" to="/extractions/$id" params={{ id: detail.id }} search={back}>← กลับ</Link>
+      <h1>สร้างภาพแชร์</h1>
+    </header>
+    {newer ? <p className="share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
+    <div className="share-stage" aria-busy={rendering}>
+      {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" /> : null}
+      {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
+    </div>
+    <div className="share-controls">
+      <fieldset className="share-fieldset" disabled={rendering}>
+        <StyleStrip value={options.style} onChange={(style) => change({ style })} />
+        <ThemeChips value={options.theme} onChange={(theme) => change({ theme })} />
+      </fieldset>
+      <p className="share-status" role={error || downloadError ? "alert" : "status"}>{message}{error ? <> <button type="button" className="quiet" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></> : null}</p>
+      <div className="share-actions">
+        <button type="button" className="secondary" disabled={rendering} onClick={() => setDrawerOpen(true)}>ปรับแต่ง</button>
+        <button type="button" disabled={rendering || !png || Boolean(error)} aria-busy={rendering} onClick={download}>{rendering ? "กำลังสร้าง PNG…" : "ดาวน์โหลด PNG"}</button>
+      </div>
+    </div>
+    {drawerOpen ? <CustomizeDrawer options={options} disabled={rendering} onChange={change} onClose={() => setDrawerOpen(false)} /> : null}
+  </div>;
+}

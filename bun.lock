@@ -26,6 +26,7 @@
       "name": "@garmin-fit-extractor/web",
       "version": "0.1.0",
       "dependencies": {
+        "@fontsource/kanit": "^5.3.0",
         "@tanstack/charts": "1.5.0",
         "@tanstack/react-router": "^1.170.17",
         "react": "^19.2.7",
@@ -170,6 +171,8 @@
     "@esbuild/win32-ia32": ["@esbuild/win32-ia32@0.28.1", "", { "os": "win32", "cpu": "ia32" }, "sha512-zvb/mB2bSCoJOpoCBgYKKpX6YM6mJBlBUVUtVj41DlZJVEB6/0CKlRYxP5wWl1C1ILiCoAU5wZZ4q1P3qeS6Eg=="],
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.28.1", "", { "os": "win32", "cpu": "x64" }, "sha512-bm4Mowrv+GXMlpWX++EcXw/iLyd1o3+bJkC2DkWXYVvgZCqD/bSj9ctZeAMC3cIxgjRVR2Dufaiu4YPxr5gW1A=="],
+
+    "@fontsource/kanit": ["@fontsource/kanit@5.3.0", "", {}, "sha512-XrVxf5NWb8QLAEbQS2GYir3AY0WbOLr5Q80fWurnoFWXyc7CWvioGNPC2dxRGZKocMUXbwGhuK+sJqWkRLAWNA=="],
 
     "@garmin-fit-extractor/admin": ["@garmin-fit-extractor/admin@workspace:apps/admin"],
 

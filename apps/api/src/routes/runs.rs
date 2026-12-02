@@ -2,7 +2,10 @@ use crate::{
     app::AppState,
     auth::AuthenticatedUser,
     error::ApiError,
-    runs::{export, history, import, ingest, jobs, legacy, store, stream::OBSERVATION_RULE, view},
+    runs::{
+        export, history, import, ingest, jobs, legacy, route_shape, store,
+        stream::OBSERVATION_RULE, view,
+    },
 };
 use axum::{
     Json, Router,
@@ -260,22 +263,84 @@ async fn detail(
 ) -> Result<Json<Value>, ApiError> {
     let activity = id(&activity)?;
     let mut value = detail_value(&state.db, user_id, activity).await?;
+    value["localDate"] = Value::Null;
+    value["matchedWorkout"] = Value::Null;
+    value["routeShape"] = Value::Null;
+    let share = sqlx::query("SELECT a.local_date::text AS local_date, (SELECT json_build_object('title',p.title,'kind',p.kind)::text FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2")
+        .bind(user_id.to_string()).bind(activity.to_string()).fetch_optional(&state.db).await.map_err(database)?;
+    if let Some(share) = share {
+        value["localDate"] = json!(
+            share
+                .try_get::<Option<String>, _>("local_date")
+                .map_err(database)?
+        );
+        if let Some(workout) = share
+            .try_get::<Option<String>, _>("workout")
+            .map_err(database)?
+        {
+            value["matchedWorkout"] =
+                serde_json::from_str(&workout).map_err(|_| ApiError::database_error())?;
+        }
+    }
     if let Some(manifest) = value["revisionId"].as_str().map(str::to_owned) {
         value["view"] = load_view(&state.db, user_id, activity, &manifest).await?;
+        value["routeShape"] = load_route_shape(&state.db, user_id, activity, &manifest).await;
     }
     Ok(Json(value))
 }
 
-/// Reads the pinned archive document and verifies its integrity.
+/// The Share Card outline from the pinned decoded archive. It is a side projection: when the
+/// archive cannot be read the run page still loads, just without a route.
+async fn load_route_shape(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    manifest: &str,
+) -> Value {
+    let Ok(bytes) = load_document(pool, owner, activity, manifest, true).await else {
+        return Value::Null;
+    };
+    tokio::task::spawn_blocking(move || {
+        route_shape::positions(&bytes)
+            .ok()
+            .and_then(|points| route_shape::shape(&points))
+    })
+    .await
+    .ok()
+    .flatten()
+    .map_or(Value::Null, |shape| json!(shape))
+}
+
+/// Reads the pinned normalized archive document and verifies its integrity.
 pub(crate) async fn load_archive(
     pool: &sqlx::PgPool,
     owner: Uuid,
     activity: Uuid,
     manifest: &str,
 ) -> Result<Vec<u8>, ApiError> {
+    load_document(pool, owner, activity, manifest, false).await
+}
+
+/// Reads one pinned archive document, the manifest's decoded or normalized revision, and
+/// verifies its integrity.
+async fn load_document(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    manifest: &str,
+    decoded: bool,
+) -> Result<Vec<u8>, ApiError> {
+    const DECODED: &str = "SELECT n.id,(n.payload->'documents'->'archive')::text AS document FROM runs_manifests m JOIN runs_activities a ON a.id=m.activity_id AND a.owner_id=m.owner_id JOIN runs_revisions n ON n.id=m.decoded_revision_id AND n.owner_id=m.owner_id WHERE m.id=$1 AND m.activity_id=$2 AND m.owner_id=$3";
+    const NORMALIZED: &str = "SELECT n.id,(n.payload->'documents'->'archive')::text AS document FROM runs_manifests m JOIN runs_activities a ON a.id=m.activity_id AND a.owner_id=m.owner_id JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=m.owner_id WHERE m.id=$1 AND m.activity_id=$2 AND m.owner_id=$3";
     // Pin the same immutable manifest used by summary, analysis, and evidence.
-    let row=sqlx::query("SELECT n.id,(n.payload->'documents'->'archive')::text AS document FROM runs_manifests m JOIN runs_activities a ON a.id=m.activity_id AND a.owner_id=m.owner_id JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=m.owner_id WHERE m.id=$1 AND m.activity_id=$2 AND m.owner_id=$3")
-        .bind(manifest).bind(activity.to_string()).bind(owner.to_string()).fetch_optional(pool).await.map_err(database)?.ok_or_else(ApiError::not_found)?;
+    let row = sqlx::query(if decoded { DECODED } else { NORMALIZED })
+        .bind(manifest)
+        .bind(activity.to_string())
+        .bind(owner.to_string())
+        .fetch_optional(pool)
+        .await
+        .map_err(database)?
+        .ok_or_else(ApiError::not_found)?;
     let document: String = row.try_get("document").map_err(database)?;
     let document: Value =
         serde_json::from_str(&document).map_err(|_| ApiError::processing_error())?;

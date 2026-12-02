@@ -16,6 +16,7 @@ import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedLtRouteImport } from './routes/_authenticated.lt'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated.settings'
 import { Route as AuthenticatedExtractionsIdRouteImport } from './routes/_authenticated.extractions.$id'
+import { Route as AuthenticatedExtractionsIdShareRouteImport } from './routes/_authenticated.extractions_.$id.share'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
@@ -52,6 +53,12 @@ const AuthenticatedExtractionsIdRoute =
     path: '/extractions/$id',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedExtractionsIdShareRoute =
+  AuthenticatedExtractionsIdShareRouteImport.update({
+    id: '/extractions_/$id/share',
+    path: '/extractions/$id/share',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -60,6 +67,7 @@ export interface FileRoutesByFullPath {
   '/lt': typeof AuthenticatedLtRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
+  '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
 }
 export interface FileRoutesByTo {
   '/calendar': typeof AuthenticatedCalendarRoute
@@ -68,6 +76,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/': typeof AuthenticatedIndexRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
+  '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -78,13 +87,27 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/extractions/$id': typeof AuthenticatedExtractionsIdRoute
+  '/_authenticated/extractions_/$id/share': typeof AuthenticatedExtractionsIdShareRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/calendar' | '/history' | '/lt' | '/settings' | '/extractions/$id'
+    | '/'
+    | '/calendar'
+    | '/history'
+    | '/lt'
+    | '/settings'
+    | '/extractions/$id'
+    | '/extractions/$id/share'
   fileRoutesByTo: FileRoutesByTo
-  to: '/calendar' | '/history' | '/lt' | '/settings' | '/' | '/extractions/$id'
+  to:
+    | '/calendar'
+    | '/history'
+    | '/lt'
+    | '/settings'
+    | '/'
+    | '/extractions/$id'
+    | '/extractions/$id/share'
   id:
     | '__root__'
     | '/_authenticated'
@@ -94,6 +117,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/'
     | '/_authenticated/extractions/$id'
+    | '/_authenticated/extractions_/$id/share'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -151,6 +175,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedExtractionsIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/extractions_/$id/share': {
+      id: '/_authenticated/extractions_/$id/share'
+      path: '/extractions/$id/share'
+      fullPath: '/extractions/$id/share'
+      preLoaderRoute: typeof AuthenticatedExtractionsIdShareRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
   }
 }
 
@@ -161,6 +192,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedExtractionsIdRoute: typeof AuthenticatedExtractionsIdRoute
+  AuthenticatedExtractionsIdShareRoute: typeof AuthenticatedExtractionsIdShareRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
@@ -170,6 +202,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedExtractionsIdRoute: AuthenticatedExtractionsIdRoute,
+  AuthenticatedExtractionsIdShareRoute: AuthenticatedExtractionsIdShareRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
