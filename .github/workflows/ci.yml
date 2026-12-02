@@ -59,7 +59,8 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: test
+          # rust-cache's own key ignores [profile]; changing it must rebuild dependencies.
+          shared-key: test-${{ hashFiles('Cargo.toml') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -107,7 +108,7 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: e2e
+          shared-key: e2e-${{ hashFiles('Cargo.toml') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

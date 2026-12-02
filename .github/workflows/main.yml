@@ -80,7 +80,7 @@ jobs:
         id: cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.shared-key }}
+          shared-key: ${{ matrix.shared-key }}-${{ hashFiles('Cargo.toml') }}
 
       - name: Build dependencies
         if: steps.cache.outputs.cache-hit != 'true'
