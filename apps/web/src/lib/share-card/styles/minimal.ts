@@ -1,6 +1,6 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
-import { fitText } from "../text";
+import { fitNumber, fitText } from "../text";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
 import { routeElements } from "./parts/route";
@@ -96,7 +96,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   function value(x: number, baseline: number, text: string, unit: string, size: number, unitSize: number, maxWidth: number): string[] {
     const showUnit = unit !== "" && text !== "—";
     const unitWidth = showUnit ? measure(unit, { weight: 500, italic: false, size: unitSize }) + UNIT_GAP : 0;
-    const fitted = fitText(text, { weight: 700, italic: true }, size, maxWidth - unitWidth, measure, .6);
+    const fitted = fitNumber(text, { weight: 700, italic: true }, size, maxWidth - unitWidth, measure);
     const out = [textElement({ x, y: baseline, text: fitted.text, size: fitted.size, fill: theme.ink, weight: 700, italic: true })];
     if (showUnit) out.push(textElement({ x: x + measure(fitted.text, { weight: 700, italic: true, size: fitted.size }) + UNIT_GAP, y: baseline, text: unit, size: unitSize, fill: theme.accent, weight: 500 }));
     return out;

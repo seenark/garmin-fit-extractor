@@ -20,3 +20,9 @@ export function fitText(text: string, font: Omit<ShareFont, "size">, size: numbe
   while (rest.length > 0 && measure(`${rest.join("")}…`, { ...font, size: fitted }) > maxWidth) rest.pop();
   return { text: `${rest.join("").trimEnd()}…`, size: fitted };
 }
+
+/** Fit a number into `maxWidth` by shrinking only. A cut number ("0:26:…") would show a wrong value, so numbers never truncate. */
+export function fitNumber(text: string, font: Omit<ShareFont, "size">, size: number, maxWidth: number, measure: TextMeasure): { text: string; size: number } {
+  const width = measure(text, { ...font, size });
+  return { text, size: width <= maxWidth ? size : size * maxWidth / width };
+}
