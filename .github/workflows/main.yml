@@ -1,0 +1,87 @@
+name: Main
+
+# Pull requests run the tests (ci.yml); the main branch protection only accepts
+# pull requests that are green and up to date with main, so main is not retested here.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-${{ github.sha }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.2.0
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4.6.0
+        with:
+          registry: docker.io
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v7.3.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            hadesgod/garmin-fit-extractor:main-${{ github.sha }}
+            hadesgod/garmin-fit-extractor:main-${{ steps.sha.outputs.short }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Pull requests can only restore caches saved on main. Rebuild the dependencies
+  # each ci.yml job compiles whenever the toolchain or Cargo files change.
+  rust-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    strategy:
+      matrix:
+        include:
+          - shared-key: test
+            components: clippy, rustfmt
+            build: >-
+              cargo clippy --locked --workspace --all-targets &&
+              cargo build --locked -p garmin-fit-extractor-api &&
+              cargo test --locked --workspace --no-run
+          - shared-key: e2e
+            components: ""
+            build: cargo build --locked -p garmin-fit-extractor-api
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: ${{ matrix.components }}
+
+      - name: Cache cargo
+        id: cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.shared-key }}-${{ hashFiles('Cargo.toml') }}
+
+      - name: Build dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ${{ matrix.build }}
