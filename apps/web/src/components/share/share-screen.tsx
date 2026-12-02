@@ -57,7 +57,8 @@ export function ShareScreen({ detail, back }: Props) {
         {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
       </div>
       <div className="share-controls">
-        <fieldset className="share-fieldset" disabled={rendering}>
+        {/* Never disabled while rendering: the preview keeps only the latest render, and disabling mid-tap cancels the strips' glide to centre. */}
+        <fieldset className="share-fieldset">
           <StyleStrip value={options.style} onChange={(style) => change({ style })} input={pinned} options={options} photo={photo} />
           <ThemeChips value={options.theme} onChange={(theme) => change({ theme })} />
           <BackgroundPicker value={options.background} photo={photo} onChange={(background) => change({ background })} onPhoto={(next) => { setStatus(""); setPhoto(next); }} />
