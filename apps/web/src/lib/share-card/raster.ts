@@ -1,4 +1,7 @@
+import { SHARE_FONT_PROBE_ROWS, SHARE_FONT_PROBE_ROW_HEIGHT, SHARE_FONT_PROBE_SVG } from "./fonts";
+
 const PNG_FAILED = "สร้าง PNG ไม่สำเร็จ ลองอีกครั้ง";
+const FONT_READY_TIMEOUT_MS = 10_000;
 
 async function loadSvgImage(svg: string): Promise<HTMLImageElement> {
   const image = new Image();
@@ -7,12 +10,50 @@ async function loadSvgImage(svg: string): Promise<HTMLImageElement> {
   return image;
 }
 
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+/**
+ * An SVG used as an image loads its own @font-face fonts asynchronously, and until a face is
+ * loaded its text paints as nothing, with no event to wait on. Draw a probe SVG that uses every
+ * face until each face's text row has painted, so the real card is never drawn with missing text.
+ * The browser reuses the loaded font data for later SVG images with the same @font-face.
+ */
+let fontsReady: Promise<void> | undefined;
+function awaitSvgImageFonts(): Promise<void> {
+  fontsReady ??= (async () => {
+    const width = SHARE_FONT_PROBE_ROW_HEIGHT;
+    const height = SHARE_FONT_PROBE_ROW_HEIGHT * SHARE_FONT_PROBE_ROWS;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("เบราว์เซอร์นี้ไม่รองรับ Canvas");
+    const deadline = performance.now() + FONT_READY_TIMEOUT_MS;
+    for (;;) {
+      context.clearRect(0, 0, width, height);
+      context.drawImage(await loadSvgImage(SHARE_FONT_PROBE_SVG), 0, 0);
+      const { data } = context.getImageData(0, 0, width, height);
+      let painted = 0;
+      for (let row = 0; row < SHARE_FONT_PROBE_ROWS; row++) {
+        const start = row * SHARE_FONT_PROBE_ROW_HEIGHT * width * 4;
+        for (let i = start + 3; i < start + SHARE_FONT_PROBE_ROW_HEIGHT * width * 4; i += 4) if (data[i]) { painted++; break; }
+      }
+      if (painted === SHARE_FONT_PROBE_ROWS) return;
+      if (performance.now() > deadline) throw new Error(PNG_FAILED);
+      await nextFrame();
+    }
+  })();
+  fontsReady.catch(() => { fontsReady = undefined; });
+  return fontsReady;
+}
+
 export interface RasterPhoto { bitmap: ImageBitmap; cropX: number; cropY: number }
 
 /** SVG string -> canvas of exactly width x height. A photo is drawn first (cover + crop); a transparent SVG keeps real alpha. */
 export async function rasterizeShareSvg(svg: string, width: number, height: number, photo?: RasterPhoto | null): Promise<HTMLCanvasElement> {
-  // The first decode lets the browser fetch the SVG's embedded fonts; the second draws with them ready.
-  await loadSvgImage(svg);
+  await awaitSvgImageFonts();
   const image = await loadSvgImage(svg);
   const canvas = document.createElement("canvas");
   canvas.width = width;

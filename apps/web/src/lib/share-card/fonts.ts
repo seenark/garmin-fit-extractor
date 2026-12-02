@@ -19,6 +19,14 @@ const FACES = [
 export const SHARE_FONT_FACE_CSS = FACES.map((face) =>
   `@font-face{font-family:'Kanit';font-style:${face.style};font-weight:${face.weight};src:url(${face.url}) format('woff2');unicode-range:${face.range}}`).join("");
 
+const PROBE_SAMPLES = ["A", "ก", "A", "ก"];
+export const SHARE_FONT_PROBE_ROWS = FACES.length;
+export const SHARE_FONT_PROBE_ROW_HEIGHT = 48;
+
+/** One text row per face, with no fallback family: a row stays blank until the SVG image's own document has loaded that face. */
+export const SHARE_FONT_PROBE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_FONT_PROBE_ROW_HEIGHT}" height="${SHARE_FONT_PROBE_ROW_HEIGHT * FACES.length}"><style>${SHARE_FONT_FACE_CSS}</style>${FACES.map((face, index) =>
+  `<text x="4" y="${SHARE_FONT_PROBE_ROW_HEIGHT * (index + 1) - 10}" font-family="Kanit" font-size="36" font-weight="${face.weight}" font-style="${face.style}">${PROBE_SAMPLES[index]}</text>`).join("")}</svg>`;
+
 let loaded: Promise<ShareRenderContext> | undefined;
 
 /** Loads the four faces into the page (for text measurement) once, then returns the render context. */

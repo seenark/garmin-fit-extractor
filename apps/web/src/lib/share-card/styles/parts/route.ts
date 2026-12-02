@@ -1,5 +1,5 @@
 export interface RouteBox { x: number; y: number; width: number; height: number }
-export interface RouteColors { line: string; start: string; end: string }
+export interface RouteColors { line: string; start: string; end: string; /** Optional outline drawn around both dots. */ rim?: string }
 export type RoutePoints = readonly (readonly [number, number])[];
 
 const round = (value: number) => Math.round(value * 10) / 10;
@@ -37,7 +37,7 @@ export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteC
   if (points.length === 0) return "";
   const fitted = fitRoute(points, box, strokeWidth * 2);
   const first = fitted[0]!, last = fitted[fitted.length - 1]!;
-  const dot = ([x, y]: [number, number], fill: string) => `<circle cx="${round(x)}" cy="${round(y)}" r="${round(strokeWidth * 1.1)}" fill="${fill}"/>`;
+  const dot = ([x, y]: [number, number], fill: string) => `<circle cx="${round(x)}" cy="${round(y)}" r="${round(strokeWidth * 1.1)}" fill="${fill}"${colors.rim ? ` stroke="${colors.rim}" stroke-width="${round(strokeWidth * .4)}"` : ""}/>`;
   const line = fitted.length > 1
     ? `<path d="${smoothPath(fitted)}" fill="none" stroke="${colors.line}" stroke-width="${round(strokeWidth)}" stroke-linecap="round" stroke-linejoin="round"/>`
     : "";

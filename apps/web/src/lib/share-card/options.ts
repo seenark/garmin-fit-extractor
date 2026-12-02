@@ -33,7 +33,7 @@ export interface ShareOptions {
 }
 
 const defaults: ShareOptions = {
-  style: "minimal", theme: DEFAULT_COLOR_THEME_ID, size: "story", title: null,
+  style: "glass", theme: DEFAULT_COLOR_THEME_ID, size: "story", title: null,
   hero: ["distance", "timer"], secondary: ["pace", "heartRate", "elevationGain"],
   showSplits: true, showRoute: true, showBrandMark: true, background: "theme", cropX: .5, cropY: .5,
 };

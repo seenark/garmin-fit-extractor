@@ -37,7 +37,7 @@ test.describe("share page on a phone", () => {
 
     await expect(page).toHaveURL(new RegExp(`/extractions/${activityId}/share`));
     expect(await previewSize(page)).toEqual({ width: 1080, height: 1920 });
-    await expect(page.getByRole("radio", { name: "Minimal" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Glass" })).toBeChecked();
     await expect(page.getByRole("radio", { name: /Garage Blue/ })).toBeChecked();
 
     const before = await page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" }).getAttribute("src");

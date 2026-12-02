@@ -11,7 +11,7 @@ export const baseInput: ShareInput = {
   series: [[point(100), point(110), point(105), point(112)]],
   routeShape: null, matchedWorkout: null,
 };
-export const options = (patch: Partial<ShareOptions> = {}): ShareOptions => ({ ...DEFAULT_SHARE_OPTIONS, ...patch });
+export const options = (patch: Partial<ShareOptions> = {}): ShareOptions => ({ ...DEFAULT_SHARE_OPTIONS, style: "minimal", ...patch });
 /** Deterministic stand-in for canvas measurement: every grapheme-ish char is half an em wide. */
 export const ctx: ShareRenderContext = { measure: (text, font) => [...text].length * font.size * .5, fontFaceCss: "" };
 

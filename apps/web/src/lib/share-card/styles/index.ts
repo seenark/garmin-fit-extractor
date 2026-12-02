@@ -1,7 +1,10 @@
 import type { ShareCardModel } from "../model";
 import type { ShareStyleId } from "../options";
 import type { TextMeasure } from "../text";
+import { glass } from "./glass";
+import { hud } from "./hud";
 import { minimal } from "./minimal";
+import { paper } from "./paper";
 
 export interface ShareRenderContext {
   measure: TextMeasure;
@@ -16,4 +19,4 @@ export interface ShareStyle {
 }
 
 /** Only implemented styles are listed; the registry is the single source for which ids are valid. */
-export const SHARE_STYLES: Partial<Record<ShareStyleId, ShareStyle>> = { minimal };
+export const SHARE_STYLES: Partial<Record<ShareStyleId, ShareStyle>> = { glass, hud, paper, minimal };

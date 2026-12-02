@@ -11,21 +11,27 @@ const MARGIN = 96;
 const COLUMN_GAP = 40;
 const UNIT_GAP = 20;
 
-/** Text only, no panels: title, date, two hero numbers, up to three secondary numbers, Brand Mark. */
+/** Text only, no panels: title, date, two hero numbers, up to three secondary numbers, splits, Brand Mark. */
 function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
   const { width, height, theme } = model;
   const inner = width - 2 * MARGIN;
-  const safe = Math.round(height * .135);
+  // Compact canvases (1:1) put the route beside the hero numbers instead of under them.
+  const compact = height <= width * 1.1;
+  const safe = Math.round(height * (compact ? .07 : .1));
   const parts: string[] = [];
 
-  // Natural (scale 1) heights; the stack shrinks as a whole when the canvas is short.
+  const heroSize = compact ? 150 : 190;
+  const heroGap = compact ? 40 : 56;
+  const heroBlock = model.hero.length * (44 + heroSize) + (model.hero.length - 1) * heroGap;
   const hasSecondary = model.secondary.length > 0;
-  const routeBlock = model.route ? 40 + ROUTE_HEIGHT : 0;
-  const natural = 140 + 44 + 80 + model.hero.length * 290 - 56 + routeBlock + (hasSecondary ? 40 + 36 + 76 : 0);
-  const splitsReserve = model.splits ? SPLITS_HEIGHT + 40 : 0;
-  const available = height - 2 * safe - (model.brandMark ? 80 : 0) - splitsReserve;
+  const routeUnder = model.route && !compact;
+  // Natural (scale 1) heights; the whole stack, splits included, shrinks together when the canvas is short.
+  const natural = 140 + 44 + 80 + heroBlock + (routeUnder ? 40 + ROUTE_HEIGHT : 0) + (hasSecondary ? 40 + 36 + 76 : 0) + (model.splits ? 40 + SPLITS_HEIGHT : 0);
+  const available = height - 2 * safe - (model.brandMark ? 80 : 0);
   const s = Math.min(1, available / natural);
-  let y = safe + (available - natural * s) / 2;
+  // Spare room grows the route rather than leaving an empty band.
+  const routeHeight = ROUTE_HEIGHT + (routeUnder ? Math.min(Math.max(0, available - natural), 280) : 0);
+  let y = safe + (available - natural * s - (routeUnder ? routeHeight - ROUTE_HEIGHT : 0) * s) / 2;
 
   const title = fitText(model.title.toLocaleUpperCase("en-US"), { weight: 700, italic: true }, 132 * s, inner, measure, .7);
   parts.push(textElement({ x: MARGIN, y: y + 106 * s, text: title.text, size: title.size, fill: theme.ink, weight: 700, italic: true }));
@@ -33,18 +39,24 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   if (model.date) parts.push(textElement({ x: MARGIN, y: y + 35 * s, text: model.date, size: 44 * s, fill: theme.accent, weight: 500 }));
   y += (44 + 80) * s;
 
+  const heroTop = y;
+  const heroWidth = model.route && compact ? inner * .56 : inner;
   for (const [index, hero] of model.hero.entries()) {
     parts.push(textElement({ x: MARGIN, y: y + 27 * s, text: hero.label, size: 34 * s, fill: theme.muted, weight: 500 }));
     y += 44 * s;
-    parts.push(...value(MARGIN, y + 152 * s, hero.value, hero.unit, 190 * s, 56 * s, inner));
-    y += (190 + (index < model.hero.length - 1 ? 56 : 0)) * s;
+    parts.push(...value(MARGIN, y + (compact ? 120 : 152) * s, hero.value, hero.unit, heroSize * s, 56 * s, heroWidth));
+    y += (heroSize + (index < model.hero.length - 1 ? heroGap : 0)) * s;
   }
 
   if (model.route) {
-    y += 40 * s;
-    const size = ROUTE_HEIGHT * s;
-    parts.push(routeElements(model.route, { x: MARGIN, y, width: inner, height: size }, { line: theme.accent, start: theme.muted, end: theme.ink }, 12 * Math.max(s, .6)));
-    y += size;
+    if (compact) {
+      const left = MARGIN + inner * .6;
+      parts.push(route(model.route, left, heroTop, inner - (left - MARGIN), heroBlock * s, s));
+    } else {
+      y += 40 * s;
+      parts.push(route(model.route, MARGIN, y, inner, routeHeight * s, s));
+      y += routeHeight * s;
+    }
   }
 
   if (hasSecondary) {
@@ -57,11 +69,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       parts.push(textElement({ x, y: y + 22 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
       parts.push(...value(x, y + 36 * s + 62 * s, item.value, item.unit, 76 * s, 30 * s, column));
     }
+    y += (36 + 76) * s;
   }
 
   if (model.splits) {
-    const top = height - safe - (model.brandMark ? 80 : 0) - SPLITS_HEIGHT;
-    parts.push(drawSplits(model.splits, { x: MARGIN, y: top, width: inner }, theme, measure));
+    y += 40 * s;
+    parts.push(drawSplits(model.splits, { x: MARGIN, y, width: inner }, theme, measure, s));
   }
 
   if (model.brandMark) {
@@ -69,6 +82,15 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     parts.push(textElement({ x: MARGIN, y: height - safe, text: brand.text, size: brand.size, fill: theme.muted, weight: 500 }));
   }
   return svgDocument(model, { measure, fontFaceCss }, parts.join(""));
+
+  /** The route drawn at its own aspect ratio, flush with the left edge of its box so it lines up with the text column. */
+  function route(points: NonNullable<ShareCardModel["route"]>, x: number, top: number, boxWidth: number, boxHeight: number, scale: number): string {
+    const stroke = 12 * Math.max(scale, .6);
+    const xs = points.map(([px]) => px), ys = points.map(([, py]) => py);
+    const spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
+    const drawn = spanX > 0 && spanY > 0 ? Math.min(boxWidth, (boxHeight - 4 * stroke) * (spanX / spanY) + 4 * stroke) : boxWidth;
+    return routeElements(points, { x: x - .9 * stroke, y: top, width: drawn, height: boxHeight }, { line: theme.accent, start: theme.muted, end: theme.ink }, stroke);
+  }
 
   /** A bold value with its accent-coloured unit beside it; a missing value ("—") draws no unit. */
   function value(x: number, baseline: number, text: string, unit: string, size: number, unitSize: number, maxWidth: number): string[] {

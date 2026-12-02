@@ -51,17 +51,21 @@ export function ShareScreen({ detail, back }: Props) {
       <h1>สร้างภาพแชร์</h1>
     </header>
     {newer ? <p className="share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
-    <div className="share-stage" aria-busy={rendering}>
-      {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" /> : null}
-      {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
+    <div className="share-main">
+      <div className="share-stage" aria-busy={rendering}>
+        {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" /> : null}
+        {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
+      </div>
+      <div className="share-controls">
+        <fieldset className="share-fieldset" disabled={rendering}>
+          <StyleStrip value={options.style} onChange={(style) => change({ style })} input={pinned} options={options} photo={photo} />
+          <ThemeChips value={options.theme} onChange={(theme) => change({ theme })} />
+          <BackgroundPicker value={options.background} photo={photo} onChange={(background) => change({ background })} onPhoto={(next) => { setStatus(""); setPhoto(next); }} />
+          <SizeChips value={options.size} onChange={(size) => change({ size })} />
+        </fieldset>
+      </div>
     </div>
-    <div className="share-controls">
-      <fieldset className="share-fieldset" disabled={rendering}>
-        <StyleStrip value={options.style} onChange={(style) => change({ style })} />
-        <ThemeChips value={options.theme} onChange={(theme) => change({ theme })} />
-        <BackgroundPicker value={options.background} photo={photo} onChange={(background) => change({ background })} onPhoto={(next) => { setStatus(""); setPhoto(next); }} />
-        <SizeChips value={options.size} onChange={(size) => change({ size })} />
-      </fieldset>
+    <div className="share-actionbar">
       <p className="share-status" role={error || downloadError ? "alert" : "status"}>{message}{error ? <> <button type="button" className="quiet" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></> : null}</p>
       <div className="share-actions">
         <button type="button" className="secondary" disabled={rendering} onClick={() => setDrawerOpen(true)}>ปรับแต่ง</button>
