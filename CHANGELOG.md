@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — 36 more share styles and 22 more themes
+
+- Share card: 36 new styles, 40 in all. The style picker groups them as คลาสสิก (Glass, HUD, Paper, Minimal), ดีไซน์ (Sheet, Ring, Bento, Poster, Neon, Stack, Medal, Bib, Receipt, Matrix, Scoreboard, Cover, Trail, Timeline, Swiss, Postcard), สไตล์แอป (Playing, Post, Chat, Feed, Bubble, Moments, Directions, Guide, Listing, Notes, Checklist, Gram, Cinema, Reel, Cart, Course) and สปอร์ตแบรนด์ (Drop, Campaign, Retro, Heritage). Only the open group's previews are drawn.
+- App-inspired styles borrow layouts only. They draw no logos or brand names, take every colour from the chosen theme, and fill like/price/rating slots with the run's own numbers.
+- Every style draws each metric the runner picks, at every size, and handles runs with no route, splits, heart rate or date.
+- 22 more colour themes, 38 in all: Ayu Mirage, Ayu Light, Everforest Dark, Everforest Light, Kanagawa, Rosé Pine Moon, Catppuccin Frappé, Gruvbox Light, Solarized Dark, Tokyo Night Day, One Light, Material Palenight, Poimandres, Vesper, Oxocarbon, Flexoki Light, Cobalt2, plus Volt, Track, Pool, Sunrise and Forest Trail.
+- `scripts/deploy.sh` waits for the Main workflow, which builds the image since tests moved to pull requests.
+
 ## Unreleased — Lap chart, Card calendar, MCP batch and guides
 
 - Run detail: the lap table is now one fixed-height column chart (taller = faster, width = lap distance, dashed line = the run's average pace). Tap, drag, arrow keys or ‹ › pick a lap; the strip shows distance, time, pace, heart rate, seconds per km faster or slower than average, and whether the runner pressed Lap. Laps under 500 m are drawn but do not set the scale or the fastest/slowest tags. The light detail view now carries each lap's `trigger`.

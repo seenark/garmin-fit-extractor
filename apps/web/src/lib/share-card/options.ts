@@ -4,7 +4,44 @@ import { COLOR_THEMES, DEFAULT_COLOR_THEME_ID, type ColorThemeId } from "./theme
 import { SHARE_STYLES } from "./styles";
 import { graphemes } from "./text";
 
-export type ShareStyleId = "minimal" | "glass" | "hud" | "paper";
+export type ShareStyleId =
+  | "minimal" | "glass" | "hud" | "paper"
+  | "sheet"
+  | "ring"
+  | "bento"
+  | "poster"
+  | "neon"
+  | "stack"
+  | "medal"
+  | "bib"
+  | "receipt"
+  | "matrix"
+  | "scoreboard"
+  | "cover"
+  | "trail"
+  | "timeline"
+  | "swiss"
+  | "postcard"
+  | "playing"
+  | "post"
+  | "chat"
+  | "feed"
+  | "bubble"
+  | "moments"
+  | "directions"
+  | "guide"
+  | "listing"
+  | "notes"
+  | "checklist"
+  | "gram"
+  | "episode"
+  | "drop"
+  | "campaign"
+  | "retro"
+  | "heritage"
+  | "reel"
+  | "cart"
+  | "course";
 export type ShareSize = "story" | "portrait" | "square";
 export type ShareBackground = "theme" | "photo" | "transparent";
 

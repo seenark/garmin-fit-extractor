@@ -9,8 +9,8 @@ import { renderShareSvg } from "../../lib/share-card/svg";
 const THUMB_LONG_EDGE = 240;
 const DEBOUNCE_MS = 400;
 
-/** Small previews of every registered Share Style, drawn from the user's pinned numbers with the current options. Redrawn after input settles, not per keystroke. */
-export function useStyleThumbnails(input: ShareInput, options: ShareOptions, photo: ImageBitmap | null): Partial<Record<ShareStyleId, string>> {
+/** Small previews of the given Share Styles, drawn from the user's pinned numbers with the current options. Redrawn after input settles, not per keystroke. */
+export function useStyleThumbnails(input: ShareInput, options: ShareOptions, photo: ImageBitmap | null, styles: readonly ShareStyleId[]): Partial<Record<ShareStyleId, string>> {
   const [urls, setUrls] = useState<Partial<Record<ShareStyleId, string>>>({});
 
   useEffect(() => {
@@ -23,7 +23,7 @@ export function useStyleThumbnails(input: ShareInput, options: ShareOptions, pho
       const rendered = options.background === "photo" && !photo ? { ...options, background: "theme" as const } : options;
       const raster = photo && rendered.background === "photo" ? { bitmap: photo, cropX: options.cropX, cropY: options.cropY } : null;
       const next: Partial<Record<ShareStyleId, string>> = {};
-      for (const id of Object.keys(SHARE_STYLES) as ShareStyleId[]) {
+      for (const id of styles) {
         try {
           const blob = await shareSvgToPng(renderShareSvg(input, { ...rendered, style: id }, ctx), Math.round(width * scale), Math.round(height * scale), raster);
           next[id] = URL.createObjectURL(blob);
@@ -39,7 +39,7 @@ export function useStyleThumbnails(input: ShareInput, options: ShareOptions, pho
       // Revoked with the next render's effect cleanup, after React has swapped the images.
       window.setTimeout(() => made.forEach((url) => URL.revokeObjectURL(url)), 2000);
     };
-  }, [input, options, photo]);
+  }, [input, options, photo, styles]);
 
   return urls;
 }
