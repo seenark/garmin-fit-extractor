@@ -1,6 +1,6 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
-import { fitText, type TextMeasure } from "../text";
+import { fitNumber, fitText, type TextMeasure } from "../text";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { routeElements } from "./parts/route";
 
@@ -71,7 +71,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const value = (x: number, baseline: number, text: string, unit: string, size: number, unitSize: number, maxWidth: number) => {
     const showUnit = unit !== "" && text !== "—";
     const unitWidth = showUnit ? measure(unit, { weight: 500, italic: false, size: unitSize }) + UNIT_GAP : 0;
-    const fitted = fitText(text, { weight: 700, italic: true }, size, maxWidth - unitWidth, measure, .4);
+    const fitted = fitNumber(text, { weight: 700, italic: true }, size, maxWidth - unitWidth, measure);
     front.push(textElement({ x, y: baseline, text: fitted.text, size: fitted.size, fill: theme.ink, weight: 700, italic: true }));
     if (showUnit) front.push(textElement({ x: x + measure(fitted.text, { weight: 700, italic: true, size: fitted.size }) + UNIT_GAP, y: baseline, text: unit, size: unitSize, fill: theme.accent, weight: 500 }));
   };
@@ -173,7 +173,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       if (index > 0) front.push(`<path d="M${n(left - 20 * s)} ${n(py + 172 * s)}l${n(14 * s)} ${n(-88 * s)}" stroke="${theme.muted}" stroke-opacity=".6" stroke-width="${n(2.5 * s)}" stroke-linecap="round"/>`);
       const label = fitText(split.label, { weight: 500, italic: false }, 26 * s, maxWidth, measure, .6);
       front.push(textElement({ x: left, y: py + 110 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
-      const time = fitText(split.time, { weight: 700, italic: true }, 44 * s, maxWidth, measure, .6);
+      const time = fitNumber(split.time, { weight: 700, italic: true }, 44 * s, maxWidth, measure);
       front.push(textElement({ x: left, y: py + 166 * s, text: time.text, size: time.size, fill: final ? theme.accent : theme.ink, weight: 700, italic: true }));
     }
   }

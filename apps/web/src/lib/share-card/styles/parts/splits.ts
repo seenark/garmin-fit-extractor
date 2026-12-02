@@ -1,6 +1,6 @@
 import { textElement } from "../../draw";
 import type { ShareCardModel } from "../../model";
-import { fitText, type TextMeasure } from "../../text";
+import { fitNumber, fitText, type TextMeasure } from "../../text";
 
 /** Height of the splits row at scale 1. */
 export const SPLITS_HEIGHT = 150;
@@ -24,7 +24,7 @@ export function drawSplits(
     parts.push(`<circle cx="${left + radius}" cy="${lineY}" r="${radius}" fill="${final ? theme.accent : theme.ink}"/>`);
     const label = fitText(split.label, { weight: 500, italic: false }, 28 * scale, maxWidth, measure, .6);
     parts.push(textElement({ x: left, y: y + 70 * scale, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
-    const time = fitText(split.time, { weight: 700, italic: true }, 44 * scale, maxWidth, measure, .6);
+    const time = fitNumber(split.time, { weight: 700, italic: true }, 44 * scale, maxWidth, measure);
     parts.push(textElement({ x: left, y: y + 124 * scale, text: time.text, size: time.size, fill: final ? theme.accent : theme.ink, weight: 700, italic: true }));
   }
   return parts.join("");
