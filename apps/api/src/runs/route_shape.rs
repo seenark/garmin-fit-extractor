@@ -1,0 +1,312 @@
+//! Route Shape: the outline of a run as unitless 0..1 points. No latitude, longitude, bounding
+//! box or scale survives, so the shape can be drawn on a Share Card without locating the run.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BinaryHeap;
+
+/// Most points a Route Shape carries.
+pub const MAX_POINTS: usize = 256;
+/// Chords shorter than this (in the 0..1 frame) are not worth a point.
+const TOLERANCE: f64 = 0.0005;
+/// FIT positions are sint32 semicircles: 2^31 semicircles are 180 degrees.
+const SEMICIRCLES_TO_DEGREES: f64 = 180.0 / 2_147_483_648.0;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RouteShape {
+    pub points: Vec<[f64; 2]>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Decoded {
+    messages: Vec<Message>,
+}
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Message {
+    global_message_number: u64,
+    fields: Vec<Field>,
+}
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Field {
+    field_number: u64,
+    raw_value: Value,
+    validity: String,
+    role: String,
+    developer_identity: Value,
+}
+
+/// Reads (latitude, longitude) degrees from the record messages of a decoded archive document.
+/// Records without a valid pair of native position fields are skipped.
+pub fn positions(decoded_archive: &[u8]) -> Result<Vec<(f64, f64)>, serde_json::Error> {
+    let decoded: Decoded = serde_json::from_slice(decoded_archive)?;
+    let coordinate = |message: &Message, number: u64| {
+        message
+            .fields
+            .iter()
+            .find(|f| {
+                f.field_number == number
+                    && f.role == "native"
+                    && f.validity == "valid"
+                    && f.developer_identity.is_null()
+            })
+            .and_then(|f| f.raw_value.as_f64())
+            .map(|semicircles| semicircles * SEMICIRCLES_TO_DEGREES)
+    };
+    Ok(decoded
+        .messages
+        .iter()
+        .filter(|m| m.global_message_number == 20)
+        .filter_map(|m| Some((coordinate(m, 0)?, coordinate(m, 1)?)))
+        .collect())
+}
+
+/// Projects (latitude, longitude) degrees to a Route Shape.
+///
+/// Equirectangular, x scaled by cos(mean latitude), north up. The larger span is scaled to
+/// exactly 0..1 and the shorter axis is centred, so the aspect ratio survives. The whole route
+/// is kept, simplified with Ramer-Douglas-Peucker to at most [`MAX_POINTS`]. Points outside the
+/// valid coordinate range are skipped. `None` when fewer than two usable points remain or they
+/// all coincide (nothing to draw).
+pub fn shape(points: &[(f64, f64)]) -> Option<RouteShape> {
+    let valid: Vec<(f64, f64)> = points
+        .iter()
+        .copied()
+        .filter(|(lat, lon)| {
+            lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0
+        })
+        .collect();
+    if valid.len() < 2 {
+        return None;
+    }
+    let mean_lat = valid.iter().map(|p| p.0).sum::<f64>() / valid.len() as f64;
+    let scale = mean_lat.to_radians().cos();
+    let projected: Vec<[f64; 2]> = valid.iter().map(|(lat, lon)| [lon * scale, -lat]).collect();
+    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in &projected {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(p[axis]);
+            max[axis] = max[axis].max(p[axis]);
+        }
+    }
+    let span = [max[0] - min[0], max[1] - min[1]];
+    let largest = span[0].max(span[1]);
+    if !(largest.is_finite() && largest > 0.0) {
+        return None;
+    }
+    let margin = [
+        (1.0 - span[0] / largest) / 2.0,
+        (1.0 - span[1] / largest) / 2.0,
+    ];
+    let unit: Vec<[f64; 2]> = projected
+        .iter()
+        .map(|p| {
+            [
+                (p[0] - min[0]) / largest + margin[0],
+                (p[1] - min[1]) / largest + margin[1],
+            ]
+        })
+        .collect();
+    // Extremes are anchors, so simplification never shrinks the 0..1 extent.
+    let mut anchors = vec![0, unit.len() - 1];
+    for axis in 0..2 {
+        let lowest = (0..unit.len()).fold(0, |best, i| {
+            if unit[i][axis] < unit[best][axis] {
+                i
+            } else {
+                best
+            }
+        });
+        let highest = (0..unit.len()).fold(0, |best, i| {
+            if unit[i][axis] > unit[best][axis] {
+                i
+            } else {
+                best
+            }
+        });
+        anchors.extend([lowest, highest]);
+    }
+    anchors.sort_unstable();
+    anchors.dedup();
+    let round = |v: f64| (v * 10_000.0).round() / 10_000.0;
+    Some(RouteShape {
+        points: simplify(&unit, &anchors)
+            .into_iter()
+            .map(|i| [round(unit[i][0]), round(unit[i][1])])
+            .collect(),
+    })
+}
+
+/// A chord (first, last) whose farthest interior point is `split`, `distance` away from it.
+struct Chord {
+    distance: f64,
+    first: usize,
+    split: usize,
+    last: usize,
+}
+impl PartialEq for Chord {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+impl Eq for Chord {}
+impl PartialOrd for Chord {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Chord {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.distance
+            .total_cmp(&other.distance)
+            .then(other.first.cmp(&self.first))
+    }
+}
+
+fn chord(points: &[[f64; 2]], first: usize, last: usize) -> Option<Chord> {
+    let (a, b) = (points[first], points[last]);
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = dx.hypot(dy);
+    let mut best: Option<Chord> = None;
+    for (offset, p) in points[first + 1..last].iter().enumerate() {
+        let distance = if length == 0.0 {
+            (p[0] - a[0]).hypot(p[1] - a[1])
+        } else {
+            ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx).abs() / length
+        };
+        if best.as_ref().is_none_or(|c| distance > c.distance) {
+            best = Some(Chord {
+                distance,
+                first,
+                split: first + 1 + offset,
+                last,
+            });
+        }
+    }
+    best.filter(|c| c.distance > TOLERANCE)
+}
+
+/// Ramer-Douglas-Peucker, always splitting the worst chord next, stopping at the tolerance or
+/// the point budget. Returns kept indices in order, anchors included.
+fn simplify(points: &[[f64; 2]], anchors: &[usize]) -> Vec<usize> {
+    let mut kept = anchors.to_vec();
+    let mut heap: BinaryHeap<Chord> = anchors
+        .windows(2)
+        .filter_map(|pair| chord(points, pair[0], pair[1]))
+        .collect();
+    while kept.len() < MAX_POINTS {
+        let Some(worst) = heap.pop() else { break };
+        kept.push(worst.split);
+        heap.extend(chord(points, worst.first, worst.split));
+        heap.extend(chord(points, worst.split, worst.last));
+    }
+    kept.sort_unstable();
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn extent(shape: &RouteShape) -> ([f64; 2], [f64; 2]) {
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        for p in &shape.points {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(p[axis]);
+                max[axis] = max[axis].max(p[axis]);
+            }
+        }
+        (min, max)
+    }
+
+    #[test]
+    fn wide_route_spans_x_fully_keeps_aspect_and_is_centred_vertically() {
+        // At 60 degrees latitude 0.4 degrees of longitude are as long as 0.2 degrees of latitude.
+        let route = shape(&[(60.0, 10.0), (60.1, 10.2), (60.0, 10.4)]).unwrap();
+        let (min, max) = extent(&route);
+        assert_eq!((min[0], max[0]), (0.0, 1.0));
+        let height = max[1] - min[1];
+        assert!((height - 0.5).abs() < 0.01, "{height}");
+        assert!(((min[1] + max[1]) / 2.0 - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn tall_route_is_north_up_and_spans_y_fully() {
+        let route = shape(&[(10.0, 0.0), (10.5, 0.0), (11.0, 0.01)]).unwrap();
+        let (min, max) = extent(&route);
+        assert_eq!((min[1], max[1]), (0.0, 1.0));
+        assert!(route.points.first().unwrap()[1] > route.points.last().unwrap()[1]);
+    }
+
+    #[test]
+    fn corner_and_endpoints_are_kept() {
+        let route = shape(&[(0.0, 0.0), (0.0, 0.05), (0.0, 0.1), (-0.1, 0.1)]).unwrap();
+        assert_eq!(route.points, vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
+    }
+
+    #[test]
+    fn straight_line_collapses_to_its_endpoints() {
+        let line: Vec<(f64, f64)> = (0..100).map(|i| (i as f64 * 0.001, 5.0)).collect();
+        let route = shape(&line).unwrap();
+        assert_eq!(route.points, vec![[0.5, 1.0], [0.5, 0.0]]);
+    }
+
+    #[test]
+    fn dense_wiggly_loop_is_capped_and_keeps_the_full_extent() {
+        let n = 5000;
+        let looped: Vec<(f64, f64)> = (0..n)
+            .map(|i| {
+                let t = i as f64 / (n - 1) as f64 * std::f64::consts::TAU;
+                (
+                    45.0 + 0.01 * t.sin() + 0.0002 * (50.0 * t).sin(),
+                    7.0 + 0.014 * t.cos(),
+                )
+            })
+            .collect();
+        let route = shape(&looped).unwrap();
+        assert!(route.points.len() <= MAX_POINTS && route.points.len() > 50);
+        let (min, max) = extent(&route);
+        assert!(min.iter().chain(&max).all(|v| (0.0..=1.0).contains(v)));
+        assert!((min[0] == 0.0 && max[0] == 1.0) || (min[1] == 0.0 && max[1] == 1.0));
+    }
+
+    #[test]
+    fn degenerate_input_yields_no_shape_and_no_nan() {
+        assert_eq!(shape(&[]), None);
+        assert_eq!(shape(&[(1.0, 2.0)]), None);
+        assert_eq!(shape(&[(1.0, 2.0), (1.0, 2.0), (1.0, 2.0)]), None);
+        assert_eq!(
+            shape(&[
+                (f64::NAN, 2.0),
+                (1.0, f64::INFINITY),
+                (95.0, 0.0),
+                (1.0, 2.0)
+            ]),
+            None
+        );
+    }
+
+    #[test]
+    fn invalid_points_are_skipped_not_fatal() {
+        let route = shape(&[(1.0, 1.0), (f64::NAN, 1.0), (1.0, 1.1)]).unwrap();
+        assert_eq!(route.points.len(), 2);
+    }
+
+    #[test]
+    fn positions_read_valid_native_semicircles_only() {
+        let semicircles = |degrees: f64| (degrees * 2_147_483_648.0 / 180.0).round() as i64;
+        let field = |number: u64, raw: Value, validity: &str| json!({"fieldNumber":number,"rawValue":raw,"validity":validity,"role":"native","developerIdentity":null});
+        let archive = json!({"messages":[
+            {"globalMessageNumber":20,"fields":[field(0,json!(semicircles(12.5)),"valid"),field(1,json!(semicircles(-98.25)),"valid")]},
+            {"globalMessageNumber":20,"fields":[field(0,json!(2147483647),"invalid"),field(1,json!(2147483647),"invalid")]},
+            {"globalMessageNumber":20,"fields":[field(3,json!(140),"valid")]},
+            {"globalMessageNumber":21,"fields":[field(0,json!(semicircles(1.0)),"valid"),field(1,json!(semicircles(1.0)),"valid")]}
+        ]});
+        let found = positions(archive.to_string().as_bytes()).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!((found[0].0 - 12.5).abs() < 1e-6 && (found[0].1 + 98.25).abs() < 1e-6);
+    }
+}

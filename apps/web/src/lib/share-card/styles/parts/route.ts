@@ -1,0 +1,45 @@
+export interface RouteBox { x: number; y: number; width: number; height: number }
+export interface RouteColors { line: string; start: string; end: string; /** Optional outline drawn around both dots. */ rim?: string }
+export type RoutePoints = readonly (readonly [number, number])[];
+
+const round = (value: number) => Math.round(value * 10) / 10;
+
+/** Fits the points' bounding box into `box`, uniformly scaled and centred, so the route keeps its shape. A route with no extent collapses to the box centre. */
+export function fitRoute(points: RoutePoints, box: RouteBox, inset = 0): [number, number][] {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of points) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const spanX = maxX - minX, spanY = maxY - minY;
+  const innerWidth = Math.max(0, box.width - 2 * inset), innerHeight = Math.max(0, box.height - 2 * inset);
+  const scale = Math.max(spanX, spanY) > 0 ? Math.min(spanX > 0 ? innerWidth / spanX : Infinity, spanY > 0 ? innerHeight / spanY : Infinity) : 0;
+  const offsetX = box.x + box.width / 2 - ((minX + maxX) / 2) * scale;
+  const offsetY = box.y + box.height / 2 - ((minY + maxY) / 2) * scale;
+  return points.map(([x, y]) => [x * scale + offsetX, y * scale + offsetY]);
+}
+
+/** Catmull-Rom spline through the points, written as cubic Béziers. */
+function smoothPath(points: readonly [number, number][]): string {
+  const at = (index: number) => points[Math.min(points.length - 1, Math.max(0, index))]!;
+  let path = `M${round(points[0]![0])} ${round(points[0]![1])}`;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const [p0, p1, p2, p3] = [at(index - 1), at(index), at(index + 1), at(index + 2)];
+    path += `C${round(p1[0] + (p2[0] - p0[0]) / 6)} ${round(p1[1] + (p2[1] - p0[1]) / 6)} ${round(p2[0] - (p3[0] - p1[0]) / 6)} ${round(p2[1] - (p3[1] - p1[1]) / 6)} ${round(p2[0])} ${round(p2[1])}`;
+  }
+  return path;
+}
+
+/** SVG for a Route Shape: a smooth line with a start and an end dot. No map, no coordinates. */
+export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteColors, strokeWidth = 12): string {
+  if (points.length === 0) return "";
+  const fitted = fitRoute(points, box, strokeWidth * 2);
+  const first = fitted[0]!, last = fitted[fitted.length - 1]!;
+  const dot = ([x, y]: [number, number], fill: string) => `<circle cx="${round(x)}" cy="${round(y)}" r="${round(strokeWidth * 1.1)}" fill="${fill}"${colors.rim ? ` stroke="${colors.rim}" stroke-width="${round(strokeWidth * .4)}"` : ""}/>`;
+  const line = fitted.length > 1
+    ? `<path d="${smoothPath(fitted)}" fill="none" stroke="${colors.line}" stroke-width="${round(strokeWidth)}" stroke-linecap="round" stroke-linejoin="round"/>`
+    : "";
+  return `<g data-share-route="">${line}${dot(first, colors.start)}${dot(last, colors.end)}</g>`;
+}

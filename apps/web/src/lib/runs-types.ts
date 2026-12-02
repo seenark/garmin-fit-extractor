@@ -1,3 +1,4 @@
+import type { WorkoutKind } from "./plan-api";
 export type RunOrder = "asc" | "desc";
 export interface RunMetrics {
   distanceMeters: number | null;
@@ -22,7 +23,15 @@ export interface RunView { laps: RunLap[]; timerEvents: RunEvent[]; series: { ga
 export interface RunHrZoneBucket { index: number; lowerBpm: number | null; upperBpmExclusive: number | null; seconds: number | null; deviceSeconds: number | null; /** Set for LTHR zones, which are Z1–Z5 with no "below Z1" bucket. */ label?: string; }
 /** source "unknown" carries no numbers; "user" edges override the device edges. */
 export type RunHrZones = { source: "unknown"; boundariesBpm: null; buckets: null } | { source: "device" | "user" | "lthr"; boundariesBpm: number[]; buckets: RunHrZoneBucket[]; basis: "derivedFromRecords" };
-export interface RunDetail extends RunSummary { view: RunView | null; hrZones?: RunHrZones | null; fidelityWarnings?: string[]; }
+export interface RunDetail extends RunSummary {
+  view: RunView | null; hrZones?: RunHrZones | null; fidelityWarnings?: string[];
+  /** The activity's local date, YYYY-MM-DD. */
+  localDate: string | null;
+  /** The Planned Workout matched to this Run Activity. */
+  matchedWorkout: { title: string; kind: WorkoutKind } | null;
+  /** Unitless 0..1 outline of the GPS trace (no coordinates); null when there are fewer than 2 GPS points. */
+  routeShape: { points: [number, number][] } | null;
+}
 export interface RunImportResult { batchId: string; items: Array<{ index: number; name: string; status: "imported" | "duplicate" | "unsupported" | "failed"; reason: string | null; activityId: string | null; warnings: string[] }>; counts: { imported: number; duplicate: number; unsupported: number; failed: number }; }
 export type RunExportMode = "coach" | "full";
 export interface RunPrivacyOmission { category: "location" | "deviceIdentifiers" | "unclassified"; pathPattern: string; count: number; reason: string; }

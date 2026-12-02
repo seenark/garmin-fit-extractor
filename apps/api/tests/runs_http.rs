@@ -158,6 +158,16 @@ async fn source_unavailable_legacy_stays_visible_but_cannot_reprocess_or_export(
 }
 
 async fn seed_run(pool: &PgPool, owner: Uuid, extensions: usize) -> Uuid {
+    seed_run_with_route(pool, owner, extensions, &[]).await
+}
+
+/// `route` is the (latitude, longitude) degrees of each record in the decoded archive.
+async fn seed_run_with_route(
+    pool: &PgPool,
+    owner: Uuid,
+    extensions: usize,
+    route: &[(f64, f64)],
+) -> Uuid {
     use sha2::{Digest, Sha256};
     let activity = Uuid::new_v4();
     let source = Uuid::new_v4();
@@ -195,21 +205,38 @@ async fn seed_run(pool: &PgPool, owner: Uuid, extensions: usize) -> Uuid {
     sqlx::query("INSERT INTO runs_activities(id,owner_id,source_id,session_index,start_time,end_time,start_order,end_order,summary,observation_group_id,observation_fingerprint,desired_versions,processing_status) VALUES($1,$2,$3,0,'2026-01-01T00:00:00Z','2026-01-01T00:30:00Z','2026-01-01T00:00:00Z','2026-01-01T00:30:00Z',$4::jsonb,$1,$5,'{}','ready')")
         .bind(activity.to_string()).bind(owner.to_string()).bind(source.to_string())
         .bind(json!({"distanceMeters":5400.0,"averageHeartRateBpm":142.5}).to_string()).bind(&digest).execute(pool).await.unwrap();
+    let semicircles = |degrees: f64| (degrees * 2_147_483_648.0 / 180.0).round() as i64;
+    let position = |number: u64, degrees: f64| json!({"fieldNumber":number,"rawValue":semicircles(degrees),"validity":"valid","role":"native","developerIdentity":null});
+    let decoded_archive = json!({"messages":route.iter().map(|(lat, lon)| {
+        json!({"globalMessageNumber":20,"fields":[position(0,*lat),position(1,*lon)]})
+    }).collect::<Vec<_>>()})
+    .to_string();
+    let document = |text: &str| {
+        json!({"byteLength":text.len(),"sha256":format!("{:x}",Sha256::digest(text.as_bytes())),
+            "chunkCount":text.len().div_ceil(65536)})
+    };
     let mut revisions = Vec::new();
     for stage in ["decoded", "normalized", "analysis"] {
         let revision = Uuid::new_v4().to_string();
         let payload = match stage {
-            "normalized" => json!({"schemaVersion":"2.0.0","documents":{"archive":{
-                "byteLength":archive.len(),"sha256":format!("{:x}",Sha256::digest(archive.as_bytes())),
-                "chunkCount":archive.len().div_ceil(65536)}}}),
-            "analysis" => analysis.clone(),
-            _ => json!({"schemaVersion":"2.0.0"}),
+            "decoded" => {
+                json!({"schemaVersion":"2.0.0","documents":{"archive":document(&decoded_archive)}})
+            }
+            "normalized" => {
+                json!({"schemaVersion":"2.0.0","documents":{"archive":document(&archive)}})
+            }
+            _ => analysis.clone(),
         };
         sqlx::query("INSERT INTO runs_revisions(id,owner_id,activity_id,stage,generation,versions,input_revision_ids,payload,legacy_projection,validation) VALUES($1,$2,$3,$4,1,'{}','[]',$5::jsonb,$6::jsonb,'{}')")
             .bind(&revision).bind(owner.to_string()).bind(activity.to_string()).bind(stage)
             .bind(payload.to_string()).bind((stage == "normalized").then_some("{}")).execute(pool).await.unwrap();
-        if stage == "normalized" {
-            for (position, chunk) in archive.as_bytes().chunks(65536).enumerate() {
+        let stored = match stage {
+            "decoded" => Some(&decoded_archive),
+            "normalized" => Some(&archive),
+            _ => None,
+        };
+        if let Some(stored) = stored {
+            for (position, chunk) in stored.as_bytes().chunks(65536).enumerate() {
                 sqlx::query("INSERT INTO runs_revision_chunks(revision_id,owner_id,document,position,payload) VALUES($1,$2,'archive',$3,$4)")
                     .bind(&revision).bind(owner.to_string()).bind(position as i64).bind(chunk).execute(pool).await.unwrap();
             }
@@ -374,6 +401,77 @@ async fn detail_view_laps_carry_the_trigger_that_ended_them() {
             "session_end"
         ]
     );
+    sqlx::query("DELETE FROM users WHERE id=$1")
+        .bind(owner.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn detail_route_shape_outlines_the_gps_trace_without_any_coordinates() {
+    let (app, pool, owner, token) = app().await;
+    // A wide, wiggly loop of 2000 records over Bangkok, longer than the 256 point cap.
+    let route: Vec<(f64, f64)> = (0..2000)
+        .map(|i| {
+            let t = i as f64 / 1999.0 * std::f64::consts::TAU;
+            (
+                13.7 + 0.004 * t.sin() + 0.0003 * (40.0 * t).sin(),
+                100.5 + 0.01 * t.cos(),
+            )
+        })
+        .collect();
+    let with_gps = seed_run_with_route(&pool, owner, 0, &route).await;
+    let without_gps = seed_run(&pool, owner, 0).await;
+
+    let (status, detail) = send(
+        &app,
+        "GET",
+        &format!("/api/v2/runs/{with_gps}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["localDate"], "2026-01-01");
+    assert!(detail["matchedWorkout"].is_null());
+    let points = detail["routeShape"]["points"].as_array().unwrap();
+    assert!((2..=256).contains(&points.len()), "{}", points.len());
+    let mut min = [f64::INFINITY; 2];
+    let mut max = [f64::NEG_INFINITY; 2];
+    for point in points {
+        for axis in 0..2 {
+            let value = point[axis].as_f64().unwrap();
+            assert!((0.0..=1.0).contains(&value), "{value}");
+            min[axis] = min[axis].min(value);
+            max[axis] = max[axis].max(value);
+        }
+    }
+    assert!(
+        (min[0] == 0.0 && max[0] == 1.0) || (min[1] == 0.0 && max[1] == 1.0),
+        "one axis must span 0..1: {min:?} {max:?}"
+    );
+    // The loop is wider than tall (0.02 deg of longitude vs 0.008 of latitude), so x is the full axis.
+    assert_eq!((min[0], max[0]), (0.0, 1.0));
+    assert!(max[1] - min[1] < 0.6);
+    let body = detail.to_string().to_lowercase();
+    for forbidden in ["latitude", "longitude"] {
+        assert!(
+            !body.contains(forbidden),
+            "{forbidden} leaked into the detail body"
+        );
+    }
+
+    let (status, detail) = send(
+        &app,
+        "GET",
+        &format!("/api/v2/runs/{without_gps}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(detail["routeShape"].is_null());
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(owner.to_string())
         .execute(&pool)

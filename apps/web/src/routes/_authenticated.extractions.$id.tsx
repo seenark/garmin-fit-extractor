@@ -7,16 +7,15 @@ import { RunActionsMenu } from "../components/run-actions-menu";
 import { RunCharts } from "../components/run-charts";
 import { RunLapChart } from "../components/run-lap-chart";
 import { HrZoneBar } from "../components/run-zone-charts";
-import { RunShareCard } from "../components/run-share-card";
 import { RunExportActions } from "../components/run-export-actions";
 import { RunProcessingStatus } from "../components/run-processing-status";
 import { ApiError } from "../lib/api";
 import { useOffline } from "../lib/offline";
 import { deleteRun, getRun, reprocessRun, validateHistorySearch } from "../lib/runs-api";
 import { formatApiError } from "../lib/copy";
-import { formatDateTime, formatNumber } from "../lib/formatters";
-import { formatRunShareMetric } from "../lib/run-share-card";
-import { elevationGain, limitationMessages } from "../lib/run-detail";
+import { formatDateTime } from "../lib/formatters";
+import { limitationMessages } from "../lib/run-detail";
+import { metricView, type ShareMetric } from "../lib/share-card/metrics";
 export const Route = createFileRoute("/_authenticated/extractions/$id")({
   validateSearch: validateHistorySearch,
   loader: ({ params }) => getRun(params.id),
@@ -50,14 +49,9 @@ function ExtractionDetailPage() {
     catch (cause) { setConfirmingDelete(false); setError(cause instanceof ApiError ? formatApiError(cause) : "ลบกิจกรรมไม่สำเร็จ"); }
     finally { setBusy(false); }
   }
-  const elevation = detail.view ? elevationGain(detail.view.series.lines) : null;
-  const metrics = [
-    formatRunShareMetric("distance", detail.summary.distanceMeters),
-    formatRunShareMetric("timer", detail.summary.timerTimeSeconds),
-    formatRunShareMetric("pace", detail.summary.averagePaceSecondsPerKm),
-    formatRunShareMetric("heartRate", detail.summary.averageHeartRateBpm),
-    { label: "ความสูงที่ขึ้น · Elevation gain", value: elevation === null ? "—" : formatNumber(Math.round(elevation)), unit: "m" },
-  ];
+  const source = { summary: detail.summary, series: detail.view?.series.lines ?? [] };
+  const metricLabels: [ShareMetric, string][] = [["distance", "ระยะทาง · Distance"], ["timer", "เวลาจับเวลา · Timer time"], ["pace", "เพซเฉลี่ย · Average pace"], ["heartRate", "หัวใจเฉลี่ย · Average HR"], ["elevationGain", "ความสูงที่ขึ้น · Elevation gain"]];
+  const metrics = metricLabels.map(([metric, label]) => ({ ...metricView(metric, source), label }));
   const limitations = limitationMessages(detail.fidelityWarnings, detail.view?.warnings);
   const reprocessBlocked = busy || offline || processing || detail.sourceUnavailable;
   return <div className="page-stack run-detail">
@@ -65,6 +59,7 @@ function ExtractionDetailPage() {
       <div className="run-detail-header-actions"><Link className="button quiet" to="/history" search={search}>กลับไปประวัติ</Link>
         <RunActionsMenu items={[
           { key: "lt", label: "ใช้ run นี้คำนวณ LT", onSelect: () => setLtOpen(true), disabled: !detail.revisionId || detail.sourceUnavailable || offline, title: reason },
+          { key: "share", label: "สร้างภาพแชร์", onSelect: () => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }, disabled: !detail.revisionId || detail.sourceUnavailable, title: detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined },
           { key: "reprocess", label: busy ? "กำลังส่งงาน…" : "ประมวลผลใหม่", onSelect: () => { void reprocess(); }, disabled: reprocessBlocked, title: reason },
           { key: "delete", label: "ลบ", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
         ]} /></div>
@@ -77,7 +72,6 @@ function ExtractionDetailPage() {
     {detail.view ? <RunLapChart laps={detail.view.laps} /> : null}
     {detail.view ? <HrZoneBar zones={detail.hrZones} /> : null}
     {limitations.length ? <section className="card run-limitations"><h2>ข้อจำกัดของข้อมูล</h2><ul>{limitations.map((text) => <li key={text}>{text}</li>)}</ul></section> : null}
-    {detail.revisionId && !detail.sourceUnavailable ? <RunShareCard key={detail.id} run={{ revisionId: detail.revisionId, startTime: detail.startTime, summary: detail.summary }} /> : <section className="card"><h2>PNG</h2><p>สร้างภาพได้เมื่อประมวลผลกิจกรรมนี้เสร็จ ภาพจะใช้ข้อมูลชุดเดียวกับที่แสดงในหน้านี้</p></section>}
     <RunExportActions activityIds={[detail.id]} historyReady={detail.sourceUnavailable || !detail.processing.historyStatus || detail.processing.historyStatus === "ready"} />
     {ltOpen ? <LtTestSheet activityId={detail.id} onClose={() => setLtOpen(false)} /> : null}
     {confirmingDelete ? <ConfirmDeleteDialog title="ลบกิจกรรมนี้ไหม?" description="Original FIT, revisions และข้อมูลกิจกรรมนี้จะถูกลบอย่างถาวร" confirmLabel="ลบรายการ" busy={busy} onConfirm={() => { void confirmDelete(); }} onCancel={() => setConfirmingDelete(false)} /> : null}

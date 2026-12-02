@@ -8,9 +8,10 @@
     "build": "vite build",
     "check": "tsc --noEmit",
     "icons": "bun scripts/render-icons.ts",
-    "test": "bun test src/lib/*.test.ts src/components/*.test.tsx"
+    "test": "bun test src/lib/*.test.ts src/lib/share-card/*.test.ts src/components/*.test.tsx"
   },
   "dependencies": {
+    "@fontsource/kanit": "^5.3.0",
     "@tanstack/charts": "1.5.0",
     "@tanstack/react-router": "^1.170.17",
     "react": "^19.2.7",

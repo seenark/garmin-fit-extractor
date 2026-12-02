@@ -1,0 +1,19 @@
+import type { ShareOptions } from "../../lib/share-card/options";
+
+interface Props {
+  options: ShareOptions;
+  onChange: (patch: Partial<ShareOptions>) => void;
+}
+
+/** Drawer section: where the photo is cropped. Only meaningful while a photo is the background. */
+export function PhotoCrop({ options, onChange }: Props) {
+  return <fieldset className="share-fieldset share-crop">
+    <legend>ตำแหน่งภาพถ่าย</legend>
+    <label>แนวนอน
+      <input type="range" min={0} max={100} step={1} value={Math.round(options.cropX * 100)} aria-label="ตำแหน่งภาพแนวนอน" onChange={(event) => onChange({ cropX: Number(event.currentTarget.value) / 100 })} />
+    </label>
+    <label>แนวตั้ง
+      <input type="range" min={0} max={100} step={1} value={Math.round(options.cropY * 100)} aria-label="ตำแหน่งภาพแนวตั้ง" onChange={(event) => onChange({ cropY: Number(event.currentTarget.value) / 100 })} />
+    </label>
+  </fieldset>;
+}

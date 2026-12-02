@@ -9,6 +9,7 @@ pub mod jobs;
 pub mod legacy;
 pub mod privacy;
 pub mod process;
+pub mod route_shape;
 pub mod store;
 pub mod stream;
 pub mod thresholds;
