@@ -10,10 +10,14 @@ interface SheetProps {
   testId?: string;
   /** Hide the header close button when the body already has its own cancel action. */
   closeButton?: boolean;
+  /** Label of the header close button. */
+  closeLabel?: string;
+  /** "share": non-modal-looking bottom sheet that leaves the page behind it visible. Default rendering is unchanged. */
+  variant?: "share";
 }
 
 /** The one modal sheet: labelled dialog, focus moves in and stays in, Escape or a backdrop press closes, focus returns to the opener. */
-export function Sheet({ title, onClose, children, testId, closeButton = true }: SheetProps) {
+export function Sheet({ title, onClose, children, testId, closeButton = true, closeLabel = "ปิด", variant }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -34,11 +38,11 @@ export function Sheet({ title, onClose, children, testId, closeButton = true }: 
     else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
   }
 
-  return <div className="dialog-backdrop sheet-backdrop" onKeyDown={onKeyDown} onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <section ref={dialog} tabIndex={-1} className="card dialog-card sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testId}>
+  return <div className={variant ? "dialog-backdrop sheet-backdrop share-sheet-backdrop" : "dialog-backdrop sheet-backdrop"} onKeyDown={onKeyDown} onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section ref={dialog} tabIndex={-1} className={variant ? "card dialog-card sheet share-sheet" : "card dialog-card sheet"} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testId}>
       <header className="sheet-head">
         <h2 id={titleId}>{title}</h2>
-        {closeButton ? <button type="button" className="quiet" onClick={onClose}>ปิด</button> : null}
+        {closeButton ? <button type="button" className="quiet" onClick={onClose}>{closeLabel}</button> : null}
       </header>
       {children}
     </section>

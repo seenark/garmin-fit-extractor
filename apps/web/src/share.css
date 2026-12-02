@@ -34,3 +34,38 @@
   .share-controls { overflow-y: auto; max-width: none; border-left: var(--rule-thin) solid var(--color-rule); }
   .share-thumb { height: 7rem; }
 }
+/* Customize drawer: bottom sheet on phones (preview stays visible above it), docked side panel on wide screens. */
+.share-sheet-backdrop { background: transparent; pointer-events: none; align-items: end; justify-items: stretch; overflow: hidden; }
+.dialog-card.sheet.share-sheet { margin: 0; pointer-events: auto; display: flex; flex-direction: column; gap: 0; padding: 0; max-width: none; width: 100%; max-height: 60dvh; overflow: hidden; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; background: var(--color-paper); box-shadow: 0 -0.5rem 1.5rem var(--shadow-ink-20); border-top: var(--rule-thin) solid var(--color-rule); }
+.share-sheet .sheet-head { flex: none; padding: var(--space-sm) var(--space-md); border-bottom: var(--rule-thin) solid var(--color-rule); background: var(--color-paper); }
+.share-sheet .sheet-head h2 { font-size: var(--text-lg); }
+.share-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--space-lg); align-content: start; padding: var(--space-md); padding-bottom: max(var(--space-lg), env(safe-area-inset-bottom)); }
+.share-sheet-body > * { min-width: 0; }
+.share-section { display: grid; gap: var(--space-sm); min-width: 0; }
+.share-section h3 { margin: 0; font-size: var(--text-base, 1rem); }
+.share-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.share-section-head .quiet { min-height: 2.75rem; padding-inline: var(--space-sm); }
+.share-sheet .share-section > input[type="text"] { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-control); color: var(--color-ink); font-family: var(--font-body); min-height: 2.75rem; padding: var(--space-xs) var(--space-sm); text-transform: none; width: 100%; min-width: 0; box-sizing: border-box; }
+.share-presets { flex-wrap: wrap; overflow: visible; }
+.share-presets .share-chip { min-height: 2.75rem; }
+.share-chip[aria-pressed="true"] { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); font-weight: var(--font-weight-semibold); }
+.share-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); border: 0; margin: 0; padding: 0; min-width: 0; }
+.share-slots label { display: grid; gap: var(--space-2xs); min-width: 0; font-size: var(--text-sm); color: var(--color-ink-2); }
+.share-slots select { min-width: 0; width: 100%; font-size: 1rem; color: var(--color-ink); }
+.share-sheet .share-toggle { justify-content: space-between; gap: var(--space-md); padding: var(--space-2xs) 0; border-bottom: var(--rule-thin) solid var(--color-rule); cursor: pointer; }
+.share-sheet .share-toggle input { appearance: none; flex: none; position: relative; width: 2.75rem; height: 1.625rem; margin: 0; border-radius: 999px; background: var(--color-rule-strong); cursor: pointer; transition: background-color var(--dur-short) var(--ease-out); }
+.share-sheet .share-toggle input::after { content: ""; position: absolute; inset-block-start: .1875rem; inset-inline-start: .1875rem; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--color-paper); transition: transform var(--dur-short) var(--ease-out); }
+.share-sheet .share-toggle input:checked { background: var(--color-accent); }
+.share-sheet .share-toggle input:checked::after { transform: translateX(1.125rem); background: var(--color-accent-ink); }
+.share-sheet .share-toggle input:disabled { opacity: .5; cursor: not-allowed; }
+.share-sheet .share-toggle input:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; }
+.share-sheet .share-toggle-group { display: grid; }
+.share-sheet .share-hint { margin: var(--space-2xs) 0 0; }
+.share-crop label { gap: var(--space-2xs); }
+.share-crop input[type="range"] { min-height: 2.75rem; }
+@media (min-width: 56rem) {
+  .share-sheet-backdrop { align-items: stretch; justify-items: end; }
+  .dialog-card.sheet.share-sheet { width: 26rem; max-height: none; border-radius: 0; border-top: 0; border-left: var(--rule-thin) solid var(--color-rule); box-shadow: none; }
+}
+.share-sheet .share-chip { box-shadow: none; }
+.share-sheet .share-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--color-accent); background: var(--color-accent-soft); }

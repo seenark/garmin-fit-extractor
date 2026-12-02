@@ -1,12 +1,12 @@
-import { hasMetricValue, SHARE_METRIC_IDS, SHARE_METRICS, type MetricSource, type ShareMetric } from "../../lib/share-card/metrics";
+import { hasMetricValue, SHARE_METRIC_IDS, type MetricSource, type ShareMetric } from "../../lib/share-card/metrics";
 import type { ShareOptions } from "../../lib/share-card/options";
 
 const NAMES: Record<ShareMetric, string> = {
-  distance: "ระยะทาง", timer: "เวลา (Timer Time)", pace: "pace เฉลี่ย", heartRate: "HR เฉลี่ย",
-  power: "power เฉลี่ย", elevationGain: "elevation gain", cadence: "cadence เฉลี่ย",
+  distance: "ระยะทาง", timer: "เวลา", pace: "Pace เฉลี่ย", heartRate: "HR เฉลี่ย",
+  power: "Power เฉลี่ย", elevationGain: "ความสูงสะสม", cadence: "Cadence เฉลี่ย",
 };
-const HERO_LABELS = ["ช่องหลัก 1", "ช่องหลัก 2"] as const;
-const SECONDARY_LABELS = ["ช่องรอง 1", "ช่องรอง 2", "ช่องรอง 3"] as const;
+const HERO_LABELS = ["ตัวใหญ่ 1", "ตัวใหญ่ 2"] as const;
+const SECONDARY_LABELS = ["ตัวเล็ก 1", "ตัวเล็ก 2", "ตัวเล็ก 3"] as const;
 const HIDDEN = "";
 
 interface Props {
@@ -17,13 +17,14 @@ interface Props {
   onChange: (patch: Pick<ShareOptions, "hero"> | Pick<ShareOptions, "secondary">) => void;
 }
 
-/** Drawer section "ค่าที่แสดง": which metric fills each hero and secondary slot. */
+/** Drawer section "ตัวเลขบนภาพ": which metric fills each hero and secondary slot. */
 export function MetricSlots({ source, hero, secondary, disabled, onChange }: Props) {
   const options = SHARE_METRIC_IDS.map((metric) => <option key={metric} value={metric}>
-    {NAMES[metric]} ({SHARE_METRICS[metric].label}){hasMetricValue(metric, source) ? "" : " · ไม่มีข้อมูล"}
+    {NAMES[metric]}{hasMetricValue(metric, source) ? "" : " · ไม่มีข้อมูล"}
   </option>);
-  return <fieldset className="share-slots" data-testid="share-metric-slots" disabled={disabled}>
-    <legend>ค่าที่แสดง</legend>
+  return <section className="share-section" aria-labelledby="share-metrics-heading" data-testid="share-metric-slots">
+    <h3 id="share-metrics-heading">ตัวเลขบนภาพ</h3>
+    <fieldset className="share-slots" disabled={disabled}>
     {hero.map((value, index) => <label key={`hero-${index}`}>
       {HERO_LABELS[index]}
       <select value={value} onChange={(event) => onChange({ hero: hero.map((current, at) => at === index ? event.currentTarget.value as ShareMetric : current) as ShareOptions["hero"] })}>{options}</select>
@@ -35,5 +36,6 @@ export function MetricSlots({ source, hero, secondary, disabled, onChange }: Pro
         {options}
       </select>
     </label>)}
-  </fieldset>;
+    </fieldset>
+  </section>;
 }

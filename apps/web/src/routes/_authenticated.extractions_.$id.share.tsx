@@ -24,7 +24,7 @@ function ShareRoute() {
 
   if (!detail.revisionId || detail.sourceUnavailable || !detail.view) {
     return <section className="card page-stack" data-testid="share-unavailable">
-      <h1>สร้างภาพแชร์</h1>
+      <h1>แชร์โซเชียล</h1>
       <p>{processing ? "สร้างภาพได้เมื่อประมวลผลกิจกรรมนี้เสร็จ" : detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน จึงสร้างภาพแชร์ไม่ได้" : "ยังไม่มีข้อมูลสำหรับสร้างภาพของกิจกรรมนี้"}</p>
       <Link className="button quiet" to="/extractions/$id" params={{ id: detail.id }} search={search}>กลับไปกิจกรรม</Link>
     </section>;
