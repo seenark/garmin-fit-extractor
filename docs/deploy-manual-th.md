@@ -4,7 +4,7 @@ Deploy ทำจากเครื่องผู้ดูแล (Mac) ด้ว
 
 ## ภาพรวม
 
-- push เข้า `main` → CI (`.github/workflows/ci.yml`) รันเทสต์ แล้ว push `hadesgod/garmin-fit-extractor:main-<full sha>` (และ `main-<short sha>`) ขึ้น Docker Hub
+- pull request → CI (`.github/workflows/ci.yml`) รันเทสต์; merge เข้า `main` → workflow Main (`.github/workflows/main.yml`) build และ push `hadesgod/garmin-fit-extractor:main-<full sha>` (และ `main-<short sha>`) ขึ้น Docker Hub
 - Server: `ssh local-ubuntu-server`, repo ที่ `/home/codesook/garmin-fit-extractor-repo`, Compose project `garmin-fit-extractor`, `.env` อยู่ใน repo นั้น (ไม่ commit)
 - Cloudflare Tunnel (systemd, จัดการจากระยะไกล) ส่ง `https://runner-garage.codesook.dev` ไปที่ `http://localhost:8100`
 - Google callback ต้องเป็น `https://runner-garage.codesook.dev/api/v1/auth/callback` ตรงทุกตัวอักษร และตรงกับ `GARMIN_FIT_GOOGLE_REDIRECT_URI` ใน `.env`
@@ -17,12 +17,12 @@ Deploy ทำจากเครื่องผู้ดูแล (Mac) ด้ว
 
 ```sh
 scripts/deploy.sh          # origin/main ล่าสุด
-scripts/deploy.sh <sha>    # commit ที่ระบุ (ต้องเคยผ่าน CI บน main)
+scripts/deploy.sh <sha>    # commit ที่ระบุ (ต้องเคยผ่าน workflow Main บน main)
 ```
 
 สคริปต์ทำตามลำดับ และหยุดทันทีเมื่อขั้นใดล้มเหลว:
 
-1. หา full SHA, รอ CI (`gh run watch --exit-status`), ตรวจว่า job `image` สำเร็จ และ tag `main-<sha>` มีบน Docker Hub
+1. หา full SHA, รอ workflow Main (`gh run watch --exit-status`), ตรวจว่า job `image` สำเร็จ และ tag `main-<sha>` มีบน Docker Hub
 2. บน server: ปฏิเสธถ้า working tree ไม่สะอาด แล้ว `git fetch` + `git checkout --detach <sha>`
 3. บันทึก image ที่รันอยู่ (ใช้ rollback)
 4. `pg_dump -Fc` ไปที่ `backups/pg-<UTC>-<short sha>.dump` (chmod 600); หยุดถ้าไฟล์ว่าง

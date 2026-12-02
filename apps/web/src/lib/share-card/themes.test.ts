@@ -16,9 +16,9 @@ function contrast(a: string, b: string): number {
 
 const themes = Object.values(COLOR_THEMES);
 
-test("ships 16 themes with unique ids matching their keys", () => {
-  expect(themes).toHaveLength(16);
-  expect(new Set(themes.map((t) => t.id)).size).toBe(16);
+test("ships 38 themes with unique ids matching their keys", () => {
+  expect(themes).toHaveLength(38);
+  expect(new Set(themes.map((t) => t.id)).size).toBe(38);
   for (const [key, theme] of Object.entries(COLOR_THEMES)) expect<string>(theme.id).toBe(key);
 });
 
@@ -32,5 +32,5 @@ test.each(themes.map((t) => [t.id, t] as const))("%s meets contrast rules", (_id
 
 test("parseShareOptions accepts every theme id and rejects unknown ones", () => {
   for (const t of themes) expect(parseShareOptions({ theme: t.id }).theme).toBe(t.id);
-  expect(parseShareOptions({ theme: "solarized-dark" }).theme).toBe("garage-blue");
+  expect(parseShareOptions({ theme: "not-a-theme" }).theme).toBe("garage-blue");
 });

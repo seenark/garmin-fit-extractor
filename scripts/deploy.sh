@@ -19,8 +19,8 @@ short=${sha:0:7}
 tag=main-$sha
 echo "deploy: sha=$sha"
 
-run_id=$(gh run list --workflow ci.yml --commit "$sha" --json databaseId,status --jq '.[0].databaseId // empty')
-[ -n "$run_id" ] || die "no CI run for $sha (was it pushed to main?)"
+run_id=$(gh run list --workflow main.yml --commit "$sha" --json databaseId,status --jq '.[0].databaseId // empty')
+[ -n "$run_id" ] || die "no Main workflow run for $sha (was it pushed to main?)"
 gh run watch "$run_id" --exit-status >/dev/null || die "CI run $run_id not successful"
 gh run view "$run_id" --json jobs --jq '.jobs[] | select(.name=="image" or (.name|test("image";"i"))) | .conclusion' \
   | grep -qx success || die "CI image job missing or not successful"
