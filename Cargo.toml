@@ -4,3 +4,8 @@ resolver = "2"
 
 [patch.crates-io]
 fitparser = { path = "vendor/fitparser" }
+
+# Export tests build multi-megabyte JSON snapshots; unoptimized code makes one
+# test take ~8 minutes, opt-level 1 cuts it to ~1.5 with no noticeable rebuild cost.
+[profile.test]
+opt-level = 1
