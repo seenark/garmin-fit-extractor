@@ -1,0 +1,37 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { RunDetail } from "../src/lib/runs-types";
+
+test.use({ viewport: { width: 390, height: 844 } });
+
+const summary = { distanceMeters: 5000, timerTimeSeconds: 1500, elapsedTimeSeconds: 1560, movingTimeSeconds: null, averageSpeedMps: 3.3, averagePaceSecondsPerKm: 300, averageHeartRateBpm: 148, averagePowerWatts: null, averageCadenceStepsPerMinute: null };
+
+async function open(page: Page, id: string, routeShape: RunDetail["routeShape"]) {
+  const run: RunDetail = {
+    id, startTime: "2026-12-01T23:30:00Z", endTime: null, summary, sourceUnavailable: false, revisionId: "revision-one",
+    processing: { status: "processing", stale: false, updateFailed: false, errorCode: null },
+    localDate: "2026-12-02", matchedWorkout: null, routeShape,
+    view: { laps: [], timerEvents: [], series: { gapSeconds: 5, originalCount: 0, lines: [] }, deviceReportedThresholds: [], warnings: [] },
+  };
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
+  await page.route("**/api/v2/runs/" + id, (route) => route.fulfill({ json: run }));
+  await page.goto(`/extractions/${id}/share`);
+  await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" })).toBeVisible();
+  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
+}
+
+test("route shape is on by default and toggling it off changes the card", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("runner-garage.share-options.v1"));
+  await open(page, "77777777-7777-4777-8777-777777777777", { points: [[0, .3], [.4, 0], [1, .5], [.7, 1]] });
+  const toggle = page.getByRole("checkbox", { name: "แสดงรูปทรงเส้นทาง" });
+  await expect(toggle).toBeChecked();
+  const preview = page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" });
+  const before = await preview.getAttribute("src");
+  await toggle.uncheck();
+  await expect(preview).not.toHaveAttribute("src", before!);
+});
+
+test("a run without GPS shows a disabled toggle with the reason", async ({ page }) => {
+  await open(page, "88888888-8888-4888-8888-888888888888", null);
+  await expect(page.getByRole("checkbox", { name: "แสดงรูปทรงเส้นทาง" })).toBeDisabled();
+  await expect(page.getByText("กิจกรรมนี้ไม่มี GPS จึงไม่มีเส้นทาง")).toBeVisible();
+});

@@ -3,6 +3,10 @@ import type { ShareCardModel } from "../model";
 import { fitText } from "../text";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
+import { routeElements } from "./parts/route";
+import { drawSplits, SPLITS_HEIGHT } from "./parts/splits";
+
+const ROUTE_HEIGHT = 320;
 const MARGIN = 96;
 const COLUMN_GAP = 40;
 const UNIT_GAP = 20;
@@ -16,8 +20,10 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
 
   // Natural (scale 1) heights; the stack shrinks as a whole when the canvas is short.
   const hasSecondary = model.secondary.length > 0;
-  const natural = 140 + 44 + 80 + model.hero.length * 290 - 56 + (hasSecondary ? 40 + 36 + 76 : 0);
-  const available = height - 2 * safe - (model.brandMark ? 80 : 0);
+  const routeBlock = model.route ? 40 + ROUTE_HEIGHT : 0;
+  const natural = 140 + 44 + 80 + model.hero.length * 290 - 56 + routeBlock + (hasSecondary ? 40 + 36 + 76 : 0);
+  const splitsReserve = model.splits ? SPLITS_HEIGHT + 40 : 0;
+  const available = height - 2 * safe - (model.brandMark ? 80 : 0) - splitsReserve;
   const s = Math.min(1, available / natural);
   let y = safe + (available - natural * s) / 2;
 
@@ -34,6 +40,13 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     y += (190 + (index < model.hero.length - 1 ? 56 : 0)) * s;
   }
 
+  if (model.route) {
+    y += 40 * s;
+    const size = ROUTE_HEIGHT * s;
+    parts.push(routeElements(model.route, { x: MARGIN, y, width: inner, height: size }, { line: theme.accent, start: theme.muted, end: theme.ink }, 12 * Math.max(s, .6)));
+    y += size;
+  }
+
   if (hasSecondary) {
     y += 40 * s;
     const count = model.secondary.length;
@@ -44,6 +57,11 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       parts.push(textElement({ x, y: y + 22 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
       parts.push(...value(x, y + 36 * s + 62 * s, item.value, item.unit, 76 * s, 30 * s, column));
     }
+  }
+
+  if (model.splits) {
+    const top = height - safe - (model.brandMark ? 80 : 0) - SPLITS_HEIGHT;
+    parts.push(drawSplits(model.splits, { x: MARGIN, y: top, width: inner }, theme, measure));
   }
 
   if (model.brandMark) {

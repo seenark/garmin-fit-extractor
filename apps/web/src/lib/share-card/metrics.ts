@@ -45,3 +45,7 @@ export function metricView(metric: ShareMetric, source: MetricSource): MetricVie
   const definition = SHARE_METRICS[metric];
   return { metric, label: definition.label, value: definition.format(source), unit: definition.unit };
 }
+
+export function hasMetricValue(metric: ShareMetric, source: MetricSource): boolean {
+  return SHARE_METRICS[metric].format(source) !== MISSING;
+}

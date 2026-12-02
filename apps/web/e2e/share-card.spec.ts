@@ -42,7 +42,7 @@ test.describe("share page on a phone", () => {
 
     const before = await page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" }).getAttribute("src");
     await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
-    await page.getByRole("dialog", { name: "ปรับแต่ง" }).getByRole("checkbox").uncheck();
+    await page.getByRole("dialog", { name: "ปรับแต่ง" }).getByRole("checkbox", { name: /Runner/ }).uncheck();
     await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" })).not.toHaveAttribute("src", before!);
     await page.getByRole("dialog", { name: "ปรับแต่ง" }).getByRole("button", { name: "ปิด" }).click();
 

@@ -1,6 +1,7 @@
 import { metricView, type MetricSource, type MetricView } from "./metrics";
 import { SHARE_SIZES, type ShareBackground, type ShareOptions, type ShareSize } from "./options";
 import { COLOR_THEMES, type ColorTheme } from "./themes";
+import { computeSplits } from "./splits";
 import type { RunDetail } from "../runs-types";
 
 export const BRAND_MARK = "Runner's Garage by น้ำเน่ารันคลับ";
@@ -73,8 +74,8 @@ export function buildShareCardModel(input: ShareInput, options: ShareOptions): S
       return view && view.value !== "—" ? [view] : [];
     }),
     // Filled by the Splits and Route Shape tickets.
-    splits: null,
-    route: null,
+    splits: options.showSplits ? computeSplits(input.summary, input.series) : null,
+    route: options.showRoute ? input.routeShape?.points ?? null : null,
     brandMark: options.showBrandMark ? BRAND_MARK : null,
   };
 }

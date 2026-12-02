@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { pinShareInput } from "../../lib/share-card/model";
+import { DEFAULT_TITLE, pinShareInput } from "../../lib/share-card/model";
 import type { ShareOptions } from "../../lib/share-card/options";
 import { downloadPng } from "../../lib/share-card/raster";
 import { loadShareOptions, saveShareOptions } from "../../lib/share-card/storage";
 import type { RunDetail, RunOrder } from "../../lib/runs-types";
+import { BackgroundPicker } from "./background-picker";
 import { CustomizeDrawer } from "./customize-drawer";
 import { StyleStrip } from "./style-strip";
+import { SizeChips } from "./size-chips";
 import { ThemeChips } from "./theme-chips";
 import { useSharePng } from "./use-share-png";
 
@@ -19,13 +21,15 @@ interface Props {
 export function ShareScreen({ detail, back }: Props) {
   const [pinned, setPinned] = useState(() => pinShareInput(detail));
   const [options, setOptions] = useState<ShareOptions>(loadShareOptions);
+  const [photo, setPhoto] = useState<ImageBitmap | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState("");
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const { png, rendering, error } = useSharePng(pinned, options, attempt);
+  const { png, rendering, error } = useSharePng(pinned, options, attempt, photo);
 
   useEffect(() => saveShareOptions(options), [options]);
+  useEffect(() => () => photo?.close(), [photo]);
   const change = (patch: Partial<ShareOptions>) => { setStatus(""); setOptions((current) => ({ ...current, ...patch })); };
 
   function download() {
@@ -55,6 +59,8 @@ export function ShareScreen({ detail, back }: Props) {
       <fieldset className="share-fieldset" disabled={rendering}>
         <StyleStrip value={options.style} onChange={(style) => change({ style })} />
         <ThemeChips value={options.theme} onChange={(theme) => change({ theme })} />
+        <BackgroundPicker value={options.background} photo={photo} onChange={(background) => change({ background })} onPhoto={(next) => { setStatus(""); setPhoto(next); }} />
+        <SizeChips value={options.size} onChange={(size) => change({ size })} />
       </fieldset>
       <p className="share-status" role={error || downloadError ? "alert" : "status"}>{message}{error ? <> <button type="button" className="quiet" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></> : null}</p>
       <div className="share-actions">
@@ -62,6 +68,6 @@ export function ShareScreen({ detail, back }: Props) {
         <button type="button" disabled={rendering || !png || Boolean(error)} aria-busy={rendering} onClick={download}>{rendering ? "กำลังสร้าง PNG…" : "ดาวน์โหลด PNG"}</button>
       </div>
     </div>
-    {drawerOpen ? <CustomizeDrawer options={options} disabled={rendering} onChange={change} onClose={() => setDrawerOpen(false)} /> : null}
+    {drawerOpen ? <CustomizeDrawer options={options} hasPhoto={photo !== null} defaultTitle={pinned.matchedWorkout?.title.trim() || DEFAULT_TITLE} source={pinned} hasRoute={pinned.routeShape !== null} disabled={rendering} onChange={change} onClose={() => setDrawerOpen(false)} /> : null}
   </div>;
 }

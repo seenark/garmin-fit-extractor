@@ -8,7 +8,7 @@ import { renderShareSvg } from "../../lib/share-card/svg";
 export interface SharePng { blob: Blob; url: string }
 
 /** Renders the pinned input to the PNG the user will download. The preview shows this exact blob. */
-export function useSharePng(input: ShareInput, options: ShareOptions, attempt: number) {
+export function useSharePng(input: ShareInput, options: ShareOptions, attempt: number, photo: ImageBitmap | null = null) {
   const [png, setPng] = useState<SharePng | null>(null);
   const [rendering, setRendering] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +20,9 @@ export function useSharePng(input: ShareInput, options: ShareOptions, attempt: n
     (async () => {
       const ctx = await loadShareFonts();
       const { width, height } = SHARE_SIZES[options.size];
-      const blob = await shareSvgToPng(renderShareSvg(input, options, ctx), width, height);
+      // Photo mode without a loaded photo draws like theme until one is chosen.
+      const rendered = options.background === "photo" && !photo ? { ...options, background: "theme" as const } : options;
+      const blob = await shareSvgToPng(renderShareSvg(input, rendered, ctx), width, height, photo && rendered.background === "photo" ? { bitmap: photo, cropX: options.cropX, cropY: options.cropY } : null);
       if (active) setPng({ blob, url: URL.createObjectURL(blob) });
     })().catch(() => {
       if (active) setError("สร้างภาพไม่สำเร็จ ลองอีกครั้ง");
@@ -28,7 +30,7 @@ export function useSharePng(input: ShareInput, options: ShareOptions, attempt: n
       if (active) setRendering(false);
     });
     return () => { active = false; };
-  }, [input, options, attempt]);
+  }, [input, options, attempt, photo]);
 
   useEffect(() => () => { if (png) URL.revokeObjectURL(png.url); }, [png]);
 
