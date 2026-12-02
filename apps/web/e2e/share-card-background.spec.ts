@@ -88,7 +88,7 @@ test.describe("share card background on a phone", () => {
     const dialog = page.getByRole("dialog", { name: "ปรับแต่ง" });
     await dialog.getByRole("slider", { name: "ตำแหน่งภาพแนวนอน" }).fill("10");
     await expect(preview(page)).not.toHaveAttribute("src", withPhoto!);
-    await dialog.getByRole("button", { name: "ปิด" }).click();
+    await dialog.getByRole("button", { name: "เสร็จ" }).click();
     const cropped = await preview(page).getAttribute("src");
 
     await input.setInputFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 1, 2, 3]) });

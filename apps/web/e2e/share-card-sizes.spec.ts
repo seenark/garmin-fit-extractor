@@ -28,7 +28,7 @@ test("size and Brand Mark choice survive a reload and the PNG has the chosen siz
   await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "ปรับแต่ง" });
   await dialog.getByRole("checkbox", { name: /Runner/ }).uncheck();
-  await dialog.getByRole("button", { name: "ปิด" }).click();
+  await dialog.getByRole("button", { name: "เสร็จ" }).click();
 
   const downloadButton = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
   await expect(downloadButton).toBeEnabled();

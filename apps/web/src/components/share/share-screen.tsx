@@ -48,7 +48,7 @@ export function ShareScreen({ detail, back }: Props) {
   return <div className="share-screen" data-testid="share-screen">
     <header className="share-top">
       <Link className="button quiet" to="/extractions/$id" params={{ id: detail.id }} search={back}>← กลับ</Link>
-      <h1>สร้างภาพแชร์</h1>
+      <h1>แชร์โซเชียล</h1>
     </header>
     {newer ? <p className="share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
     <div className="share-main">

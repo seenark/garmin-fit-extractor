@@ -59,7 +59,7 @@ function ExtractionDetailPage() {
       <div className="run-detail-header-actions"><Link className="button quiet" to="/history" search={search}>กลับไปประวัติ</Link>
         <RunActionsMenu items={[
           { key: "lt", label: "ใช้ run นี้คำนวณ LT", onSelect: () => setLtOpen(true), disabled: !detail.revisionId || detail.sourceUnavailable || offline, title: reason },
-          { key: "share", label: "สร้างภาพแชร์", onSelect: () => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }, disabled: !detail.revisionId || detail.sourceUnavailable, title: detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined },
+          { key: "share", label: "แชร์โซเชียล", onSelect: () => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }, disabled: !detail.revisionId || detail.sourceUnavailable, title: detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined },
           { key: "reprocess", label: busy ? "กำลังส่งงาน…" : "ประมวลผลใหม่", onSelect: () => { void reprocess(); }, disabled: reprocessBlocked, title: reason },
           { key: "delete", label: "ลบ", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
         ]} /></div>

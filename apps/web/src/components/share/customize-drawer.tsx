@@ -18,17 +18,22 @@ interface Props {
   onClose: () => void;
 }
 
-/** The "ปรับแต่ง" drawer: everything that is not a strip or chip. Later sections each get their own file here. */
+/** The "ปรับแต่ง" drawer: everything that is not a strip or chip. A bottom sheet on phones so the live preview stays visible above it. */
 export function CustomizeDrawer({ options, source, disabled, hasPhoto, hasRoute, defaultTitle, onChange, onClose }: Props) {
-  return <Sheet title="ปรับแต่ง" onClose={onClose} testId="share-customize">
-    <TitleField value={options.title} defaultTitle={defaultTitle} disabled={disabled} onChange={(title) => onChange({ title })} />
-    <MetricSlots source={source} hero={options.hero} secondary={options.secondary} disabled={disabled} onChange={onChange} />
-    <RouteToggle checked={options.showRoute} available={hasRoute} disabled={disabled} onChange={(showRoute) => onChange({ showRoute })} />
-    <SplitsToggle checked={options.showSplits} disabled={disabled} onChange={(showSplits) => onChange({ showSplits })} />
-    {hasPhoto && options.background === "photo" ? <PhotoCrop options={options} onChange={onChange} /> : null}
-    <label className="share-toggle">
-      <input type="checkbox" checked={options.showBrandMark} disabled={disabled} onChange={(event) => onChange({ showBrandMark: event.currentTarget.checked })} />
-      แสดงโลโก้ Runner’s Garage
-    </label>
+  return <Sheet title="ปรับแต่ง" onClose={onClose} testId="share-customize" variant="share" closeLabel="เสร็จ">
+    <div className="share-sheet-body">
+      <TitleField value={options.title} defaultTitle={defaultTitle} disabled={disabled} onChange={(title) => onChange({ title })} />
+      <MetricSlots source={source} hero={options.hero} secondary={options.secondary} disabled={disabled} onChange={onChange} />
+      <section className="share-section" aria-labelledby="share-overlay-heading">
+        <h3 id="share-overlay-heading">แสดงบนภาพ</h3>
+        <RouteToggle checked={options.showRoute} available={hasRoute} disabled={disabled} onChange={(showRoute) => onChange({ showRoute })} />
+        <SplitsToggle checked={options.showSplits} disabled={disabled} onChange={(showSplits) => onChange({ showSplits })} />
+        <label className="share-toggle">
+          <span>แสดงโลโก้ Runner’s Garage</span>
+          <input type="checkbox" checked={options.showBrandMark} disabled={disabled} onChange={(event) => onChange({ showBrandMark: event.currentTarget.checked })} />
+        </label>
+      </section>
+      {hasPhoto && options.background === "photo" ? <PhotoCrop options={options} onChange={onChange} /> : null}
+    </div>
   </Sheet>;
 }
