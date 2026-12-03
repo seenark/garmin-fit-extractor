@@ -15,6 +15,17 @@
 .share-stage[aria-busy="true"] .share-preview { opacity: .6; }
 .share-stage > p { margin: 0; padding: var(--space-md); text-align: center; }
 .share-preview { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; filter: drop-shadow(0 .1875rem 0 var(--shadow-ink-20)); transition: opacity var(--dur-short) var(--ease-out); }
+/* Replay covers the PNG with the same frame box; the stage colour hides a transparent card underneath. */
+.share-replay { position: absolute; inset: 0; background: var(--color-paper-2); }
+.share-replay[hidden] { display: none; }
+.share-replay > canvas, .share-replay > div { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; }
+/* Size the SVG box to the card itself: its overflow (contours) would otherwise show past the card edge. */
+.share-replay > div { container-type: size; display: grid; place-items: center; }
+.share-replay svg { display: block; width: min(100cqw, 100cqh * var(--share-ratio)); height: auto; aspect-ratio: var(--share-ratio); overflow: hidden; }
+/* Below the stage, never over the card. Height is reserved so a style switch never moves the strips. */
+.share-replay-controls { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-sm); min-height: 2.25rem; font-size: var(--text-sm); }
+.share-replay-controls button { min-height: 2.25rem; margin: 0; border-radius: 999px; padding-inline: var(--space-sm); }
+.share-replay-controls label { display: inline-flex; align-items: center; gap: var(--space-3xs); margin: 0; }
 
 .share-controls { min-width: 0; }
 .share-fieldset { display: grid; gap: var(--space-xs); margin: 0; min-width: 0; padding: var(--space-xs) var(--space-sm); }
@@ -30,18 +41,19 @@
 .share-swatch { width: 1rem; height: 1rem; border-radius: 50%; border: var(--rule-thin) solid var(--color-rule); }
 .share-background { display: grid; gap: var(--space-xs); }
 
-.share-styles { background: transparent; border-radius: 0; gap: var(--space-xs); padding: var(--space-3xs) var(--space-3xs) var(--space-2xs); }
-.share-style:not(.quiet):not(.secondary):not(.danger) { flex: none; display: grid; justify-items: center; gap: var(--space-2xs); margin-bottom: 0; padding: var(--space-2xs); border: 0; border-radius: var(--radius-md, .5rem); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
+.share-styles { background: transparent; border-radius: 0; gap: .375rem; padding: var(--space-3xs) var(--space-3xs) var(--space-2xs); }
+.share-style:not(.quiet):not(.secondary):not(.danger) { flex: none; display: grid; justify-items: center; gap: var(--space-2xs); box-sizing: border-box; width: 4.5rem; margin-bottom: 0; padding: .25rem; border: 0; border-radius: var(--radius-md, .5rem); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
 .share-style:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled), .share-style:not(.quiet):not(.secondary):not(.danger):active:not(:disabled) { background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink); transform: none; }
 .share-style:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"], .share-style:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"]:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--color-accent), 0 4px 0 var(--art-lav); color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
-.share-thumb { display: block; height: 4.5rem; background: var(--color-paper-2); border-radius: .25rem; overflow: hidden; }
-.share-thumb img { display: block; width: 100%; height: 100%; }
+.share-style > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-thumb { display: block; position: relative; width: 100%; height: 4.5rem; background: var(--color-paper-2); border-radius: .25rem; overflow: hidden; }
+.share-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 
 /* Action bar: sticks above the tab bar on a phone, to the viewport bottom on a wide screen. */
 .share-actionbar { background: color-mix(in oklab, var(--color-paper) 92%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border-radius: 0.875rem 0.875rem 0 0; border-top: var(--rule-thin) solid var(--color-rule); bottom: var(--tab-height); display: grid; gap: var(--space-2xs); margin-inline: calc(var(--space-md) * -1); padding: var(--space-xs) var(--space-md); position: sticky; z-index: calc(var(--z-sticky) - 20); }
 .share-status { margin: 0; min-height: 1.25em; font-size: var(--text-sm); color: var(--color-ink-2); }
 .share-status button { min-height: 2.75rem; }
-.share-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-sm); }
+.share-actions { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-sm); }
 .share-actions button { border-radius: 999px; }
 
 .share-toggle { display: flex; align-items: center; gap: var(--space-sm); min-height: 2.75rem; }
@@ -56,6 +68,7 @@
 @media (min-width: 56rem) {
   .share-main { grid-template-columns: minmax(0, 1fr) 26rem; align-items: start; }
   .share-stage { block-size: min(44rem, calc(100dvh - 21rem)); inset-block-start: var(--space-sm); position: sticky; }
+  .share-style:not(.quiet):not(.secondary):not(.danger) { width: 5.5rem; }
   .share-thumb { height: 7rem; }
 }
 

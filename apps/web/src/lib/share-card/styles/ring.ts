@@ -3,6 +3,8 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import type { MetricView } from "../metrics";
+import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
 
 const MARGIN = 72;
@@ -64,10 +66,17 @@ export const ring: ShareStyle = {
     let y = profile.top + Math.max(0, (avail - stackH) / 2);
 
     const parts: string[] = [];
+    // Share Video: blocks rise in one after another, then the gauge sweeps with the run while numbers count.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    const counted = (view: MetricView, text: string, size: number) => countFit(text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+    const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
     parts.push(`<defs><linearGradient id="rg-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`);
 
     // Header: runner badge + title on the left, date on the right.
     {
+      const headerAt = parts.length;
       const h = profile.header, badge = h * .78;
       parts.push(`<circle cx="${f(MARGIN + badge / 2)}" cy="${f(y + h / 2)}" r="${f(badge / 2)}" fill="${theme.accent}"/>`);
       const s = badge * .56;
@@ -78,11 +87,13 @@ export const ring: ShareStyle = {
       const titleX = MARGIN + badge + h * .28;
       const title = fitText(model.title.toLocaleUpperCase("en-US"), { weight: 700, italic: true }, h * .5, MARGIN + inner - titleX - (dateW ? dateW + h * .3 : 0), measure, .6);
       parts.push(textElement({ x: titleX, y: y + h / 2 + title.size * .36, text: title.text, size: title.size, fill: theme.ink, weight: 700, italic: true }));
+      seal(0, headerAt);
       y += h + gap;
     }
 
     // Ring gauge.
     {
+      const gaugeAt = parts.length;
       const cx = width / 2, cy = y + D / 2, R = D / 2;
       const tickLen = D * .04, bandW = D * .075;
       const bandOuter = R - tickLen - D * .022;
@@ -113,6 +124,7 @@ export const ring: ShareStyle = {
         `M${pt(from, r)}A${f(r)} ${f(r)} 0 ${to - from > 180 ? 1 : 0} 1 ${pt(to, r)}`;
       parts.push(`<path d="${arc(GAUGE_START, GAUGE_START + GAUGE_SWEEP, bandMid)}" fill="none" stroke="${theme.muted}" stroke-opacity=".18" stroke-width="${f(bandW)}"/>`);
 
+      const sweepEnd = GAUGE_START + drawn * GAUGE_SWEEP;
       const km = model.splits?.map((s) => parseFloat(s.label)) ?? [];
       const times = model.splits?.map((s) => seconds(s.time)) ?? [];
       const valid = model.splits && model.splits.length > 0 && km.every(Number.isFinite) && times.every(Number.isFinite) && km.every((v, i) => v > (km[i - 1] ?? 0) && times[i]! > (times[i - 1] ?? 0));
@@ -126,22 +138,23 @@ export const ring: ShareStyle = {
           const b = GAUGE_START + (v / total) * GAUGE_SWEEP;
           const t = hi > lo ? (paces[i]! - lo) / (hi - lo) : .35; // fast = accent, slow = accent2
           const from = a + (i > 0 ? SEGMENT_GAP / 2 : 0), to = b - (i < km.length - 1 ? SEGMENT_GAP / 2 : 0);
-          parts.push(`<path d="${arc(from, to, bandMid)}" fill="none" stroke="${mix(theme.accent, theme.accent2, t)}" stroke-width="${f(bandW)}"/>`);
-          if (b - lastLabel >= 12) {
+          const end = Math.min(to, sweepEnd);
+          if (end > from) parts.push(`<path d="${arc(from, end, bandMid)}" fill="none" stroke="${mix(theme.accent, theme.accent2, t)}" stroke-width="${f(bandW)}"/>`);
+          if (b <= sweepEnd && b - lastLabel >= 12) {
             const size = Math.max(20, D * .032);
             const [lx, ly] = at(b, ri - size * 1.1);
             parts.push(textElement({ x: lx, y: ly + size * .36, text: String(Math.round(v * 100) / 100), size, fill: theme.muted, weight: 500, anchor: "middle" }));
             lastLabel = b;
           }
         }
-      } else {
-        parts.push(`<path d="${arc(GAUGE_START, GAUGE_START + GAUGE_SWEEP, bandMid)}" fill="none" stroke="url(#rg-grad)" stroke-width="${f(bandW)}" stroke-linecap="round"/>`);
+      } else if (drawn > 0) {
+        parts.push(`<path d="${arc(GAUGE_START, sweepEnd, bandMid)}" fill="none" stroke="url(#rg-grad)" stroke-width="${f(bandW)}" stroke-linecap="round"/>`);
       }
 
       // Route sits faintly behind the number.
       if (model.route) {
         const box = ri * 1.45;
-        parts.push(`<g opacity=".2">${routeElements(model.route, { x: cx - box / 2, y: cy - box / 2, width: box, height: box }, { line: theme.ink, start: theme.accent, end: theme.accent }, D * .012)}</g>`);
+        parts.push(`<g opacity=".2">${routeElements(model.route, { x: cx - box / 2, y: cy - box / 2, width: box, height: box }, { line: theme.ink, start: theme.accent, end: theme.accent }, D * .012, drawn)}</g>`);
       }
 
       // Inner disc: label, big hero value, unit.
@@ -152,14 +165,17 @@ export const ring: ShareStyle = {
         const value = fitNumber(view.value, { weight: 700, italic: true }, D * .26, ri * 1.35, measure);
         const baseline = cy + value.size * .3;
         parts.push(textElement({ x: cx, y: baseline - value.size * .72 - label.size * .5, text: label.text, size: label.size, fill: theme.muted, weight: 500, anchor: "middle" }));
-        parts.push(textElement({ x: cx, y: baseline, text: value.text, size: value.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
+        const count = counted(view, value.text, value.size);
+        parts.push(textElement({ x: cx, y: baseline, text: count.text, size: count.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
         if (view.unit !== "" && view.value !== "—") parts.push(textElement({ x: cx, y: baseline + unitSize * 1.35, text: view.unit, size: unitSize, fill: theme.accent, weight: 500, anchor: "middle" }));
       }
+      seal(1, gaugeAt);
       y += D + gap;
     }
 
     // Stat strip: up to four columns split by hairlines.
     if (stats.length > 0) {
+      const stripAt = parts.length;
       const h = profile.strip;
       parts.push(`<rect x="${MARGIN}" y="${f(y)}" width="${inner}" height="${h}" rx="${f(h * .16)}" fill="${theme.surface}" fill-opacity="${panelOpacity}"/>`);
       const col = inner / stats.length;
@@ -178,14 +194,16 @@ export const ring: ShareStyle = {
         const label = fitText(view.label, { weight: 500, italic: false }, labelSize, maxW, measure, .6);
         parts.push(textElement({ x: mid, y: y + h * .36, text: label.text, size: label.size, fill: theme.muted, weight: 500, anchor: "middle" }));
         const baseline = y + h * .74;
-        parts.push(textElement({ x: left, y: baseline, text: value.text, size: value.size, fill: theme.ink, weight: 700, italic: true }));
+        const count = counted(view, value.text, value.size);
+        parts.push(textElement({ x: left, y: baseline, text: count.text, size: count.size, fill: theme.ink, weight: 700, italic: true }));
         if (showUnit) parts.push(textElement({ x: left + valueW + 8, y: baseline, text: view.unit, size: unitSize, fill: theme.muted, weight: 500 }));
       }
+      seal(2, stripAt);
     }
 
     if (model.brandMark) {
       const brand = fitText(model.brandMark, { weight: 500, italic: false }, 30, inner, measure, .7);
-      parts.push(textElement({ x: width / 2, y: height - bottom + 62, text: brand.text, size: brand.size, fill: theme.muted, weight: 500, anchor: "middle" }));
+      parts.push(enter(progress, 3, textElement({ x: width / 2, y: height - bottom + 62, text: brand.text, size: brand.size, fill: theme.muted, weight: 500, anchor: "middle" })));
     }
 
     return svgDocument(model, ctx, parts.join(""));

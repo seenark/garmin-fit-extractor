@@ -4,6 +4,7 @@ import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
 
 const MARGIN = 72;
@@ -64,7 +65,7 @@ const star = (cx: number, cy: number, r: number) =>
 interface Ink { onAccent: string; ribbonEdge: string }
 
 /** Ribbon, wreath and coin. Ribbon top sits at `cy - (WREATH + rib) * R`. */
-function medalGraphic(model: ShareCardModel, measure: TextMeasure, cx: number, cy: number, R: number, rib: number, ink: Ink): string {
+function medalGraphic(model: ShareCardModel, measure: TextMeasure, cx: number, cy: number, R: number, rib: number, ink: Ink, drawn = 1): string {
   const { theme } = model;
   const { onAccent } = ink;
   const parts: string[] = [];
@@ -114,12 +115,16 @@ function medalGraphic(model: ShareCardModel, measure: TextMeasure, cx: number, c
   parts.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(R * .69)}" fill="none" stroke="${onAccent}" stroke-opacity=".28" stroke-width="${f(R * .01)}"/>`);
   for (const sx of [-1, 1]) parts.push(`<path d="${star(cx + sx * R * .84, cy, R * .055)}" fill="${onAccent}" fill-opacity=".85"/>`);
 
-  const arcText = (id: string, text: string, size: number, maxW: number, baseline: number) => {
+  // `shown` is what is drawn (a counted value); the fit is computed from the final `text` so nothing resizes.
+  const arcText = (id: string, text: string, size: number, maxW: number, baseline: number, shown = text) => {
     const fit = fitText(text, { weight: 700, italic: true }, size, maxW, measure, .6);
-    return `<text font-family="Kanit, sans-serif" font-size="${f(fit.size)}" font-weight="700" font-style="italic" text-anchor="middle" fill="${onAccent}"><textPath href="#${id}" startOffset="50%">${escapeXml(fit.text)}</textPath></text>`;
+    return `<text font-family="Kanit, sans-serif" font-size="${f(fit.size)}" font-weight="700" font-style="italic" text-anchor="middle" fill="${onAccent}"><textPath href="#${id}" startOffset="50%">${escapeXml(fit.text === text ? shown : fit.text)}</textPath></text>`;
   };
   const distance = coinDistance(model);
-  if (distance && distance.value !== "—") parts.push(arcText("md-arc-b", `${distance.value} ${distance.unit}`.trim().toLocaleUpperCase("en-US"), R * .115, rb * 1.7, 0));
+  if (distance && distance.value !== "—") {
+    const spelled = (value: string) => `${value} ${distance.unit}`.trim().toLocaleUpperCase("en-US");
+    parts.push(arcText("md-arc-b", spelled(distance.value), R * .115, rb * 1.7, 0, spelled(countUp(distance.value, drawn))));
+  }
   if (model.date) parts.push(arcText("md-arc-t", model.date, R * .1, rt * 1.7, 0));
 
   // Centre: distance shorthand with its label.
@@ -168,6 +173,11 @@ export const medal: ShareStyle = {
     const top = profile.top;
     const avail = height - top - bottom;
     const parts: string[] = [];
+    // Share Video: blocks rise in one after another, then the route draws, numbers count and splits are reached.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
     const panel = (x: number, y: number, w: number, h: number) => `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${PANEL_RX}" fill="${theme.surface}" fill-opacity="${panelOpacity}"/>`;
     const withUnit = (view: ShareCardModel["hero"][number], valueSize: number, maxW: number, left: number, baseline: number, anchorEnd = 0) => {
       const showUnit = view.unit !== "" && view.value !== "—";
@@ -176,7 +186,8 @@ export const medal: ShareStyle = {
       const value = fitNumber(view.value, { weight: 700, italic: true }, valueSize, maxW - unitW, measure);
       const valueW = measure(value.text, { weight: 700, italic: true, size: value.size });
       const x = anchorEnd ? anchorEnd - valueW - unitW : left - (valueW + unitW) / 2;
-      let out = textElement({ x, y: baseline, text: value.text, size: value.size, fill: theme.ink, weight: 700, italic: true });
+      const counted = countFit(value.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+      let out = textElement({ x, y: baseline, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true });
       if (showUnit) out += textElement({ x: x + valueW + 8, y: baseline, text: view.unit, size: unitSize, fill: theme.muted, weight: 500 });
       return out;
     };
@@ -195,25 +206,32 @@ export const medal: ShareStyle = {
       const used = fixed + stack + gap * rows;
       let y = top + Math.max(0, (avail - used) / 2);
       const cx = width / 2, cy = y + (WREATH + profile.rib) * R;
-      parts.push(medalGraphic(model, measure, cx, cy, R, profile.rib, ink));
+      const medalAt = parts.length;
+      parts.push(medalGraphic(model, measure, cx, cy, R, profile.rib, ink, drawn));
+      seal(0, medalAt);
 
       if (model.route && model.route.length > 0) {
         const free = width - MARGIN - (cx + .95 * R) - 12;
         const b = Math.min(profile.route, free);
         if (b >= 90) {
           const x0 = width - MARGIN - b;
+          const routeAt = parts.length;
           parts.push(panel(x0, y, b, b));
-          parts.push(routeElements(model.route, { x: x0, y, width: b, height: b }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, b * .045));
+          parts.push(routeElements(model.route, { x: x0, y, width: b, height: b }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, b * .045, drawn));
+          seal(1, routeAt);
         }
       }
       y += stack + gap;
 
+      const titleAt = parts.length;
       titleBlock.lines.forEach((line, index) => {
         parts.push(textElement({ x: cx, y: y + profile.titleH * .72 + index * profile.titleH * .8, text: line.text, size: line.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
       });
+      seal(2, titleAt);
       y += titleH + gap;
 
       if (plaqueH > 0) {
+        const plaqueAt = parts.length;
         parts.push(panel(MARGIN, y, inner, plaqueH));
         const pad = 36;
         if (stats.length > 0) {
@@ -230,8 +248,9 @@ export const medal: ShareStyle = {
         }
         if (splits) {
           if (stats.length > 0) parts.push(`<path d="M${MARGIN + pad} ${f(y + statH)}H${MARGIN + inner - pad}" stroke="${theme.muted}" stroke-opacity=".4" stroke-width="2"/>`);
-          parts.push(drawSplits(splits, { x: MARGIN + pad, y: y + statH + 28, width: inner - 2 * pad }, theme, measure, profile.splitsScale));
+          parts.push(drawSplits(splits, { x: MARGIN + pad, y: y + statH + 28, width: inner - 2 * pad }, theme, measure, profile.splitsScale, drawn));
         }
+        seal(3, plaqueAt);
       }
     } else {
       // Square: medal left, title / route / stat rows right, splits plaque across the bottom.
@@ -240,7 +259,9 @@ export const medal: ShareStyle = {
       const leftW = 500, colX = MARGIN + leftW + 36, colW = width - MARGIN - colX;
       const R = Math.min(leftW / (2 * WREATH), bandH / (WREATH * 2 + profile.rib));
       const cx = MARGIN + leftW / 2, cy = top + (bandH - (WREATH * 2 + profile.rib) * R) / 2 + (WREATH + profile.rib) * R;
-      parts.push(medalGraphic(model, measure, cx, cy, R, profile.rib, ink));
+      const medalAt = parts.length;
+      parts.push(medalGraphic(model, measure, cx, cy, R, profile.rib, ink, drawn));
+      seal(0, medalAt);
 
       const title = titleLines(model.title, profile.title, colW, measure);
       const titleH = title.lines.length * profile.title * .95 + 10;
@@ -250,14 +271,19 @@ export const medal: ShareStyle = {
       const g = Math.min(40, (bandH - content) / ((routeH ? 1 : 0) + (stats.length ? 1 : 0) + 1));
       let y = top + (bandH - content - g * ((routeH ? 1 : 0) + (stats.length ? 1 : 0))) / 2;
       if (routeH && model.route) {
+        const routeAt = parts.length;
         parts.push(panel(colX, y, colW, routeH));
-        parts.push(routeElements(model.route, { x: colX, y, width: colW, height: routeH }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, 7));
+        parts.push(routeElements(model.route, { x: colX, y, width: colW, height: routeH }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, 7, drawn));
+        seal(1, routeAt);
         y += routeH + g;
       }
+      const titleAt = parts.length;
       title.lines.forEach((line, index) => {
         parts.push(textElement({ x: colX, y: y + profile.title * .78 + index * profile.title * .95, text: line.text, size: line.size, fill: theme.ink, weight: 700, italic: true }));
       });
+      seal(2, titleAt);
       y += titleH + g;
+      const rowsAt = parts.length;
       for (const [i, view] of stats.entries()) {
         const ry = y + i * rowH;
         parts.push(`<path d="M${colX} ${f(ry)}H${colX + colW}" stroke="${theme.muted}" stroke-opacity=".4" stroke-width="2"/>`);
@@ -265,16 +291,19 @@ export const medal: ShareStyle = {
         parts.push(textElement({ x: colX, y: ry + rowH * .62, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
         parts.push(withUnit(view, rowH * .5, colW - 150, 0, ry + rowH * .7, colX + colW));
       }
+      seal(3, rowsAt);
       if (splits) {
         const sy = top + bandH + profile.gapMin;
+        const splitsAt = parts.length;
         parts.push(panel(MARGIN, sy, inner, splitsH));
-        parts.push(drawSplits(splits, { x: MARGIN + 36, y: sy + 28, width: inner - 72 }, theme, measure, profile.splitsScale));
+        parts.push(drawSplits(splits, { x: MARGIN + 36, y: sy + 28, width: inner - 72 }, theme, measure, profile.splitsScale, drawn));
+        seal(4, splitsAt);
       }
     }
 
     if (model.brandMark) {
       const brand = fitText(model.brandMark, { weight: 500, italic: false }, 30, inner, measure, .7);
-      parts.push(textElement({ x: width / 2, y: height - bottom + 62, text: brand.text, size: brand.size, fill: theme.muted, weight: 500, anchor: "middle" }));
+      parts.push(enter(progress, 4, textElement({ x: width / 2, y: height - bottom + 62, text: brand.text, size: brand.size, fill: theme.muted, weight: 500, anchor: "middle" })));
     }
 
     return svgDocument(model, ctx, parts.join(""));

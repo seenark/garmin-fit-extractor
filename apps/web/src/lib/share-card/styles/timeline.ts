@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import type { ShareRenderContext } from "./index";
 import { routeElements } from "./parts/route";
+import { countFit, distanceAt, drawPhase, enter, fade } from "../video";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
 
@@ -63,7 +64,7 @@ type Item =
   | { kind: "split"; seg: Seg | null; label: string; cum: string; weight: number }
   | { kind: "stat"; view: MetricView; weight: number };
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: ShareRenderContext): string {
   const { width, height, theme } = model;
   const edge = EDGE[model.size];
   const bottom = model.brandMark ? edge.bottom : Math.max(edge.top, edge.bottom - 50);
@@ -99,21 +100,26 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const cardW = width - MARGIN - cardX;
   const PAD = 30 * s;
   const rx = 28 * s;
+  // Share Video: start, strip and finish rise in during the intro; then the spine grows with the distance, each row appears as it is reached, and numbers count.
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const kOf = (view: Pick<MetricView, "metric">) => view.metric === "distance" ? drawn : q;
 
   const text = (spec: TextSpec, tracking = 0) => {
     const element = textElement(spec);
     return tracking ? element.replace("<text ", `<text letter-spacing="${f(tracking)}" `) : element;
   };
   /** Value + unit as one run starting at x. A missing value draws no unit. */
-  const value = (view: Pick<MetricView, "value" | "unit">, x: number, base: number, size: number, maxWidth: number, color: string, unitColor = theme.muted) => {
+  const value = (view: Pick<MetricView, "value" | "unit">, x: number, base: number, size: number, maxWidth: number, color: string, unitColor = theme.muted, k = 1) => {
     const showUnit = view.unit !== "" && view.value !== "—";
     const unitSize = Math.max(16, size * .3), unitGap = size * .08;
     const unitWidth = showUnit ? measure(view.unit, { weight: 500, italic: false, size: unitSize }) + unitGap : 0;
     const fit = fitNumber(view.value, { weight: 700, italic: true }, size, maxWidth - unitWidth, measure);
     const numberWidth = measure(fit.text, { weight: 700, italic: true, size: fit.size });
+    const counted = countFit(fit.text, k, { weight: 700, italic: true }, fit.size, measure);
     return {
       width: numberWidth + unitWidth, size: fit.size,
-      svg: text({ x, y: base, text: fit.text, size: fit.size, fill: color, weight: 700, italic: true })
+      svg: text({ x, y: base, text: counted.text, size: counted.size, fill: color, weight: 700, italic: true })
         + (showUnit ? text({ x: x + numberWidth + unitGap, y: base, text: view.unit, size: unitSize, fill: unitColor, weight: 500 }) : ""),
     };
   };
@@ -125,9 +131,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   let body = "";
   let y = edge.top;
   const spine: { y1: number; y2: number } = { y1: 0, y2: 0 };
+  const seal = (order: number, at: number) => { body = body.slice(0, at) + enter(progress, order, body.slice(at)); };
+  const deferred: [number, string][] = [];
 
   // START
   {
+    const at = body.length;
     const tile = hasRoute ? startH : 0;
     const tileGap = hasRoute ? 20 * s : 0;
     const textW = cardW - tile - tileGap;
@@ -145,6 +154,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       body += `<rect x="${f(tx)}" y="${f(y)}" width="${f(tile)}" height="${f(tile)}" rx="${f(rx)}" fill="${theme.surface}" stroke="${theme.ink}" stroke-opacity=".12" stroke-width="2"/>`;
       body += routeElements(model.route!, { x: tx + 20 * s, y: y + 20 * s, width: tile - 40 * s, height: tile - 40 * s }, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: theme.surface }, 9 * s);
     }
+    seal(0, at);
     y += startH + gap;
   }
 
@@ -153,6 +163,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
 
   // Secondary strip
   if (strip.length) {
+    const at = body.length;
     body += panel(cardX, y, cardW, stripH);
     const colW = cardW / strip.length;
     for (const [i, view] of strip.entries()) {
@@ -164,8 +175,9 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const top = y + (stripH - block) / 2;
       if (i > 0) body += `<line x1="${f(cardX + i * colW)}" y1="${f(y + stripH * .22)}" x2="${f(cardX + i * colW)}" y2="${f(y + stripH * .78)}" stroke="${theme.muted}" stroke-opacity=".4" stroke-width="2"/>`;
       body += label(view.label, cx, top + ls * .75, ls, mw);
-      body += value(view, cx, top + ls * .75 + 14 * s + probe.size * .75, vs, mw, theme.ink).svg;
+      body += value(view, cx, top + ls * .75 + 14 * s + probe.size * .75, vs, mw, theme.ink, theme.muted, kOf(view)).svg;
     }
+    seal(1, at);
     y += stripH + gap;
   }
 
@@ -178,6 +190,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const slot = rowTotal * item.weight / weightSum;
     const h = slot - rowGap;
     const cy = y + h / 2;
+    const at = body.length;
     body += panel(cardX, y, cardW, h);
     const compact = h < 78;
     const ls = clamp(h * .2, 16, 28), ds = compact ? clamp(h * .5, 20, 40) : clamp(h * .44, 22, 72);
@@ -216,8 +229,9 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const block = ls * .75 + 10 * s + ds * .75;
       const top = cy - block / 2;
       body += label(item.view.label, cardX + PAD, top + ls * .75, ls, inner);
-      body += value(item.view, cardX + PAD, top + block, ds * 1.15, inner, theme.ink).svg;
+      body += value(item.view, cardX + PAD, top + block, ds * 1.15, inner, theme.ink, theme.muted, kOf(item.view)).svg;
     }
+    if (q < 1) { deferred.push([cy, body.slice(at)]); body = body.slice(0, at); }
     y += slot;
   }
   if (items.length) y += gap - rowGap;
@@ -225,6 +239,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   // FINISH
   {
     const fy = y;
+    const at = body.length;
     const ink = onColor(theme.accent), dim = mix(ink, theme.accent, .35);
     body += `<rect x="${f(cardX)}" y="${f(fy)}" width="${f(cardW)}" height="${f(finishH)}" rx="${f(rx * 1.3)}" fill="${theme.accent}"/>`;
     const cols = model.hero.slice(0, 2);
@@ -240,15 +255,21 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     body += label("FINISH", cardX + PAD, top + ls * .75, ls, cardW - 2 * PAD, ink);
     for (const [i, view] of cols.entries()) {
       const cx = cardX + PAD + i * colW;
-      body += value(view, cx, base, size, colW - 16 * s, ink, dim).svg;
+      body += value(view, cx, base, size, colW - 16 * s, ink, dim, kOf(view)).svg;
       body += label(view.label, cx, base + 18 * s + ls * .75, ls, colW - 16 * s, dim);
     }
     const fr = R * 1.25;
     body += `<circle cx="${f(spineX)}" cy="${f(spine.y2)}" r="${f(fr)}" fill="${theme.accent}" stroke="${theme.background}" stroke-opacity="${model.backdrop === "theme" ? 1 : 0}" stroke-width="${f(6 * s)}"/>`;
     body += `<circle cx="${f(spineX)}" cy="${f(spine.y2)}" r="${f(fr * .38)}" fill="${ink}"/>`;
+    seal(2, at);
   }
 
-  const line = `<line x1="${f(spineX)}" y1="${f(spine.y1)}" x2="${f(spineX)}" y2="${f(spine.y2)}" stroke="${theme.muted}" stroke-opacity=".6" stroke-width="${f(5 * s)}" stroke-linecap="round"/>`;
+  const reached = spine.y1 + (spine.y2 - spine.y1) * drawn;
+  for (const [cy, svg] of deferred) {
+    const shown = Math.min(1, Math.max(0, (reached - cy + R) / R));
+    body += fade(shown, svg);
+  }
+  const line = drawn > 0 ? `<line x1="${f(spineX)}" y1="${f(spine.y1)}" x2="${f(spineX)}" y2="${f(drawn >= 1 ? spine.y2 : reached)}" stroke="${theme.muted}" stroke-opacity=".6" stroke-width="${f(5 * s)}" stroke-linecap="round"/>` : "";
   const brand = model.brandMark
     ? label(model.brandMark.toLocaleUpperCase("en-US"), width / 2, height - bottom / 2 + 8, 26, width - 2 * MARGIN, theme.muted, "middle")
     : "";

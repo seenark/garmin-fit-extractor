@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { MetricView } from "../metrics";
 import { fitNumber, fitText } from "../text";
 import { routeElements } from "./parts/route";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 const f = (value: number) => Math.round(value * 10) / 10;
@@ -53,7 +54,8 @@ function burst(cx: number, cy: number, r: number, fill: string): string {
   return `<polygon points="${pts.join(" ")}" fill="${fill}"/>`;
 }
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<ShareStyle["render"]>[1]): string {
+function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1]): string {
+  const { measure, fontFaceCss } = ctx;
   const { width: W, height: H, theme, backdrop } = model;
   const size = H >= 1900 ? "story" : H >= 1300 ? "portrait" : "square";
   const P = PROFILE[size];
@@ -63,6 +65,14 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const ink = theme.ink, muted = theme.muted;
   const parts: string[] = [];
   const defs: string[] = [];
+  // Share Video: blocks rise in during the intro, then the route draws at the run's real pace while numbers count and splits appear.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const kOf = (view: MetricView) => view.metric === "distance" ? drawn : q;
+  const count = (view: MetricView, final: string, size: number) => countFit(final, kOf(view), { weight: 700, italic: true }, size, measure);
+  let from = 0;
+  const seal = (order: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); from = parts.length; };
 
   // Masthead.
   const mastText = fitText(model.title.toUpperCase(), { weight: 700, italic: true }, P.mast, W - 2 * m, measure, .3);
@@ -99,6 +109,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     parts.push(`<rect width="${W}" height="${f(headBottom + 40)}" fill="url(#cv-top)"/>`);
     parts.push(`<rect y="${f(bigTop - 60)}" width="${W}" height="${f(H - bigTop + 60)}" fill="url(#cv-bot)"/>`);
   }
+  from = parts.length;
 
   parts.push(tx({ x: m, y: mastBase, text: mastText.text, size: mastText.size, fill: ink, weight: 700, italic: true }));
   parts.push(`<rect x="${m}" y="${f(ruleY)}" width="${W - 2 * m}" height="${f(4 * u)}" fill="${theme.accent}"/>`);
@@ -108,6 +119,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const brandFit = fitText(brand, { weight: 500, italic: false }, issueSize, (W - 2 * m) * .5, measure, .6);
   if (issue) parts.push(tx({ x: m, y: issueY, text: issue, size: issueSize, fill: ink, weight: 500 }, 'letter-spacing="3"'));
   if (brand) parts.push(tx({ x: W - m, y: issueY, text: brandFit.text, size: brandFit.size, fill: muted, weight: 500, anchor: "end" }, 'letter-spacing="3"'));
+  seal(0);
 
   const panel = (x: number, top: number, h: number) =>
     solid || h <= 0 ? "" : `<rect x="${f(x - pad)}" y="${f(top - 16)}" width="${f(cw + 2 * pad)}" height="${f(h + 32)}" rx="28" fill="${theme.surface}" fill-opacity=".72"/>`;
@@ -124,7 +136,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     const rowsH = rowH * lines.length;
     parts.push(panel(lx, y0, routeH), panel(lx, y1 - rowsH, rowsH));
     if (routeH > 0) {
-      parts.push(routeElements(model.route!, { x: lx, y: y0, width: cw, height: routeH }, { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, Math.max(6, routeH * .045)));
+      parts.push(routeElements(model.route!, { x: lx, y: y0, width: cw, height: routeH }, { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, Math.max(6, routeH * .045), drawn));
     }
     const rowsTop = y1 - rowsH;
     for (const [i, s] of lines.entries()) {
@@ -141,10 +153,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
       parts.push(`<rect x="${bx}" y="${f(top + off)}" width="${f(6 * u)}" height="${f(contentH)}" fill="${theme.accent}"/>`);
       parts.push(tx({ x: tx0, y: top + off + ls * .85, text: s.label.toUpperCase(), size: ls, fill: muted, weight: 500 }, 'letter-spacing="2"'));
       const base = top + off + contentH;
-      parts.push(textElement({ x: tx0, y: base, text: val.text, size: val.size, fill: ink, weight: 700, italic: true }));
+      const live = count(s, val.text, val.size);
+      parts.push(textElement({ x: tx0, y: base, text: live.text, size: live.size, fill: ink, weight: 700, italic: true }));
       if (unit) parts.push(textElement({ x: tx0 + measure(val.text, { weight: 700, italic: true, size: val.size }) + 10, y: base, text: unit, size: unitSize, fill: muted, weight: 500 }));
     }
   }
+  seal(2);
 
   // Right: splits teaser on top, corner flash at the bottom.
   if (zoneH > 0) {
@@ -166,13 +180,17 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
       const labelSize = fitText(shown.reduce((a, b) => (b.label.length > a.length ? b.label : a), ""), { weight: 500, italic: false }, sz * .8, cw * .44, measure, .5).size;
       parts.push(tx({ x: rx, y: y0 + hdr * .7, text: "SPLITS", size: Math.min(26 * u, hdr * .7), fill: muted, weight: 500, anchor: "end" }, 'letter-spacing="4"'));
       for (const [i, s] of shown.entries()) {
+        // A row fades in once the line passes its km mark.
+        const reveal = splitShown(splits, drawn, splits.indexOf(s));
+        if (!(reveal > 0)) continue;
         const top = y0 + hdr + i * rowH;
         const last = i === shown.length - 1;
-        parts.push(`<rect x="${f(rx - cw)}" y="${f(top)}" width="${f(cw)}" height="${f(2 * u)}" fill="${muted}" fill-opacity=".5"/>`);
         const time = fitNumber(s.time, { weight: 700, italic: true }, sz, cw * .54, measure);
         const base = top + rowH * .5 + sz * .36;
-        parts.push(textElement({ x: rx - cw, y: base, text: s.label, size: labelSize, fill: last ? ink : muted, weight: 500 }));
-        parts.push(textElement({ x: rx, y: base, text: time.text, size: time.size, fill: ink, weight: 700, italic: true, anchor: "end" }));
+        const row = `<rect x="${f(rx - cw)}" y="${f(top)}" width="${f(cw)}" height="${f(2 * u)}" fill="${muted}" fill-opacity=".5"/>`
+          + textElement({ x: rx - cw, y: base, text: s.label, size: labelSize, fill: last ? ink : muted, weight: 500 })
+          + textElement({ x: rx, y: base, text: time.text, size: time.size, fill: ink, weight: 700, italic: true, anchor: "end" });
+        parts.push(fade(reveal, row));
       }
     }
     if (flashMetric && flashR > 0) {
@@ -182,18 +200,26 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
       const inner = flashR * 1.35;
       const val = fitNumber(flashMetric.value, { weight: 700, italic: true }, flashR * .62, inner, measure);
       parts.push(tx({ x: cx, y: cy - val.size * .52, text: flashMetric.label.toUpperCase(), size: Math.max(14, flashR * .15), fill: flashInk, weight: 500, anchor: "middle" }, 'letter-spacing="2"'));
-      parts.push(textElement({ x: cx, y: cy + val.size * .32, text: val.text, size: val.size, fill: flashInk, weight: 700, italic: true, anchor: "middle" }));
+      const live = count(flashMetric, val.text, val.size);
+      parts.push(textElement({ x: cx, y: cy + val.size * .32, text: live.text, size: live.size, fill: flashInk, weight: 700, italic: true, anchor: "middle" }));
       if (flashMetric.unit) parts.push(textElement({ x: cx, y: cy + val.size * .32 + flashR * .26, text: flashMetric.unit, size: Math.max(14, flashR * .19), fill: flashInk, weight: 500, anchor: "middle" }));
     }
   }
+  seal(3);
 
   // Cover story.
-  if (big) parts.push(textElement({ x: m - big.size * .03, y: bigBase, text: big.text, size: big.size, fill: ink, weight: 700, italic: true }));
+  if (big) {
+    const liveBig = count(main!, big.text, big.size);
+    parts.push(textElement({ x: m - big.size * .03, y: bigBase, text: liveBig.text, size: liveBig.size, fill: ink, weight: 700, italic: true }));
+  }
+  seal(1);
   if (kicker) {
     const pillInk = onColor(theme.accent, theme.background, theme.ink, theme.surface);
     parts.push(`<rect x="${m}" y="${f(pillTop)}" width="${f(pillW)}" height="${P.pill}" rx="${P.pill / 2}" fill="${theme.accent}"/>`);
-    parts.push(textElement({ x: m + 28, y: pillTop + P.pill / 2 + pillText.size * .36, text: pillText.text, size: pillText.size, fill: pillInk, weight: 700, italic: true }));
+    const shownKicker = main ? `${countUp(main.value, kOf(main))}${has(main) && main.unit ? ` ${main.unit.toUpperCase()}` : ""}${has(time) ? ` IN ${countUp(time.value, kOf(time))}` : ""}` : "";
+    parts.push(textElement({ x: m + 28, y: pillTop + P.pill / 2 + pillText.size * .36, text: q < 1 ? shownKicker : pillText.text, size: pillText.size, fill: pillInk, weight: 700, italic: true }));
   }
+  seal(4);
 
   const body = (defs.length ? `<defs>${defs.join("")}</defs>` : "") + parts.join("");
   return svgDocument(model, { measure, fontFaceCss }, body);

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_TITLE, pinShareInput } from "../../lib/share-card/model";
 import type { ShareOptions } from "../../lib/share-card/options";
 import { downloadPng } from "../../lib/share-card/raster";
@@ -12,6 +12,8 @@ import { StyleStrip } from "./style-strip";
 import { SizeChips } from "./size-chips";
 import { ThemeChips } from "./theme-chips";
 import { useSharePng } from "./use-share-png";
+import { ShareReplay } from "./share-replay";
+import { ShareVideoButton } from "./share-video-button";
 
 interface Props {
   detail: RunDetail & { revisionId: string };
@@ -28,6 +30,9 @@ export function ShareScreen({ detail, back }: Props) {
   const [status, setStatus] = useState("");
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const { png, rendering, error } = useSharePng(pinned, options, attempt, photo);
+  const [controlsHost, setControlsHost] = useState<HTMLElement | null>(null);
+  const [videoNote, setVideoNote] = useState<{ text: string; alert: boolean } | null>(null);
+  const onVideoNote = useCallback((text: string | null, alert: boolean) => setVideoNote(text === null ? null : { text, alert }), []);
 
   useEffect(() => saveShareOptions(options), [options]);
   useEffect(() => () => photo?.close(), [photo]);
@@ -45,7 +50,7 @@ export function ShareScreen({ detail, back }: Props) {
   }
 
   const newer = detail.revisionId !== pinned.revisionId;
-  const message = error ?? downloadError ?? status;
+  const message = error ?? downloadError ?? (videoNote?.alert ? videoNote.text : status || videoNote?.text) ?? "";
   return <div className="share-screen" data-testid="share-screen">
     <PageHeader title="แชร์โซเชียล" leading={<Link className="share-back" to="/extractions/$id" params={{ id: detail.id }} search={back}><span aria-hidden="true">‹</span> กลับ</Link>} />
     {newer ? <p className="card share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
@@ -53,7 +58,9 @@ export function ShareScreen({ detail, back }: Props) {
       <div className="card share-stage" aria-busy={rendering}>
         {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" /> : null}
         {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
+        {png ? <ShareReplay key={options.style} input={pinned} options={options} photo={photo} controlsHost={controlsHost} /> : null}
       </div>
+      <div className="share-replay-controls" ref={setControlsHost} />
       <div className="share-controls">
         {/* Never disabled while rendering: the preview keeps only the latest render, and disabling mid-tap cancels the strips' glide to centre. */}
         <fieldset className="card share-fieldset">
@@ -65,10 +72,11 @@ export function ShareScreen({ detail, back }: Props) {
       </div>
     </div>
     <div className="share-actionbar">
-      <p className="share-status" role={error || downloadError ? "alert" : "status"}>{message}{error ? <> <button type="button" className="quiet" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></> : null}</p>
+      <p className="share-status" role={error || downloadError || videoNote?.alert ? "alert" : "status"}>{message}{error ? <> <button type="button" className="quiet" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></> : null}</p>
       <div className="share-actions">
         <button type="button" className="secondary" disabled={rendering} onClick={() => setDrawerOpen(true)}>ปรับแต่ง</button>
         <button type="button" disabled={rendering || !png || Boolean(error)} aria-busy={rendering} onClick={download}>{rendering ? "กำลังสร้าง PNG…" : "ดาวน์โหลด PNG"}</button>
+        <ShareVideoButton input={pinned} options={options} photo={photo} disabled={rendering} onNote={onVideoNote} />
       </div>
     </div>
     {drawerOpen ? <CustomizeDrawer options={options} hasPhoto={photo !== null} defaultTitle={pinned.matchedWorkout?.title.trim() || DEFAULT_TITLE} source={pinned} hasRoute={pinned.routeShape !== null} disabled={rendering} onChange={change} onClose={() => setDrawerOpen(false)} /> : null}

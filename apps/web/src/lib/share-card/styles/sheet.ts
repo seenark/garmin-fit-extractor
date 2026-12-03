@@ -1,10 +1,12 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
+import type { MetricView } from "../metrics";
 import { routeElements } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 import { fitNumber, fitText } from "../text";
-import type { ShareStyle } from "./index";
+import { countFit, distanceAt, drawPhase, enter } from "../video";
+import type { ShareRenderContext, ShareStyle } from "./index";
 
 const PROFILE: Record<ShareSize, { margin: number; row: number; pill: number; brand: number; gap: number; top: number; title: number; splits: number; bottom: number }> = {
   story: { margin: 56, row: 120, pill: 116, brand: 56, gap: 24, top: 150, title: 58, splits: .9, bottom: 64 },
@@ -46,11 +48,18 @@ const icon = (name: string, x: number, y: number, size: number, color: string) =
 const UNIT_WORDS: Record<string, string> = { km: "Kilometers", mi: "Miles" };
 const sentence = (text: string) => { const lower = text.toLocaleLowerCase("en-US"); return lower.charAt(0).toLocaleUpperCase("en-US") + lower.slice(1); };
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<ShareStyle["render"]>[1]): string {
+function render(model: ShareCardModel, ctx: ShareRenderContext): string {
+  const { measure } = ctx;
   const { width, height, theme, backdrop } = model;
   const p = PROFILE[model.size];
   const m = p.margin, inner = width - 2 * m;
   const parts: string[] = [];
+  // Share Video: blocks rise in one after another, then the route draws, numbers count and splits are reached.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const count = (view: MetricView, text: string, size: number) => countFit(text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
   const onAccent = bestOn(theme.accent, [theme.background, theme.ink]);
   const onInk = bestOn(theme.ink, [theme.background, theme.surface]);
 
@@ -93,19 +102,25 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     parts.push(`<rect width="${width}" height="${height}" fill="url(#sh-glow)"/>`);
     if (model.route && model.route.length > 1) {
       const box = { x: m, y: titleBottom + p.gap, width: inner, height: Math.max(0, groundBottom - titleBottom - p.gap * 2) };
-      parts.push(`<g opacity=".16">${routeElements(model.route, box, { line: theme.accent, start: theme.accent, end: theme.accent }, 30)}</g>`);
+      parts.push(`<g opacity=".16">${routeElements(model.route, box, { line: theme.accent, start: theme.accent, end: theme.accent }, 30, drawn)}</g>`);
     }
   }
 
+  const titleAt = parts.length;
   parts.push(textElement({ x: m, y: titleBottom - titleSize * .2, text: title.text, size: title.size, fill: theme.ink, weight: 500 }));
+  seal(0, titleAt);
   if (hero) {
+    const heroAt = parts.length;
     const num = fitNumber(hero.value, { weight: 700, italic: true }, heroSize, inner, measure);
-    parts.push(textElement({ x: m - heroSize * .03, y: numBase, text: num.text, size: num.size, fill: theme.ink, weight: 700, italic: true }));
+    const counted = count(hero, num.text, num.size);
+    parts.push(textElement({ x: m - heroSize * .03, y: numBase, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
     if (unitWord) parts.push(textElement({ x: m + 4, y: unitBase, text: unitWord, size: unitSize, fill: backdrop === "theme" ? theme.muted : theme.ink, weight: 500 }));
+    seal(1, heroAt);
   }
 
   // Sheet.
   if (sheetH > 0) {
+    const sheetAt = parts.length;
     parts.push(`<rect x="${m}" y="${f(sheetY)}" width="${inner}" height="${f(sheetH)}" rx="${f(p.row * .36)}" fill="${theme.surface}" stroke="${theme.ink}" stroke-opacity=".08" stroke-width="2"/>`);
     const px = m + p.row * .36;
     const rx = m + inner - p.row * .36;
@@ -124,23 +139,26 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
       const value = fitNumber(row.value, { weight: 700, italic: true }, valueSize, Math.max(60, valueMax), measure);
       parts.push(textElement({ x: labelX, y: mid + labelSize * .36, text: sentence(row.label), size: labelSize, fill: theme.muted, weight: 500 }));
       if (unit) parts.push(textElement({ x: rx, y: mid + value.size * .36, text: unit, size: unitSize2, fill: theme.muted, weight: 500, anchor: "end" }));
-      parts.push(textElement({ x: rx - unitW, y: mid + value.size * .36, text: value.text, size: value.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+      const counted = count(row, value.text, value.size);
+      parts.push(textElement({ x: rx - unitW, y: mid + value.size * .36, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
     }
     if (splitsH > 0 && model.splits) {
       const top = sheetY + pad + rows.length * p.row + (rows.length > 0 ? pad * .8 : 0);
       if (rows.length > 0) parts.push(`<line x1="${f(px)}" y1="${f(top - pad * .4)}" x2="${f(rx)}" y2="${f(top - pad * .4)}" stroke="${theme.muted}" stroke-opacity=".3" stroke-width="1.5"/>`);
-      parts.push(drawSplits(model.splits, { x: px, y: top - pad * .05, width: rx - px }, theme, measure, p.splits));
+      parts.push(drawSplits(model.splits, { x: px, y: top - pad * .05, width: rx - px }, theme, measure, p.splits, drawn));
     }
+    seal(2, sheetAt);
   }
 
   // Pill: date left, accent badge with route / arrow right.
+  const pillAt = parts.length;
   const ph = p.pill;
   parts.push(`<rect x="${m}" y="${f(pillY)}" width="${inner}" height="${ph}" rx="${ph / 2}" fill="${theme.ink}"/>`);
   const badge = ph * .76, bx = m + inner - ph * .12 - badge, by = pillY + (ph - badge) / 2;
   parts.push(`<circle cx="${f(bx + badge / 2)}" cy="${f(by + badge / 2)}" r="${f(badge / 2)}" fill="${theme.accent}"/>`);
   if (model.route && model.route.length > 1) {
     const rb = { x: bx + badge * .12, y: by + badge * .12, width: badge * .76, height: badge * .76 };
-    parts.push(routeElements(model.route, rb, { line: onAccent, start: onAccent, end: onAccent }, 4.5));
+    parts.push(routeElements(model.route, rb, { line: onAccent, start: onAccent, end: onAccent }, 4.5, drawn));
   } else {
     parts.push(icon("arrow", bx + badge * .25, by + badge * .25, badge * .5, onAccent));
   }
@@ -154,8 +172,9 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     const t = fitText(model.brandMark, { weight: 500, italic: false }, p.brand * .5, inner, measure, .5);
     parts.push(textElement({ x: width / 2, y: brandY - p.brand * .2, text: t.text, size: t.size, fill: theme.muted, weight: 500, anchor: "middle" }));
   }
+  seal(3, pillAt);
 
-  return svgDocument(model, { measure, fontFaceCss }, parts.join(""));
+  return svgDocument(model, ctx, parts.join(""));
 }
 
 export const sheet: ShareStyle = { id: "sheet", name: "Sheet", render };

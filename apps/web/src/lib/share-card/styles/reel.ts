@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; top: number; tab: number; rail: number; unit: number; cap: number; bot: number; prog: number; gap: number; lab: number; splitFs: number }
@@ -75,6 +76,13 @@ export const reel: ShareStyle = {
     const regular = { weight: 500 as const, italic: false };
     const bold = { weight: 700 as const, italic: true };
     const parts: string[] = [];
+    // Share Video: the player chrome rises in block by block, then the scrub bar runs, the route draws, figures count and split cells appear as reached.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
+    const kOf = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    let block = 0;
+    const flush = (order: number) => { parts.push(enter(progress, order, parts.splice(block).join(""))); block = parts.length; };
     const panel = (x: number, y: number, w: number, h: number, r: number) =>
       themed ? "" : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(Math.max(h, 0))}" rx="${f(r)}" fill="${theme.surface}" fill-opacity=".8"/>`;
 
@@ -93,11 +101,12 @@ export const reel: ShareStyle = {
     const sx = W - M - ts * .6, sy = P.top + tabH / 2, sr = ts * .42;
     parts.push(panel(sx - ts * 1.1, sy - ts * .95, ts * 1.7, ts * 1.9, ts * .95));
     parts.push(`<circle cx="${f(sx - sr * .25)}" cy="${f(sy - sr * .25)}" r="${f(sr)}" fill="none" stroke="${theme.ink}" stroke-width="${f(ts * .12)}"/><path d="M${f(sx + sr * .55)} ${f(sy + sr * .55)}L${f(sx + sr * 1.3)} ${f(sy + sr * 1.3)}" stroke="${theme.ink}" stroke-width="${f(ts * .14)}" stroke-linecap="round"/>`);
+    flush(0);
 
     // ---- Bottom progress bar (chapter ticks = split boundaries) ----
     const progY = H - P.bot - P.prog;
     parts.push(`<rect y="${progY}" width="${W}" height="${P.prog}" fill="${themed ? theme.muted : theme.surface}" fill-opacity="${themed ? .35 : .75}"/>`);
-    parts.push(`<rect y="${progY}" width="${W}" height="${P.prog}" fill="${theme.accent}"/>`);
+    parts.push(`<rect y="${progY}" width="${q >= 1 ? W : f(W * q)}" height="${P.prog}" fill="${theme.accent}"/>`);
     if (splits) {
       const total = parseFloat(splits[splits.length - 1]!.label);
       for (const s of splits.slice(0, -1)) {
@@ -105,6 +114,7 @@ export const reel: ShareStyle = {
         if (Number.isFinite(k) && k > 0 && k < 1) parts.push(`<rect x="${f(W * k - 2)}" y="${progY}" width="4" height="${P.prog}" fill="${base}"/>`);
       }
     }
+    block = parts.length;
 
     // ---- Bottom-left caption ----
     const cs = P.cap, pad = themed ? 0 : cs * .6;
@@ -118,10 +128,11 @@ export const reel: ShareStyle = {
     }
     const title = fitText(model.title, regular, cs * 1.05, innerW, measure, .6);
     rows.push({ h: cs * 1.5, draw: (y) => textElement({ x: M + pad, y: y + cs * 1.05, text: title.text, size: title.size, fill: theme.ink, weight: 500 }) });
-    const said = dist && dist.value !== "—" ? `${dist.value}${dist.unit ? ` ${dist.unit}` : ""}${timer ? ` in ${timer.value}` : ""}` : "";
+    const saidOf = (counted: boolean) => dist && dist.value !== "—" ? `${counted ? countUp(dist.value, drawn) : dist.value}${dist.unit ? ` ${dist.unit}` : ""}${timer ? ` in ${counted ? countUp(timer.value, q) : timer.value}` : ""}` : "";
+    const said = saidOf(false);
     if (said) {
       const fit = fitText(said, regular, cs * .95, innerW, measure, .6);
-      rows.push({ h: cs * 1.4, draw: (y) => textElement({ x: M + pad, y: y + cs * .95, text: fit.text, size: fit.size, fill: sub, weight: 500 }) });
+      rows.push({ h: cs * 1.4, draw: (y) => textElement({ x: M + pad, y: y + cs * .95, text: q < 1 && fit.text === said ? saidOf(true) : fit.text, size: fit.size, fill: sub, weight: 500 }) });
     }
     const tags = ["#run", splits ? "#splits" : "", route ? "#route" : "", model.date ? `#${model.date.replace(/ /g, "")}` : ""].filter(Boolean).join(" ");
     const tagFit = fitText(tags, bold, cs * .98, innerW, measure, .6);
@@ -144,6 +155,7 @@ export const reel: ShareStyle = {
     parts.push(panel(M, capTop, cw, capH, cs));
     let cyRow = capTop + pad;
     for (const row of rows) { parts.push(row.draw(cyRow)); cyRow += row.h; }
+    flush(1);
     const buttons: { kind: "heart" | "bubble" | "mark" | "share" | "bolt" | "ring"; view: MetricView }[] = [];
     const kindOf: Record<string, "heart" | "bubble" | "mark" | "share" | "bolt" | "ring"> = { heartRate: "heart", pace: "bubble", elevationGain: "mark", timer: "share", power: "bolt" };
     const railOrder = ["heartRate", "pace", "elevationGain"];
@@ -178,8 +190,9 @@ export const reel: ShareStyle = {
       else if (b.kind === "ring") parts.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(g * .42)}" fill="none" stroke="${ink}" stroke-width="${f(g * .16)}"/><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(g * .13)}" fill="${ink}"/>`);
       else parts.push(`<path d="M${q(.6, -.02)}L${q(.05, -.5)}V${qy(-.24)}C${q(-.5, -.18)} ${q(-.62, .2)} ${q(-.6, .5)}C${q(-.4, .14)} ${q(-.2, .08)} ${q(.05, .12)}V${qy(.4)}Z" fill="${ink}" stroke="${ink}" stroke-width="${f(g * .06)}" stroke-linejoin="round"/>`);
       const v = fitNumber(b.view.value, bold, vs, P.rail - 12, measure);
+      const counted = countFit(v.text, kOf(b.view), bold, v.size, measure);
       let ty = by + g * 1.1 + vs * .9;
-      parts.push(textElement({ x: cx, y: ty, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
+      parts.push(textElement({ x: cx, y: ty, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
       const unit = b.view.value !== "—" ? b.view.unit : "";
       for (const line of [unit, b.view.label]) {
         if (!line) continue;
@@ -189,6 +202,7 @@ export const reel: ShareStyle = {
       }
       by += u;
     }
+    flush(2);
 
     // ---- Video area: distance, route, splits ----
     const zx = M, zw = railX - 24 - M, zy = tabsBottom + P.gap, zh = capTop - P.gap - zy;
@@ -208,17 +222,20 @@ export const reel: ShareStyle = {
         parts.push(panel(zx, y, innerWd, distH, P.lab * .6));
         parts.push(textElement({ x: zx + zp, y: y + zp + lab * 1.05, text: dist.label, size: lab, fill: sub, weight: 500 }));
         const base0 = y + zp + lab * 1.5 + r.size * .86;
-        parts.push(textElement({ x: zx + zp, y: base0, text: r.text, size: r.size, fill: themed ? accentInk : theme.ink, weight: 700, italic: true }));
+        const counted = countFit(r.text, drawn, bold, r.size, measure);
+        parts.push(textElement({ x: zx + zp, y: base0, text: counted.text, size: counted.size, fill: themed ? accentInk : theme.ink, weight: 700, italic: true }));
         if (r.unit) parts.push(textElement({ x: zx + zp + r.width + 12, y: base0, text: r.unit, size: r.unitSize, fill: sub, weight: 500 }));
         y += distH + gap;
+        flush(3);
       }
       if (route && routeH > 40) {
         const box = { x: zx, y, width: zw, height: routeH };
         const sw = Math.min(Math.max(10, routeH / 34), 24);
-        if (!themed) parts.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 12));
-        parts.push(routeElements(route, box, { line: accentInk === theme.accent ? theme.accent : theme.ink, start: theme.ink, end: theme.accent2, rim: base }, sw));
+        if (!themed) parts.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 12, drawn));
+        parts.push(routeElements(route, box, { line: accentInk === theme.accent ? theme.accent : theme.ink, start: theme.ink, end: theme.accent2, rim: base }, sw, drawn));
         y += routeH + gap;
       }
+      block = parts.length;
       if (splits && g2) {
         const top = y;
         parts.push(panel(zx, top, zw, splitH, P.lab * .6));
@@ -226,10 +243,13 @@ export const reel: ShareStyle = {
         const cw2 = (zw - 2 * zp) / g2.cols, ch = g2.fs * 1.9;
         for (const [i, s] of splits.entries()) {
           const col = i % g2.cols, row = Math.floor(i / g2.cols), last = i === splits.length - 1;
+          const cellStart = parts.length;
           const cx0 = zx + zp + col * cw2, cy0 = top + zp + row * ch;
           parts.push(textElement({ x: cx0 + 4, y: cy0 + g2.fs * .62, text: s.label, size: g2.fs * .6, fill: sub, weight: 500 }));
           parts.push(textElement({ x: cx0 + 4, y: cy0 + g2.fs * 1.6, text: s.time, size: g2.fs, fill: last ? accentInk : theme.ink, weight: 700, italic: true }));
+          parts.push(fade(splitShown(splits, drawn, i), parts.splice(cellStart).join("")));
         }
+        flush(4);
       }
     }
 

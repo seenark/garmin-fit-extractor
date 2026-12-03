@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareRenderContext } from "./index";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, distanceAt, drawPhase, enter, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 /** "Now playing" screen: art tile, scrubber with split notches, transport row, stats and a lyrics-style split card. */
@@ -34,7 +35,13 @@ const pick = (grounds: string[], candidates: string[]) =>
 
 const seconds = (time: string) => time.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, share: ShareRenderContext): string {
+  const { measure } = share;
+  // Share Video: blocks rise in one after another, then the route draws, numbers count, the scrubber plays and splits appear.
+  const progress = share.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const rise = (order: number, markup: string) => enter(progress, order, markup, 40);
   const { theme, width, height, backdrop } = model;
   const P = PROFILE[model.size];
   const surface = theme.surface, ink = theme.ink;
@@ -47,14 +54,15 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const fitted = (text: string, weight: 500 | 700, size: number, maxWidth: number, ls = 0) =>
     fitText(text, { weight, italic: weight === 700 }, size, Math.max(40, maxWidth - ls * [...text].length), measure, .5);
   /** Value with a smaller unit after it, left-aligned; shrinks as one when too wide. */
-  const valueUnit = (x: number, y: number, value: string, unit: string, size: number, maxWidth: number, fill: string) => {
+  const valueUnit = (x: number, y: number, value: string, unit: string, size: number, maxWidth: number, fill: string, k = 1) => {
     const unitText = value === "—" ? "" : unit;
     const gap = unitText ? size * .14 : 0, uBase = size * .46;
     const uW = unitText ? measure(unitText, { weight: 500, italic: false, size: uBase }) + gap : 0;
     const fit = fitNumber(value, { weight: 700, italic: true }, size, maxWidth - uW, measure);
     const ratio = fit.size / size;
     const vW = measure(fit.text, { weight: 700, italic: true, size: fit.size });
-    return T({ x, y, text: fit.text, size: fit.size, fill, weight: 700, italic: true })
+    const counted = countFit(fit.text, k, { weight: 700, italic: true }, fit.size, measure);
+    return T({ x, y, text: counted.text, size: counted.size, fill, weight: 700, italic: true })
       + (unitText ? T({ x: x + vW + gap * ratio, y, text: unitText, size: uBase * ratio, fill, weight: 500 }) : "");
   };
 
@@ -99,14 +107,16 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   let y = py + P.pad;
 
   let body = "";
+  let head = "";
 
   // ---- header ----
   {
     const cy = y + HDR / 2;
-    body += `<path d="M${f(x0 + 2)} ${f(cy - 6)}L${f(x0 + 14)} ${f(cy + 6)}L${f(x0 + 26)} ${f(cy - 6)}" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
-    body += [0, 1, 2].map((i) => `<circle cx="${f(x0 + cw - 28 + i * 14)}" cy="${f(cy)}" r="4.5" fill="${ink}"/>`).join("");
+    head += `<path d="M${f(x0 + 2)} ${f(cy - 6)}L${f(x0 + 14)} ${f(cy + 6)}L${f(x0 + 26)} ${f(cy - 6)}" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    head += [0, 1, 2].map((i) => `<circle cx="${f(x0 + cw - 28 + i * 14)}" cy="${f(cy)}" r="4.5" fill="${ink}"/>`).join("");
     const ctx = fitted("PLAYING FROM YOUR RUNS", 500, 22, cw - 170, 3);
-    body += T({ x: x0 + cw / 2, y: cy + 8, text: ctx.text, size: ctx.size, fill: dim, weight: 500, anchor: "middle" }, 3);
+    head += T({ x: x0 + cw / 2, y: cy + 8, text: ctx.text, size: ctx.size, fill: dim, weight: 500, anchor: "middle" }, 3);
+    body += rise(0, head);
     y += HDR + gap;
   }
 
@@ -118,11 +128,11 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const pad = s * .09, inner = s - 2 * pad;
     const typeH = dist ? s * .3 : 0;
     if (model.route && model.route.length > 0) {
-      out += routeElements(model.route, { x: ax + pad, y: ay + pad, width: inner, height: s - 2 * pad - typeH }, { line: artInk, start: artInk, end: artInk, rim: theme.accent }, Math.max(8, s * .017));
+      out += routeElements(model.route, { x: ax + pad, y: ay + pad, width: inner, height: s - 2 * pad - typeH }, { line: artInk, start: artInk, end: artInk, rim: theme.accent }, Math.max(8, s * .017), drawn);
     }
     if (dist) {
       const big = model.route && model.route.length > 0 ? s * .25 : s * .36;
-      out += valueUnit(ax + pad, model.route && model.route.length > 0 ? ay + s - pad - s * .02 : ay + s / 2 + big * .36, dist.value, dist.unit, big, inner, artInk);
+      out += valueUnit(ax + pad, model.route && model.route.length > 0 ? ay + s - pad - s * .02 : ay + s / 2 + big * .36, dist.value, dist.unit, big, inner, artInk, dist.metric === "distance" ? drawn : q);
     }
     return out + "</g>";
   };
@@ -140,19 +150,22 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   };
 
   const scrubber = (sx: number, sy: number, w: number) => {
-    const bar = sy + 16, knobR = 15, end = sx + w - knobR;
+    const bar = sy + 16, knobR = 15, end = sx + w - knobR, at = sx + (end - sx) * q;
     let out = `<rect x="${f(sx)}" y="${f(bar - 5)}" width="${f(w)}" height="10" rx="5" fill="${ink}" fill-opacity=".18"/>`
-      + `<rect x="${f(sx)}" y="${f(bar - 5)}" width="${f(end - sx)}" height="10" rx="5" fill="${accentOn}"/>`;
+      + `<rect x="${f(sx)}" y="${f(bar - 5)}" width="${f(at - sx)}" height="10" rx="5" fill="${accentOn}"/>`;
     const total = time ? seconds(time) : NaN;
     if (splits && Number.isFinite(total) && total > 0) {
       for (const split of splits) {
         const t = seconds(split.time) / total;
-        if (Number.isFinite(t) && t > .02 && t < .98) out += `<circle cx="${f(sx + (end - sx) * t)}" cy="${f(bar)}" r="3.5" fill="${surface}"/>`;
+        if (Number.isFinite(t) && t > .02 && t < .98 && t <= q) out += `<circle cx="${f(sx + (end - sx) * t)}" cy="${f(bar)}" r="3.5" fill="${surface}"/>`;
       }
     }
-    out += `<circle cx="${f(end)}" cy="${f(bar)}" r="${knobR}" fill="${ink}"/>`;
+    out += `<circle cx="${f(at)}" cy="${f(bar)}" r="${knobR}" fill="${ink}"/>`;
     out += T({ x: sx, y: sy + 64, text: "0:00", size: 26, fill: dim, weight: 500 });
-    if (time) out += T({ x: sx + w, y: sy + 64, text: time, size: 26, fill: dim, weight: 500, anchor: "end" });
+    if (time) {
+      const counted = countFit(time, q, { weight: 500, italic: false }, 26, measure);
+      out += T({ x: sx + w, y: sy + 64, text: counted.text, size: counted.size, fill: dim, weight: 500, anchor: "end" });
+    }
     return out;
   };
 
@@ -174,7 +187,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const cx = sx + i * (cell + g), label = fitted(m.label.toUpperCase(), 500, 20, cell - 36, 2);
       return `<rect x="${f(cx)}" y="${f(sy)}" width="${f(cell)}" height="${STRIP}" rx="24" fill="${ink}" fill-opacity=".07"/>`
         + T({ x: cx + 20, y: sy + 33, text: label.text, size: label.size, fill: dim, weight: 500 }, 2)
-        + valueUnit(cx + 20, sy + 80, m.value, m.unit, 42, cell - 40, ink);
+        + valueUnit(cx + 20, sy + 80, m.value, m.unit, 42, cell - 40, ink, m.metric === "distance" ? drawn : q);
     }).join("");
   };
 
@@ -185,7 +198,9 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     out += `<g opacity=".75">${T({ x: lx + padX, y: ly + 52, text: "SPLITS", size: 22, fill: artInk, weight: 500 }, 4)}</g>`;
     const shown = splits!.slice(-card.vis), perCol = card.rows, colW = (w - 2 * padX - (card.cols - 1) * 44) / card.cols;
     const size = card.cols === 1 ? 38 : 34;
+    const offset = splits!.length - shown.length;
     for (const [i, split] of shown.entries()) {
+      if (splitShown(splits!, drawn, offset + i) <= 0) continue;
       const col = Math.floor(i / perCol), row = i % perCol;
       const cx = lx + padX + col * (colW + 44), by = ly + 62 + row * ROW + 40;
       const last = i === shown.length - 1;
@@ -199,30 +214,30 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   // ---- body ----
   if (P.side) {
     const rx = x0 + art + 36, rw = cw - art - 36;
-    body += artTile(x0, y, art);
-    body += meta(rx, y, rw);
-    body += scrubber(rx, y + (art - SCRUB) / 2 + 6, rw);
-    body += transport(rx, y + art - TRANS + 6, rw);
+    body += rise(0, artTile(x0, y, art));
+    body += rise(1, meta(rx, y, rw));
+    body += rise(2, scrubber(rx, y + (art - SCRUB) / 2 + 6, rw));
+    body += rise(3, transport(rx, y + art - TRANS + 6, rw));
     y += art + gap;
   } else {
-    body += artTile(x0 + (cw - art) / 2, y, art);
+    body += rise(1, artTile(x0 + (cw - art) / 2, y, art));
     y += art + gap;
-    body += meta(x0, y, cw);
+    body += rise(2, meta(x0, y, cw));
     y += metaH + gap;
-    body += scrubber(x0, y, cw);
+    body += rise(3, scrubber(x0, y, cw));
     y += SCRUB + gap;
-    body += transport(x0, y, cw);
+    body += rise(4, transport(x0, y, cw));
     y += TRANS + gap;
   }
-  if (strip) { body += statStrip(x0, y, cw); y += strip + gap; }
-  if (card.rows > 0) body += lyricCard(x0, y, cw);
+  if (strip) { body += rise(5, statStrip(x0, y, cw)); y += strip + gap; }
+  if (card.rows > 0) body += rise(6, lyricCard(x0, y, cw));
 
   const defs = `<defs>`
     + `<linearGradient id="pl-art" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient>`
     + `<linearGradient id="pl-lyr" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`;
   const shadow = backdrop === "photo" ? "" : `<rect x="${px}" y="${f(py)}" width="${W}" height="${f(panelH)}" rx="48" transform="translate(6 10)" fill="#000" fill-opacity=".22"/>`;
   const panel = `<rect x="${px}" y="${f(py)}" width="${W}" height="${f(panelH)}" rx="48" fill="${surface}" stroke="${ink}" stroke-opacity=".12" stroke-width="2"/>`;
-  return svgDocument(model, { measure, fontFaceCss }, defs + shadow + panel + body);
+  return svgDocument(model, share, defs + shadow + panel + body);
 }
 
 export const playing: ShareStyle = { id: "playing", name: "Playing", render };

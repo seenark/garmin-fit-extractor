@@ -33,7 +33,8 @@ test.describe("share page on a phone", () => {
     await expect(page.getByTestId("run-share-card")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "ดาวน์โหลด PNG" })).toHaveCount(0);
     await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
-    await page.getByRole("menuitem", { name: "แชร์โซเชียล" }).click();
+    await expect(page.getByRole("menuitem", { name: "แชร์โซเชียล" })).toHaveCount(0);
+    await page.getByRole("button", { name: "แชร์โซเชียล" }).click();
 
     await expect(page).toHaveURL(new RegExp(`/extractions/${activityId}/share`));
     expect(await previewSize(page)).toEqual({ width: 1080, height: 1920 });

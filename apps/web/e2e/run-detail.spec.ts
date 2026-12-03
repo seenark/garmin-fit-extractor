@@ -50,6 +50,22 @@ test("page is summary, chart, one lap chart, one zone bar, limitations; no segme
   await expect(page.locator("pre, .raw-json")).toHaveCount(0);
 });
 
+test("share icon opens the share screen and the ⋯ menu has no share entry", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
+  await expect(page.getByRole("menuitem", { name: "แชร์โซเชียล" })).toHaveCount(0);
+  await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
+  await page.getByRole("button", { name: "แชร์โซเชียล" }).click();
+  await expect(page).toHaveURL(new RegExp(`/extractions/${id}/share\\?.*order=asc`));
+});
+
+test("share icon is disabled with a reason while processing is unfinished", async ({ page }) => {
+  await open(page, [], { ...detail, revisionId: null });
+  const share = page.getByRole("button", { name: "แชร์โซเชียล" });
+  await expect(share).toBeDisabled();
+  await expect(share).toHaveAttribute("title", "สร้างภาพได้เมื่อประมวลผลเสร็จ");
+});
+
 test("⋯ menu reprocesses the run", async ({ page }) => {
   const calls: string[] = [];
   await open(page, calls);

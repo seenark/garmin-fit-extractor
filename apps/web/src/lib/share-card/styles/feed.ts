@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -17,6 +18,7 @@ const PROFILE: Record<ShareSize, Profile> = {
 };
 
 const f = (v: number) => Math.round(v * 10) / 10;
+const seconds = (t: string) => t.split(":").reduce((s, p) => s * 60 + Number(p), 0);
 
 function rgb(hex: string): [number, number, number] {
   const d = hex.replace("#", "");
@@ -66,6 +68,11 @@ export const feed: ShareStyle = {
   name: "Feed",
   render(model: ShareCardModel, ctx): string {
     const { measure } = ctx;
+    // Share Video: post sections rise in one after another, then the route draws, numbers count and split cells appear.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
     const { width, height, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const M = P.margin, ts = P.text, inner = width - 2 * M;
@@ -112,6 +119,9 @@ export const feed: ShareStyle = {
     }
     out.push(`<rect y="${f(top)}" width="${width}" height="${f(cardH)}" fill="${theme.surface}"/>${edge(top)}${edge(bottom)}`);
 
+    let from = out.length;
+    /** Wraps everything drawn since the previous call in the intro of block `order`. */
+    const rise = (order: number) => { out.push(enter(progress, order, out.splice(from).join(""))); from = out.length; };
     // ---- Post header ----
     let y = top;
     const cy = y + P.header / 2;
@@ -133,12 +143,15 @@ export const feed: ShareStyle = {
     const gcx = sx + globeR, gcy = subY - subSize * .3;
     out.push(`<g fill="none" stroke="${theme.muted}" stroke-width="${f(subSize * .07)}"><circle cx="${f(gcx)}" cy="${f(gcy)}" r="${f(globeR)}"/><ellipse cx="${f(gcx)}" cy="${f(gcy)}" rx="${f(globeR * .42)}" ry="${f(globeR)}"/><path d="M${f(gcx - globeR)} ${f(gcy)}H${f(gcx + globeR)}"/></g>`);
     y += P.header;
+    rise(0);
 
     // ---- Body text ----
     if (body) {
       const b = fitText(body, regular, ts * 1.05, inner, measure, .6);
-      out.push(textElement({ x: M, y: y + ts * .75, text: b.text, size: b.size, fill: theme.ink, weight: 500 }));
+      const liveBody = `วิ่ง${dist ? ` ${countUp(dist.value, drawn)}${dist.unit ? ` ${dist.unit}` : ""}` : ""}${timer ? ` ใน ${countUp(timer.value, q)}` : ""}`;
+      out.push(textElement({ x: M, y: y + ts * .75, text: b.text === body ? liveBody : b.text, size: b.size, fill: theme.ink, weight: 500 }));
       y += bodyH;
+      rise(1);
     }
 
     // ---- Link-preview attachment: map tile ----
@@ -156,15 +169,17 @@ export const feed: ShareStyle = {
     if (route) {
       const pad = Math.min(mapH * .12, 70), sw = Math.max(9, mapH / 40);
       const box = { x: pad, y: y + pad, width: width - 2 * pad, height: mapH - 2 * pad };
-      out.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 10));
-      out.push(routeElements(route, box, { line: rc, start: theme.muted, end: theme.accent2, rim: theme.surface }, sw));
+      out.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 10, drawn));
+      out.push(routeElements(route, box, { line: rc, start: theme.muted, end: theme.accent2, rim: theme.surface }, sw, drawn));
     } else if (lead && lead.value !== "—") {
       const r = run(lead, mapH * .42, width * .7, measure);
       const w = r.width + r.unitW, x = (width - w) / 2;
-      out.push(textElement({ x, y: y + mapH / 2 + r.size * .34, text: r.text, size: r.size, fill: rc, weight: 700, italic: true }));
+      const c = countFit(r.text, live(lead), bold, r.size, measure);
+      out.push(textElement({ x, y: y + mapH / 2 + r.size * .34, text: c.text, size: c.size, fill: rc, weight: 700, italic: true }));
       if (r.unit) out.push(textElement({ x: x + r.width + 10, y: y + mapH / 2 + r.size * .34, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }));
     }
     y += mapH;
+    rise(2);
 
     // ---- Link-preview caption strip ----
     out.push(`<rect y="${f(y)}" width="${width}" height="${P.cap}" fill="${soft}"/>`);
@@ -172,19 +187,21 @@ export const feed: ShareStyle = {
     const dr = lead ? run(lead, P.cap * .44, rMax, measure) : null;
     const tr = second ? run(second, P.cap * .27, rMax, measure) : null;
     const rw = Math.max(dr ? dr.width + dr.unitW : 0, tr ? tr.width + tr.unitW : 0);
-    const putRun = (r: Run, base: number, fill: string) => {
+    const putRun = (r: Run, base: number, fill: string, k: number) => {
       const x = width - M - r.width - r.unitW + (r.unit ? 10 : 0);
-      return textElement({ x, y: base, text: r.text, size: r.size, fill, weight: 700, italic: true })
+      const c = countFit(r.text, k, bold, r.size, measure);
+      return textElement({ x, y: base, text: c.text, size: c.size, fill, weight: 700, italic: true })
         + (r.unit ? textElement({ x: x + r.width + 10, y: base, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }) : "");
     };
-    if (dr) out.push(putRun(dr, y + P.cap * (tr ? .54 : .66), accentInk));
-    if (tr) out.push(putRun(tr, y + P.cap * .86, theme.ink));
+    if (dr) out.push(putRun(dr, y + P.cap * (tr ? .54 : .66), accentInk, live(lead!)));
+    if (tr) out.push(putRun(tr, y + P.cap * .86, theme.ink, live(second!)));
     const capW = inner - (rw ? rw + 28 : 0);
     const hint = lead?.label ?? "";
     const tf = fitText(model.title, bold, P.cap * .3, capW, measure, .6);
     out.push(textElement({ x: M, y: y + P.cap * .34, text: hint, size: P.cap * .17, fill: theme.muted, weight: 500 }));
     out.push(textElement({ x: M, y: y + P.cap * .7, text: tf.text, size: tf.size, fill: theme.ink, weight: 700, italic: true }));
     y += P.cap;
+    rise(3);
 
     // ---- Stat chips (replace the reaction row) ----
     if (chips.length) {
@@ -196,10 +213,12 @@ export const feed: ShareStyle = {
         const lb = fitText(m.label, regular, ph * .2, cw - 2 * pad, measure, .6);
         out.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(cw)}" height="${f(ph)}" rx="${f(ph / 2)}" fill="${soft}"/>`);
         out.push(textElement({ x: x + pad + ph * .1, y: y + ph * .36, text: lb.text, size: lb.size, fill: theme.muted, weight: 500 }));
-        out.push(textElement({ x: x + pad + ph * .1, y: y + ph * .8, text: r.text, size: r.size, fill: theme.ink, weight: 700, italic: true }));
+        const c = countFit(r.text, live(m), bold, r.size, measure);
+        out.push(textElement({ x: x + pad + ph * .1, y: y + ph * .8, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true }));
         if (r.unit) out.push(textElement({ x: x + pad + ph * .1 + r.width + 10, y: y + ph * .8, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }));
       }
       y += ph;
+      rise(4);
     }
 
     // ---- Splits: grey comment-style block ----
@@ -207,7 +226,10 @@ export const feed: ShareStyle = {
       y += P.gap;
       out.push(`<rect x="${M}" y="${f(y)}" width="${inner}" height="${f(splitH)}" rx="${f(P.row * .4)}" fill="${soft}"/>`);
       const cw = (inner - 2 * splitPad) / cols;
+      const runTime = seconds(splits[splits.length - 1]!.time);
       for (const [i, s] of splits.entries()) {
+        const at = seconds(s.time) / runTime;
+        if (q < 1 && (Number.isFinite(at) ? at : (i + 1) / splits.length) > q) continue;
         const x = M + splitPad + (i % cols) * cw, ry = y + splitPad + Math.floor(i / cols) * P.row;
         const final = i === splits.length - 1;
         const lb = fitText(s.label, regular, P.row * .24, cw - 10, measure, .6);
@@ -216,6 +238,7 @@ export const feed: ShareStyle = {
         out.push(textElement({ x, y: ry + P.row * .8, text: tm.text, size: tm.size, fill: final ? accentInk : theme.ink, weight: 700, italic: true }));
       }
       y += splitH;
+      rise(5);
     }
 
     // ---- Hairline + action bar ----
@@ -230,6 +253,8 @@ export const feed: ShareStyle = {
       out.push(glyph(kind, x + g / 2, acy, g, theme.muted));
       out.push(textElement({ x: x + g + 16, y: acy + size * .34, text, size, fill: theme.muted, weight: 500 }));
     }
+
+    rise(6);
 
     return svgDocument(model, ctx, out.join(""));
   },

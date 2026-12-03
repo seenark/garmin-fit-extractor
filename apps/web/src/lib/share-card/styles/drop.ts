@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { top: number; bottom: number; margin: number; head: number; tag: number; label: number; row: number; cta: number; chip: number; gap: number; sw: number; tileMin: number }
@@ -35,13 +36,21 @@ export const drop: ShareStyle = {
     const splits = model.splits && model.splits.length > 0 ? model.splits : null;
     const cta = timV ?? distV;
     const parts: string[] = [];
+    // Share Video: blocks fade and rise in one after another, then the route draws, numbers count and chips appear as their km is reached.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    /** Wraps everything pushed since `at` in the intro of block `order`. */
+    const reveal = (at: number, order: number) => { parts.push(enter(progress, order, parts.splice(at).join(""))); };
 
     const panel = (y: number, h: number) => solid ? "" : `<rect x="${M - 14}" y="${f(y - 10)}" width="${inner + 28}" height="${f(h + 20)}" fill="${theme.surface}" fill-opacity=".94"/>`;
     const pill = (x: number, y: number, w: number, h: number) => solid ? "" : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${theme.surface}" fill-opacity=".9"/>`;
 
     // ---- Heights ----
     const hdrH = P.tag * 1.5;
-    const tagline = [distV ? `${distV.value} ${dist!.unit}` : "", pace ? `${pace.value} ${model.secondary.find((m) => m.metric === "pace")!.unit}` : ""].filter(Boolean).join("  /  ");
+    const paceUnit = model.secondary.find((m) => m.metric === "pace")?.unit;
+    const taglineAt = (d: number, p: number) => [distV ? `${countUp(distV.value, d)} ${dist!.unit}` : "", pace ? `${countUp(pace.value, p)} ${paceUnit}` : ""].filter(Boolean).join("  /  ");
+    const tagline = taglineAt(1, 1);
     const headH = P.head * .74 + (tagline ? P.tag * 1.6 : P.tag * .4);
 
     // chip grid: widen the grid before shrinking chips; every split stays visible
@@ -69,6 +78,7 @@ export const drop: ShareStyle = {
 
     // ---- Header: date + account ----
     {
+      const at = parts.length;
       const cy = y + hdrH / 2, s = P.tag * .8, ph = hdrH * .9;
       const dW = model.date ? measure(model.date, { ...regular, size: s }) : 0;
       if (model.date) {
@@ -82,11 +92,13 @@ export const drop: ShareStyle = {
         parts.push(pill(width - M - bw - 12, cy - ph / 2, bw + 24, ph));
         parts.push(textElement({ x: width - M, y: cy + b.size * .36, text: b.text, size: b.size, fill: solid ? theme.muted : theme.ink, weight: 500, anchor: "end" }));
       }
+      reveal(at, 0);
       y += hdrH + G;
     }
 
     // ---- Headline ----
     {
+      const at = parts.length;
       parts.push(panel(y, headH));
       const t = fitText(model.title.toUpperCase(), bold, P.head, inner, measure, .35);
       parts.push(textElement({ x: M, y: y + P.head * .74, text: t.text, size: t.size, fill: theme.ink, weight: 700, italic: true }));
@@ -94,30 +106,34 @@ export const drop: ShareStyle = {
         const ty = y + P.head * .74 + P.tag * 1.3;
         parts.push(`<rect x="${M}" y="${f(ty - P.tag * .62)}" width="${f(P.tag * .62)}" height="${f(P.tag * .62)}" fill="${theme.accent}"/>`);
         const tg = fitText(tagline.toUpperCase(), regular, P.tag, inner - P.tag, measure, .6);
-        parts.push(textElement({ x: M + P.tag * .62 + 14, y: ty, text: tg.text, size: tg.size, fill: theme.ink, weight: 500 }));
+        parts.push(textElement({ x: M + P.tag * .62 + 14, y: ty, text: tg.text === tagline.toUpperCase() ? taglineAt(drawn, q).toUpperCase() : tg.text, size: tg.size, fill: theme.ink, weight: 500 }));
       }
+      reveal(at, 1);
       y += headH + G;
     }
 
     // ---- Product tile: route on a light tile ----
     {
       const pad = G;
+      const at = parts.length;
       parts.push(`<rect x="${M}" y="${f(y)}" width="${inner}" height="${f(tileH)}" fill="${theme.surface}" stroke="${theme.ink}" stroke-opacity=".35" stroke-width="2"/>`);
       const digits = (s: string) => s.replace(/\D/g, "").slice(-4).padStart(4, "0");
-      const code = ["RUN", distV?.value, (pace ?? timV) ? digits((pace ?? timV)!.value) : null].filter(Boolean).join("-");
+      const codeAt = (d: number, p: number) => ["RUN", distV && countUp(distV.value, d), (pace ?? timV) ? digits(countUp((pace ?? timV)!.value, p)) : null].filter(Boolean).join("-");
+      const code = codeAt(1, 1);
       const cs = P.tag * .85;
       const cf = fitText(code, regular, cs, inner - 2 * pad, measure, .6);
-      parts.push(textElement({ x: M + pad, y: y + pad + cs * .8, text: cf.text, size: cf.size, fill: theme.muted, weight: 500 }));
+      parts.push(textElement({ x: M + pad, y: y + pad + cs * .8, text: cf.text === code ? codeAt(drawn, q) : cf.text, size: cf.size, fill: theme.muted, weight: 500 }));
       const codeH = pad + cs * 1.3;
       if (route) {
         const priceH = distV ? Math.min(tileH * .26, P.head * .8) : 0;
         const box = { x: M + pad, y: y + codeH, width: inner - 2 * pad, height: tileH - codeH - priceH - pad * .4 };
-        parts.push(routeElements(route, box, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.ink }, Math.max(8, Math.min(14, box.height / 24))));
+        parts.push(routeElements(route, box, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.ink }, Math.max(8, Math.min(14, box.height / 24)), drawn));
         if (distV) {
           const ps = priceH * .72, uW = dist!.unit ? measure(dist!.unit, { ...regular, size: ps * .36 }) + 12 : 0;
           const v = fitNumber(distV.value, bold, ps, inner - 2 * pad - uW, measure);
           const base = y + tileH - pad;
-          parts.push(textElement({ x: M + pad, y: base, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true }));
+          const c = countFit(v.text, drawn, bold, v.size, measure);
+          parts.push(textElement({ x: M + pad, y: base, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true }));
           parts.push(textElement({ x: M + pad + measure(v.text, { ...bold, size: v.size }) + 12, y: base, text: dist!.unit, size: v.size * .36, fill: theme.muted, weight: 500 }));
           parts.push(textElement({ x: M + inner - pad, y: base, text: dist!.label, size: cs * .8, fill: theme.muted, weight: 500, anchor: "end" }));
         }
@@ -126,14 +142,17 @@ export const drop: ShareStyle = {
         const v = fitNumber(distV.value, bold, ps, inner - 2 * pad - uW, measure);
         const vw = measure(v.text, { ...bold, size: v.size });
         const x0 = M + (inner - vw - uW) / 2, base = y + tileH / 2 + v.size * .35;
-        parts.push(textElement({ x: x0, y: base, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true }));
+        const c = countFit(v.text, drawn, bold, v.size, measure);
+        parts.push(textElement({ x: x0, y: base, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true }));
         if (dist!.unit) parts.push(textElement({ x: x0 + vw + 14, y: base, text: dist!.unit, size: v.size * .3, fill: theme.muted, weight: 500 }));
       }
+      reveal(at, 2);
       y += tileH + G;
     }
 
     // ---- Colour swatches + size chips ----
     {
+      const at = parts.length;
       parts.push(panel(y, selH));
       const ls = P.label;
       parts.push(textElement({ x: M, y: y + P.sw / 2 + ls * .36, text: "COLOUR", size: ls, fill: theme.muted, weight: 500 }));
@@ -149,6 +168,10 @@ export const drop: ShareStyle = {
         parts.push(textElement({ x: M + inner, y: sy + ls * 1.05, text: "KM", size: ls, fill: theme.muted, weight: 500, anchor: "end" }));
         const cg = 10, cw = (inner - (cols - 1) * cg) / cols, top = sy + labelH;
         splits.forEach((s, i) => {
+          // A chip appears once the route passes its km mark.
+          const shown = splitShown(splits, drawn, i);
+          if (!(shown > 0)) return;
+          const chipAt = parts.length;
           const cx = M + (i % cols) * (cw + cg), cy = top + Math.floor(i / cols) * (chipH + cg);
           const last = i === splits.length - 1;
           const fg = last ? theme.background : theme.ink;
@@ -158,13 +181,16 @@ export const drop: ShareStyle = {
           const t = fitNumber(s.time, regular, chipH * .24, cw - 14, measure);
           parts.push(textElement({ x: cx + cw / 2, y: cy + chipH * .46, text: l.text, size: l.size, fill: fg, weight: 700, italic: true, anchor: "middle" }));
           parts.push(textElement({ x: cx + cw / 2, y: cy + chipH * .82, text: t.text, size: t.size, fill: last ? theme.background : theme.muted, weight: 500, anchor: "middle" }));
+          parts.push(fade(shown, parts.splice(chipAt).join("")));
         });
       }
+      reveal(at, 3);
       y += selH + G;
     }
 
     // ---- Details accordion ----
     if (rows.length > 0) {
+      const at = parts.length;
       parts.push(panel(y, detH));
       const ls = P.label;
       parts.push(textElement({ x: M, y: y + ls * 1.05, text: "DETAILS", size: ls, fill: theme.muted, weight: 500 }));
@@ -179,15 +205,18 @@ export const drop: ShareStyle = {
         const lw = measure(r.label, { ...regular, size: s });
         const v = fitNumber(r.value, bold, s * 1.15, vr - uW - M - lw - 24, measure);
         if (r.unit) parts.push(textElement({ x: vr, y: cy + s * .36, text: r.unit, size: s * .8, fill: theme.muted, weight: 500, anchor: "end" }));
-        parts.push(textElement({ x: vr - uW, y: cy + v.size * .32, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+        const c = countFit(v.text, r.metric === "distance" ? drawn : q, bold, v.size, measure);
+        parts.push(textElement({ x: vr - uW, y: cy + v.size * .32, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
         ry += P.row;
       }
       parts.push(`<path d="M${M} ${f(ry)}H${M + inner}" stroke="${theme.ink}" stroke-opacity=".4" stroke-width="2"/>`);
+      reveal(at, 4);
       y += detH + G;
     }
 
     // ---- CTA bar ----
     if (cta) {
+      const at = parts.length;
       const h = P.cta, pad = G;
       parts.push(`<rect x="${M}" y="${f(y)}" width="${inner}" height="${h}" fill="${theme.ink}"/>`);
       const ar = h * .2, ax = M + inner - pad - ar * 1.6, ay = y + h / 2;
@@ -195,8 +224,10 @@ export const drop: ShareStyle = {
       const ls = h * .15;
       parts.push(textElement({ x: M + pad, y: y + pad + ls * .6, text: (timV ? tim! : dist!).label, size: ls, fill: theme.background, weight: 500 }));
       const v = fitNumber(cta.value, bold, h * .52, inner - 2 * pad - ar * 3.6, measure);
-      parts.push(textElement({ x: M + pad, y: y + h - pad * .8, text: v.text, size: v.size, fill: theme.background, weight: 700, italic: true }));
+      const c = countFit(v.text, timV ? q : drawn, bold, v.size, measure);
+      parts.push(textElement({ x: M + pad, y: y + h - pad * .8, text: c.text, size: c.size, fill: theme.background, weight: 700, italic: true }));
       if (!timV && dist!.unit) parts.push(textElement({ x: M + pad + measure(v.text, { ...bold, size: v.size }) + 12, y: y + h - pad * .8, text: dist!.unit, size: v.size * .34, fill: theme.background, weight: 500 }));
+      reveal(at, 5);
     }
 
     return svgDocument(model, ctx, parts.join(""));

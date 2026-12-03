@@ -5,6 +5,7 @@ import type { ShareRenderContext } from "./index";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import type { ShareStyle } from "./index";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 
 const PROFILE: Record<ShareSize, { cardW: number; top: number; bottom: number; gap: number; backH: number; pad: number; tall: boolean }> = {
   story: { cardW: 940, top: 110, bottom: 110, gap: 54, backH: 640, pad: 54, tall: true },
@@ -82,12 +83,15 @@ function perforation(x: number, y: number, w: number, h: number, radius: number)
 
 type MetricView = ShareCardModel["hero"][number];
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: ShareRenderContext): string {
   const { theme, width, height, title, date, route, splits, brandMark, hero, secondary } = model;
   const p = PROFILE[model.size];
   const t = (x: number, y: number, text: string, size: number, fill: string, weight: 500 | 700 = 500, anchor: "start" | "middle" | "end" = "start") =>
     textElement({ x, y, text, size, fill, weight, italic: weight === 700, anchor });
   const onAccent = contrast(theme.accent, "#ffffff") >= contrast(theme.accent, "#111111") ? "#ffffff" : "#111111";
+  // Share Video: the front then the back card rise in during the intro; then the route draws at the run's real pace, numbers count and split lines appear.
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
 
   const rows = [...hero.slice(1), ...secondary];
   const paces = splits ? segmentPaces(splits) : null;
@@ -139,7 +143,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const routeH = stampH - 2 * (inset + 14) - capSize * 1.8;
     if (route && route.length > 1) {
       const sw = Math.max(8, Math.min(innerW, routeH) * .035);
-      stamp.push(routeElements(route, { x: innerX, y: innerY, width: innerW, height: routeH }, { line: onAccent, start: onAccent, end: onAccent, rim: theme.accent }, sw));
+      stamp.push(routeElements(route, { x: innerX, y: innerY, width: innerW, height: routeH }, { line: onAccent, start: onAccent, end: onAccent, rim: theme.accent }, sw, drawn));
     } else {
       const cx = stampX + stampW / 2, cy = innerY + routeH / 2;
       for (let ring = 1; ring <= 6; ring += 1) stamp.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(Math.min(innerW, routeH) / 12 * ring)}" fill="none" stroke="${onAccent}" stroke-opacity=".5" stroke-width="3"/>`);
@@ -173,7 +177,8 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     ];
     if (value && main) {
       const hasUnit = main.value !== "—" && main.unit;
-      mark.push(t(pcx, pcy + (hasUnit ? value.size * .22 : value.size * .35), value.text, value.size, theme.ink, 700, "middle"));
+      const counted = countFit(value.text, main.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+      mark.push(t(pcx, pcy + (hasUnit ? value.size * .22 : value.size * .35), counted.text, counted.size, theme.ink, 700, "middle"));
       if (hasUnit) mark.push(t(pcx, pcy + inner * .72, main.unit, r * .2, theme.muted, 500, "middle"));
     }
     mark.push("</g>");
@@ -207,7 +212,8 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
         out.push(rule(ax1, ax2, y + 10));
         out.push(t(ax1, y - 2, label.text, label.size, theme.muted));
         if (hasUnit) out.push(t(ax2, y - 2, row.unit, unitSize, theme.muted, 500, "end"));
-        out.push(t(ax2 - unitW, y - 2, value.text, value.size, theme.ink, 700, "end"));
+        const counted = countFit(value.text, row.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+        out.push(t(ax2 - unitW, y - 2, counted.text, counted.size, theme.ink, 700, "end"));
       });
     }
 
@@ -222,16 +228,15 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
         const y = top + (row + 1) * rowH - 12;
         const labelSize = Math.min(32, rowH * .3);
         const time = fitNumber(entry.time, { weight: 700, italic: true }, Math.min(rowH * .46, 60), colW * .5, measure);
-        out.push(rule(cx1, cx2, y + 10));
-        out.push(t(cx1, y - 2, entry.label, labelSize, theme.muted));
-        out.push(t(cx2, y - 2, time.text, time.size, theme.ink, 700, "end"));
+        const line = [rule(cx1, cx2, y + 10), t(cx1, y - 2, entry.label, labelSize, theme.muted), t(cx2, y - 2, time.text, time.size, theme.ink, 700, "end")];
         const pace = paces?.[index];
         if (cols === 1 && pace !== undefined) {
           const paceSize = Math.min(28, rowH * .26), text = `${clock(pace)} /KM`;
           const paceEnd = cx2 - measure(entry.time, { weight: 700, italic: true, size: time.size }) - 22;
           const free = paceEnd - cx1 - measure(entry.label, { weight: 500, italic: false, size: labelSize }) - 14;
-          if (measure(text, { weight: 500, italic: false, size: paceSize }) <= free) out.push(t(paceEnd, y - 2, text, paceSize, theme.muted, 500, "end"));
+          if (measure(text, { weight: 500, italic: false, size: paceSize }) <= free) line.push(t(paceEnd, y - 2, text, paceSize, theme.muted, 500, "end"));
         }
+        out.push(fade(splitShown(splits, drawn, index), line.join("")));
       });
     }
 
@@ -254,7 +259,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   if (hasBack) cards.push(card(backY, backH, BACK_ANGLE, back));
 
   const shadow = '<filter id="pc-shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#000" flood-opacity=".38"/></filter>';
-  const body = `<defs>${shadow}</defs><g filter="url(#pc-shadow)">${cards.map((c) => c.base).join("")}</g>${cards.map((c) => c.content).join("")}`;
+  const body = `<defs>${shadow}</defs><g filter="url(#pc-shadow)">${cards.map((c, i) => enter(progress, i * 2, c.base)).join("")}</g>${cards.map((c, i) => enter(progress, i * 2, c.content)).join("")}`;
   return svgDocument(model, { measure, fontFaceCss }, body);
 }
 

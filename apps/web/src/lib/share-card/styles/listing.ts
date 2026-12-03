@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -73,6 +74,11 @@ export const listing: ShareStyle = {
     const all = [...model.hero, ...model.secondary].filter((m) => m.value !== "—");
     const stripItems = all.slice(0, 4);
     const caption = (m: MetricView) => m.unit || "total";
+    // Share Video: sections rise in one after another, then the route draws at the run's pace while numbers count and split bars grow.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
+    const kOf = (m: MetricView) => m.metric === "distance" ? drawn : q;
     const panel = (y: number, h: number) => photo ? `<rect x="${M}" y="${f(y)}" width="${W}" height="${f(h)}" rx="${f(P.pad + 14)}" fill="${theme.surface}" fill-opacity=".9"/>` : "";
 
     const defs = `<defs><linearGradient id="lst-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient><linearGradient id="lst-g2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${theme.accent2}"/><stop offset="1" stop-color="${theme.accent}"/></linearGradient></defs>`;
@@ -100,7 +106,8 @@ export const listing: ShareStyle = {
           const vw = measure(v.text, { ...bold, size: v.size });
           const pw = P.pill * .45 * 2 + vw + unitW;
           out.push(`<rect x="${f(tx)}" y="${f(py)}" width="${f(pw)}" height="${P.pill}" rx="${P.pill / 2}" fill="${pillFill}"/>`);
-          out.push(textElement({ x: tx + P.pill * .45, y: py + P.pill / 2 + v.size * .34, text: v.text, size: v.size, fill: pillInk, weight: 700, italic: true }));
+          const c = countFit(v.text, drawn, bold, v.size, measure);
+          out.push(textElement({ x: tx + P.pill * .45, y: py + P.pill / 2 + v.size * .34, text: c.text, size: c.size, fill: pillInk, weight: 700, italic: true }));
           out.push(textElement({ x: tx + P.pill * .45 + vw + 8, y: py + P.pill / 2 + v.size * .34, text: dist.unit, size: unitSize, fill: pillInk, weight: 500 }));
         }
         const cx = sx + share / 2, cy = py + share / 2, d = share;
@@ -123,7 +130,8 @@ export const listing: ShareStyle = {
             const l = fitText(m.label.toUpperCase(), reg, P.sl, maxW, measure, .6);
             out.push(textElement({ x: cx, y: t + P.strip * .25, text: l.text, size: l.size, fill: theme.muted, weight: 500, anchor: "middle" }));
             const v = fitNumber(m.value, bold, P.sv, maxW, measure);
-            out.push(textElement({ x: cx, y: t + P.strip * .64, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
+            const cnt = countFit(v.text, kOf(m), bold, v.size, measure);
+            out.push(textElement({ x: cx, y: t + P.strip * .64, text: cnt.text, size: cnt.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
             const c = fitText(caption(m), reg, P.sl, maxW, measure, .6);
             out.push(textElement({ x: cx, y: t + P.strip * .87, text: c.text, size: c.size, fill: theme.muted, weight: 500, anchor: "middle" }));
           }
@@ -155,10 +163,11 @@ export const listing: ShareStyle = {
       cards.push((x, y) => {
         const out = [`<rect x="${f(x)}" y="${f(y)}" width="${f(cw)}" height="${f(cardH)}" rx="${f(cp)}" fill="url(#lst-g)"/>`];
         const labelH = dist ? P.sv * 1.3 : 0;
-        out.push(routeElements(route, { x: x + cp, y: y + cp, width: cw - 2 * cp, height: cardH - 2 * cp - labelH }, { line: onGrad, start: onGrad, end: onGrad }, P.sv * .14));
+        out.push(routeElements(route, { x: x + cp, y: y + cp, width: cw - 2 * cp, height: cardH - 2 * cp - labelH }, { line: onGrad, start: onGrad, end: onGrad }, P.sv * .14, drawn));
         if (dist) {
           const v = fitNumber(`${dist.value} ${dist.unit}`.trim(), bold, P.sv * .8, cw - 2 * cp, measure);
-          out.push(textElement({ x: x + cp, y: y + cardH - cp - v.size * .1, text: v.text, size: v.size, fill: onGrad, weight: 700, italic: true }));
+          const c = v.text.startsWith(dist.value) ? countFit(dist.value, drawn, bold, v.size, measure) : { text: "", size: v.size };
+          out.push(textElement({ x: x + cp, y: y + cardH - cp - v.size * .1, text: v.text.startsWith(dist.value) ? c.text + v.text.slice(dist.value.length) : v.text, size: c.size, fill: onGrad, weight: 700, italic: true }));
         }
         return out.join("");
       });
@@ -176,11 +185,14 @@ export const listing: ShareStyle = {
         const timeW = Math.max(...dur.map((d) => measure(clock(d), { ...bold, size: ts }))) + 10;
         const barMax = cw - 2 * cp - labW - timeW;
         for (const [i, s] of splits.entries()) {
-          const cy = top + rh * (i + .5), bh = clamp(rh * .56, 4, 26), bw = Math.max(bh, barMax * dur[i]! / max);
+          const g = splitGrown(splits, drawn, i);
+          const cy = top + rh * (i + .5), bh = clamp(rh * .56, 4, 26), bw = Math.max(bh, barMax * dur[i]! / max) * g;
           const bx = x + cp + labW;
           out.push(textElement({ x: x + cp, y: cy + ts * .35, text: s.label, size: ts, fill: theme.muted, weight: 500 }));
-          out.push(`<rect x="${f(bx)}" y="${f(cy - bh / 2)}" width="${f(bw)}" height="${f(bh)}" rx="${f(bh / 2)}" fill="${dur[i] === fastest ? theme.accent2 : theme.accent}"/>`);
-          out.push(textElement({ x: bx + bw + 8, y: cy + ts * .35, text: clock(dur[i]!), size: ts, fill: theme.ink, weight: 700, italic: true }));
+          if (g > 0) {
+            out.push(`<rect x="${f(bx)}" y="${f(cy - bh / 2)}" width="${f(bw)}" height="${f(bh)}" rx="${f(bh / 2)}" fill="${dur[i] === fastest ? theme.accent2 : theme.accent}"/>`);
+            out.push(textElement({ x: bx + bw + 8, y: cy + ts * .35, text: countUp(clock(dur[i]!), g), size: ts, fill: theme.ink, weight: 700, italic: true }));
+          }
         }
         return out.join("");
       });
@@ -196,7 +208,8 @@ export const listing: ShareStyle = {
         const uW = m.unit ? measure(m.unit, { ...reg, size: vs * .36 }) + 8 : 0;
         const v = fitNumber(m.value, bold, vs, colW - 24 - uW, measure);
         const vy = ry + lab * 1.15 + v.size * .8;
-        out.push(textElement({ x: rx, y: vy, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true }));
+        const c = countFit(v.text, kOf(m), bold, v.size, measure);
+        out.push(textElement({ x: rx, y: vy, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true }));
         if (m.unit) out.push(textElement({ x: rx + measure(v.text, { ...bold, size: v.size }) + 8, y: vy, text: m.unit, size: v.size * .36, fill: theme.muted, weight: 500 }));
       }
       return out.join("");
@@ -235,8 +248,9 @@ export const listing: ShareStyle = {
             const l = fitText(s.label, bold, rs, colW * .45, measure, .6);
             const t = fitNumber(s.time, reg, rs, colW * .5, measure);
             out.push(`<path d="M${f(cx)} ${f(ry)}H${f(cx + colW)}" stroke="${theme.muted}" stroke-opacity=".35" stroke-width="2"/>`);
-            out.push(textElement({ x: cx, y: ry + rowH / 2 + rs * .35, text: l.text, size: l.size, fill: last ? accentInk : theme.ink, weight: 700, italic: true }));
-            out.push(textElement({ x: cx + colW, y: ry + rowH / 2 + rs * .35, text: t.text, size: t.size, fill: last ? accentInk : theme.muted, weight: 500, anchor: "end" }));
+            const shown = splitShown(splits, drawn, i);
+            out.push(fade(shown, textElement({ x: cx, y: ry + rowH / 2 + rs * .35, text: l.text, size: l.size, fill: last ? accentInk : theme.ink, weight: 700, italic: true })
+              + textElement({ x: cx + colW, y: ry + rowH / 2 + rs * .35, text: t.text, size: t.size, fill: last ? accentInk : theme.muted, weight: 500, anchor: "end" })));
           }
           return out.join("");
         },
@@ -257,7 +271,7 @@ export const listing: ShareStyle = {
     }
 
     let y = P.top;
-    const body = sections.map((s) => { const out = s.draw(y); y += s.h + gap; return out; }).join("");
+    const body = sections.map((s, i) => { const out = enter(progress, i, s.draw(y)); y += s.h + gap; return out; }).join("");
     return svgDocument(model, ctx, defs + clip + body);
   },
 };

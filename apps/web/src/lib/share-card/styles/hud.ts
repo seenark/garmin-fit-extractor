@@ -1,6 +1,7 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, distanceAt, drawPhase, enter, fade, partialStroke, splitShown } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { routeElements } from "./parts/route";
 
@@ -26,7 +27,8 @@ function chamfer(x: number, y: number, w: number, h: number, c: number): string 
 const RUNNER = '<circle cx="15" cy="4.5" r="2.2"/><path d="M13 9l-3 2-2 4M13 9l3 3 3 1M13 9l-1 5 3 3 1 4M12 14l-3 3-3 1"/>';
 const CALENDAR = '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 3v4M16 3v4M4 11h16"/>';
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, ctx: ShareRenderContext): string {
+  const { measure } = ctx;
   const { width, height, theme, backdrop } = model;
   const inner = width - 2 * MARGIN;
   const safe = model.size === "story" ? 200 : 72;
@@ -38,6 +40,19 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const base: string[] = [];
   const glow: string[] = [];
   const front: string[] = [];
+  // Share Video: panels fade and rise in one after another, then the route draws, numbers count and splits are reached.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const begin = () => [base.length, glow.length, front.length] as const;
+  /** Replaces everything drawn since `at` in each layer with `wrap` of it. */
+  const around = (at: readonly number[], wrap: (svg: string) => string) => {
+    for (const [i, layer] of [base, glow, front].entries()) {
+      const items = layer.splice(at[i]!).join("");
+      if (items) layer.push(wrap(items));
+    }
+  };
+  const reveal = (at: readonly number[], order: number) => around(at, (svg) => enter(progress, order, svg));
 
   const hasSecondary = model.secondary.length > 0;
   const rows = 2 + (hasSecondary ? 1 : 0) + (model.splits ? 1 : 0);
@@ -68,16 +83,18 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     front.push(textElement({ x: x + bar + 14 * k, y: baseline, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
   };
   /** A bold ink value with its accent unit beside it; a missing value draws no unit. */
-  const value = (x: number, baseline: number, text: string, unit: string, size: number, unitSize: number, maxWidth: number) => {
+  const value = (x: number, baseline: number, text: string, unit: string, size: number, unitSize: number, maxWidth: number, share: number) => {
     const showUnit = unit !== "" && text !== "—";
     const unitWidth = showUnit ? measure(unit, { weight: 500, italic: false, size: unitSize }) + UNIT_GAP : 0;
     const fitted = fitNumber(text, { weight: 700, italic: true }, size, maxWidth - unitWidth, measure);
-    front.push(textElement({ x, y: baseline, text: fitted.text, size: fitted.size, fill: theme.ink, weight: 700, italic: true }));
+    const counted = countFit(fitted.text, share, { weight: 700, italic: true }, fitted.size, measure);
+    front.push(textElement({ x, y: baseline, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
     if (showUnit) front.push(textElement({ x: x + measure(fitted.text, { weight: 700, italic: true, size: fitted.size }) + UNIT_GAP, y: baseline, text: unit, size: unitSize, fill: theme.accent, weight: 500 }));
   };
 
   // Header: title pill left, date pill right.
   {
+    const at = begin();
     const h = HEADER * k;
     const pad = 28 * k, iconSize = 44 * k, iconGap = 20 * k;
     const dateSize = 34 * k;
@@ -94,6 +111,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       icon(CALENDAR, dx + pad, y + (h - iconSize * .8) / 2, iconSize * .8);
       front.push(textElement({ x: dx + pad + iconSize * .8 + iconGap, y: y + h / 2 + dateSize * .35, text: model.date, size: dateSize, fill: theme.ink, weight: 500 }));
     }
+    reveal(at, 0);
     y += h + step;
   }
 
@@ -102,6 +120,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const heroW = model.route ? Math.round(inner * .6) : inner;
     const labelSize = 29 * k;
     for (const [index, hero] of model.hero.entries()) {
+      const at = begin();
       const py = y + index * (heroH + heroGap);
       panel(MARGIN, py, heroW, heroH, 30 * k);
       labelWithBar(hero.label, MARGIN + PAD, py + 56 * k, labelSize, heroW - 2 * PAD - 150 * k);
@@ -114,9 +133,11 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const barY = py + heroH - 14 * k;
       glow.push(`<path d="M${n(MARGIN + 40 * k)} ${n(barY)}H${n(MARGIN + heroW * .45)}" stroke="${theme.accent}" stroke-width="${n(4 * k)}" stroke-dasharray="${n(26 * k)} ${n(12 * k)}"/>`);
       const size = Math.min(model.route ? 160 : 240, heroH * .55);
-      value(MARGIN + PAD, py + 56 * k + (heroH - 56 * k - 28 * k) / 2 + size * .36, hero.value, hero.unit, size, Math.max(24, size * .28), heroW - 2 * PAD);
+      value(MARGIN + PAD, py + 56 * k + (heroH - 56 * k - 28 * k) / 2 + size * .36, hero.value, hero.unit, size, Math.max(24, size * .28), heroW - 2 * PAD, hero.metric === "distance" ? drawn : q);
+      reveal(at, 1 + index);
     }
     if (model.route) {
+      const at = begin();
       const tx = MARGIN + heroW + HERO_GAP, tw = inner - heroW - HERO_GAP, th = 2 * heroH + heroGap;
       panel(tx, y, tw, th, 30 * k);
       const inset = 18 * k, arm = 40 * k;
@@ -124,7 +145,8 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
         glow.push(`<path d="M${n(cx + dx * arm)} ${n(cy)}H${n(cx)}V${n(cy + dy * arm)}" fill="none" stroke="${theme.accent}" stroke-width="${n(5 * k)}" stroke-linecap="square"/>`);
       }
       const pad = 44 * k;
-      glow.push(routeElements(model.route, { x: tx + pad, y: y + pad, width: tw - 2 * pad, height: th - 2 * pad }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, 10 * Math.max(k, .6)));
+      glow.push(routeElements(model.route, { x: tx + pad, y: y + pad, width: tw - 2 * pad, height: th - 2 * pad }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, 10 * Math.max(k, .6), drawn));
+      reveal(at, 1 + model.hero.length);
     }
     y += 2 * heroH + heroGap + step;
   }
@@ -134,19 +156,23 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const count = model.secondary.length;
     const w = (inner - GAP * (count - 1)) / count;
     for (const [index, item] of model.secondary.entries()) {
+      const at = begin();
       const x = MARGIN + index * (w + GAP);
       panel(x, y, w, h, 22 * k);
       labelWithBar(item.label, x + 28 * k, y + 50 * k, 26 * k, w - 56 * k);
       glow.push(`<path d="M${n(x + 28 * k)} ${n(y + h - 12 * k)}h${n(w * .3)}" stroke="${theme.accent}" stroke-width="${n(4 * k)}" stroke-dasharray="${n(20 * k)} ${n(10 * k)}"/>`);
-      value(x + 28 * k, y + h - 44 * k, item.value, item.unit, 74 * k, 30 * k, w - 56 * k);
+      value(x + 28 * k, y + h - 44 * k, item.value, item.unit, 74 * k, 30 * k, w - 56 * k, item.metric === "distance" ? drawn : q);
+      reveal(at, 2 + model.hero.length + Math.min(index, 1));
     }
     y += h + step;
   }
 
   if (model.splits && model.splits.length > 0) {
     const h = SPLITS * k;
+    const at = begin();
     panel(MARGIN, y, inner, h, 26 * k);
     drawHudSplits(model.splits, MARGIN + 32 * k, y, inner - 64 * k, k);
+    reveal(at, 4 + model.hero.length);
     y += h + step;
   }
 
@@ -157,15 +183,19 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
 
   const defs = `<defs><filter id="hud-glow" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="${theme.accent}" flood-opacity=".75"/></filter>`
     + `<pattern id="hud-grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="${theme.accent}" stroke-opacity=".12" stroke-width="1.5"/></pattern></defs>`;
-  return svgDocument(model, { measure, fontFaceCss }, `${defs}${base.join("")}<g filter="url(#hud-glow)">${glow.join("")}</g>${front.join("")}`);
+  return svgDocument(model, ctx, `${defs}${base.join("")}<g filter="url(#hud-glow)">${glow.join("")}</g>${front.join("")}`);
 
   /** Glowing line with a ringed node per split; thin slashes separate the columns. */
   function drawHudSplits(splits: NonNullable<ShareCardModel["splits"]>, x: number, py: number, w: number, s: number) {
     const column = w / splits.length;
     const lineY = py + 50 * s;
     const radius = 12 * s;
-    glow.push(`<path d="M${n(x)} ${n(lineY)}H${n(x + w)}" stroke="${theme.accent}" stroke-width="${n(4 * s)}"/>`);
+    glow.push(`<path d="M${n(x)} ${n(lineY)}H${n(x + w)}" stroke="${theme.accent}" stroke-width="${n(4 * s)}"${partialStroke(drawn)}/>`);
     for (const [index, split] of splits.entries()) {
+      // A split fades in once the line passes its km mark.
+      const shown = splitShown(splits, drawn, index);
+      if (!(shown > 0)) continue;
+      const at = begin();
       const left = x + index * column;
       const final = index === splits.length - 1;
       const maxWidth = column - 28 * s;
@@ -175,6 +205,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       front.push(textElement({ x: left, y: py + 110 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
       const time = fitNumber(split.time, { weight: 700, italic: true }, 44 * s, maxWidth, measure);
       front.push(textElement({ x: left, y: py + 166 * s, text: time.text, size: time.size, fill: final ? theme.accent : theme.ink, weight: 700, italic: true }));
+      around(at, (svg) => fade(shown, svg));
     }
   }
 }

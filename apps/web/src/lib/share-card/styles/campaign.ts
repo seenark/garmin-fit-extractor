@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, distanceAt, drawPhase, enter, partialStroke, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { margin: number; meta: number; value: number; split: number; gap: number }
@@ -43,6 +44,14 @@ export const campaign: ShareStyle = {
     const regular = { weight: 500 as const, italic: false };
     const bold = { weight: 700 as const, italic: true };
     const parts: string[] = [];
+    // Share Video: blocks fade and rise in one after another, then the route draws, numbers count and splits are reached.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    /** Wraps everything pushed since `at` in a group that fades and rises in as `order` comes up; nothing before it, untouched after. */
+    const reveal = (at: number, order: number) => {
+      parts.push(enter(progress, order, parts.splice(at).join("")));
+    };
 
     const heroLines = model.hero;
     const secondary = model.secondary.filter((m) => m.value !== "—");
@@ -78,6 +87,7 @@ export const campaign: ShareStyle = {
     parts.push(pill(M - ms * .8, b - tagH, tagW + ms * .6, tagH));
     parts.push(`<rect x="${M}" y="${f(b - tagH / 2 - tg * .38)}" width="${f(ms * .5)}" height="${f(tg * .76)}" fill="${theme.accent}"/>`);
     parts.push(textElement({ x: M + ms * 1.3, y: b - tagH / 2 + tg * .34, text: tagFit.text, size: tagFit.size, fill: sub, weight: 500 }));
+    reveal(0, 0);
     b -= tagH + P.gap;
 
     const pad = flat ? 0 : ms * .9;
@@ -89,13 +99,17 @@ export const campaign: ShareStyle = {
       const rows = Math.ceil(splits.length / cols);
       const cw = iw / cols, ch = P.split * 2.3;
       const top = b - rows * ch;
-      infoParts.push(`<path d="M${f(ix)} ${f(top)}H${f(ix + iw)}" stroke="${sub}" stroke-opacity=".45" stroke-width="3"/>`);
+      infoParts.push(`<path d="M${f(ix)} ${f(top)}H${f(ix + iw)}" stroke="${sub}" stroke-opacity=".45" stroke-width="3"${partialStroke(drawn)}/>`);
       for (const [i, s] of splits.entries()) {
+        // A split fades in once the line passes its km mark.
+        const shown = splitShown(splits, drawn, i);
+        if (!(shown > 0)) continue;
         const x = ix + (i % cols) * cw, y = top + Math.floor(i / cols) * ch;
         const last = i === splits.length - 1;
-        infoParts.push(tracked(s.label, x, y + ch * .36, ms * .85));
         const t = fitNumber(s.time, bold, P.split, cw - 14, measure);
-        infoParts.push(textElement({ x, y: y + ch * .36 + t.size * .95 + 6, text: t.text, size: t.size, fill: last ? (flat ? theme.accent : theme.ink) : theme.ink, weight: 700, italic: true }));
+        const item = tracked(s.label, x, y + ch * .36, ms * .85)
+          + textElement({ x, y: y + ch * .36 + t.size * .95 + 6, text: t.text, size: t.size, fill: last ? (flat ? theme.accent : theme.ink) : theme.ink, weight: 700, italic: true });
+        infoParts.push(shown >= 1 ? item : `<g opacity="${shown.toFixed(3)}">${item}</g>`);
       }
       infoH += rows * ch;
       b = top - P.gap * .5;
@@ -110,22 +124,33 @@ export const campaign: ShareStyle = {
         const unitSize = P.value * .36;
         const num = fitNumber(m.value, bold, P.value, cw - 14 - (unit ? measure(unit, { ...regular, size: unitSize }) : 0), measure);
         const nx = x;
-        infoParts.push(textElement({ x: nx, y: top + ms * .9 + num.size * 1.05 + 8, text: num.text, size: num.size, fill: theme.ink, weight: 700, italic: true }));
+        const live = countFit(num.text, m.metric === "distance" ? drawn : q, bold, num.size, measure);
+        infoParts.push(textElement({ x: nx, y: top + ms * .9 + num.size * 1.05 + 8, text: live.text, size: live.size, fill: theme.ink, weight: 700, italic: true }));
         if (unit) infoParts.push(textElement({ x: nx + measure(num.text, { ...bold, size: num.size }) + 4, y: top + ms * .9 + num.size * 1.05 + 8, text: unit, size: unitSize, fill: sub, weight: 500 }));
       }
       infoH += ch;
       b = top - P.gap * .5;
     }
+    const infoAt = parts.length;
     if (infoH > 0 && !flat) {
       const top = b + P.gap * .5 - pad * .6, bottom = height - M - tagH - P.gap + pad * .6;
       parts.push(`<rect x="${M}" y="${f(top)}" width="${inner}" height="${f(bottom - top)}" rx="${f(ms)}" fill="${theme.surface}" fill-opacity=".88"/>`);
     }
     parts.push(...infoParts);
+    reveal(infoAt, 1 + heroLines.length + 1);
     const regionBottom = b - P.gap * .5;
 
     // ---- Headline stack ----
-    const lines: { text: string; accent: boolean }[] = heroLines.map((m) => ({ text: m.value === "—" ? "—" : `${m.value} ${m.unit}`.trim().toUpperCase(), accent: false }));
-    lines.push({ text: "DONE.", accent: true });
+    type Line = { text: string; draw: (size: number) => { text: string; size: number }; accent: boolean };
+    const lines: Line[] = heroLines.map((m) => {
+      const text = m.value === "—" ? "—" : `${m.value} ${m.unit}`.trim().toUpperCase();
+      return { text, accent: false, draw: (size) => {
+        if (m.value === "—") return { text, size };
+        const live = countFit(m.value, m.metric === "distance" ? drawn : q, bold, size, measure);
+        return { text: `${live.text} ${m.unit}`.trim().toUpperCase(), size: live.size };
+      } };
+    });
+    lines.push({ text: "DONE.", draw: (size) => ({ text: "DONE.", size }), accent: true });
 
     const blockPad = (size: number) => size * .14;
     const sized = lines.map((l) => {
@@ -144,18 +169,28 @@ export const campaign: ShareStyle = {
     let y = regionTop + Math.max(0, (avail - usedH) / 2);
 
     const placed = sized.map((l) => { const h = heightOf(l, k), at = y; y += h + gap0 * k + extra; return { ...l, size: l.size * k, h, y: at }; });
-    if (!flat) for (const l of placed) if (!l.accent) parts.push(`<rect x="${f(M - ms * .5)}" y="${f(l.y - ms * .5)}" width="${f(inner + ms)}" height="${f(l.h + ms)}" fill="${theme.surface}" fill-opacity=".82"/>`);
-    if (route) {
-      parts.push(routeElements(route, { x: M, y: regionTop, width: inner, height: avail }, { line: theme.ink, start: theme.ink, end: theme.accent, rim: theme.background }, model.size === "story" ? 7 : 6)
-        .replace('<g data-share-route="">', '<g data-share-route="" opacity=".6">'));
+    for (const [i, l] of placed.entries()) {
+      if (flat || l.accent) continue;
+      const at = parts.length;
+      parts.push(`<rect x="${f(M - ms * .5)}" y="${f(l.y - ms * .5)}" width="${f(inner + ms)}" height="${f(l.h + ms)}" fill="${theme.surface}" fill-opacity=".82"/>`);
+      reveal(at, 1 + i);
     }
-    for (const l of placed) {
+    if (route) {
+      const at = parts.length;
+      parts.push(routeElements(route, { x: M, y: regionTop, width: inner, height: avail }, { line: theme.ink, start: theme.ink, end: theme.accent, rim: theme.background }, model.size === "story" ? 7 : 6, drawn)
+        .replace('<g data-share-route="">', '<g data-share-route="" opacity=".6">'));
+      reveal(at, 1);
+    }
+    for (const [i, l] of placed.entries()) {
+      const at = parts.length;
+      const live = l.draw(l.size);
       if (l.accent) {
         parts.push(`<rect x="${M}" y="${f(l.y)}" width="${inner}" height="${f(l.h)}" fill="${theme.accent}"/>`);
-        parts.push(textElement({ x: M + inner * .03, y: l.y + blockPad(l.size / k) * k + l.size * CAP, text: l.text, size: l.size, fill: onAccent, weight: 700, italic: true }));
+        parts.push(textElement({ x: M + inner * .03, y: l.y + blockPad(l.size / k) * k + l.size * CAP, text: live.text, size: live.size, fill: onAccent, weight: 700, italic: true }));
       } else {
-        parts.push(textElement({ x: M, y: l.y + l.size * CAP, text: l.text, size: l.size, fill: theme.ink, weight: 700, italic: true }));
+        parts.push(textElement({ x: M, y: l.y + l.size * CAP, text: live.text, size: live.size, fill: theme.ink, weight: 700, italic: true }));
       }
+      reveal(at, 1 + i);
     }
 
     return svgDocument(model, ctx, parts.join(""));

@@ -52,6 +52,14 @@ function awaitSvgImageFonts(): Promise<void> {
 
 export interface RasterPhoto { bitmap: ImageBitmap; cropX: number; cropY: number }
 
+/** Draws the photo to cover width x height at the user's crop position. */
+export function drawSharePhoto(context: CanvasRenderingContext2D, photo: RasterPhoto, width: number, height: number): void {
+  const scale = Math.max(width / photo.bitmap.width, height / photo.bitmap.height);
+  const drawnWidth = photo.bitmap.width * scale;
+  const drawnHeight = photo.bitmap.height * scale;
+  context.drawImage(photo.bitmap, (width - drawnWidth) * Math.min(1, Math.max(0, photo.cropX)), (height - drawnHeight) * Math.min(1, Math.max(0, photo.cropY)), drawnWidth, drawnHeight);
+}
+
 /** SVG string -> canvas of exactly width x height. A photo is drawn first (cover + crop); a transparent SVG keeps real alpha. */
 export async function rasterizeShareSvg(svg: string, width: number, height: number, photo?: RasterPhoto | null): Promise<HTMLCanvasElement> {
   await awaitSvgImageFonts();
@@ -61,12 +69,7 @@ export async function rasterizeShareSvg(svg: string, width: number, height: numb
   canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("เบราว์เซอร์นี้ไม่รองรับ Canvas");
-  if (photo) {
-    const scale = Math.max(width / photo.bitmap.width, height / photo.bitmap.height);
-    const drawnWidth = photo.bitmap.width * scale;
-    const drawnHeight = photo.bitmap.height * scale;
-    context.drawImage(photo.bitmap, (width - drawnWidth) * Math.min(1, Math.max(0, photo.cropX)), (height - drawnHeight) * Math.min(1, Math.max(0, photo.cropY)), drawnWidth, drawnHeight);
-  }
+  if (photo) drawSharePhoto(context, photo, width, height);
   context.drawImage(image, 0, 0, width, height);
   return canvas;
 }

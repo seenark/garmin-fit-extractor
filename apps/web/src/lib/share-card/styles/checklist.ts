@@ -3,6 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -86,6 +87,11 @@ export const checklist: ShareStyle = {
     const hasFoot = splits.length > 0 || !!model.brandMark;
     const hasPanel = splits.length > 0 || finish;
     const parts: string[] = [];
+    // Share Video: tiles and the list rise in, then reminders tick off in order as the run reaches each split; the Finish row lands last.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && all.length > 0 ? distanceAt(all, q) : q;
+    const finishShown = q >= 1 ? 1 : Math.min(1, Math.max(0, (q - .92) / .08));
 
     // ---- Layout: pick columns / tile height so every split row fits ----
     const avail = height - 2 * (M + 20);
@@ -122,6 +128,7 @@ export const checklist: ShareStyle = {
       const w = span ? inner : tileW;
       const x = M + (span ? 0 : col * (tileW + tilesGap)), ty = y + row * (tileH + tilesGap);
       const pad = tileH * .15, d = tileH * .42;
+      const tileStart = parts.length;
       parts.push(`<rect x="${f(x)}" y="${f(ty)}" width="${f(w)}" height="${f(tileH)}" rx="${f(tileH * .2)}" fill="${theme.surface}" fill-opacity=".95" stroke="${hair}" stroke-width="2"/>`);
       parts.push(`<circle cx="${f(x + pad + d / 2)}" cy="${f(ty + pad + d / 2)}" r="${f(d / 2)}" fill="${fills[i]}"/>${glyph(m.metric, x + pad + d / 2, ty + pad + d / 2, d, onFor(fills[i]!))}`);
       const unit = m.unit;
@@ -129,15 +136,18 @@ export const checklist: ShareStyle = {
       const uW = unit ? measure(unit, { ...regular, size: uS }) + 8 : 0;
       const num = fitNumber(m.value, bold, tileH * .44, w - 2 * pad - d - 16 - uW, measure);
       const baseY = ty + pad + d / 2 + num.size * .36;
-      parts.push(textElement({ x: x + w - pad - uW, y: baseY, text: num.text, size: num.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+      const live = countFit(num.text, m.metric === "distance" ? drawn : q, bold, num.size, measure);
+      parts.push(textElement({ x: x + w - pad - uW, y: baseY, text: live.text, size: live.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
       if (unit) parts.push(textElement({ x: x + w - pad - uW + 8, y: baseY, text: unit, size: uS, fill: theme.muted, weight: 500 }));
       const lab = fitText(m.label, regular, tileH * .17, w - 2 * pad, measure, .6);
       parts.push(textElement({ x: x + pad, y: ty + tileH - pad * .8, text: lab.text, size: lab.size, fill: theme.muted, weight: 500 }));
+      parts.push(enter(progress, row, parts.splice(tileStart).join("")));
     }
     if (tileRows) y += tilesH + P.gap;
 
     // ---- Reminders list ----
     if (hasPanel) {
+      const panelStart = parts.length;
       parts.push(`<rect x="${M}" y="${f(y)}" width="${inner}" height="${f(panelH)}" rx="${f(P.pad * .9)}" fill="${theme.surface}" fill-opacity=".95" stroke="${hair}" stroke-width="2"/>`);
       const px = M + P.pad, pw = inner - 2 * P.pad;
       const dateW = model.date ? measure(model.date, { ...regular, size: P.fs * .8 }) + 24 : 0;
@@ -156,23 +166,26 @@ export const checklist: ShareStyle = {
       for (const [i, s] of splits.entries()) {
         const c = Math.floor(i / per), r = i % per;
         const cx = px + c * (colW + colGap), top = ry + r * rowH, mid = top + rowH / 2;
-        parts.push(ring(cx + d / 2, mid, d, theme.accent, onFor(theme.accent)));
+        const ticked = splitShown(all, drawn, i);
+        if (ticked < 1) parts.push(`<circle cx="${f(cx + d / 2)}" cy="${f(mid)}" r="${f(d / 2 - 1)}" fill="none" stroke="${theme.muted}" stroke-opacity=".6" stroke-width="2"/>`);
+        parts.push(fade(ticked, ring(cx + d / 2, mid, d, theme.accent, onFor(theme.accent))));
         const tx = cx + d + fs * .6;
         if (twoLine) {
           const b1 = mid - (fs + sub) * .5 + fs * .85;
           const lab = fitText(`Reach ${s.label}`, regular, fs, cx + colW - tx, measure, .6);
           parts.push(textElement({ x: tx, y: b1, text: lab.text, size: lab.size, fill: theme.ink, weight: 500 }));
-          parts.push(textElement({ x: tx, y: b1 + sub * 1.25, text: s.time, size: sub, fill: theme.muted, weight: 500 }));
+          parts.push(fade(ticked, textElement({ x: tx, y: b1 + sub * 1.25, text: s.time, size: sub, fill: theme.muted, weight: 500 })));
         } else {
           const timeW = measure(s.time, { ...bold, size: fs }) + fs * .5;
           const lab = fitText(`Reach ${s.label}`, regular, fs, cx + colW - tx - timeW, measure, .6);
           parts.push(textElement({ x: tx, y: mid + fs * .34, text: lab.text, size: lab.size, fill: theme.ink, weight: 500 }));
-          parts.push(textElement({ x: cx + colW, y: mid + fs * .34, text: s.time, size: fs, fill: theme.muted, weight: 700, italic: true, anchor: "end" }));
+          parts.push(fade(ticked, textElement({ x: cx + colW, y: mid + fs * .34, text: s.time, size: fs, fill: theme.muted, weight: 700, italic: true, anchor: "end" })));
         }
         if (r < per - 1 && i < splits.length - 1) parts.push(`<path d="M${f(tx)} ${f(top + rowH)}H${f(cx + colW)}" stroke="${hair}" stroke-width="2"/>`);
       }
 
       if (finish) {
+        const finishStart = parts.length;
         const top = ry + per * rowH, on = onFor(theme.accent);
         const hx = M + P.pad * .45, hw = inner - P.pad * .9;
         parts.push(`<rect x="${f(hx)}" y="${f(top + rowH * .06)}" width="${f(hw)}" height="${f(rowH * .88)}" rx="${f(rowH * .3)}" fill="${theme.accent}"/>`);
@@ -185,14 +198,17 @@ export const checklist: ShareStyle = {
           const b1 = mid - (fFs + sub) * .5 + fFs * .85;
           const lab = fitText(label, bold, fFs, hx + hw - P.pad * .55 - tx, measure, .5);
           parts.push(textElement({ x: tx, y: b1, text: lab.text, size: lab.size, fill: on, weight: 700, italic: true }));
-          parts.push(textElement({ x: tx, y: b1 + sub * 1.25, text: timer.value, size: sub, fill: on, weight: 500 }));
+          const liveTime = countFit(timer.value, q, regular, sub, measure);
+          parts.push(textElement({ x: tx, y: b1 + sub * 1.25, text: liveTime.text, size: liveTime.size, fill: on, weight: 500 }));
         } else {
           const t = timer ? timer.value : "";
           const tw = t ? measure(t, { ...bold, size: fFs }) + fFs * .5 : 0;
           const lab = fitText(label, bold, fFs, hx + hw - P.pad * .55 - tx - tw, measure, .5);
           parts.push(textElement({ x: tx, y: mid + fFs * .34, text: lab.text, size: lab.size, fill: on, weight: 700, italic: true }));
-          if (t) parts.push(textElement({ x: hx + hw - P.pad * .55, y: mid + fFs * .34, text: t, size: fFs, fill: on, weight: 700, italic: true, anchor: "end" }));
+          const liveT = countFit(t, q, bold, fFs, measure);
+          if (t) parts.push(textElement({ x: hx + hw - P.pad * .55, y: mid + fFs * .34, text: liveT.text, size: liveT.size, fill: on, weight: 700, italic: true, anchor: "end" }));
         }
+        parts.push(fade(finishShown, parts.splice(finishStart).join("")));
       }
 
       if (hasFoot) {
@@ -201,12 +217,13 @@ export const checklist: ShareStyle = {
         const count = splits.length + (finish ? 1 : 0);
         const cnt = splits.length > 0 ? `${count} Completed` : "";
         const cntW = cnt ? measure(cnt, { ...regular, size: P.fs * .78 }) + 24 : 0;
-        if (cnt) parts.push(textElement({ x: px, y: fy, text: cnt, size: P.fs * .78, fill: theme.muted, weight: 500 }));
+        if (cnt) parts.push(textElement({ x: px, y: fy, text: q < 1 ? `${splits.filter((_, i) => splitShown(all, drawn, i) >= 1).length} Completed` : cnt, size: P.fs * .78, fill: theme.muted, weight: 500 }));
         if (model.brandMark) {
           const b = fitText(model.brandMark, regular, P.fs * .78, pw - cntW, measure, .6);
           parts.push(textElement({ x: px + pw, y: fy, text: b.text, size: b.size, fill: theme.muted, weight: 500, anchor: "end" }));
         }
       }
+      parts.push(enter(progress, tileRows, parts.splice(panelStart).join("")));
     }
 
     return svgDocument(model, ctx, parts.join(""));

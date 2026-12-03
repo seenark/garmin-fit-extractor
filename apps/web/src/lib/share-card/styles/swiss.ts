@@ -4,6 +4,7 @@ import type { ShareRenderContext } from "./index";
 import { routeElements } from "./parts/route";
 import { fitText } from "../text";
 import type { ShareStyle } from "./index";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 
 const MARGIN = 60;
 const X0 = 160;
@@ -33,7 +34,7 @@ function paces(splits: NonNullable<ShareCardModel["splits"]>): string[] | null {
 
 type MetricView = ShareCardModel["hero"][number];
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: ShareRenderContext): string {
   const { width, height, theme } = model;
   const accentInk = theme.accent;
   const muted = model.backdrop === "theme" ? theme.muted : theme.ink;
@@ -44,6 +45,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const avail = height - top - bottom;
   const side = width === height;
   const parts: string[] = [];
+  // Share Video: each block rises in during the intro, then the route draws at the run's real pace while numbers count and split rows appear.
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const count = (m: MetricView, value: string, size: number) => countFit(value, m.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  let from = 0, order = 0;
+  const seal = () => { parts.push(enter(progress, order++, parts.splice(from).join(""))); from = parts.length; };
 
   const text = (spec: TextSpec, tracking = 0) => {
     const element = textElement(spec);
@@ -60,7 +67,8 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     return Math.min(maxSize, 100 * maxWidth / (valueWidth + unitWidth));
   };
   const drawValue = (m: MetricView, x: number, y: number, size: number) => {
-    let out = text({ x, y, text: m.value, size, fill: theme.ink, weight: 700, italic: true });
+    const counted = count(m, m.value, size);
+    let out = text({ x, y, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true });
     if (m.value !== "—" && m.unit) {
       const unitSize = Math.min(size * .28, 64);
       const gap = size * .08;
@@ -100,9 +108,11 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const guides = Array.from({ length: 5 }, (_, i) => X0 + (i + 1) * col);
   parts.push(...guides.map((gx) => `<line x1="${f(gx)}" y1="${top}" x2="${f(gx)}" y2="${f(top + avail)}" stroke="${theme.ink}" stroke-opacity=".1" stroke-width="1.5"/>`));
   parts.push(`<line x1="${X0 - 26}" y1="${top}" x2="${X0 - 26}" y2="${f(top + avail)}" stroke="${theme.ink}" stroke-opacity=".6" stroke-width="2"/>`);
+  from = parts.length;
 
   parts.push(`<rect x="${X0}" y="${top}" width="${f(2 * col)}" height="22" fill="${theme.accent}"/>`);
   if (model.date) parts.push(text({ x: X0 + W, y: top + 36, text: model.date, size: 34, fill: theme.ink, weight: 500, anchor: "end" }, 2));
+  seal();
   y += HEADER;
 
   let n = 0;
@@ -114,6 +124,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const size = Math.min(heroSizeFit[i]!, (heroH - LABEL_ROW - 28) / CAP);
       parts.push(drawValue(m, cx, y + heroH - 28, size));
     });
+    seal();
     y += heroH;
   } else {
     heroes.forEach((m, i) => {
@@ -121,6 +132,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       parts.push(sectionLabel(++n, m.label, X0, y));
       const size = Math.min(heroSizeFit[i]!, (heroH - LABEL_ROW - 28) / CAP);
       parts.push(drawValue(m, X0, y + heroH - 28, size));
+      seal();
       y += heroH;
     });
   }
@@ -133,6 +145,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       parts.push(sectionLabel(++n, m.label, cx, y));
       parts.push(drawValue(m, cx, y + secH - 24, size));
     });
+    seal();
     y += secH;
   }
 
@@ -149,20 +162,23 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const size = Math.min(40, rowH * .56);
       splits.forEach((s, i) => {
         const ry = y + LABEL_ROW + i * rowH;
-        if (i > 0) parts.push(rule(ry, false, X0, tw));
         const base = ry + rowH / 2 + size * .36;
         const final = i === rows - 1;
-        parts.push(text({ x: X0, y: base, text: s.label, size, fill: theme.ink, weight: 700, italic: true }));
-        parts.push(text({ x: timeX, y: base, text: s.time, size, fill: theme.ink, weight: 500 }));
-        if (segmentPaces) parts.push(text({ x: X0 + tw, y: base, text: segmentPaces[i]!, size, fill: final ? theme.ink : muted, weight: 500, anchor: "end" }));
+        const row = (i > 0 ? rule(ry, false, X0, tw) : "")
+          + text({ x: X0, y: base, text: s.label, size, fill: theme.ink, weight: 700, italic: true })
+          + text({ x: timeX, y: base, text: s.time, size, fill: theme.ink, weight: 500 })
+          + (segmentPaces ? text({ x: X0 + tw, y: base, text: segmentPaces[i]!, size, fill: final ? theme.ink : muted, weight: 500, anchor: "end" }) : "");
+        parts.push(fade(splitShown(splits, drawn, i), row));
       });
+      seal();
     }
     if (route) {
       const rx = X0 + W - routeSide;
       const ry = y + LABEL_ROW + (lowerH - LABEL_ROW - routeSide) / 2;
       parts.push(text({ x: rx, y: y + 44, text: "FIG. 1", size: 22, fill: muted, weight: 500 }, 3));
       parts.push(`<rect x="${f(rx)}" y="${f(ry)}" width="${f(routeSide)}" height="${f(routeSide)}" fill="none" stroke="${theme.ink}" stroke-opacity=".3" stroke-width="1.5"/>`);
-      parts.push(routeElements(route, { x: rx + 14, y: ry + 14, width: routeSide - 28, height: routeSide - 28 }, { line: theme.ink, start: theme.ink, end: accentInk }, 7));
+      parts.push(routeElements(route, { x: rx + 14, y: ry + 14, width: routeSide - 28, height: routeSide - 28 }, { line: theme.ink, start: theme.ink, end: accentInk }, 7, drawn));
+      seal();
     }
     y += lowerH;
   }
@@ -173,6 +189,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   parts.push(`<g transform="rotate(-90 ${tx} ${f(top + avail)})">${text({ x: tx, y: top + avail, text: title.text, size: title.size, fill: theme.ink, weight: 700, italic: true })}</g>`);
 
   if (model.brandMark) parts.push(text({ x: X0, y: height - MARGIN, text: model.brandMark.toUpperCase(), size: 26, fill: muted, weight: 500 }, 5));
+  seal();
 
   return svgDocument(model, { measure, fontFaceCss }, parts.join(""));
 }
