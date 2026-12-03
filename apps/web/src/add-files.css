@@ -1,3 +1,4 @@
+/* Add-files sheet: the file picker and remove buttons come from forms.css. */
 .runs-drop-zone { display: grid; gap: var(--space-md); }
 .drop-overlay {
   position: fixed;

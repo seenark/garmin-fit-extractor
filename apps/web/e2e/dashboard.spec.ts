@@ -23,16 +23,16 @@ const ltValue = { source: "latest-test", lthrBpm: 165, ltPaceSecondsPerKm: 312.5
 interface Mock {
   runs: unknown[]; plan: { workouts: unknown[]; weeks: unknown[] };
   connection: { status: string; keyExpiresOn: string | null; daysLeft: number | null };
-  sync: { job: unknown; lastSuccessSyncAt: string | null };
+  sync: { job: unknown; lastSuccessSyncAt: string | null; nextIncrementalAt: string | null };
 }
 const full: Mock = {
   runs: [run],
   plan: { workouts: [workout("w0", -2, "วิ่งผ่านมาแล้ว"), workout("w1", 3, "วิ่งเบา"), workout("w2", 1, "ช่วงความเร็ว"), workout("w3", 5, "วิ่งยาว"), workout("w4", 6, "วิ่งเกินสาม"), workout("w5", 2, "ทำแล้ว", { completedManually: true })], weeks: [week] },
   connection: { status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 },
-  sync: { job: null, lastSuccessSyncAt: new Date(Date.now() - 3600_000).toISOString() },
+  sync: { job: null, lastSuccessSyncAt: new Date(Date.now() - 3600_000).toISOString(), nextIncrementalAt: null },
 };
 const empty: Mock = {
-  runs: [], plan: { workouts: [], weeks: [] }, connection: { status: "none", keyExpiresOn: null, daysLeft: null }, sync: { job: null, lastSuccessSyncAt: null },
+  runs: [], plan: { workouts: [], weeks: [] }, connection: { status: "none", keyExpiresOn: null, daysLeft: null }, sync: { job: null, lastSuccessSyncAt: null, nextIncrementalAt: null },
 };
 
 /** Mocks every API the signed-in home loads and records requests that were not mocked or failed. */

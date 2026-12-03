@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useOffline } from "../lib/offline";
 
@@ -33,7 +34,8 @@ export function ConfirmDeleteDialog({
 
   const canConfirm = !confirmationPhrase || confirmation === confirmationPhrase;
 
-  return (
+  // In the body, like Sheet, so it stays usable when it opens over a sheet that made the app inert.
+  return createPortal(
     <div className="dialog-backdrop" data-testid="confirm-delete">
       <section
         className="card dialog-card"
@@ -79,6 +81,7 @@ export function ConfirmDeleteDialog({
           </button>
         </div>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

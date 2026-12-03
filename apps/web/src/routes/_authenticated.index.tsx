@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Dashboard } from "../components/dashboard";
-import { useAutoSync } from "../components/garmin-sync";
 import { Landing } from "../components/landing";
 import { datePlus, getLatestSync, weekStart } from "../lib/garmin-api";
 import { getLtCurrent } from "../lib/lt-api";
@@ -17,10 +16,5 @@ export const Route = createFileRoute("/_authenticated/")({
 
 function HomeRoute() {
   const { user } = RootRoute.useLoaderData();
-  return user ? <HomePage /> : <Landing />;
-}
-
-function HomePage() {
-  useAutoSync();
-  return <Dashboard />;
+  return user ? <Dashboard /> : <Landing />;
 }

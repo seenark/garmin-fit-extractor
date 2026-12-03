@@ -6,6 +6,7 @@ import { validateFiles } from "../lib/upload-validation";
 import { useRunImportContext } from "./run-import";
 import { Sheet } from "./sheet";
 import "../add-files.css";
+import "../forms.css";
 
 /** Picks the files and hands them to the Runs drop zone, which shows progress and the import summary after the sheet closes. */
 export function AddFilesSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -21,8 +22,8 @@ function AddFilesBody({ onClose }: { onClose: () => void }) {
 
   return <Sheet title="เพิ่มไฟล์" onClose={onClose}>
     <p className="section-note">เลือกไฟล์ .fit หรือ .zip จาก Garmin ที่ส่งออกแบบ Original · FIT หรือ ZIP · 1–10 ไฟล์ · ไฟล์ไม่ว่างและไม่เกิน 20 MiB ต่อไฟล์</p>
+    <label className="file-picker"><span>เลือกไฟล์</span>
     <input
-      className="add-files-input"
       aria-label="เลือกไฟล์ FIT หรือ ZIP"
       type="file"
       accept=".fit,.FIT,.zip,.ZIP"
@@ -30,11 +31,11 @@ function AddFilesBody({ onClose }: { onClose: () => void }) {
       disabled={busy || offline}
       title={reason}
       onChange={event => { clear(); setFiles(Array.from(event.target.files ?? [])); }}
-    />
+    /></label>
     {files.length > 0 ? <ul className="file-list" aria-label="ไฟล์ที่เลือก">
       {files.map((file, index) => <li key={`${file.name}-${file.size}-${index}`} data-testid="selected-file">
         <span className="file-name">{file.name} <span className="file-size">{formatFileSize(file.size)}</span></span>
-        <button className="remove-file" type="button" aria-label={`เอาไฟล์ ${file.name} ออก`} disabled={busy || offline} title={reason}
+        <button className="remove-file small-destructive" type="button" aria-label={`เอาไฟล์ ${file.name} ออก`} disabled={busy || offline} title={reason}
           onClick={() => setFiles(files.filter((_, current) => current !== index))}>เอาออก</button>
       </li>)}
     </ul> : null}

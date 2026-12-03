@@ -78,3 +78,14 @@ test("the old upload page is gone", async ({ page }) => {
   await expect(page.getByTestId("upload-dropzone")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /อัปโหลดไฟล์ FIT/ })).toHaveCount(0);
 });
+
+test("the file picker and remove button are at least 44px tall on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockRunsPage(page);
+  await page.getByRole("button", { name: "เพิ่มไฟล์" }).click();
+  const sheet = page.getByRole("dialog", { name: "เพิ่มไฟล์" });
+  const input = sheet.getByLabel("เลือกไฟล์ FIT หรือ ZIP");
+  expect((await sheet.locator(".file-picker").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await input.setInputFiles({ name: "run.fit", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+  expect((await sheet.getByRole("button", { name: /เอาไฟล์ run.fit ออก/ }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});

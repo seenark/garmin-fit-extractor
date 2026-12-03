@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { settleGarminConnection, useGarminConnection } from "./garmin-sync";
 import { GarminKeyGuide } from "./garmin-key-guide";
 import "../garmin.css";
+import "../forms.css";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
@@ -11,7 +12,7 @@ import {
 } from "../lib/garmin-api";
 
 const PRESETS = [30, 90, 180, 365];
-const STATUS_LABEL = { none: "ยังไม่เชื่อมต่อ", connected: "เชื่อมต่อแล้ว", expiring: "ใกล้หมดอายุ", expired: "หมดอายุแล้ว", needs_reentry: "ต้องใส่ key ใหม่" } as const;
+export const STATUS_LABEL = { none: "ยังไม่เชื่อมต่อ", connected: "เชื่อมต่อแล้ว", expiring: "ใกล้หมดอายุ", expired: "หมดอายุแล้ว", needs_reentry: "ต้องใส่ key ใหม่" } as const;
 
 /** Sheet part: connect step by step, or change/delete the stored Garmin Personal API key. */
 export function GarminConnectionPanel({ connection }: { connection: GarminConnection }) {
@@ -52,7 +53,7 @@ export function GarminConnectionPanel({ connection }: { connection: GarminConnec
     {showForm ? <><GarminKeyGuide /><form className="garmin-form" onSubmit={submit}>
       <ul className="garmin-steps garmin-fields">
         <li><label className="field-label">Personal API key
-          <input name="apiKey" type="password" autoComplete="off" required />
+          <input className="field-control" name="apiKey" type="password" autoComplete="off" required />
         </label></li>
         <li>เลือกวันหมดอายุเดียวกับที่เลือกไว้ใน Garmin เพื่อให้เราเตือนก่อนหมดอายุ
           <label className="field-label">ช่วงอายุ key
@@ -63,7 +64,7 @@ export function GarminConnectionPanel({ connection }: { connection: GarminConnec
             </select>
           </label>
           <label className="field-label">วันหมดอายุ
-            <input type="date" required value={expiresOn} min={datePlus(0)} onChange={e => setExpiresOn(e.target.value)} />
+            <input className="field-control" type="date" required value={expiresOn} min={datePlus(0)} onChange={e => setExpiresOn(e.target.value)} />
           </label></li>
       </ul>
       <div className="dialog-actions">

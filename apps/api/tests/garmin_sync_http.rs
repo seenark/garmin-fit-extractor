@@ -295,17 +295,13 @@ async fn first_sync_imports_runs_skips_cycling_and_second_sync_adds_nothing() {
     .await;
     let (app, pool, who) = app(&base).await;
 
-    // First incremental sync has no cursor and needs an explicit range.
-    let (status, body) = sync(&app, &who, json!({"kind":"incremental"})).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-
-    let (status, job) = sync(
-        &app,
-        &who,
-        json!({"kind":"incremental","from":day(-10),"to":day(0)}),
-    )
-    .await;
+    // First incremental sync has no cursor: it covers the last 30 days, today included.
+    let (status, job) = sync(&app, &who, json!({"kind":"incremental"})).await;
     assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        (&job["from"], &job["to"]),
+        (&json!(day(-29)), &json!(day(0)))
+    );
     let (job, raw) = finished(&app, &who, job["id"].as_str().unwrap()).await;
     assert_eq!(job["state"], "succeeded", "{raw}");
     assert_eq!(
@@ -810,6 +806,34 @@ async fn job_count(pool: &PgPool, who: &Runner) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
+}
+
+async fn next_incremental_at(app: &Router, who: &Runner) -> Value {
+    let (status, body) = send(app, "GET", "/api/v2/garmin/sync/latest", who, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    json_of(&body)["nextIncrementalAt"].clone()
+}
+
+#[tokio::test]
+async fn latest_sync_reports_when_the_next_incremental_sync_is_allowed() {
+    let (base, _garmin) = stub(vec![run(5101, "running", RUN, -1)]).await;
+    let (app, pool, who) = app(&base).await;
+    assert_eq!(next_incremental_at(&app, &who).await, Value::Null);
+
+    let (status, job) = sync(&app, &who, json!({"kind":"incremental"})).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    finished(&app, &who, job["id"].as_str().unwrap()).await;
+    let next = next_incremental_at(&app, &who).await;
+    let next = chrono::DateTime::parse_from_rfc3339(next.as_str().expect("a timestamp")).unwrap();
+    let ahead = (next.with_timezone(&Utc) - Utc::now()).num_seconds();
+    assert!((290..=300).contains(&ahead), "{ahead}");
+
+    sqlx::query("UPDATE garmin_connections SET last_mcp_sync_at=now()-interval '6 minutes' WHERE owner_id=$1")
+        .bind(&who.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(next_incremental_at(&app, &who).await, Value::Null);
 }
 
 #[tokio::test]

@@ -182,6 +182,8 @@ pub struct SyncJob {
 pub struct Latest {
     pub job: Option<SyncJob>,
     last_success_sync_at: Option<String>,
+    /// When the next incremental sync is allowed (UTC); null when it is allowed now or there is no connection.
+    next_incremental_at: Option<String>,
 }
 
 #[derive(Debug)]
@@ -267,7 +269,8 @@ async fn active_job(state: &AppState, owner: &str) -> Result<Option<SyncJob>, sq
 }
 
 /// Starts a sync, or returns the owner's job that is already queued or running.
-/// Incremental without a range continues from the last succeeded sync; backfill needs both dates.
+/// Incremental without a range continues from the last succeeded sync, or covers the last 30 days
+/// when there is none; backfill needs both dates.
 pub async fn start_sync(
     state: &AppState,
     owner: &str,
@@ -297,8 +300,10 @@ pub async fn start_sync(
         Kind::Incremental => {
             // One day of overlap: Garmin filters on local dates; receipts absorb the repeats.
             let from = from.or_else(|| {
-                let last =
-                    NaiveDate::parse_from_str(last.as_deref()?.get(..10)?, "%Y-%m-%d").ok()?;
+                let Some(last) = last.as_deref() else {
+                    return today.checked_sub_days(Days::new(FIRST_SYNC_DAYS - 1));
+                };
+                let last = NaiveDate::parse_from_str(last.get(..10)?, "%Y-%m-%d").ok()?;
                 last.checked_sub_days(Days::new(1))
             });
             (from, to.unwrap_or(today))
@@ -364,15 +369,20 @@ pub async fn latest_job(state: &AppState, owner: &str) -> Result<Latest, sqlx::E
     .as_ref()
     .map(job_from_row);
     let job = with_failures(state, job).await?;
-    let last: Option<String> =
-        sqlx::query_scalar("SELECT last_success_sync_at FROM garmin_connections WHERE owner_id=$1")
-            .bind(owner)
-            .fetch_optional(&state.db)
-            .await?
-            .flatten();
+    let row = sqlx::query(
+        "SELECT last_success_sync_at, \
+         CASE WHEN last_mcp_sync_at + make_interval(secs => $2) > now() \
+         THEN to_char((last_mcp_sync_at + make_interval(secs => $2)) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') END AS next_incremental_at \
+         FROM garmin_connections WHERE owner_id=$1",
+    )
+    .bind(owner)
+    .bind(INCREMENTAL_SYNC_INTERVAL_SECONDS)
+    .fetch_optional(&state.db)
+    .await?;
     Ok(Latest {
         job,
-        last_success_sync_at: last,
+        last_success_sync_at: row.as_ref().and_then(|r| r.get("last_success_sync_at")),
+        next_incremental_at: row.as_ref().and_then(|r| r.get("next_incremental_at")),
     })
 }
 
@@ -389,31 +399,21 @@ async fn with_failures(
     }
 }
 
-/// Why the MCP `sync_garmin` tool cannot start; the web app has a button for each fix.
-pub enum Blocker {
-    /// No stored key, or it is past its expiry date.
-    NoKey,
-    /// Incremental sync continues from a finished import, and there is none yet.
-    FirstSyncNeeded,
+/// Whether the owner has a stored key that has not passed its expiry date (the MCP `sync_garmin` precondition).
+pub async fn has_usable_key(state: &AppState, owner: &str) -> Result<bool, sqlx::Error> {
+    let expires: Option<String> =
+        sqlx::query_scalar("SELECT key_expires_on::text FROM garmin_connections WHERE owner_id=$1")
+            .bind(owner)
+            .fetch_optional(&state.db)
+            .await?;
+    Ok(expires.is_some_and(|expires| {
+        NaiveDate::parse_from_str(&expires, "%Y-%m-%d")
+            .map_or(true, |expires| expires >= Utc::now().date_naive())
+    }))
 }
 
-pub async fn mcp_blocker(state: &AppState, owner: &str) -> Result<Option<Blocker>, sqlx::Error> {
-    let row = sqlx::query("SELECT key_expires_on::text AS key_expires_on, last_success_sync_at FROM garmin_connections WHERE owner_id=$1")
-        .bind(owner)
-        .fetch_optional(&state.db)
-        .await?;
-    let Some(row) = row else {
-        return Ok(Some(Blocker::NoKey));
-    };
-    let expires = NaiveDate::parse_from_str(&row.get::<String, _>("key_expires_on"), "%Y-%m-%d");
-    if expires.is_ok_and(|expires| expires < Utc::now().date_naive()) {
-        return Ok(Some(Blocker::NoKey));
-    }
-    Ok(row
-        .get::<Option<String>, _>("last_success_sync_at")
-        .is_none()
-        .then_some(Blocker::FirstSyncNeeded))
-}
+/// A never-synced owner's first incremental sync covers this many days, today included.
+const FIRST_SYNC_DAYS: u64 = 30;
 
 /// Incremental syncs (MCP `sync_garmin` and the web) share one window: at most once per account in this many seconds.
 const INCREMENTAL_SYNC_INTERVAL_SECONDS: f64 = 300.0;

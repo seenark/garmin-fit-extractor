@@ -5,6 +5,7 @@ import { ApiError } from "../lib/api";
 import { formatDuration } from "../lib/formatters";
 import { getLtZoneTime, type LtZoneTime } from "../lib/hr-zones-api";
 import { zoneShade } from "../lib/run-detail";
+import { LtSection } from "./lt-section";
 
 const range = (lower: number | null, upper: number | null) => lower === null ? `ต่ำกว่า ${upper}` : upper === null ? `${lower} ขึ้นไป` : `${lower}–${upper - 1}`;
 
@@ -21,20 +22,19 @@ export function LtZones() {
     getLtZoneTime().then((result) => { setData(result); setState("ready"); }, (cause) => setState(cause instanceof ApiError && cause.status === 409 ? "none" : "failed"));
   }, []);
 
-  if (state === "loading") return <section className="card lt-zones" aria-busy="true"><h2>โซนหัวใจจาก LTHR</h2></section>;
-  if (state === "failed") return <section className="card lt-zones"><h2>โซนหัวใจจาก LTHR</h2><p className="error" role="alert">โหลดโซนหัวใจไม่สำเร็จ ลองใหม่อีกครั้ง</p></section>;
-  if (state === "none" || !data) return <section className="card lt-zones"><h2>โซนหัวใจจาก LTHR</h2><p className="muted">ยังไม่มี LTHR จากเทสต์ LT จึงยังคำนวณโซนไม่ได้ ทำเทสต์แล้วบันทึกผลก่อน แล้วโซนจะแสดงที่นี่</p></section>;
+  if (state === "loading") return <LtSection id="lt-zones" title="โซนหัวใจจาก LTHR" className="lt-zones" busy><div className="lt-zones-pending" /></LtSection>;
+  if (state === "failed") return <LtSection id="lt-zones" title="โซนหัวใจจาก LTHR" className="lt-zones"><p className="error" role="alert">โหลดโซนหัวใจไม่สำเร็จ ลองใหม่อีกครั้ง</p></LtSection>;
+  if (state === "none" || !data) return <LtSection id="lt-zones" title="โซนหัวใจจาก LTHR" className="lt-zones"><p className="muted">ยังไม่มี LTHR จากเทสต์ LT จึงยังคำนวณโซนไม่ได้ ทำเทสต์แล้วบันทึกผลก่อน แล้วโซนจะแสดงที่นี่</p></LtSection>;
 
   const total = data.zones.reduce((sum, zone) => sum + zone.seconds, 0);
-  return <section className="card lt-zones" aria-labelledby="lt-zones-title">
-    <h2 id="lt-zones-title">โซนหัวใจจาก LTHR</h2>
+  return <LtSection id="lt-zones" title="โซนหัวใจจาก LTHR" className="lt-zones">
     <p className="muted">คำนวณจาก LTHR {Math.round(data.lthrBpm)} bpm ด้วยสูตรเปอร์เซ็นต์ จึงเป็นค่าประมาณจากสูตร ไม่ใช่ผลวัดจริง</p>
-    <table className="lt-zones-table">
+    <div className="lt-zones-scroll"><table className="lt-zones-table">
       <thead><tr><th scope="col">โซน</th><th scope="col">% ของ LTHR</th><th scope="col">ช่วงหัวใจ (bpm)</th></tr></thead>
       <tbody>{data.zones.map((zone) => <tr key={zone.zone}>
         <th scope="row">Z{zone.zone}</th><td>{percentRange(zone.lowerBpm, zone.upperBpmExclusive, data.lthrBpm)}</td><td>{range(zone.lowerBpm, zone.upperBpmExclusive)}</td>
       </tr>)}</tbody>
-    </table>
+    </table></div>
     <h3>คำแนะนำเบื้องต้น</h3>
     <ul className="lt-zones-guidance">
       <li>วิ่งประมาณ 80% ของเวลาทั้งหมดใน Z1–Z2 ให้พูดคุยได้สบาย</li>
@@ -51,5 +51,5 @@ export function LtZones() {
         <span>Z{zone.zone}</span><span>{Math.round((zone.seconds / total) * 100)}%</span><span className="muted">{formatDuration(zone.seconds)}</span>
       </li>)}</ul>
     </> : <p className="muted">ยังไม่มีเวลาในโซนจาก run ช่วง {data.windowDays} วันที่ผ่านมา</p>}
-  </section>;
+  </LtSection>;
 }

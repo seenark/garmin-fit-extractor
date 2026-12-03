@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import "../lt.css";
 import "../lt-sheet.css";
+import "../forms.css";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { formatHeartRate, formatPace } from "../lib/formatters";
@@ -54,7 +55,7 @@ export function LtTestSheet({ activityId, onClose }: { activityId: string; onClo
     {preview?.checks.length ? <ul className="lt-checks">{preview.checks.map((check) => <li key={JSON.stringify(check)}>{ltCheckCopy(check)}</li>)}</ul> : null}
     {needsConfirmation && !saved ? <p>ผลนี้ยังไม่สมบูรณ์ตามเกณฑ์ หากต้องการใช้ต่อ ระบบจะเก็บโน้ตไว้กับค่านี้ให้เสมอ</p> : null}
     {askStart && !saved ? <form className="lt-start" onSubmit={(event) => { event.preventDefault(); if (draftMinute >= 0) setStartMinute(draftMinute); }}>
-      <label>ช่วงเทสต์เริ่มนาทีที่ <input type="number" inputMode="decimal" min="0" step="any" value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
+      <label>ช่วงเทสต์เริ่มนาทีที่ <input className="field-control" type="number" inputMode="decimal" min="0" step="any" value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
       <button type="submit" disabled={!(draftMinute >= 0)}>คำนวณจากนาทีนี้</button>
     </form> : null}
     {saved ? <p role="status">บันทึกแล้ว ค่าปัจจุบันของคุณคือผลเทสต์นี้ · <Link to="/lt" onClick={onClose}>ไปหน้า LT</Link></p> : null}

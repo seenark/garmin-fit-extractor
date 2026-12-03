@@ -1,28 +1,30 @@
-/* Signed-in home: one column on phones, two on wide screens; every colour comes from tokens. */
-.dashboard { display: grid; gap: var(--space-md); min-width: 0; }
-.dash-title { font-family: var(--font-display); font-size: clamp(var(--text-2xl), 1.2rem + 3vw, var(--text-3xl)); margin: 0; }
-.dash-card { display: grid; gap: var(--space-sm); margin-bottom: var(--space-sm); min-width: 0; }
+/* Signed-in home (prototype A, large title): grouped paper cards under section labels, one column on phones, two on wide screens. */
+.dashboard { min-width: 0; }
+.dash-grid { display: grid; gap: 0 var(--space-lg); min-width: 0; }
+.dash-section { min-width: 0; }
+.dash-card { display: grid; align-content: start; gap: var(--space-sm); margin-bottom: var(--space-sm); min-width: 0; padding: var(--space-md); }
+.dash-card.card-list { gap: 0; padding: 0; }
 .dash-card p { margin: 0; }
 .dash-note { color: var(--color-muted); font-size: var(--text-sm); }
+.dash-ai-note { padding: var(--space-sm) var(--space-md) var(--space-xs); }
 .dash-empty { display: grid; gap: var(--space-xs); justify-items: start; }
+.card-list > .dash-empty { padding: var(--space-md); }
 
-.dash-run { color: inherit; display: grid; gap: var(--space-xs); min-height: 2.75rem; text-decoration: none; }
-.dash-run:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; border-radius: var(--radius-control); }
+.dash-run { min-block-size: 2.75rem; padding-block: var(--space-sm); }
+.dash-run-body { display: grid; flex: 1; gap: var(--space-2xs); min-width: 0; }
+.dash-run:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -3px; }
 .dash-run-date { color: var(--color-muted); font-size: var(--text-sm); }
 .dash-run-distance { font-family: var(--font-display); font-size: var(--text-3xl); font-variant-numeric: tabular-nums; line-height: var(--leading-tight); }
 .dash-run-stats { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin: 0; }
 .dash-run-stats dt { color: var(--color-muted); font-size: var(--text-sm); }
-.dash-run-stats dd { font-variant-numeric: tabular-nums; margin: 0; }
-.dash-run-open { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
-.dash-run:hover .dash-run-open { text-decoration: underline; }
+.dash-run-stats dd { font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); margin: 0; }
 
 .dash-week-actual strong { font-family: var(--font-display); font-size: var(--text-2xl); font-variant-numeric: tabular-nums; }
 /* The shared chart brings its own card; inside a dashboard card it should not nest another. */
 .dash-card .weekly-plan { background: none; border: 0; box-shadow: none; padding: 0; }
 
-.dash-workouts { display: grid; gap: var(--space-sm); list-style: none; margin: 0; padding: 0; }
-.dash-workouts li { display: grid; gap: var(--space-3xs); }
-.dash-workouts time { color: var(--color-muted); font-size: var(--text-sm); }
+.dash-workouts { list-style: none; margin: 0; padding: 0; }
+.dash-workout-date { font-variant-numeric: tabular-nums; width: 4.5rem; }
 
 .dash-sr { block-size: 1px; clip-path: inset(50%); inline-size: 1px; overflow: hidden; position: absolute; white-space: nowrap; }
 .dash-skeleton { display: grid; align-content: start; gap: var(--space-sm); }
@@ -35,21 +37,22 @@
 }
 @keyframes dash-pulse { 50% { opacity: 0.45; } }
 /* First-visit heights, measured on the production build with the Run, plan and Garmin cards loaded; later visits reuse the remembered height. */
-.dash-size-latest-run { min-block-size: 16.4rem; }
-.dash-size-week { min-block-size: 18.2rem; }
-.dash-size-next { min-block-size: 12.3rem; }
-.dash-size-garmin { min-block-size: 13.9rem; }
-.dash-size-ai { min-block-size: 11.8rem; }
-.lt-card { min-block-size: 13rem; }
-@media (min-width: 60rem) {
-  .dash-size-latest-run, .dash-size-week { min-block-size: 17.7rem; }
-  .dash-size-next, .lt-card { min-block-size: 13.3rem; }
-  .dash-size-garmin, .dash-size-ai { min-block-size: 13.5rem; }
-}
+.dash-size-latest-run { min-block-size: 13.7rem; }
+.dash-size-week { min-block-size: 15rem; }
+.dash-size-next { min-block-size: 9.2rem; }
+.dash-size-garmin { min-block-size: 10.8rem; }
+.dash-size-ai { min-block-size: 7.6rem; }
+.lt-card { min-block-size: 13.1rem; }
 
 .dash-card button, .dash-card .button { justify-self: start; }
+.dash-card .list-row { justify-self: stretch; }
 
 @media (min-width: 60rem) {
-  .dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-title { grid-column: 1 / -1; }
+  .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-size-latest-run { min-block-size: 10rem; }
+  .dash-size-week { min-block-size: 13.6rem; }
+  .dash-size-next { min-block-size: 9.1rem; }
+  .dash-size-garmin { min-block-size: 9.4rem; }
+  .dash-size-ai { min-block-size: 6.2rem; }
+  .lt-card { min-block-size: 12.4rem; }
 }

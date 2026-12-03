@@ -26,7 +26,7 @@ async function mockSignedIn(page: Page) {
     if (pathname === "/api/v2/lt/current") return json({ current: ltCurrent, average: null });
     if (pathname === "/api/v2/lt/tests") return json({ items: [test30] });
     if (pathname === "/api/v2/garmin/connection") return json({ status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 });
-    if (pathname === "/api/v2/garmin/sync/latest") return json({ lastSuccessSyncAt: null, job: null });
+    if (pathname === "/api/v2/garmin/sync/latest") return json({ lastSuccessSyncAt: null, job: null, nextIncrementalAt: null });
     if (pathname === "/api/v2/settings/hr-zones") return json({ boundariesBpm: null });
     return route.fulfill({ status: 404, json: { error: { code: "NOT_FOUND", message: "no" } } });
   });

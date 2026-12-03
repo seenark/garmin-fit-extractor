@@ -1,0 +1,60 @@
+/* One iOS-style form field look: text/password/date/number inputs, the file picker, tap-row links and small destructive buttons. Every control is >= 44pt tall. */
+input.field-control,
+select.field-control {
+  background: var(--color-paper-2);
+  border: var(--rule-thin) solid var(--color-rule-strong);
+  border-radius: 0.625rem;
+  box-sizing: border-box;
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  letter-spacing: normal;
+  min-block-size: 2.75rem;
+  min-width: 0;
+  padding: var(--space-xs) var(--space-sm);
+  text-transform: none;
+  width: 100%;
+}
+input.field-control:hover:not(:disabled),
+select.field-control:hover:not(:disabled) { border-color: var(--color-accent); }
+input.field-control:disabled,
+select.field-control:disabled { opacity: 0.56; }
+input.field-control::placeholder { color: var(--color-muted); }
+/* Native date/number widgets ignore line-height; give the inner value the same box as a text field. */
+input.field-control[type="date"] { appearance: none; -webkit-appearance: none; text-align: start; }
+input.field-control[type="date"]::-webkit-date-and-time-value { min-height: 1.5rem; text-align: start; }
+
+.file-picker {
+  align-items: center;
+  background: var(--color-paper-2);
+  border: var(--rule-thin) dashed var(--color-rule-strong);
+  border-radius: 0.625rem;
+  box-sizing: border-box;
+  color: var(--color-accent-strong);
+  cursor: pointer;
+  display: flex;
+  font-weight: var(--font-weight-semibold);
+  justify-content: center;
+  min-block-size: 2.75rem;
+  padding: var(--space-xs) var(--space-md);
+  position: relative;
+}
+.file-picker:hover:not(:has(input:disabled)) { border-color: var(--color-accent); }
+.file-picker:has(input:focus-visible) { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; }
+.file-picker:has(input:disabled) { cursor: not-allowed; opacity: 0.56; }
+/* The real input stays focusable and clickable; it just covers the styled button invisibly. */
+.file-picker input { cursor: inherit; inset: 0; opacity: 0; position: absolute; width: 100%; }
+
+/* A link that is a row of its own: a full 44pt tap target. */
+a.tap-row { align-items: center; display: flex; min-block-size: 2.75rem; }
+
+button.small-destructive {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  color: var(--color-danger-ink);
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  padding-inline: var(--space-sm);
+}
+button.small-destructive:hover:not(:disabled) { background: var(--color-danger-soft); color: var(--color-danger-ink); }

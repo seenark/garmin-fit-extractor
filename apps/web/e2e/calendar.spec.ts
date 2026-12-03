@@ -25,7 +25,7 @@ const seedPhases = () => new Map<string, Phase>([["phase-1", { id: "phase-1", na
 async function mock(page: Page, workouts = new Map(seed().map(w => [w.id, w])), phases = seedPhases()) {
   await page.clock.setFixedTime(NOW);
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
-  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null } }));
+  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
   await page.route("**/api/v2/garmin/sync", route => route.fulfill({ json: { id: "j", kind: "incremental", state: "succeeded", from: "2026-12-01", to: "2026-12-02", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] } }));
   let next = 1;
   await page.route("**/api/v2/plan**", async route => {

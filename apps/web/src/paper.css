@@ -1,0 +1,354 @@
+/* Paper-cut layer shared by every page: night values for the scene tokens, paper cards, scenes, the app shell
+   (top bar, bottom tab bar, large title) and iOS-style grouped rows. Imported once, from the root route.
+   Rules sit in the components layer so they beat index.css (base) whatever order Vite links the chunks in;
+   the custom properties and the page colour stay unlayered like tokens.css. */
+@layer base, components;
+
+:root {
+  /* Mocha is a night scene: dim hills, a moon, stars and cool light. Latte keeps the day values from tokens.css. */
+  --art-glint: light-dark(oklch(100% 0 90), oklch(78% 0.09 265));
+  --art-blue: light-dark(oklch(76.6% 0.111 260), oklch(50% 0.10 265));
+  --art-lav: light-dark(oklch(81.7% 0.091 277), oklch(45% 0.09 280));
+  --art-mauve: light-dark(oklch(78.7% 0.119 305), oklch(40% 0.10 305));
+  --art-pink: light-dark(oklch(87% 0.075 336), oklch(62% 0.09 340));
+  --art-rose: light-dark(oklch(75.6% 0.130 3), oklch(60% 0.12 5));
+  --art-peach: light-dark(oklch(82.4% 0.101 53), oklch(64% 0.10 55));
+  --art-yellow: light-dark(oklch(91.9% 0.070 87), oklch(90% 0.07 90));
+  --art-green: light-dark(oklch(85.8% 0.109 143), oklch(38% 0.07 160));
+  --art-green-d: light-dark(oklch(71.1% 0.125 152), oklch(30% 0.06 160));
+  --art-teal: light-dark(oklch(85.8% 0.079 183), oklch(40% 0.06 200));
+  --art-snow: light-dark(oklch(96.9% 0.013 36), oklch(86% 0.03 270));
+  --art-wood: light-dark(oklch(62% 0.051 52), oklch(40% 0.04 50));
+  --art-sky: light-dark(oklch(92.9% 0.034 264), oklch(19% 0.06 275));
+  --art-cloud: light-dark(oklch(100% 0 90), oklch(30% 0.045 275));
+  --art-orb: light-dark(oklch(82.4% 0.101 53), oklch(94% 0.05 95));
+  --art-orb2: light-dark(oklch(75.6% 0.130 3), oklch(84% 0.07 270));
+  --art-star: light-dark(transparent, oklch(96% 0.03 95));
+  --art-road: light-dark(oklch(60% 0.03 280), oklch(28% 0.03 280));
+
+  --content-width: 68.75rem;
+  --bar-height: 3rem;
+  --tab-height: calc(49px + env(safe-area-inset-bottom, 0px));
+}
+
+/* One page colour on the canvas and the body, so a short page never shows a seam where the body ends. */
+html:root, body { background: var(--color-paper-2); }
+
+@layer components {
+/* ---------- Scene ---------- */
+/* Height is reserved here, never taken from the art, so the page below does not move. */
+.scene {
+  background: var(--art-sky);
+  block-size: 7.5rem;
+  overflow: hidden;
+  position: relative;
+}
+.scene svg { block-size: 100%; display: block; inline-size: 100%; inset: 0; position: absolute; }
+.scene[data-scene="landing"] { block-size: clamp(12rem, 52vw, 16rem); }
+.scene::after {
+  background: var(--color-paper-2);
+  bottom: -1px;
+  clip-path: polygon(0 100%, 0 70%, 6% 30%, 14% 65%, 24% 20%, 36% 60%, 48% 10%, 60% 62%, 72% 22%, 86% 66%, 94% 28%, 100% 60%, 100% 100%);
+  content: "";
+  height: 1rem;
+  left: 0;
+  position: absolute;
+  right: 0;
+}
+@media (min-width: 48rem) {
+  /* A low wide band: the art is composed for this aspect (see WIDE in scene.tsx), not stretched from the phone sheet. */
+  .scene { block-size: clamp(8rem, 12.5vw, 10.5rem); }
+  .scene[data-scene="landing"] { block-size: clamp(14rem, 33vw, 26rem); }
+}
+
+/* ---------- App shell ---------- */
+.shell {
+  margin: 0 auto;
+  padding: 0 0 var(--space-3xl);
+  width: min(100% - (var(--space-md) * 2), var(--content-width));
+}
+@media (min-width: 48rem) {
+  .shell { width: min(100% - (var(--space-lg) * 2), var(--content-width)); }
+}
+.page { margin: 0 auto; min-width: 0; padding-top: var(--space-sm); }
+
+.site-header {
+  align-items: center;
+  display: flex;
+  gap: var(--space-xs);
+  min-block-size: var(--bar-height);
+  padding: env(safe-area-inset-top, 0px) 3.75rem 0 var(--space-md);
+  background: var(--art-sky);
+}
+.brand-lockup { display: none; }
+.account-area { margin-inline-start: auto; }
+
+.site-header nav {
+  align-items: stretch;
+  background: color-mix(in oklab, var(--color-paper) 90%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border-top: var(--rule-thin) solid var(--color-rule);
+  bottom: 0;
+  display: grid;
+  gap: 0;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  height: var(--tab-height);
+  left: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  position: fixed;
+  right: 0;
+  z-index: var(--z-sticky);
+}
+.site-header nav a {
+  align-items: center;
+  color: var(--color-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 0.6875rem;
+  font-weight: var(--font-weight-medium);
+  gap: 2px;
+  justify-content: center;
+  min-block-size: 49px;
+  min-width: 0;
+  text-decoration: none;
+  transition: opacity var(--dur-micro) ease-out;
+}
+.site-header nav a:active { opacity: 0.55; }
+.site-header nav a[aria-current="page"] { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
+.nav-icon { display: block; }
+
+.shell { padding-bottom: calc(var(--tab-height) + var(--space-xl)); }
+
+/* Settings gear: floats at the top right of each tab page on a phone, sits in the top bar on desktop. */
+.gear {
+  align-items: center;
+  background: color-mix(in oklab, var(--color-paper) 96%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 var(--rule-thin) var(--color-rule), 0 2px 0 var(--art-lav);
+  color: var(--color-accent-strong);
+  display: inline-flex;
+  flex: none;
+  height: 2.75rem;
+  justify-content: center;
+  width: 2.75rem;
+}
+.gear[aria-current="page"] { background: var(--color-accent-soft); }
+.gear:active { opacity: 0.7; transform: scale(0.94); }
+@media (max-width: 47.99rem) {
+  .gear { display: none; position: fixed; right: 0.625rem; top: calc(env(safe-area-inset-top, 0px) + 0.25rem); z-index: calc(var(--z-sticky) + 10); }
+  .gear[data-tab-root] { display: inline-flex; }
+  .account-area .quiet { padding-inline: var(--space-xs); }
+  /* The right gutter is only reserved for the floating gear. */
+  .site-header:not(:has(.gear)) { padding-inline-end: var(--space-md); }
+}
+
+/* Desktop top bar: four destinations, account controls and the gear at the right. */
+@media (min-width: 48rem) {
+  .site-header {
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    background: color-mix(in oklch, var(--color-paper) 94%, transparent);
+    border-bottom: var(--rule-thin) solid var(--color-rule);
+    box-shadow: 0 3px 0 var(--art-pink), 0 6px 0 var(--art-mauve);
+    display: grid;
+    gap: var(--space-lg);
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+    inset-block-start: 0;
+    min-block-size: 4rem;
+    padding: 0 max(var(--space-lg), calc((100% - var(--content-width)) / 2));
+    position: sticky;
+    z-index: var(--z-sticky);
+  }
+  .brand-lockup { display: grid; }
+  .site-header nav {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: none;
+    border: 0;
+    display: flex;
+    gap: var(--space-2xs);
+    height: auto;
+    justify-content: center;
+    padding: 0;
+    position: static;
+  }
+  .site-header nav a {
+    border-radius: var(--radius-pill);
+    flex-direction: row;
+    font-size: var(--text-sm);
+    gap: var(--space-xs);
+    min-block-size: 2.75rem;
+    padding: var(--space-xs) var(--space-md);
+  }
+  .site-header nav a:hover { background: var(--color-paper-2); color: var(--color-ink); }
+  .site-header nav a[aria-current="page"] { background: var(--color-accent-soft); }
+  .nav-icon { display: none; }
+  .account-area { gap: var(--space-xs); grid-column: 3; }
+  .shell { padding-bottom: var(--space-3xl); }
+}
+
+/* ---------- Banners: thin paper cards under the scene, above the title ---------- */
+.banner-stack { display: grid; gap: var(--space-xs); }
+.banner-stack:not(:empty) { margin-block: var(--space-sm); }
+.banner-stack .offline-banner,
+.banner-stack .garmin-banner {
+  align-items: center;
+  background: var(--color-paper);
+  border: 0;
+  border-radius: 0.75rem;
+  box-shadow: 0 2px 0 var(--art-peach), 0 4px 0 var(--art-yellow);
+  color: var(--color-ink);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  gap: var(--space-xs) var(--space-sm);
+  justify-content: space-between;
+  margin: 0 0 4px;
+  min-block-size: 2.75rem;
+  padding: var(--space-2xs) var(--space-sm);
+}
+.banner-stack .garmin-banner::before { display: none; }
+
+/* ---------- Large title ---------- */
+.navbar {
+  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  inset-block-start: 0;
+  min-block-size: var(--bar-height);
+  position: sticky;
+  z-index: calc(var(--z-sticky) - 10);
+}
+/* Full-bleed backdrop that fades in once the large title has scrolled away */
+.navbar::before {
+  background: color-mix(in oklab, var(--color-paper-2) 88%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-bottom: var(--rule-thin) solid var(--color-rule);
+  content: "";
+  inset: calc(env(safe-area-inset-top, 0px) * -1) calc(50% - 50vw) 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transition: opacity var(--dur-short) ease-out;
+  z-index: -1;
+}
+.navbar[data-collapsed]::before { opacity: 1; }
+.navbar-side { align-items: center; display: flex; gap: var(--space-xs); min-width: 0; }
+.navbar-actions { justify-content: flex-end; transition: transform var(--dur-short) var(--ease-out); }
+.navbar-title {
+  font-size: 1.0625rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+  max-width: 14rem;
+  opacity: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity var(--dur-short) ease-out;
+  white-space: nowrap;
+}
+.navbar[data-collapsed] .navbar-title { opacity: 1; }
+/* The floating gear covers the right edge of the bar once it is stuck to the top */
+body:has(.gear[data-tab-root]) .navbar[data-collapsed] .navbar-actions { transform: translateX(-3.25rem); }
+
+.titlewrap { padding: var(--space-3xs) 0 var(--space-md); }
+.title {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.02em;
+  /* Tall line box: Thai tone marks and upper vowels need the headroom */
+  line-height: 1.45;
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding-top: var(--space-2xs);
+}
+.subtitle { color: var(--color-muted); font-size: var(--text-sm); margin: 0; }
+
+/* A phone bar with nothing in it adds no row: the large title takes its place and the bar only shows once stuck. */
+@media (max-width: 47.99rem) {
+  .navbar:not(:has(.navbar-side:not(:empty))) { margin-block-end: calc(var(--bar-height) * -1); pointer-events: none; }
+}
+@media (min-width: 48rem) {
+  /* The top bar already carries the wordmark and byline. */
+  .dashboard .subtitle { display: none; }
+  /* The bar leaves the page flow: the large title sits right under the scene whatever gap the page puts between its children. */
+  :has(> .navbar) { position: relative; }
+  .navbar { align-items: center; display: flex; inset-inline: 0; justify-content: space-between; min-block-size: 0; position: absolute; }
+  .navbar:has(> .navbar-side:first-child:not(:empty)) + .titlewrap { padding-top: calc(2.75rem + var(--space-3xs)); }
+  .navbar::before, .navbar-title { display: none; }
+  .navbar-side:empty { display: none; }
+  .titlewrap { padding-top: var(--space-3xs); }
+  .title { font-size: 2.5rem; }
+  /* Trailing actions share the large title's line instead of a row of their own: pinned to the title row just under the bar. */
+  .navbar-actions {
+    align-items: center;
+    block-size: calc(2.5rem * 1.45 + var(--space-2xs));
+    inset-block-start: calc(100% + var(--space-3xs));
+    inset-inline-end: 0;
+    position: absolute;
+  }
+  .navbar:has(.navbar-actions:not(:empty)) + .titlewrap .title-text { padding-inline-end: 8rem; }
+}
+
+/* ---------- Paper card: hard layered offset shadow, no blur ---------- */
+.card {
+  --lc1: var(--art-lav);
+  --lc2: var(--art-blue);
+  background: var(--color-paper);
+  border: 0;
+  border-radius: 0.875rem;
+  box-shadow: 0 3px 0 var(--lc1), 0 6px 0 var(--lc2);
+  margin-bottom: var(--space-md);
+}
+.card .card { box-shadow: none; margin: 0; }
+.card[data-tone="pink"] { --lc1: var(--art-pink); --lc2: var(--art-rose); }
+.card[data-tone="green"] { --lc1: var(--art-green); --lc2: var(--art-teal); }
+.card[data-tone="peach"] { --lc1: var(--art-peach); --lc2: var(--art-yellow); }
+.page-stack > :nth-child(3n + 2) { --lc1: var(--art-pink); --lc2: var(--art-mauve); }
+.page-stack > :nth-child(3n) { --lc1: var(--art-teal); --lc2: var(--art-green); }
+a.card:active { box-shadow: 0 1px 0 var(--lc1), 0 2px 0 var(--lc2); transform: translateY(2px); }
+.dialog-card { box-shadow: 0 6px 0 var(--art-pink), 0 12px 0 var(--art-mauve); }
+
+/* ---------- iOS grouped content ---------- */
+.section-label {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+  margin: var(--space-sm) var(--space-xs) var(--space-xs);
+}
+.card.card-list { overflow: hidden; padding: 0; }
+.list-row {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  display: flex;
+  font-weight: var(--font-weight-regular);
+  gap: var(--space-sm);
+  min-block-size: 3.25rem;
+  padding: var(--space-xs) var(--space-md);
+  position: relative;
+  text-align: left;
+  text-decoration: none;
+  width: 100%;
+}
+.list-row + .list-row::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto var(--space-md); opacity: 0.6; position: absolute; }
+a.list-row:hover, button.list-row:hover:not(:disabled) { background: var(--color-paper-2); color: inherit; }
+a.list-row:active, button.list-row:active:not(:disabled) { background: var(--color-paper-3); transform: none; }
+.list-row-main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.list-row-title { font-size: 1rem; font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
+.list-row-sub { color: var(--color-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.list-row-value { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); text-align: right; }
+.list-row-lead { color: var(--color-muted); flex: none; font-size: var(--text-sm); font-weight: var(--font-weight-semibold); width: 3.25rem; }
+.chev { color: var(--color-rule-strong); flex: none; height: 1rem; opacity: 0.7; width: 1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar::before, .navbar-title, .navbar-actions { transition: none; }
+}
+}

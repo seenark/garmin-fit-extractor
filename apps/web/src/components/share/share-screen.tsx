@@ -5,6 +5,7 @@ import type { ShareOptions } from "../../lib/share-card/options";
 import { downloadPng } from "../../lib/share-card/raster";
 import { loadShareOptions, saveShareOptions } from "../../lib/share-card/storage";
 import type { RunDetail, RunOrder } from "../../lib/runs-types";
+import { PageHeader } from "../page-header";
 import { BackgroundPicker } from "./background-picker";
 import { CustomizeDrawer } from "./customize-drawer";
 import { StyleStrip } from "./style-strip";
@@ -46,19 +47,16 @@ export function ShareScreen({ detail, back }: Props) {
   const newer = detail.revisionId !== pinned.revisionId;
   const message = error ?? downloadError ?? status;
   return <div className="share-screen" data-testid="share-screen">
-    <header className="share-top">
-      <Link className="button quiet" to="/extractions/$id" params={{ id: detail.id }} search={back}>← กลับ</Link>
-      <h1>แชร์โซเชียล</h1>
-    </header>
-    {newer ? <p className="share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
+    <PageHeader title="แชร์โซเชียล" leading={<Link className="share-back" to="/extractions/$id" params={{ id: detail.id }} search={back}><span aria-hidden="true">‹</span> กลับ</Link>} />
+    {newer ? <p className="card share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
     <div className="share-main">
-      <div className="share-stage" aria-busy={rendering}>
+      <div className="card share-stage" aria-busy={rendering}>
         {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" /> : null}
         {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
       </div>
       <div className="share-controls">
         {/* Never disabled while rendering: the preview keeps only the latest render, and disabling mid-tap cancels the strips' glide to centre. */}
-        <fieldset className="share-fieldset">
+        <fieldset className="card share-fieldset">
           <StyleStrip value={options.style} onChange={(style) => change({ style })} input={pinned} options={options} photo={photo} />
           <ThemeChips value={options.theme} onChange={(theme) => change({ theme })} />
           <BackgroundPicker value={options.background} photo={photo} onChange={(background) => change({ background })} onPhoto={(next) => { setStatus(""); setPhoto(next); }} />

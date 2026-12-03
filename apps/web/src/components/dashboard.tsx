@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import "../dashboard.css";
 import { useRememberedHeight } from "../lib/remembered-height";
 import { datePlus, needsWarning, openGarminSheet, warningText, weekStart } from "../lib/garmin-api";
@@ -8,33 +8,43 @@ import { getPlan, type PlanRange, type PlannedWorkout } from "../lib/plan-api";
 import { listRuns } from "../lib/runs-api";
 import type { RunSummary } from "../lib/runs-types";
 import { AI_GUIDE_ID } from "./ai-guide";
+import { Chevron } from "./chevron";
 import { LtDashboardCard } from "./lt-dashboard-card";
-import { useGarminConnection, useLatestSync } from "./garmin-sync";
+import { PageHeader } from "./page-header";
+import { GarminSyncButton } from "./garmin-sync-button";
+import { useAutoSync, useGarminConnection, useLatestSync } from "./garmin-sync";
+import { PullToRefresh } from "./pull-to-refresh";
 import { WeeklyPlanChart } from "./weekly-plan-chart";
 
 const km = (meters: number | null) => meters === null ? "ไม่มีข้อมูล" : `${(meters / 1000).toFixed(2)} กม.`;
 const WORKOUT_KIND = { Run: "วิ่ง", Strength: "เสริมแรง", Rest: "พัก" } as const;
+
+/** Bumped by pull-to-refresh; every card reloads while keeping what it shows. */
+const ReloadContext = createContext(0);
 
 type Load<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T };
 
 /** One request per card; a failed card says so without taking the others down. */
 function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): Load<T> {
   const [result, setResult] = useState<Load<T>>({ state: "loading" });
+  const reloads = useContext(ReloadContext);
   useEffect(() => {
     let live = true;
     load().then((data) => live && setResult({ state: "ready", data }), () => live && setResult({ state: "error" }));
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, reloads]);
   return result;
 }
 
 /** Each card reserves the height its content had on the last visit (or a measured default), so loading and failed states never move what is below. */
-function Card({ id, title, ready, children }: { id: string; title: string; ready: boolean; children: React.ReactNode }) {
-  const { ref, style } = useRememberedHeight<HTMLElement>(id, ready);
-  return <section ref={ref} style={style} className={`card dash-card dash-size-${id}`} aria-labelledby={`dash-${id}-title`} data-testid={`dash-${id}`}>
-    <h2 id={`dash-${id}-title`}>{title}</h2>
-    {children}
+function Card({ id, title, ready, tone, list, children }: { id: string; title: string; ready: boolean; tone?: string; list?: boolean; children: React.ReactNode }) {
+  const { ref, style } = useRememberedHeight<HTMLDivElement>(id, ready);
+  return <section className="dash-section">
+    <h2 className="section-label" id={`dash-${id}-title`}>{title}</h2>
+    <div ref={ref} style={style} className={`card dash-card dash-size-${id}${list ? " card-list" : ""}`} data-tone={tone} role="group" aria-labelledby={`dash-${id}-title`} data-testid={`dash-${id}`}>
+      {children}
+    </div>
   </section>;
 }
 
@@ -46,7 +56,7 @@ const Failed = ({ what }: { what: string }) => <p className="dash-note" role="al
 
 function LatestRun() {
   const result = useLoad(() => listRuns({ limit: 1 }));
-  return <Card id="latest-run" title="Run ล่าสุด" ready={result.state !== "loading"}>
+  return <Card id="latest-run" title="Run ล่าสุด" list ready={result.state !== "loading"}>
     {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="run ล่าสุด" /> : <LatestRunBody run={result.data.items[0]} />}
   </Card>;
 }
@@ -58,14 +68,16 @@ function LatestRunBody({ run }: { run: RunSummary | undefined }) {
     <Link className="button secondary" to="/history" search={{ offset: 0, order: "desc" }}>ไปหน้า Runs</Link>
   </div>;
   const { summary } = run;
-  return <Link className="dash-run" to="/extractions/$id" params={{ id: run.id }} search={{ offset: 0, order: "desc" }} data-testid="dash-run-link">
-    <span className="dash-run-date">{formatDateTime(run.startTime)}</span>
-    <strong className="dash-run-distance">{km(summary.distanceMeters)}</strong>
-    <dl className="dash-run-stats">
-      <div><dt>Pace</dt><dd>{formatPace(summary.averagePaceSecondsPerKm)}</dd></div>
-      <div><dt>หัวใจเฉลี่ย</dt><dd>{formatHeartRate(summary.averageHeartRateBpm)}</dd></div>
-    </dl>
-    <span className="dash-run-open">ดูรายละเอียด →</span>
+  return <Link className="dash-run list-row" to="/extractions/$id" params={{ id: run.id }} search={{ offset: 0, order: "desc" }} data-testid="dash-run-link">
+    <span className="dash-run-body">
+      <span className="dash-run-date">{formatDateTime(run.startTime)}</span>
+      <strong className="dash-run-distance">{km(summary.distanceMeters)}</strong>
+      <dl className="dash-run-stats">
+        <div><dt>Pace</dt><dd>{formatPace(summary.averagePaceSecondsPerKm)}</dd></div>
+        <div><dt>หัวใจเฉลี่ย</dt><dd>{formatHeartRate(summary.averageHeartRateBpm)}</dd></div>
+      </dl>
+    </span>
+    <Chevron />
   </Link>;
 }
 
@@ -73,10 +85,10 @@ function Plan() {
   const monday = weekStart();
   const result = useLoad(() => getPlan(monday, datePlus(28)), [monday]);
   return <>
-    <Card id="week" title="สัปดาห์นี้" ready={result.state !== "loading"}>
+    <Card id="week" title="สัปดาห์นี้" tone="peach" ready={result.state !== "loading"}>
       {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="แผนซ้อม" /> : <WeekBody plan={result.data} monday={monday} />}
     </Card>
-    <Card id="next" title="แผนซ้อมถัดไป" ready={result.state !== "loading"}>
+    <Card id="next" title="แผนซ้อมถัดไป" tone="green" list ready={result.state !== "loading"}>
       {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="แผนซ้อม" /> : <NextWorkouts workouts={result.data.workouts} />}
     </Card>
   </>;
@@ -113,11 +125,16 @@ function NextWorkouts({ workouts }: { workouts: PlannedWorkout[] }) {
     <Link className="button secondary" to="/calendar" search={{}}>เปิดแผนซ้อม</Link>
   </div>;
   return <ul className="dash-workouts">{next.map((w) => <li key={w.id} data-testid="dash-workout">
-    <time dateTime={w.date}>{formatDate(w.date)}</time>
-    <strong>{w.title}</strong>
-    <span className="dash-note">
-      {[WORKOUT_KIND[w.kind], w.targetDistanceMeters ? km(w.targetDistanceMeters) : null, w.targetDurationSeconds ? formatDuration(w.targetDurationSeconds) : null].filter(Boolean).join(" · ")}
-    </span>
+    <Link className="list-row" to="/calendar" search={{}}>
+      <time className="list-row-lead dash-workout-date" dateTime={w.date}>{formatDate(w.date)}</time>
+      <span className="list-row-main">
+        <strong className="list-row-title">{w.title}</strong>
+        <span className="list-row-sub">
+          {[WORKOUT_KIND[w.kind], w.targetDistanceMeters ? km(w.targetDistanceMeters) : null, w.targetDurationSeconds ? formatDuration(w.targetDurationSeconds) : null].filter(Boolean).join(" · ")}
+        </span>
+      </span>
+      <Chevron />
+    </Link>
   </li>)}</ul>;
 }
 
@@ -131,36 +148,46 @@ function GarminStatus() {
   else if (connection.status === "none") body = <div className="dash-empty">
     <p>ยังไม่ได้เชื่อม Garmin</p>
     <p className="dash-note">ใส่ Garmin API key ครั้งเดียว แล้ว run ใหม่จะเข้ามาเองโดยไม่ต้องอัปโหลดไฟล์</p>
-    <button type="button" onClick={openGarminSheet}>เชื่อม Garmin</button>
+    <GarminSyncButton testId="dash-sync" />
   </div>;
   else body = <>
     {active
       ? <p role="status">กำลังดึงข้อมูลจาก Garmin…</p>
       : latest?.lastSuccessSyncAt
         ? <p>ซิงก์ล่าสุด <time dateTime={latest.lastSuccessSyncAt}>{formatDateTime(latest.lastSuccessSyncAt)}</time></p>
-        : <p>ยังไม่เคยซิงก์ ลองดึงข้อมูลครั้งแรกได้ที่การตั้งค่า Garmin</p>}
-    {latest?.job?.state === "failed" && !active ? <p className="dash-note" role="alert">การซิงก์ครั้งล่าสุดไม่สำเร็จ ลองซิงก์อีกครั้งจากการตั้งค่า Garmin</p> : null}
+        : <p>ยังไม่เคยซิงก์ กดซิงก์เพื่อดึง 30 วันล่าสุด</p>}
+    {latest?.job?.state === "failed" && !active ? <p className="dash-note" role="alert">การซิงก์ครั้งล่าสุดไม่สำเร็จ ลองซิงก์อีกครั้ง</p> : null}
     {needsWarning(connection) ? <p className="dash-note" role="alert">{warningText(connection)}</p> : null}
-    <button type="button" className="secondary" onClick={openGarminSheet}>ตั้งค่า Garmin</button>
+    <div className="dash-garmin-actions">
+      <GarminSyncButton testId="dash-sync" />
+      <button type="button" className="quiet" onClick={openGarminSheet}>ตั้งค่า Garmin</button>
+    </div>
   </>;
   return <Card id="garmin" title="Garmin" ready={settled}>{body}</Card>;
 }
 
 function AiLink() {
-  return <Card id="ai" title="เชื่อมกับ AI" ready>
-    <p className="dash-note">ให้ผู้ช่วย AI อย่าง Claude อ่านการวิ่งและช่วยวางแผนซ้อมให้</p>
-    <Link to="/settings" hash={AI_GUIDE_ID} className="button secondary">ดูวิธีเชื่อมกับ AI</Link>
+  return <Card id="ai" title="เชื่อมกับ AI" tone="pink" list ready>
+    <p className="dash-note dash-ai-note">ให้ผู้ช่วย AI อย่าง Claude อ่านการวิ่งและช่วยวางแผนซ้อมให้</p>
+    <Link to="/settings" hash={AI_GUIDE_ID} className="list-row">
+      <span className="list-row-main"><span className="list-row-title">ดูวิธีเชื่อมกับ AI</span></span>
+      <Chevron />
+    </Link>
   </Card>;
 }
 
-/** Signed-in home: only what each card shows is loaded; the run detail payload is never fetched. */
+/** Signed-in home: only what each card shows is loaded; the run detail payload is never fetched. A finished sync reloads the cards, as a pull does. */
 export function Dashboard() {
-  return <div className="dashboard" data-testid="dashboard">
-    <h1 className="dash-title">ภาพรวมการซ้อม</h1>
-    <LatestRun />
-    <Plan />
-    <LtDashboardCard />
-    <GarminStatus />
-    <AiLink />
-  </div>;
+  const [reloads, setReloads] = useState(0);
+  useAutoSync(() => setReloads(count => count + 1));
+  return <PullToRefresh reload={() => setReloads(count => count + 1)}><ReloadContext value={reloads}><div className="dashboard" data-testid="dashboard">
+    <PageHeader title="Runner’s Garage" subtitle="by น้ำเน่ารันคลับ" />
+    <div className="dash-grid">
+      <LatestRun />
+      <Plan />
+      <LtDashboardCard reloads={reloads} />
+      <GarminStatus />
+      <AiLink />
+    </div>
+  </div></ReloadContext></PullToRefresh>;
 }

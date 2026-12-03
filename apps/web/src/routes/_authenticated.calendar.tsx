@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { PageHeader } from "../components/page-header";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
 import { WeeklyPlanChart } from "../components/weekly-plan-chart";
@@ -389,36 +390,40 @@ function CalendarPage() {
   const tappedRow = Math.max(0, Math.floor(grid.indexOf(selected) / 7));
   const monthView = view === "month";
 
-  return <div className="page-stack calendar-page"><section className="cal-root" aria-labelledby="calendar-title">
-    <header className="cal-header">
-      <div className="cal-heading">
+  const summary = monthView
+    ? (ready ? (monthItems.length ? `ทำแล้ว ${monthItems.filter(isDone).length} จาก ${monthItems.length} รายการ` : "เดือนนี้ยังไม่มีแผน") : null)
+    : (ready && week ? (week.plannedDistanceMeters > 0
+      ? `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} จาก ${(week.plannedDistanceMeters / 1000).toFixed(1)} กม.`
+      : `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} กม.`) : null);
+
+  return <div className="page-stack calendar-page cal-root">
+    <PageHeader
+      title={monthView ? monthTitle(shownMonth) : weekTitle(start)}
+      subtitle={<span className="cal-summary">{summary ?? "\u00a0"}</span>}
+      actions={<>
         {monthView
           ? <button type="button" className="quiet cal-btn cal-viewlink" onClick={() => enterWeek(selected, selectedRow())}>ดูทีละสัปดาห์</button>
           : <button type="button" className="quiet cal-btn cal-viewlink" onClick={openMonth}>ดูทั้งเดือน</button>}
-        <h1 id="calendar-title" className="cal-title">{monthView ? monthTitle(shownMonth) : weekTitle(start)}</h1>
-        {monthView
-          ? <p className="cal-summary">{ready ? (monthItems.length ? `ทำแล้ว ${monthItems.filter(isDone).length} จาก ${monthItems.length} รายการ` : "เดือนนี้ยังไม่มีแผน") : null}</p>
-          : <p className="cal-summary">{ready && week ? (week.plannedDistanceMeters > 0
-            ? `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} จาก ${(week.plannedDistanceMeters / 1000).toFixed(1)} กม.`
-            : `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} กม.`) : null}</p>}
-      </div>
-      <div className="cal-nav">
-        <button type="button" className="secondary cal-today" onClick={() => (monthView ? monthToday() : go(today))}>วันนี้</button>
-        <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนก่อนหน้า" : "สัปดาห์ก่อนหน้า"} onClick={() => (monthView ? stepMonth(-1) : go(addDays(selected, -7)))}>‹</button>
-        <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนถัดไป" : "สัปดาห์ถัดไป"} onClick={() => (monthView ? stepMonth(1) : go(addDays(selected, 7)))}>›</button>
-        <button ref={plusEl} type="button" className="secondary cal-plus" aria-label="เพิ่ม" aria-expanded={menu} aria-controls="cal-add-menu" disabled={offline} title={reason} onClick={() => setMenu(open => !open)}>+</button>
-        {menu ? <div ref={menuEl} id="cal-add-menu" className="cal-menu">
-          <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "workout", item: null, date: selected })}>เพิ่มรายการซ้อม</button>
-          <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "phase", item: null, date: selected })}>เพิ่มช่วงฝึก</button>
-        </div> : null}
-      </div>
-    </header>
+        <div className="cal-plus-wrap">
+          <button ref={plusEl} type="button" className="secondary cal-plus" aria-label="เพิ่ม" aria-expanded={menu} aria-controls="cal-add-menu" disabled={offline} title={reason} onClick={() => setMenu(open => !open)}>+</button>
+          {menu ? <div ref={menuEl} id="cal-add-menu" className="cal-menu">
+            <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "workout", item: null, date: selected })}>เพิ่มรายการซ้อม</button>
+            <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "phase", item: null, date: selected })}>เพิ่มช่วงฝึก</button>
+          </div> : null}
+        </div>
+      </>}
+    />
+    <div className="cal-pager" role="group" aria-label="เลื่อนช่วงเวลา">
+      <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนก่อนหน้า" : "สัปดาห์ก่อนหน้า"} onClick={() => (monthView ? stepMonth(-1) : go(addDays(selected, -7)))}>‹</button>
+      <button type="button" className="secondary cal-today" onClick={() => (monthView ? monthToday() : go(today))}>วันนี้</button>
+      <button type="button" className="secondary cal-step" aria-label={monthView ? "เดือนถัดไป" : "สัปดาห์ถัดไป"} onClick={() => (monthView ? stepMonth(1) : go(addDays(selected, 7)))}>›</button>
+    </div>
     {error ? <p className="error" role="alert">{error}</p> : null}
 
     <div ref={stage} className="cal-stage">
       {showMonth ? <section ref={monthLayer} className="cal-layer" data-leaving={!monthView || undefined} aria-label={`ปฏิทิน ${monthTitle(shownMonth)}`}
         aria-hidden={!monthView || undefined} inert={!monthView}>
-        <div>
+        <div className="card cal-mcard">
           <div className="cal-mweekdays" aria-hidden="true">{WEEKDAYS.map(d => <span key={d}>{d}</span>)}</div>
           <div key={shownMonth} className="cal-mgrid" data-dir={monthDir || undefined} onKeyDown={onGridKey}
             onPointerDown={onMonthDown} onPointerMove={onMonthMove} onPointerUp={onMonthUp} onPointerCancel={() => { mdrag.current = null; }}>
@@ -456,7 +461,7 @@ function CalendarPage() {
       </section> : null}
 
       {showWeek ? <div ref={weekLayer} className="cal-layer" data-leaving={monthView || undefined} aria-hidden={monthView || undefined} inert={monthView}>
-    <div ref={stripEl} className="cal-strip" role="group" aria-label="สัปดาห์นี้" onKeyDown={onStripKey}>
+    <div ref={stripEl} className="cal-strip card" role="group" aria-label="สัปดาห์นี้" onKeyDown={onStripKey}>
       <span className="cal-pill" style={{ ["--i" as string]: Math.max(0, days.indexOf(selected)) }} aria-hidden="true" />
       <div key={start} className="cal-strip-days" data-dir={stripDir || undefined}>
         {days.map((day, i) => {
@@ -493,5 +498,5 @@ function CalendarPage() {
     {editing ? <PlanSheet editing={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} onDelete={() => setDeleting(editing)} /> : null}
     {deleting ? <ConfirmDeleteDialog title={deleting.type === "workout" ? "ลบรายการซ้อมนี้?" : "ลบช่วงฝึกนี้?"} description={deleting.type === "workout" ? (deleting.item as PlannedWorkout).title : (deleting.item as TrainingPhase).name} confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} />
       : null}
-  </section></div>;
+  </div>;
 }

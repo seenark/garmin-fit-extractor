@@ -1,6 +1,10 @@
-.lt-average { align-items: center; border-top: var(--rule-thin) solid var(--color-rule); display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); margin-top: var(--space-md); padding-top: var(--space-md); }
-.lt-average p { margin: 0; }
-.lt-manual { display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); margin-top: var(--space-sm); }
-.lt-manual label { display: grid; gap: var(--space-3xs); }
-.lt-manual button { align-self: end; justify-self: start; }
-.lt-history-actions { display: inline-flex; gap: var(--space-xs); margin-inline-start: auto; }
+.lt-average { align-items: center; background: var(--color-paper-2); border-radius: 0.75rem; display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); padding: var(--space-sm) var(--space-md); }
+.lt-average p { flex: 1 1 14rem; margin: 0; }
+/* Manual entry: an iOS inset group, label at the left and the value at the right of each row. */
+.lt-manual { display: grid; gap: var(--space-md); }
+.lt-fields { background: var(--color-paper-2); border-radius: 0.75rem; display: grid; overflow: hidden; }
+.lt-fields label { align-items: center; display: flex; gap: var(--space-sm); justify-content: space-between; min-block-size: 3.25rem; padding: 0 var(--space-md); position: relative; }
+.lt-fields label + label::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto var(--space-md); opacity: 0.6; position: absolute; }
+.lt-fields input { background: none; border: 0; flex: 0 1 8rem; min-block-size: 2.75rem; min-width: 0; padding: 0; text-align: right; }
+.lt-fields input:focus-visible { outline-offset: 2px; }
+.lt-manual > button { inline-size: 100%; }

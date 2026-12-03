@@ -68,7 +68,7 @@ export function RunCharts({ view }: { view: RunView }) {
     setSelected(next);
   };
 
-  return <section className="runs-charts" aria-labelledby={`${id}-title`}>
+  return <section className="card runs-charts" aria-labelledby={`${id}-title`}>
     <h2 id={`${id}-title`}>กราฟการวิ่ง</h2>
     {data.domain ? <>
       <div className="runs-chart-switch" role="group" aria-label="เลือกข้อมูลที่แสดง">

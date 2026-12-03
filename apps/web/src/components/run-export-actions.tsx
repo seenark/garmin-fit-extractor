@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Sheet } from "./sheet";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { formatDateTime } from "../lib/formatters";
@@ -8,8 +9,8 @@ import type { RunExportPreview, RunExportSession } from "../lib/run-export";
 import type { RunExportMode, RunExportSnapshot, RunPrivacyOmission } from "../lib/runs-types";
 import { RunExportTextReadError } from "../lib/runs-api";
 
-interface ExportProps { activityIds: string[]; historyReady?: boolean; }
-interface ModeProps extends ExportProps { mode: RunExportMode; includeLocation: boolean; includeDeviceIdentifiers: boolean; }
+interface ExportProps { activityIds: string[]; historyReady?: boolean; /** Rendered inside the export Sheet: no card chrome, no heading (the sheet title is the heading). */ inSheet?: boolean; }
+interface ModeProps extends Omit<ExportProps, "inSheet"> { mode: RunExportMode; includeLocation: boolean; includeDeviceIdentifiers: boolean; }
 type Action = "prepare" | "preview" | "copy" | "download";
 const OMISSION: Record<RunPrivacyOmission["category"], { label: string; reason: string }> = {
   location: { label: "ข้อมูลตำแหน่ง", reason: "ละไว้เพราะไม่ได้เลือกรวมข้อมูลตำแหน่ง" },
@@ -125,14 +126,14 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
   </section>;
 }
 
-export function RunExportActions({ activityIds, historyReady = true }: ExportProps) {
+export function RunExportActions({ activityIds, historyReady = true, inSheet = false }: ExportProps) {
   const { offline, reason } = useOffline();
   const [includeLocation, setIncludeLocation] = useState(false);
   const [includeDeviceIdentifiers, setIncludeDeviceIdentifiers] = useState(false);
   const [generation, setGeneration] = useState(0);
   const key = JSON.stringify([activityIds, includeLocation, includeDeviceIdentifiers, generation]);
-  return <section className="card run-export-actions" aria-label="ส่งออกกิจกรรมที่เลือก">
-    <div className="section-heading"><h2>ส่งออก JSON</h2><span className="muted">เลือกไว้ {activityIds.length.toLocaleString("th-TH")} กิจกรรม</span></div>
+  return <section className={inSheet ? "run-export-actions run-export-sheet-body" : "card run-export-actions"} aria-label="ส่งออกกิจกรรมที่เลือก">
+    <div className="section-heading">{inSheet ? null : <h2>ส่งออก JSON</h2>}<span className="muted">เลือกไว้ {activityIds.length.toLocaleString("th-TH")} กิจกรรม</span></div>
     {activityIds.length === 0 && <p>เลือกกิจกรรมอย่างน้อย 1 รายการเพื่อส่งออก ไม่มีการเลือกทั้งหมดให้อัตโนมัติ</p>}
     {!historyReady && <p role="status">ผลวิเคราะห์ประวัติของรายการที่เลือกยังไม่พร้อมสำหรับ snapshot ใหม่ ต้องรอให้การประมวลผลประวัติพร้อมก่อน ไม่ใช่สถานะข้อมูลไม่พอประเมิน LT รายการที่เลือกยังอยู่ครบ และ snapshot ที่เตรียมไว้ยังคง revisions และ generatedAt เดิม</p>}
     <fieldset className="run-export-privacy">
@@ -146,4 +147,18 @@ export function RunExportActions({ activityIds, historyReady = true }: ExportPro
     </div>
     <button type="button" className="quiet" disabled={offline || activityIds.length === 0 || !historyReady} title={reason} onClick={() => setGeneration((value) => value + 1)}>สร้าง snapshot ใหม่</button>
   </section>;
+}
+
+/** Select-mode bar: the selected count and the one primary action. Privacy, mode and snapshot steps open in a sheet from here. */
+export function RunExportBar({ activityIds, historyReady = true }: Omit<ExportProps, "inSheet">) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <section className="runs-export-bar" aria-label="แถบส่งออก">
+      <span className="runs-export-count" aria-live="polite">เลือกไว้ {activityIds.length.toLocaleString("th-TH")} กิจกรรม</span>
+      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>ส่งออก JSON</button>
+    </section>
+    {open ? <Sheet title="ส่งออก JSON" testId="export-sheet" onClose={() => setOpen(false)}>
+      <RunExportActions activityIds={activityIds} historyReady={historyReady} inSheet />
+    </Sheet> : null}
+  </>;
 }

@@ -1,0 +1,12 @@
+/* Signed-out sign-in and the account status screen: the large Fuji scene, full width, with a paper card below it. */
+.auth-shell { padding-block: 0 var(--space-xl); }
+/* The scene runs edge to edge and cancels the page's top padding so it meets the header. */
+.auth-shell > .scene { margin: calc(var(--space-sm) * -1) calc(50% - 50vw) var(--space-lg); }
+.auth-shell .auth-gate { gap: var(--space-lg); }
+.auth-shell .auth-eyebrow { color: var(--color-muted); font-family: var(--font-body); letter-spacing: 0.04em; text-transform: none; }
+.auth-shell .auth-context h1 { font-size: clamp(var(--text-2xl), 6vw, var(--text-3xl)); line-height: 1.4; max-width: 20ch; }
+.auth-shell .auth-card { margin-bottom: var(--space-md); max-width: 30rem; padding: var(--space-lg); }
+.auth-shell .auth-card h1, .auth-shell .auth-card h2 { font-size: var(--text-xl); line-height: 1.4; margin: var(--space-md) 0 0; }
+.auth-shell .auth-card[data-testid="account-status"] h1 { margin-top: 0; }
+.auth-shell .auth-actions button, .auth-shell .auth-actions .button { border-radius: 999px; }
+[data-account-status] .auth-card { margin-inline: auto; }

@@ -15,7 +15,7 @@ export function RunActionsMenu({ items }: { items: readonly RunMenuItem[] }) {
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
   }, [open]);
   return <div className="run-menu" ref={root}>
-    <button type="button" className="secondary run-menu-trigger" aria-haspopup="menu" aria-expanded={open} aria-label="เมนูเพิ่มเติม" onClick={() => setOpen(!open)}>⋯</button>
-    {open ? <div className="run-menu-list" role="menu">{items.map((item) => <button key={item.key} type="button" role="menuitem" className={item.danger ? "danger" : "quiet"} disabled={item.disabled} title={item.title} onClick={() => { setOpen(false); item.onSelect(); }}>{item.label}</button>)}</div> : null}
+    <button type="button" className="quiet run-menu-trigger" aria-haspopup="menu" aria-expanded={open} aria-label="เมนูเพิ่มเติม" onClick={() => setOpen(!open)}>⋯</button>
+    {open ? <div className="run-menu-list" role="menu">{items.map((item) => <button key={item.key} type="button" role="menuitem" className={item.danger ? "quiet run-menu-danger" : "quiet"} disabled={item.disabled} title={item.title} onClick={() => { setOpen(false); item.onSelect(); }}>{item.label}</button>)}</div> : null}
   </div>;
 }

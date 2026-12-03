@@ -8,6 +8,8 @@ import { useOffline } from "../lib/offline";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LtZones } from "../components/lt-zones";
 import { LtProtocol } from "../components/lt-protocol";
+import { LtSection } from "../components/lt-section";
+import { PageHeader } from "../components/page-header";
 
 export const Route = createFileRoute("/_authenticated/lt")({
   loader: async () => {
@@ -64,10 +66,9 @@ function LtPage() {
   }
 
   return <div className="page-stack lt-page">
-    <header className="page-intro"><div><h1>LT</h1></div></header>
+    <PageHeader title="LT" subtitle="เกณฑ์ความเหนื่อย ใช้คำนวณโซนหัวใจและเพซของคุณ" />
     <LtProtocol latestTestedAt={items[0]?.testedAt ?? null} />
-    <section className="card" aria-labelledby="lt-current-title">
-      <h2 id="lt-current-title">ค่าปัจจุบัน</h2>
+    <LtSection id="lt-current" title="ค่าปัจจุบัน">
       {current ? <>
         <dl className="lt-metrics" data-testid="lt-current">
           <div><dt>LTHR</dt><dd>{bpm(current.lthrBpm)}</dd></div>
@@ -82,20 +83,20 @@ function LtPage() {
         <button type="button" disabled={busy || offline} title={reason} aria-busy={busy} onClick={() => { void choose({ source: "average" }); }}>ใช้ค่าเฉลี่ยนี้</button>
       </div> : null}
       {error ? <p className="error" role="alert">{error}</p> : null}
-    </section>
-    <section className="card" aria-labelledby="lt-manual-title">
-      <h2 id="lt-manual-title">กรอกค่าเอง</h2>
+    </LtSection>
+    <LtSection id="lt-manual" title="กรอกค่าเอง">
       <p className="muted">ใช้เมื่อคุณรู้ค่าอยู่แล้ว เช่น จากห้องแล็บหรือโค้ช จะแสดงเป็น “กรอกเอง” กรอกอย่างใดอย่างหนึ่งหรือทั้งสองอย่างก็ได้</p>
       <form className="lt-manual" onSubmit={(event) => { void submit(event); }}>
-        <label>LTHR (ครั้งต่อนาที) <input name="lthr" value={lthr} onChange={(event) => setLthr(event.target.value)} inputMode="numeric" placeholder="เช่น 165" /></label>
-        <label>เพซ LT (นาที:วินาที ต่อ กม.) <input name="pace" value={pace} onChange={(event) => setPace(event.target.value)} placeholder="เช่น 5:30" /></label>
-        <label>หมายเหตุ (ไม่บังคับ) <input name="note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} /></label>
+        <div className="lt-fields">
+          <label>LTHR (ครั้งต่อนาที) <input name="lthr" value={lthr} onChange={(event) => setLthr(event.target.value)} inputMode="numeric" placeholder="เช่น 165" /></label>
+          <label>เพซ LT (นาที:วินาที ต่อ กม.) <input name="pace" value={pace} onChange={(event) => setPace(event.target.value)} placeholder="เช่น 5:30" /></label>
+          <label>หมายเหตุ (ไม่บังคับ) <input name="note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} /></label>
+        </div>
         <button type="submit" disabled={busy || offline} title={reason} aria-busy={busy}>บันทึกค่าที่กรอก</button>
       </form>
-    </section>
+    </LtSection>
     <LtZones />
-    <section className="card" aria-labelledby="lt-history-title">
-      <h2 id="lt-history-title">ประวัติเทสต์</h2>
+    <LtSection id="lt-history" title="ประวัติเทสต์" list={items.length > 0}>
       {items.length ? <ul className="lt-history">{items.map((test, index) => <li key={test.id}>
         <Link to="/extractions/$id" params={{ id: test.activityId }} search={{ offset: 0, order: "desc" }}>{formatDate(test.testedAt)}</Link>
         <span>LTHR {bpm(test.lthrBpm)}</span>
@@ -108,7 +109,7 @@ function LtPage() {
           <button type="button" className="secondary" disabled={busy || offline} title={reason} aria-busy={busy} onClick={() => setDeleting(test.activityId)}>ลบเทสต์</button>
         </span>
       </li>)}</ul> : <p className="muted">ยังไม่มีประวัติ</p>}
-    </section>
+    </LtSection>
     {deleting ? <ConfirmDeleteDialog title="ลบเทสต์นี้?" description="run ของคุณจะไม่ถูกลบ ลบเฉพาะผลเทสต์ LT" confirmLabel="ลบเทสต์" busy={busy} onConfirm={() => { void confirmDelete(); }} onCancel={() => setDeleting(null)} /> : null}
   </div>;
 }

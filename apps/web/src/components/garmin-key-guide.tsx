@@ -1,5 +1,6 @@
 import { GARMIN_KEY_URL } from "../lib/garmin-api";
 import "../guides.css";
+import "../forms.css";
 
 export const GARMIN_OFFICIAL_URL = "https://developer.garmin.com/gc-developer-program/personal/personal-api";
 
@@ -27,7 +28,7 @@ export function GarminKeyGuide() {
         <li>key หมดอายุ: สร้าง key ใหม่ แล้วเปลี่ยน key ที่นี่</li>
         <li>ลืมคัดลอก: Garmin ไม่แสดง key ซ้ำ ให้สร้าง key ใหม่</li>
       </ul>
-      <p><a href={GARMIN_OFFICIAL_URL} target="_blank" rel="noreferrer">หน้าทางการของ Garmin (Personal API)</a></p>
+      <p><a className="tap-row" href={GARMIN_OFFICIAL_URL} target="_blank" rel="noreferrer">หน้าทางการของ Garmin (Personal API)</a></p>
     </div>
   </div>;
 }

@@ -37,7 +37,7 @@ async function open(page: Page, calls: string[] = [], run: RunDetail = detail) {
 
 test("page is summary, chart, one lap chart, one zone bar, limitations; no segments, LT or JSON", async ({ page }) => {
   await open(page);
-  await expect(page.locator(".runs-metrics > div")).toHaveCount(5);
+  await expect(page.locator(".runs-metrics > .run-metric")).toHaveCount(5);
   await expect(page.locator(".runs-metrics")).toContainText("35");
   await expect(page.locator(".lap-column")).toHaveCount(1);
   await expect(page.locator(".lap-column-slot")).toHaveCount(3);

@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { RunOrder, RunPage } from "../lib/runs-types";
-import { formatDateTime, formatDuration, formatHeartRate, formatNumber, formatPace } from "../lib/formatters";
+import { formatDateTime, formatNumber, formatPaceTick } from "../lib/formatters";
+import { Chevron } from "./chevron";
 import { RunProcessingStatus } from "./run-processing-status";
 import "../runs.css";
 interface HistoryTableProps {
@@ -14,20 +15,19 @@ interface HistoryTableProps {
 }
 export function HistoryTable({ page, search, selectMode, selected, onSelect, onPageChange, onAddFiles }: HistoryTableProps) {
   if (page.items.length === 0 && page.offset === 0) return <section className="card empty-state"><h2>ยังไม่มีกิจกรรมวิ่ง</h2><p>เพิ่มไฟล์ FIT หรือ ZIP จาก Garmin หรือเชื่อม Garmin จากเมนู + ด้านบน แล้วกิจกรรมจะขึ้นที่นี่</p><button type="button" className="secondary" onClick={onAddFiles}>เพิ่มไฟล์</button></section>;
-  return <section className="card runs-history" aria-label="ประวัติกิจกรรมวิ่ง">
+  return <section className="card card-list runs-history" aria-label="ประวัติกิจกรรมวิ่ง">
     <ul className="runs-list" data-testid="history-table">
       {page.items.map(item => <li key={item.id} className="runs-row">
         {selectMode ? <label className="runs-check"><input type="checkbox" aria-label={`เลือกกิจกรรม ${item.id}`} checked={selected.has(item.id)} onChange={event => onSelect(item.id, event.target.checked)} /></label> : null}
-        <Link className="runs-row-link" to="/extractions/$id" params={{ id: item.id }} search={search}>
-          <span className="runs-row-date">{formatDateTime(item.startTime)}</span>
-          {item.possibleDuplicate ? <span className="section-note">อาจเป็นการวิ่งเดียวกัน · ยังเป็นกิจกรรมแยก</span> : null}
-          <dl className="runs-row-stats">
-            <div><dt>ระยะทาง</dt><dd>{item.summary.distanceMeters === null ? "ไม่มีข้อมูล" : `${formatNumber(item.summary.distanceMeters / 1000)} กม.`}</dd></div>
-            <div><dt>เวลาจับ</dt><dd>{formatDuration(item.summary.timerTimeSeconds)}</dd></div>
-            <div><dt>Pace เฉลี่ย</dt><dd>{formatPace(item.summary.averagePaceSecondsPerKm)}</dd></div>
-            <div><dt>HR เฉลี่ย</dt><dd>{formatHeartRate(item.summary.averageHeartRateBpm)}</dd></div>
-          </dl>
-          {item.processing.status === "ready" ? null : <RunProcessingStatus processing={item.processing} />}
+        <Link className="runs-row-link list-row" to="/extractions/$id" params={{ id: item.id }} search={search}>
+          <span className="list-row-main">
+            <span className="list-row-title">{formatDateTime(item.startTime)}</span>
+            <span className="list-row-sub">Pace {formatPaceTick(item.summary.averagePaceSecondsPerKm)} /กม. · HR {item.summary.averageHeartRateBpm === null ? "—" : formatNumber(item.summary.averageHeartRateBpm)}</span>
+            {item.possibleDuplicate ? <span className="list-row-sub">อาจเป็นการวิ่งเดียวกัน · ยังเป็นกิจกรรมแยก</span> : null}
+            {item.processing.status === "ready" ? null : <RunProcessingStatus processing={item.processing} />}
+          </span>
+          <span className="list-row-value">{item.summary.distanceMeters === null ? "—" : `${formatNumber(item.summary.distanceMeters / 1000)} กม.`}</span>
+          <Chevron />
         </Link>
       </li>)}
     </ul>

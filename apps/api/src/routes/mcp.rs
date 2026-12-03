@@ -27,7 +27,7 @@ use crate::{
     db::{self, OAuthGrant},
     error::ApiError,
     garmin::GarminError,
-    garmin_sync::{self, Blocker, JobError, JobState, Kind, SyncError},
+    garmin_sync::{self, JobError, JobState, Kind, SyncError},
     runs::{
         export,
         field_test_current::{self, Selection, SetError},
@@ -433,19 +433,16 @@ struct StatusArguments {
 }
 
 const KEY_HELP: &str = "ยังไม่มี Garmin API key หรือ key หมดอายุ ถูกปฏิเสธ หรืออ่านไม่ได้: ให้ผู้ใช้ไปที่ Settings แล้วตั้งค่า key ใหม่ในส่วนเชื่อมต่อ Garmin จากนั้นลองใหม่ / There is no valid Garmin API key (missing, expired, rejected or unreadable). Ask the user to set a new key in Settings, in the Garmin connection section, then try again.";
-const FIRST_SYNC_HELP: &str = "ยังไม่เคยดึงจาก Garmin สำเร็จ จึงไม่มีจุดให้ดึงต่อ: ให้ผู้ใช้กดปุ่มดึงจาก Garmin ในเว็บเพื่อดึงครั้งแรกก่อน / No Garmin import has finished yet, so there is nothing to continue from. Ask the user to run the first pull with the Garmin button in the web app. This tool is incremental only and takes no date range.";
 
 /// Incremental pull through the same job as the web button; waits for it up to the configured time.
 async fn sync_garmin(state: &AppState, owner: Uuid) -> Result<Value, String> {
     let owner = owner.to_string();
     let failed = |_| error_text(ApiError::database_error());
-    match garmin_sync::mcp_blocker(state, &owner)
+    if !garmin_sync::has_usable_key(state, &owner)
         .await
         .map_err(failed)?
     {
-        Some(Blocker::NoKey) => return Err(KEY_HELP.into()),
-        Some(Blocker::FirstSyncNeeded) => return Err(FIRST_SYNC_HELP.into()),
-        None => {}
+        return Err(KEY_HELP.into());
     }
     if let Err(seconds) = garmin_sync::claim_incremental_sync(state, &owner)
         .await
@@ -886,7 +883,7 @@ fn tools() -> Vec<(Tool, Value)> {
             tool(
                 Tool::SyncGarmin,
                 "Pull new runs from Garmin",
-                "Pull the runner's new runs from Garmin now (incremental: continues from the last finished sync, no date range, no history backfill). It uses the same job as the web app's Garmin button. Limited to one call per 5 minutes per account. It waits up to 30 seconds: if the sync finishes you get the Import Result counts (imported, duplicate, unsupported, failed); if not you get a jobId, then call get_sync_status with it instead of calling this again. Errors that mention Settings mean the runner must set or renew the Garmin API key there.".into(),
+                "Pull the runner's new runs from Garmin now (incremental: continues from the last finished sync, or the last 30 days on the first sync, no date range, no history backfill). It uses the same job as the web app's Garmin button. Limited to one call per 5 minutes per account. It waits up to 30 seconds: if the sync finishes you get the Import Result counts (imported, duplicate, unsupported, failed); if not you get a jobId, then call get_sync_status with it instead of calling this again. Errors that mention Settings mean the runner must set or renew the Garmin API key there.".into(),
                 json!({}),
                 &[],
             ),

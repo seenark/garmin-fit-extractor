@@ -18,7 +18,7 @@ test.describe("share page on a phone", () => {
 
   test("detail ⋯ menu opens the share page and downloads a 1080×1920 PNG", async ({ page, context }) => {
     await page.goto("/api/v1/auth/test-login?user=alice");
-    await expect(page.getByRole("heading", { name: "ภาพรวมการซ้อม" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Runner’s Garage" })).toBeVisible();
     const imported = await context.request.post("/api/v2/runs/imports", {
       multipart: { files: { name: "activity.zip", mimeType: "application/zip", buffer: await readFile(activityArchive) } },
     });

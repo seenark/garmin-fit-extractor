@@ -10,6 +10,7 @@ const FEATURES = [
   { id: "handoff", Mock: HandoffMock, title: "ส่งข้อมูลให้ AI coach และ Share Card", body: "คัดลอก Coach JSON ไปถามผู้ช่วยที่คุณเลือกเอง และทำการ์ดภาพ PNG ไว้แชร์ ไม่มีการส่งไป AI ให้อัตโนมัติ" },
 ];
 
+const TONES = ["", "pink", "green", "peach", "pink"] as const;
 const STEPS = ["เข้าสู่ระบบ", "เชื่อม Garmin", "ดูข้อมูล"];
 
 function Cta({ id }: { id: string }) {
@@ -27,12 +28,12 @@ export function Landing() {
       <section className="lp-hero" aria-labelledby="lp-title">
         <p className="garage-wordmark">Runner’s Garage</p>
         <h1 id="lp-title">ซิงก์วิ่งจาก Garmin แล้วดูกราฟ วางแผนซ้อม และหาโซนหัวใจของคุณได้ในที่เดียว</h1>
-                <Cta id="landing-cta-top" />
+        <Cta id="landing-cta-top" />
       </section>
 
       <section className="lp-features" aria-label="ฟีเจอร์">
-        {FEATURES.map(({ id, Mock, title, body }) => (
-          <article key={id} className="lp-feature" data-testid="landing-feature">
+        {FEATURES.map(({ id, Mock, title, body }, index) => (
+          <article key={id} className="card lp-feature" data-tone={TONES[index] || undefined} data-testid="landing-feature">
             <div className="lp-feature-copy">
               <h2>{title}</h2>
               <p>{body}</p>
@@ -44,7 +45,7 @@ export function Landing() {
 
       <section className="lp-steps" aria-labelledby="lp-steps-title">
         <h2 id="lp-steps-title">เริ่มใน 3 ขั้น</h2>
-        <ol>
+        <ol className="card card-list">
           {STEPS.map((s) => <li key={s} data-testid="landing-step">{s}</li>)}
         </ol>
       </section>

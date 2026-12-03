@@ -19,9 +19,11 @@ test("on a phone the action bar, preview, styles and themes fit without scrollin
 
   const download = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
   await expect(download).toBeEnabled();
+  // The page scrolls, so "fits" means clear of the sticky action bar, not just inside the window.
   const inViewport = (locator: ReturnType<typeof page.locator>) => locator.evaluate((element) => {
     const box = element.getBoundingClientRect();
-    return box.top >= 0 && box.bottom <= window.innerHeight && box.height > 0;
+    const bar = document.querySelector(".share-actionbar")!.getBoundingClientRect();
+    return box.top >= 0 && box.height > 0 && box.bottom <= (element.closest(".share-actionbar") ? window.innerHeight : bar.top);
   });
   expect(await inViewport(download)).toBe(true);
   expect(await inViewport(page.getByRole("button", { name: "ปรับแต่ง", exact: true }))).toBe(true);

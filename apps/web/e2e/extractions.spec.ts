@@ -1,10 +1,21 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const activityArchive = fileURLToPath(
   new URL("../../api/tests/fixtures/runs/garmin_mixed.zip", import.meta.url),
 );
+
+// Account name and sign-out live in Settings.
+async function signedInAs(page: Page, name: string) {
+  await page.goto("/settings");
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await page.goto("/history");
+}
+async function signOut(page: Page) {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "ออกจากระบบ" }).click();
+}
 
 test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and isolates history", async ({
   page,
@@ -17,7 +28,7 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" }),
   ).toBeVisible();
   await page.goto("/api/v1/auth/test-login?user=alice");
-  await expect(page.getByText("alice", { exact: true })).toBeVisible();
+  await signedInAs(page, "alice");
   await page.goto("/history");
   await page.getByRole("button", { name: "เพิ่มไฟล์" }).click();
   const sheet = page.getByRole("dialog", { name: "เพิ่มไฟล์" });
@@ -96,18 +107,18 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
   await expect(page.getByLabel("เรียงลำดับ")).toHaveValue("asc");
 
-  await page.getByRole("button", { name: "ออกจากระบบ" }).click();
+  await signOut(page);
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" })).toBeVisible();
   await page.goto("/api/v1/auth/test-login?user=bob");
-  await expect(page.getByText("bob", { exact: true })).toBeVisible();
+  await signedInAs(page, "bob");
   await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(historyTable).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "ยังไม่มีกิจกรรมวิ่ง" })).toBeVisible();
   const denied = await context.request.get(`/api/v2/runs/${activityId}`);
   expect(denied.status()).toBe(404);
-  await page.getByRole("button", { name: "ออกจากระบบ" }).click();
+  await signOut(page);
   await page.goto("/api/v1/auth/test-login?user=alice");
-  await expect(page.getByText("alice", { exact: true })).toBeVisible();
+  await signedInAs(page, "alice");
   await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(successfulRow).toBeVisible();
   // Row delete moved to the run detail page; the API contract stays covered here.
