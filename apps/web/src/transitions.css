@@ -1,0 +1,26 @@
+/* Page transitions (View Transitions API). Names exist only while a transition runs, so the shell is untouched otherwise. */
+:root:active-view-transition .site-header { view-transition-name: topbar; }
+:root:active-view-transition .site-header nav { view-transition-name: tabbar; }
+:root:active-view-transition .gear { view-transition-name: gear; }
+:root:active-view-transition .shell { view-transition-name: page; }
+
+/* Chrome stays still: show only the new snapshot, no cross-fade. */
+::view-transition-old(topbar), ::view-transition-old(tabbar), ::view-transition-old(gear) { display: none; }
+::view-transition-new(topbar), ::view-transition-new(tabbar), ::view-transition-new(gear) { animation: none; }
+::view-transition-group(topbar), ::view-transition-group(tabbar), ::view-transition-group(gear) { animation: none; }
+
+::view-transition-group(root), ::view-transition-group(page) { animation-duration: 200ms; animation-timing-function: ease-out; }
+
+:root:active-view-transition-type(forward)::view-transition-old(page) { animation: vt-out-left 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+:root:active-view-transition-type(forward)::view-transition-new(page) { animation: vt-in-right 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+:root:active-view-transition-type(back)::view-transition-old(page) { animation: vt-out-right 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+:root:active-view-transition-type(back)::view-transition-new(page) { animation: vt-in-left 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+
+@keyframes vt-in-right { from { transform: translateX(100%); } }
+@keyframes vt-out-left { to { transform: translateX(-25%); opacity: 0; } }
+@keyframes vt-in-left { from { transform: translateX(-25%); opacity: 0; } }
+@keyframes vt-out-right { to { transform: translateX(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 0s !important; }
+}

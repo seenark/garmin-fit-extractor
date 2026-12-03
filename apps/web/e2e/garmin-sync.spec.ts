@@ -60,7 +60,7 @@ test("a never-synced connected user syncs incrementally without a range or the s
   expect(posts).toEqual([{ kind: "incremental" }]);
   await expect(page.getByTestId("runs-sync-last")).toHaveText("ล่าสุด เมื่อสักครู่");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ตั้งค่า Garmin" }).click();
+  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
   const panel = page.getByTestId("garmin-sheet").getByTestId("garmin-sync");
   await expect(panel.getByText("เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก")).toHaveCount(0);
   await expect(panel.getByTestId("garmin-sync-status")).toContainText("ดึงเสร็จแล้ว");
@@ -81,7 +81,7 @@ test("sync controls are disabled with a reason while offline", async ({ page, co
   const sync = page.getByTestId("runs-sync");
   await expect(sync).toBeEnabled();
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ตั้งค่า Garmin" }).click();
+  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
   const panel = page.getByTestId("garmin-sheet").getByTestId("garmin-sync");
   await panel.getByText("ดึงย้อนหลังเป็นช่วงวันที่").click();
   await context.setOffline(true);
@@ -103,7 +103,7 @@ test("a partial sync lists each failed activity with a Thai reason and says pres
   }) });
   await page.goto("/history");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ตั้งค่า Garmin" }).click();
+  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
   const failures = page.getByTestId("garmin-sync-failures");
   await expect(failures).toContainText("กิจกรรม 1111");
   await expect(failures).toContainText("Garmin ปฏิเสธการดาวน์โหลดไฟล์ (HTTP 403)");

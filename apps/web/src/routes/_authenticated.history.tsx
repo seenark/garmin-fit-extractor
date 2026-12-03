@@ -5,6 +5,7 @@ import { RunsDropZone } from "../components/runs-drop-zone";
 import { HistoryTable } from "../components/history-table";
 import { useAutoSync } from "../components/garmin-sync";
 import { GarminInviteCard, RunsHeaderActions } from "../components/runs-header-actions";
+import { PageHeader } from "../components/page-header";
 import { RunExportActions } from "../components/run-export-actions";
 import { ApiError } from "../lib/api";
 import { listRuns, validateHistorySearch } from "../lib/runs-api";
@@ -76,22 +77,31 @@ function HistoryPage() {
     if (selectMode) setSelected(new Set());
     setSelectMode(!selectMode);
   }
-  return <RunsDropZone><div className="page-stack">
-    <header className="page-intro runs-header"><div><h1>Runs</h1><p className="page-lede">ประวัติการวิ่งของคุณ แตะกิจกรรมเพื่อดูรายละเอียด</p><span className="runs-total">{page.total} กิจกรรม</span></div>
-      <RunsHeaderActions />
-    </header>
+  // Select mode swaps the shell tab bar for the export bar; the data attribute is the hook runs.css reads.
+  useEffect(() => {
+    if (!selectMode) return;
+    document.documentElement.dataset.runsSelect = "";
+    return () => { delete document.documentElement.dataset.runsSelect; };
+  }, [selectMode]);
+  const historyReady = page.items.every(item => !selected.has(item.id) || item.sourceUnavailable || !item.processing.historyStatus || item.processing.historyStatus === "ready");
+  return <RunsDropZone><div className="page-stack runs-page">
+    <PageHeader
+      title="Runs"
+      subtitle={`${page.total} กิจกรรม`}
+      actions={<button type="button" className="quiet runs-select-toggle" aria-pressed={selectMode} disabled={page.total === 0} onClick={toggleSelectMode}>{selectMode ? "เสร็จ" : "เลือก"}</button>}
+    />
+    <RunsHeaderActions />
     <GarminInviteCard />
     <div className="runs-toolbar">
       <label className="field-label" htmlFor="history-order"><span>เรียงลำดับ</span><select id="history-order" value={search.order} onChange={event => { void navigate({ to: "/history", search: { offset: 0, order: event.target.value === "asc" ? "asc" : "desc" } }); }}><option value="desc">กิจกรรมใหม่สุดก่อน</option><option value="asc">กิจกรรมเก่าสุดก่อน</option></select></label>
-      <button type="button" className={selectMode ? "primary" : "secondary"} aria-pressed={selectMode} disabled={page.total === 0} onClick={toggleSelectMode}>{selectMode ? "เสร็จสิ้นการเลือก" : "เลือกเพื่อส่งออก"}</button>
-      {selectMode ? <>
+      {selectMode ? <div className="runs-selection">
         <span aria-live="polite">เลือก {selected.size} กิจกรรม</span>
-        <button className="secondary" type="button" disabled={page.items.length === 0} onClick={() => setSelected(previous => new Set([...previous, ...page.items.map(item => item.id)]))}>เลือกหน้านี้</button>
+        <button className="quiet" type="button" disabled={page.items.length === 0} onClick={() => setSelected(previous => new Set([...previous, ...page.items.map(item => item.id)]))}>เลือกหน้านี้</button>
         <button className="quiet" type="button" disabled={selected.size === 0} onClick={() => setSelected(new Set())}>ล้างการเลือก</button>
-      </> : null}
+      </div> : null}
     </div>
     {currentRefresh?.error ? <div className="error" role="alert">{currentRefresh.error}<button type="button" className="secondary" onClick={() => { void refreshHistory(); }}>ลองโหลดประวัติอีกครั้ง</button></div> : null}
     <HistoryTable page={page} search={search} selectMode={selectMode} selected={selected} onSelect={select} onPageChange={offset => { void navigate({ to: "/history", search: { offset, order: search.order } }); }} onAddFiles={() => setAddFilesOpen(true)} />
-    {selectMode ? <RunExportActions activityIds={[...selected]} historyReady={page.items.every(item => !selected.has(item.id) || item.sourceUnavailable || !item.processing.historyStatus || item.processing.historyStatus === "ready")} /> : null}
+    {selectMode ? <div className="card runs-export-bar"><RunExportActions activityIds={[...selected]} historyReady={historyReady} /></div> : null}
   </div><AddFilesSheet open={addFilesOpen} onClose={() => setAddFilesOpen(false)} /></RunsDropZone>;
 }

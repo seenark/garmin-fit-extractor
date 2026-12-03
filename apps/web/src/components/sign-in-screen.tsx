@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { startGoogleLogin } from "../lib/api";
+import { Scene } from "./scene";
+import "../auth.css";
 
 interface SignInScreenProps {
   authError?: boolean;
@@ -16,13 +18,14 @@ export function SignInScreen({
 }: SignInScreenProps) {
   return (
     <div className="auth-shell">
+      <Scene kind="landing" />
       <div className="auth-gate">
         <div className="auth-context">
           <p className="auth-eyebrow">{eyebrow}</p>
           <h1>{title}</h1>
           <p>{description}</p>
         </div>
-        <section className="card auth-card" aria-labelledby="auth-card-title">
+        <section className="card auth-card" data-tone="pink" aria-labelledby="auth-card-title">
           <div className="auth-card-brand">
             <img className="brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
             <div>

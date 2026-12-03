@@ -85,7 +85,7 @@ async function authenticate(page: Page) {
 
 // Checkboxes and export actions only exist in select mode.
 async function enterSelectMode(page: Page) {
-  await page.getByRole("button", { name: "เลือกเพื่อส่งออก", exact: true }).click();
+  await page.getByRole("button", { name: "เลือก", exact: true }).click();
 }
 
 async function history(page: Page) {
@@ -148,15 +148,16 @@ test("pending ascending history keeps current URL order when opening an existing
     await page.getByTestId("history-table").getByRole("link").first().click();
     await expect(page.getByRole("link", { name: "กลับไปประวัติ", exact: true })).toBeVisible();
     currentUser = { id: "next-runner", email: "next@example.test", displayName: "Next Runner", status: "Approved" };
-    await expect(page.getByText("Next Runner", { exact: true })).toBeVisible();
+    // The shell no longer shows the account name; the revalidation request is the observable.
+    await page.waitForResponse(response => response.url().includes("/api/v1/auth/me"));
     await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
     await expect(selectedRun).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "เลือกเพื่อส่งออก", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "เลือก", exact: true })).toBeVisible();
 
     // Logout on a public sibling removes the owner while its outlet stays visible.
     await enterSelectMode(page);
     await selectedRun.check();
-    await page.getByRole("link", { name: "Runner’s Garage กลับหน้าหลัก", exact: true }).click();
+    await page.getByRole("link", { name: "ตั้งค่า", exact: true }).click();
     await page.getByRole("button", { name: "ออกจากระบบ", exact: true }).click();
     await expect(page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true })).toBeVisible();
   } finally {
@@ -177,8 +178,8 @@ test("rows are links to the run, show avg HR, and carry no LT card, thresholds r
   await page.goto("/history?offset=0&order=asc");
   const list = page.getByTestId("history-table");
   await expect(list.getByRole("link")).toHaveCount(50);
-  await expect(list.getByRole("link").first()).toContainText("150 ครั้งต่อนาที");
-  await expect(list.getByRole("link").first()).toContainText("เวลาจับ");
+  await expect(list.getByRole("link").first()).toContainText("HR 150");
+  await expect(list.getByRole("link").first()).toContainText("Pace 5:00");
   await expect(page.getByRole("heading", { name: /LT/ })).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^ลบ/ })).toHaveCount(0);
@@ -206,7 +207,7 @@ test("select mode reveals checkboxes and export, and leaving it clears the selec
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   await expect(actions.getByRole("region", { name: "ส่งออก Coach JSON" })).toBeVisible();
   await expect(actions.getByRole("region", { name: "ส่งออก Full JSON" })).toBeVisible();
-  await page.getByRole("button", { name: "เสร็จสิ้นการเลือก", exact: true }).click();
+  await page.getByRole("button", { name: "เสร็จ", exact: true }).click();
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(actions).toHaveCount(0);
   await enterSelectMode(page);

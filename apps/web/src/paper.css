@@ -28,13 +28,14 @@
   --tab-height: calc(49px + env(safe-area-inset-bottom, 0px));
 }
 
-body { background: var(--color-paper-2); }
+/* One page colour on the canvas and the body, so a short page never shows a seam where the body ends. */
+html:root, body { background: var(--color-paper-2); }
 
 /* ---------- Scene ---------- */
 /* Height is reserved here, never taken from the art, so the page below does not move. */
 .scene {
   background: var(--art-sky);
-  block-size: 9.5rem;
+  block-size: 7.5rem;
   overflow: hidden;
   position: relative;
 }
@@ -52,8 +53,8 @@ body { background: var(--color-paper-2); }
   right: 0;
 }
 @media (min-width: 48rem) {
-  .scene { block-size: clamp(12rem, 17vw, 15rem); }
-  .scene[data-scene="home"] { block-size: clamp(14rem, 26vw, 22rem); }
+  /* A low wide band: the art is composed for this aspect (see WIDE in scene.tsx), not stretched from the phone sheet. */
+  .scene { block-size: clamp(8rem, 12.5vw, 10.5rem); }
   .scene[data-scene="landing"] { block-size: clamp(14rem, 33vw, 26rem); }
 }
 
@@ -268,7 +269,7 @@ body:has(.gear[data-tab-root]) .navbar[data-collapsed] .navbar-actions { transfo
   .navbar { align-items: center; display: flex; justify-content: space-between; min-block-size: 0; position: static; }
   .navbar::before, .navbar-title { display: none; }
   .navbar-side:empty { display: none; }
-  .titlewrap { padding-top: var(--space-lg); }
+  .titlewrap { padding-top: var(--space-xs); }
   .title { font-size: 2.5rem; }
 }
 

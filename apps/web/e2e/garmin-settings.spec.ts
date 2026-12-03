@@ -81,7 +81,7 @@ test("the + menu opens the Garmin sheet and offline disables key changes", async
   await expect(page.getByTestId("garmin-invite")).toHaveCount(0);
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "เพิ่มไฟล์" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "ตั้งค่า Garmin" }).click();
+  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
   const sheet = page.getByTestId("garmin-sheet");
   await expect(sheet.getByTestId("garmin-status")).toContainText("เชื่อมต่อแล้ว");
   await context.setOffline(true);
@@ -94,7 +94,7 @@ test("the + menu opens the Garmin sheet and offline disables key changes", async
   await expect(page.getByRole("button", { name: "เพิ่ม", exact: true })).toBeFocused();
 });
 
-test("settings has no Garmin section; theme and sign-out live there next to HR zones", async ({ page }) => {
+test("settings: Garmin row opens the Garmin sheet; theme and sign-out live there next to HR zones", async ({ page }) => {
   let signedIn = true;
   let signOuts = 0;
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: signedIn
@@ -103,18 +103,29 @@ test("settings has no Garmin section; theme and sign-out live there next to HR z
   await page.route("**/api/v1/auth/logout", route => { signedIn = false; signOuts += 1; return route.fulfill({ status: 204 }); });
   await page.route("**/api/v2/settings/hr-zones", route => route.fulfill({ json: { boundariesBpm: null } }));
   await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: { status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 } }));
+  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
   await page.goto("/settings");
-  await expect(page.getByRole("heading", { name: "ขอบเขต HR Zone" })).toBeVisible();
+  const settings = page.getByTestId("settings-sheet");
+  await expect(settings.getByRole("heading", { name: "ขอบเขต HR Zone" })).toBeVisible();
   await expect(page.getByTestId("garmin-settings")).toHaveCount(0);
   await expect(page.getByTestId("garmin-sync")).toHaveCount(0);
   await expect(page.getByTestId("account-name")).toHaveText("Runner");
 
-  await page.getByTestId("theme-latte").click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "latte");
-  await page.getByTestId("theme-mocha").click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "mocha");
-  await expect(page.getByTestId("theme-mocha")).toHaveAttribute("aria-pressed", "true");
+  await settings.getByTestId("settings-garmin").click();
+  const garmin = page.getByTestId("garmin-sheet");
+  await expect(garmin.getByTestId("garmin-status")).toContainText("เชื่อมต่อแล้ว");
+  await garmin.getByRole("button", { name: "ปิด" }).click();
+  await expect(garmin).toHaveCount(0);
+  await expect(settings).toBeVisible();
 
-  await page.getByRole("main").getByRole("button", { name: "ออกจากระบบ" }).click();
+  const toggle = page.getByTestId("theme-toggle");
+  const before = await page.locator("html").getAttribute("data-theme");
+  const other = before === "mocha" ? "latte" : "mocha";
+  await toggle.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", other);
+  await toggle.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", before!);
+
+  await settings.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect.poll(() => signOuts).toBe(1);
 });

@@ -108,4 +108,25 @@ test.describe("desktop shell", () => {
     await expect(page).toHaveURL(/\/settings/);
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
   });
+  test("the scene is a low band and the page background is one colour from top to bottom", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const sceneBox = (await page.locator(".scene").boundingBox())!;
+    expect(sceneBox.height).toBeLessThanOrEqual(200);
+    // Effective background of whatever sits in the left gutter at a given viewport y, walking up past transparent layers.
+    const gutter = (y: number) =>
+      page.evaluate((py) => {
+        for (let el = document.elementFromPoint(4, py); el; el = el.parentElement) {
+          const c = getComputedStyle(el).backgroundColor;
+          if (c !== "rgba(0, 0, 0, 0)" && c !== "transparent") return c;
+        }
+        return "none";
+      }, y);
+    const top = await gutter(sceneBox.y + sceneBox.height + 40);
+    expect(top).not.toBe("none");
+    expect(await gutter(790)).toBe(top);
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    expect(await gutter(790)).toBe(top);
+    expect(await gutter(400)).toBe(top);
+  });
 });

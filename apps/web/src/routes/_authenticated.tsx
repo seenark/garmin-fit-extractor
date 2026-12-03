@@ -2,6 +2,7 @@ import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import { RunSelectionProvider } from "../components/run-selection";
 
 import type { UserStatus } from "../lib/api-types";
+import { Scene } from "../components/scene";
 import { SignInScreen } from "../components/sign-in-screen";
 import { Route as RootRoute } from "./__root";
 
@@ -41,7 +42,9 @@ function AuthenticatedLayout() {
 function AccountStatusScreen({ status }: { status: Exclude<UserStatus, "Approved"> }) {
   const pending = status === "Pending";
   return (
-    <section className="card auth-card" aria-labelledby="account-status-title" data-testid="account-status">
+    <div className="auth-shell" data-account-status>
+    <Scene kind="landing" />
+    <section className="card auth-card" data-tone={pending ? "peach" : "pink"} aria-labelledby="account-status-title" data-testid="account-status">
       <h1 id="account-status-title">{pending ? "รออนุมัติ" : "บัญชีนี้ใช้งานไม่ได้"}</h1>
       <p className="auth-card-description">
         {pending
@@ -52,5 +55,6 @@ function AccountStatusScreen({ status }: { status: Exclude<UserStatus, "Approved
         คุณสามารถออกจากระบบได้จากปุ่มด้านบน
       </p>
     </section>
+    </div>
   );
 }

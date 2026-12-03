@@ -59,7 +59,7 @@ export function RunsHeaderActions() {
         <button ref={plus} type="button" className="secondary" aria-haspopup="menu" aria-expanded={menu} aria-label="เพิ่ม" onClick={() => setMenu(!menu)}>+</button>
         {menu ? <div className="runs-add-list" role="menu">
           <button type="button" role="menuitem" className="quiet" onClick={() => openFrom(() => setAdding(true))}>เพิ่มไฟล์</button>
-          <button type="button" role="menuitem" className="quiet" onClick={() => openFrom(openGarminSheet)}>ตั้งค่า Garmin</button>
+          <button type="button" role="menuitem" className="quiet" onClick={() => openFrom(openGarminSheet)}>ดึงย้อนหลังจาก Garmin</button>
         </div> : null}
       </div>
     </div>

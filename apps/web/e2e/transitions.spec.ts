@@ -1,0 +1,53 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function mock(page: Page) {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
+  await page.route("**/api/v2/runs?*", route => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } }));
+  await page.route("**/api/v2/plan?*", route => route.fulfill({ json: { workouts: [], phases: [], weeks: [], runs: [] } }));
+  await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: { status: "none", keyExpiresOn: null, daysLeft: null } }));
+  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
+  await page.route("**/api/v2/lt/tests", route => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/v2/lt/current", route => route.fulfill({ json: { current: null, average: null } }));
+  await page.addInitScript(() => {
+    const calls: Array<{ types: string[] | null }> = [];
+    (window as unknown as { __vt: typeof calls }).__vt = calls;
+    const original = document.startViewTransition?.bind(document);
+    if (!original) return;
+    document.startViewTransition = ((arg: unknown) => {
+      const types = typeof arg === "object" && arg && "types" in arg ? (arg as { types: string[] }).types : null;
+      calls.push({ types });
+      return original(arg as never);
+    }) as typeof document.startViewTransition;
+  });
+}
+
+const transitions = (page: Page) => page.evaluate(() => (window as unknown as { __vt: Array<{ types: string[] | null }> }).__vt);
+const tabs = (page: Page) => page.getByRole("navigation", { name: "เมนูหลัก" });
+
+test("switching tabs cross-fades and drilling in or out slides in the matching direction", async ({ page }) => {
+  await mock(page);
+  await page.goto("/");
+  await expect(tabs(page)).toBeVisible();
+  await tabs(page).getByRole("link", { name: "LT" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "LT" })).toBeVisible();
+  expect(await transitions(page)).toEqual([{ types: ["fade"] }]);
+
+  await page.getByRole("link", { name: "ตั้งค่า" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect.poll(async () => (await transitions(page)).at(-1)).toEqual({ types: ["forward"] });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/lt$/);
+  await expect.poll(async () => (await transitions(page)).at(-1)).toEqual({ types: ["back"] });
+});
+
+test("reduced motion navigates without any view transition", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mock(page);
+  await page.goto("/");
+  await tabs(page).getByRole("link", { name: "LT" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "LT" })).toBeVisible();
+  await page.getByRole("link", { name: "ตั้งค่า" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  expect(await transitions(page)).toEqual([]);
+});

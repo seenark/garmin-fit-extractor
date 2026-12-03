@@ -11,7 +11,7 @@ import {
 } from "../lib/garmin-api";
 
 const PRESETS = [30, 90, 180, 365];
-const STATUS_LABEL = { none: "ยังไม่เชื่อมต่อ", connected: "เชื่อมต่อแล้ว", expiring: "ใกล้หมดอายุ", expired: "หมดอายุแล้ว", needs_reentry: "ต้องใส่ key ใหม่" } as const;
+export const STATUS_LABEL = { none: "ยังไม่เชื่อมต่อ", connected: "เชื่อมต่อแล้ว", expiring: "ใกล้หมดอายุ", expired: "หมดอายุแล้ว", needs_reentry: "ต้องใส่ key ใหม่" } as const;
 
 /** Sheet part: connect step by step, or change/delete the stored Garmin Personal API key. */
 export function GarminConnectionPanel({ connection }: { connection: GarminConnection }) {

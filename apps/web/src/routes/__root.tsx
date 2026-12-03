@@ -2,21 +2,21 @@ import {
   Link,
   Outlet,
   createRootRoute,
-  useRouter,
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
+import { ApiError, getCurrentUser, startGoogleLogin } from "../lib/api";
 import "../paper.css";
 import { GarminKeyBanner } from "../components/garmin-connection";
 import { GarminSheet } from "../components/garmin-sheet";
 import { Scene, type SceneKind } from "../components/scene";
 import { SignInScreen } from "../components/sign-in-screen";
+import type { UserStatus } from "../lib/api-types";
 import { formatApiError } from "../lib/copy";
-import { OfflineBanner, clearApiCache } from "../lib/offline";
+import { OfflineBanner } from "../lib/offline";
 import { getGarminConnection } from "../lib/garmin-api";
 import { settleSession, speculate } from "../lib/prefetch";
-import { setTheme, useTheme, type Theme } from "../lib/theme";
+import { useSignOut } from "../lib/sign-out";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
 
@@ -60,25 +60,7 @@ export const Route = createRootRoute({
   ),
 });
 
-function ThemeToggle() {
-  const theme = useTheme();
-  const next: Theme = theme === "mocha" ? "latte" : "mocha";
-  return (
-    <button
-      className="quiet theme-toggle"
-      type="button"
-      data-testid="theme-toggle"
-      aria-label={`สลับเป็นธีม ${next === "mocha" ? "Mocha (มืด)" : "Latte (สว่าง)"}`}
-      onClick={() => {
-        setTheme(next);
-      }}
-    >
-      {theme === "mocha" ? "Mocha" : "Latte"}
-    </button>
-  );
-}
-
-type ShellUser = { displayName: string | null; email: string } | null;
+type ShellUser = { status: UserStatus } | null;
 
 const icon = (d: string) => (
   <svg className="nav-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -130,16 +112,14 @@ function sceneFor(pathname: string, signedIn: boolean): SceneKind | null {
   if (pathname === "/history") return "runs";
   if (pathname === "/calendar") return "plan";
   if (pathname === "/lt") return "lt";
-  if (pathname === "/settings") return "settings";
   if (/^\/extractions\/[^/]+$/.test(pathname)) return "run-detail";
   return null;
 }
 const TAB_ROOTS = ["/", "/history", "/calendar", "/lt"];
 
-// Scene, header and page frame. Shared by the app and its error screens so both always carry the theme toggle.
+// Scene, header and page frame. Shared by the app and its error screens. Theme and sign-out live in Settings.
 function SiteShell({ user, children }: { user: ShellUser; children: ReactNode }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const { busy, signOut } = useSignOut();
   const pathname = useRouterState({ select: s => s.location.pathname });
   const isHome = pathname === "/";
   const navigating = useNavigationPending();
@@ -176,28 +156,14 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
           </Link>
         </nav>
         <div className="account-area">
-          <ThemeToggle />
           {user ? (
             <>
-              <span className="account-name">{user.displayName ?? user.email}</span>
-              <button
-                className="quiet"
-                type="button"
-                disabled={busy}
-                aria-busy={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await logout();
-                    await clearApiCache();
-                    await router.invalidate();
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                ออกจากระบบ
-              </button>
+              {/* Settings is out of reach until the account is approved, so a waiting or blocked account signs out here. */}
+              {user.status !== "Approved" ? (
+                <button className="quiet" type="button" disabled={busy} aria-busy={busy} onClick={() => void signOut()}>
+                  ออกจากระบบ
+                </button>
+              ) : null}
               {/* Top bar item on desktop; a floating button at the top right of each tab page on a phone. */}
               <Link className="gear" to="/settings" aria-label="ตั้งค่า" data-tab-root={TAB_ROOTS.includes(pathname) || undefined} {...current(under("/settings"))}>
                 {ICON_GEAR}

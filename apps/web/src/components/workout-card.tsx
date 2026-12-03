@@ -14,7 +14,7 @@ const CheckIcon = ({ size = 12 }: { size?: number }) => (
 );
 
 function Frame({ kind, done, label, title, ariaLabel, ai, children }: { kind: EmblemKind; done?: boolean; label: string; title: string; ariaLabel: string; ai?: boolean; children: ReactNode }) {
-  return <article className="cal-card" data-kind={kind} data-done={done || undefined} aria-label={ai ? `${ariaLabel} สร้างโดย ${AUTHOR_LABEL.AI}` : ariaLabel}>
+  return <article className="card cal-card" data-kind={kind} data-done={done || undefined} aria-label={ai ? `${ariaLabel} สร้างโดย ${AUTHOR_LABEL.AI}` : ariaLabel}>
     <header className="cal-card-head">
       <span className="cal-card-emblem" aria-hidden="true"><WorkoutEmblem kind={kind} /></span>
       <div className="cal-card-titles">
@@ -125,7 +125,7 @@ export function RunCard({ run }: { run: PlanRun }) {
 }
 
 export function EmptyCard({ title, offline, reason, onAdd }: { title: string; offline: boolean; reason: string | undefined; onAdd: () => void }) {
-  return <article className="cal-card" data-kind="Empty" aria-label="วันที่ยังว่าง">
+  return <article className="card cal-card" data-kind="Empty" aria-label="วันที่ยังว่าง">
     <header className="cal-card-head">
       <span className="cal-card-emblem" aria-hidden="true"><WorkoutEmblem kind="Empty" /></span>
       <div className="cal-card-titles">

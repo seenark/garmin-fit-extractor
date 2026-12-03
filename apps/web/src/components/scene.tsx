@@ -1,6 +1,6 @@
 /* Paper-cut scenes: hand-drawn SVG layers from fixed seeds, no raster art. Colours are --art-* tokens, so Latte is a day scene and Mocha a night scene
    (moon, stars, cool light). The markup is built from seeds and numbers only (no user text), so injecting it as HTML is safe. */
-import { useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 export type SceneKind = "home" | "runs" | "run-detail" | "plan" | "lt" | "settings" | "landing";
 
@@ -47,13 +47,18 @@ function hill(seed: number, y0: number, amp: number) {
   return smooth(Array.from({ length: 9 }, (_, i) => [i * 150, y0 - amp * R()] as [number, number]));
 }
 
-// The run's own elevation profile as a ridge: lowest point sits at the base, highest at the top of the range.
+// The run's own elevation profile as a ridge: resampled, lightly smoothed, normalized so the lowest point sits at the base
+// and the highest at `amp` above it.
 function profileRidge(elevation: readonly number[], base: number, amp: number) {
   const n = Math.min(24, elevation.length);
   const sampled = Array.from({ length: n }, (_, i) => elevation[Math.round((i * (elevation.length - 1)) / Math.max(1, n - 1))]);
-  const lo = Math.min(...sampled);
-  const span = Math.max(...sampled) - lo || 1;
-  return smooth(sampled.map((v, i) => [(1200 * i) / (n - 1), base - (amp * (v - lo)) / span] as [number, number]));
+  const soft = sampled.map((_, i) => {
+    const a = sampled[Math.max(0, i - 1)], b = sampled[i], c = sampled[Math.min(n - 1, i + 1)];
+    return (a + 2 * b + c) / 4;
+  });
+  const lo = Math.min(...soft);
+  const span = Math.max(...soft) - lo || 1;
+  return smooth(soft.map((v, i) => [(1200 * i) / (n - 1), base - (amp * (v - lo)) / span] as [number, number]));
 }
 
 const cut = (c: string, d: string) => `<path filter="url(#pp-cut)" ${fill(c)} d="${d}"/>`;
@@ -143,18 +148,23 @@ const BUILD: Record<Exclude<SceneKind, "landing" | "run-detail">, () => string> 
 };
 
 // Rolling hills whose front ridge is the run's elevation; with no profile the ridge is seeded.
-function runDetail(elevation?: readonly number[]) {
+function runDetail(wide: boolean, elevation: readonly number[] | null) {
   const R = rng(11);
-  const front = elevation && elevation.length > 1
-    ? profileRidge(elevation, 372, 70)
-    : hill(14, 380, 40);
-  const trail = `M-20 440 C 180 ${num(400 - R() * 30)} 360 ${num(436 - R() * 14)} 560 ${num(408 - R() * 20)} S 900 ${num(386 - R() * 20)} 1220 ${num(414 - R() * 20)}`;
+  const has = elevation !== null && elevation.length > 1;
+  const front = has
+    ? profileRidge(elevation, wide ? 430 : 372, wide ? 30 : 70)
+    : hill(14, wide ? 430 : 380, wide ? 14 : 40);
+  const sky = wide ? lay(orb(620, 338, 24)) + clouds([[350, 318, 0.8]]) : lay(orb(620, 200, 48)) + clouds([[350, 160, 1.2]]);
+  const back = wide
+    ? cut("lav", hill(11, 396, 46)) + cut("mauve", hill(12, 412, 32)) + cut("teal", hill(13, 424, 22))
+    : cut("lav", hill(11, 310, 70)) + cut("mauve", hill(12, 334, 50)) + cut("teal", hill(13, 352, 34));
+  const trail = wide
+    ? `M-20 456 C 180 ${num(440 - R() * 12)} 360 ${num(454 - R() * 6)} 560 ${num(444 - R() * 8)} S 900 ${num(438 - R() * 8)} 1220 ${num(448 - R() * 8)}`
+    : `M-20 440 C 180 ${num(400 - R() * 30)} 360 ${num(436 - R() * 14)} 560 ${num(408 - R() * 20)} S 900 ${num(386 - R() * 20)} 1220 ${num(414 - R() * 20)}`;
   return (
-    lay(orb(620, 200, 48)) + clouds([[350, 160, 1.2]]) +
-    cut("lav", hill(11, 310, 70)) + cut("mauve", hill(12, 334, 50)) + cut("teal", hill(13, 352, 34)) +
-    cut("green", front) +
-    `<path d="${trail}" fill="none" stroke-linecap="round" stroke-width="12" style="stroke:var(--art-wood)"/>` +
-    `<path d="${trail}" fill="none" stroke-linecap="round" stroke-width="3" stroke-dasharray="2 14" style="stroke:var(--art-snow)"/>`
+    sky + back + cut("green", front) +
+    `<path d="${trail}" fill="none" stroke-linecap="round" stroke-width="${wide ? 7 : 12}" style="stroke:var(--art-wood)"/>` +
+    `<path d="${trail}" fill="none" stroke-linecap="round" stroke-width="${wide ? 2 : 3}" stroke-dasharray="2 14" style="stroke:var(--art-snow)"/>`
   );
 }
 
@@ -178,31 +188,103 @@ const LANDING =
   lay(branch(1200, 120, 1.9, -1) + branch(0, 90, 1.5)) +
   petals(16, 5, 1200, 460);
 
-function sheet(body: string, viewBox: string, seed: number) {
+function sheet(body: string, seed: number) {
   return `<defs>${FILTERS}</defs><rect y="0" width="1200" height="460" ${fill("sky")}/>${stars(seed)}${body}<rect width="1200" height="460" filter="url(#pp-grain)" opacity=".3"/>`;
 }
 
 const VIEW = "0 110 1200 350";
-const cache = new Map<SceneKind, string>();
-function markup(kind: SceneKind, elevation?: readonly number[]) {
-  if (kind === "run-detail") return sheet(runDetail(elevation), VIEW, 7);
-  const hit = cache.get(kind);
+// Wide band (desktop): a 1200x150 slice of the sheet, composed for that aspect rather than scaled up from the tall one.
+const WIDE_VIEW = "0 300 1200 150";
+const cache = new Map<string, string>();
+
+const wideOrb = (x: number) => lay(orb(x, 338, 24));
+const wideGround = "M0 460 L0 430 Q300 414 600 428 T1200 422 L1200 460 Z";
+
+const WIDE: Record<Exclude<SceneKind, "landing" | "run-detail">, () => string> = {
+  home: () =>
+    wideOrb(300) + clouds([[430, 318, 0.7], [40, 330, 0.8], [1010, 322, 0.75]]) +
+    lay(fuji(740, 424, 560, 118)) +
+    cut("lav", ridge(21, 404, 52, 14)) + cut("mauve", ridge(22, 418, 36, 18)) +
+    cut("green", wideGround) +
+    lay(bush(140, 432, 0.9) + bush(1000, 428, 1) + runner(560, 396, 0.6)),
+  runs: () =>
+    wideOrb(330) + clouds([[560, 316, 0.8], [850, 330, 0.7]]) +
+    cut("lav", ridge(31, 400, 70, 12)) + cut("mauve", ridge(32, 418, 46, 16)) +
+    cut("green", wideGround) +
+    `<path filter="url(#pp-cut)" style="fill:var(--art-road)" d="M588 420 L612 420 L800 460 L400 460 Z"/>` +
+    `<path d="M600 422 L600 460" fill="none" stroke-dasharray="10 9" stroke-width="3" style="stroke:var(--art-yellow)"/>` +
+    lay(bush(180, 436, 0.9) + bush(900, 432, 1) + runner(585, 394, 0.5)),
+  plan: () =>
+    wideOrb(260) + clouds([[560, 320, 0.8], [980, 328, 0.7]]) +
+    cut("lav", ridge(41, 402, 56, 12)) + cut("mauve", ridge(42, 418, 38, 16)) +
+    cut("green", wideGround) +
+    lay(`<g transform="translate(760 424) scale(.85) translate(-800 -370)">${torii(0)}</g>` + bush(120, 436, 1) + bush(1010, 432, 0.9) + runner(430, 398, 0.6)),
+  lt: () =>
+    wideOrb(520) + clouds([[100, 322, 0.9], [760, 318, 0.8]]) +
+    cut("lav", ridge(51, 396, 62, 12)) + cut("mauve", ridge(52, 410, 40, 16)) +
+    `<rect y="410" width="1200" height="50" filter="url(#pp-cut)" ${fill("teal")}/>` +
+    lay([[120, 422], [420, 436], [760, 420], [980, 438]].map(([x, y]) => `<rect x="${x}" y="${y}" width="140" height="6" rx="3" ${fill("cloud")}/>`).join("")) +
+    lay(`<ellipse cx="520" cy="430" rx="64" ry="7" ${fill("orb2")}/>`),
+  settings: () =>
+    wideOrb(300) + clouds([[700, 318, 0.9]]) +
+    cut("lav", ridge(61, 402, 54, 12)) + cut("mauve", ridge(62, 418, 38, 16)) +
+    cut("green", wideGround) +
+    `<g transform="translate(0 128)"><g fill="none" stroke-linecap="round" style="stroke:var(--art-wood)" stroke-width="8"><path d="M1210 170 Q1040 190 900 250"/><path d="M1040 186 Q1000 150 960 150"/><path d="M-10 160 Q120 180 220 240"/></g>` +
+    lay([[1120, 170, 22, "pink"], [1000, 190, 20, "rose"], [940, 150, 18, "pink"], [900, 248, 20, "pink"], [40, 166, 22, "pink"], [150, 186, 20, "rose"], [220, 238, 22, "pink"]].map(([x, y, r, c]) => blossom(x as number, y as number, r as number, c as string)).join("")) + `</g>`,
+};
+
+function markup(kind: SceneKind, wide: boolean, elevation: readonly number[] | null) {
+  const key = `${kind}:${wide ? "w" : "t"}`;
+  if (kind === "run-detail") return sheet(runDetail(wide, elevation), 7);
+  const hit = cache.get(key);
   if (hit) return hit;
-  const made = kind === "landing" ? sheet(LANDING, "0 60 1200 400", 3) : sheet(BUILD[kind](), VIEW, kind.length);
-  cache.set(kind, made);
+  const made = kind === "landing" ? sheet(LANDING, 3) : sheet((wide ? WIDE : BUILD)[kind](), kind.length);
+  cache.set(key, made);
   return made;
 }
 
+// The run being viewed publishes its elevation profile here; the run-detail hills read it. Module state, not context:
+// the scene lives in the app shell, outside the page that owns the data.
+let profile: readonly number[] | null = null;
+const listeners = new Set<() => void>();
+const setProfile = (next: readonly number[] | null) => {
+  profile = next;
+  for (const l of listeners) l();
+};
+const subscribeProfile = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+const getProfile = () => profile;
+
+/** Shapes the front ridge of the run-detail scene from an elevation profile. Clears it on unmount; null or empty keeps the gentle default. */
+export function useSceneElevation(elevation: readonly number[] | null): void {
+  useEffect(() => {
+    setProfile(elevation);
+    return () => setProfile(null);
+  }, [elevation]);
+}
+
+const WIDE_QUERY = "(min-width: 48rem)";
+const subscribeWide = (l: () => void) => {
+  const mq = matchMedia(WIDE_QUERY);
+  mq.addEventListener("change", l);
+  return () => mq.removeEventListener("change", l);
+};
+const getWide = () => matchMedia(WIDE_QUERY).matches;
+
 /**
  * Decorative paper-cut scene. It reserves its height in CSS (see .scene in paper.css), so it never moves the page.
- * `elevation` shapes the front ridge of the run-detail scene and is ignored elsewhere.
+ * Landing keeps one sheet at every width; the other scenes switch to a wide composition on desktop.
  */
-export function Scene({ kind, elevation }: { kind: SceneKind; elevation?: readonly number[] }) {
-  const html = useMemo(() => markup(kind, elevation), [kind, elevation]);
+export function Scene({ kind }: { kind: SceneKind }) {
+  const wide = useSyncExternalStore(subscribeWide, getWide, () => false) && kind !== "landing";
+  const elevation = useSyncExternalStore(subscribeProfile, getProfile, () => null);
+  const html = useMemo(() => markup(kind, wide, kind === "run-detail" ? elevation : null), [kind, wide, elevation]);
   return (
     <div className="scene" data-scene={kind} aria-hidden="true">
       <svg
-        viewBox={kind === "landing" ? "0 60 1200 400" : VIEW}
+        viewBox={kind === "landing" ? "0 60 1200 400" : wide ? WIDE_VIEW : VIEW}
         preserveAspectRatio="xMidYMax slice"
         focusable="false"
         dangerouslySetInnerHTML={{ __html: html }}

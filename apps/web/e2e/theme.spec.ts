@@ -17,7 +17,9 @@ test.use({ colorScheme: "dark" });
 
 test("theme follows the OS, toggles, persists across reload and is set before React mounts", async ({ page }) => {
   await page.addInitScript(recordThemeAtMount);
-  await page.goto("/");
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
+  await page.route("**/api/v2/**", route => route.fulfill({ json: { boundariesBpm: null, source: "device", lthrBpm: null } }));
+  await page.goto("/settings");
   const toggle = page.getByTestId("theme-toggle");
   await expect(toggle).toBeVisible();
 
@@ -45,13 +47,12 @@ test("favicon and app icons are served", async ({ page, request }) => {
   }
 });
 
-test("sign-in and error screens keep the shell and theme toggle", async ({ page }) => {
+test("sign-in and error screens keep the shell", async ({ page }) => {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
   // A session that expires mid-navigation makes the history loader throw AUTH_REQUIRED into the root error screen.
   await page.route("**/api/v2/runs?*", route => route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED", message: "x" } } }));
   await page.goto("/history");
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" })).toBeVisible();
-  await expect(page.getByTestId("theme-toggle")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toBeVisible();
 });
 

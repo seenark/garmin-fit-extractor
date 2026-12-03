@@ -4,6 +4,7 @@ import { datePlus } from "../lib/garmin-api";
 import { formatDate } from "../lib/formatters";
 import { useOffline } from "../lib/offline";
 import { getPlan, saveWorkout } from "../lib/plan-api";
+import { LtSection } from "./lt-section";
 
 const RETEST_AFTER_MS = 6 * 7 * 24 * 3600 * 1000;
 /** True when the latest test is more than 6 weeks old. */
@@ -90,26 +91,22 @@ function AddToPlan() {
 
 /** Why take the test, how to run it minute by minute, and a button to plan it. */
 export function LtProtocol({ latestTestedAt }: { latestTestedAt: string | null }) {
-  return <div className="lt-protocol">
+  return <>
     {retestDue(latestTestedAt) ? <section className="card lt-retest" role="status" data-testid="lt-retest">
       <h2>ถึงเวลาเทสต์ใหม่</h2>
       <p>เทสต์ครั้งล่าสุดคือ {formatDate(latestTestedAt)} ผ่านมาเกิน 6 สัปดาห์แล้ว เทสต์ซ้ำจะช่วยให้โซนและเพซของคุณทันกับร่างกายตอนนี้</p>
     </section> : null}
-    <section className="card" aria-labelledby="lt-benefits-title">
-      <h2 id="lt-benefits-title">คุณจะได้อะไรจากเทสต์นี้</h2>
+    <LtSection id="lt-benefits" title="คุณจะได้อะไรจากเทสต์นี้" list>
       <ul className="lt-protocol-list">{BENEFITS.map((text) => <li key={text}>{text}</li>)}</ul>
-    </section>
-    <section className="card" aria-labelledby="lt-background-title">
-      <h2 id="lt-background-title">ที่มาที่ไป</h2>
+    </LtSection>
+    <LtSection id="lt-background" title="ที่มาที่ไป">
       <p>ร่างกายเรามีจังหวะหนึ่งที่วิ่งหนักขึ้นอีกนิดแล้วจะเหนื่อยเร็วขึ้นมาก จังหวะนี้เรียกว่า “เกณฑ์ความเหนื่อย” (Lactate Threshold หรือ LT) ถ้าวิ่งต่ำกว่าจังหวะนี้จะวิ่งได้นาน ถ้าเกินจะเริ่มล้าเร็ว</p>
       <p>เทสต์นี้ให้คุณวิ่งหนักแต่คุมได้ต่อเนื่อง 30 นาที แล้วใช้หัวใจและเพซของ 20 นาทีหลังเป็นตัวแทนของจังหวะนั้น ได้ค่า LTHR (อัตราการเต้นของหัวใจที่ LT) และเพซ LT ของคุณ โดยไม่ต้องไปห้องแล็บ</p>
-    </section>
-    <section className="card" aria-labelledby="lt-checklist-title">
-      <h2 id="lt-checklist-title">เช็กลิสต์ก่อนวิ่ง</h2>
-      <ul className="lt-protocol-list">{CHECKLIST.map((text) => <li key={text}>{text}</li>)}</ul>
-    </section>
-    <section className="card" aria-labelledby="lt-timeline-title">
-      <h2 id="lt-timeline-title">ตารางเวลาเทสต์ (ประมาณ 55–60 นาที)</h2>
+    </LtSection>
+    <LtSection id="lt-checklist" title="เช็กลิสต์ก่อนวิ่ง" list>
+      <ul className="lt-protocol-list" data-mark="check">{CHECKLIST.map((text) => <li key={text}>{text}</li>)}</ul>
+    </LtSection>
+    <LtSection id="lt-timeline" title="ตารางเวลาเทสต์ (ประมาณ 55–60 นาที)">
       <p className="lt-protocol-key"><strong>กด Lap ให้ครบ 3 ครั้ง</strong> และ <strong>ห้ามหยุดวิ่งใน 20 นาทีหลัง</strong></p>
       <div className="lt-protocol-scroll">
         <table className="lt-protocol-table">
@@ -117,15 +114,13 @@ export function LtProtocol({ latestTestedAt }: { latestTestedAt: string | null }
           <tbody>{STEPS.map((s) => <tr key={s.time}><th scope="row">{s.time}</th><td>{s.title}</td><td>{s.detail}</td></tr>)}</tbody>
         </table>
       </div>
-    </section>
-    <section className="card" aria-labelledby="lt-notes-title">
-      <h2 id="lt-notes-title">ข้อควรระวัง</h2>
-      <ul className="lt-protocol-list">{NOTES.map((text) => <li key={text}>{text}</li>)}</ul>
-    </section>
-    <section className="card" aria-labelledby="lt-plan-title">
-      <h2 id="lt-plan-title">เพิ่มเข้าแผนซ้อม</h2>
+    </LtSection>
+    <LtSection id="lt-notes" title="ข้อควรระวัง" list>
+      <ul className="lt-protocol-list" data-mark="warn">{NOTES.map((text) => <li key={text}>{text}</li>)}</ul>
+    </LtSection>
+    <LtSection id="lt-plan" title="เพิ่มเข้าแผนซ้อม">
       <p className="muted">เพิ่ม LT Test Run พร้อมขั้นตอนทั้งหมดไว้ในโน้ตของแผนซ้อม</p>
       <AddToPlan />
-    </section>
-  </div>;
+    </LtSection>
+  </>;
 }
