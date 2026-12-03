@@ -128,7 +128,11 @@ _Avoid_: share link, ภาพหน้าจอ
 
 **Share Style**:
 รูปทรง วัสดุ และการจัดวางของ Share Card เช่น Glass, HUD หรือ Paper ใช้คู่กับ Color Theme ใดก็ได้ และจัดวางตามสัดส่วนภาพเอง
-_Avoid_: theme, template ในความหมายของชุดสี
+_Avoid_: theme, template ในความหมายของชุดสี, preset
+
+**Style Group**:
+กลุ่มของ Share Style ที่แสดงรวมกันในตัวเลือก เช่น Classic หรือ Sport
+_Avoid_: preset group, category
 
 **Color Theme**:
 ชุดสีสำเร็จรูปของ Share Card ที่ตั้งชื่อไว้ เช่น Nord หรือ Dracula แยกจาก Share Style และไม่ใช่ธีมสว่างหรือมืดของเว็บ
@@ -144,6 +148,14 @@ _Avoid_: lap, เวลาต่อกิโลเมตร
 
 **Brand Mark**:
 ข้อความ "Runner's Garage by น้ำเน่ารันคลับ" บน Share Card ผู้ใช้เอาออกได้
+
+**Share Video**:
+วิดีโอสั้นของ Share Card ที่เคลื่อนไหวแล้วจบที่ภาพเดียวกับ Share Card ภาพนิ่งทุกประการ
+_Avoid_: reel, short, clip
+
+**Replay**:
+การเล่นแอนิเมชันของ Share Video ในหน้าแชร์ก่อนผู้ใช้ดาวน์โหลด
+_Avoid_: preview video
 
 ### การวางแผน
 

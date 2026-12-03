@@ -15,6 +15,16 @@
 .share-stage[aria-busy="true"] .share-preview { opacity: .6; }
 .share-stage > p { margin: 0; padding: var(--space-md); text-align: center; }
 .share-preview { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; filter: drop-shadow(0 .1875rem 0 var(--shadow-ink-20)); transition: opacity var(--dur-short) var(--ease-out); }
+/* Replay covers the PNG with the same frame box; the stage colour hides a transparent card underneath. */
+.share-replay { position: absolute; inset: 0; background: var(--color-paper-2); }
+.share-replay[hidden] { display: none; }
+.share-replay > canvas, .share-replay > div { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; }
+/* Size the SVG box to the card itself: its overflow (contours) would otherwise show past the card edge. */
+.share-replay > div { container-type: size; display: grid; place-items: center; }
+.share-replay svg { display: block; width: min(100cqw, 100cqh * var(--share-ratio)); height: auto; aspect-ratio: var(--share-ratio); overflow: hidden; }
+.share-replay-controls { position: absolute; inset-block-end: var(--space-2xs); inset-inline-end: var(--space-2xs); display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-3xs) var(--space-xs); border-radius: 999px; background: color-mix(in oklab, var(--color-paper) 88%, transparent); box-shadow: 0 0 0 1px var(--color-rule); font-size: var(--text-sm); }
+.share-replay-controls button { min-height: 2.25rem; margin: 0; border-radius: 999px; padding-inline: var(--space-sm); }
+.share-replay-controls label { display: inline-flex; align-items: center; gap: var(--space-3xs); margin: 0; }
 
 .share-controls { min-width: 0; }
 .share-fieldset { display: grid; gap: var(--space-xs); margin: 0; min-width: 0; padding: var(--space-xs) var(--space-sm); }

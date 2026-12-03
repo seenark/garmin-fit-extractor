@@ -1,3 +1,5 @@
+import { partialStroke } from "../../video";
+
 export interface RouteBox { x: number; y: number; width: number; height: number }
 export interface RouteColors { line: string; start: string; end: string; /** Optional outline drawn around both dots. */ rim?: string }
 export type RoutePoints = readonly (readonly [number, number])[];
@@ -32,14 +34,14 @@ function smoothPath(points: readonly [number, number][]): string {
   return path;
 }
 
-/** SVG for a Route Shape: a smooth line with a start and an end dot. No map, no coordinates. */
-export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteColors, strokeWidth = 12): string {
+/** SVG for a Route Shape: a smooth line with a start and an end dot. No map, no coordinates. `drawn` below 1 shows only that fraction of the line, without the end dot. */
+export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteColors, strokeWidth = 12, drawn = 1): string {
   if (points.length === 0) return "";
   const fitted = fitRoute(points, box, strokeWidth * 2);
   const first = fitted[0]!, last = fitted[fitted.length - 1]!;
   const dot = ([x, y]: [number, number], fill: string) => `<circle cx="${round(x)}" cy="${round(y)}" r="${round(strokeWidth * 1.1)}" fill="${fill}"${colors.rim ? ` stroke="${colors.rim}" stroke-width="${round(strokeWidth * .4)}"` : ""}/>`;
   const line = fitted.length > 1
-    ? `<path d="${smoothPath(fitted)}" fill="none" stroke="${colors.line}" stroke-width="${round(strokeWidth)}" stroke-linecap="round" stroke-linejoin="round"/>`
+    ? `<path d="${smoothPath(fitted)}" fill="none" stroke="${colors.line}" stroke-width="${round(strokeWidth)}" stroke-linecap="round" stroke-linejoin="round"${partialStroke(drawn)}/>`
     : "";
-  return `<g data-share-route="">${line}${dot(first, colors.start)}${dot(last, colors.end)}</g>`;
+  return `<g data-share-route="">${line}${dot(first, colors.start)}${drawn < 1 ? "" : dot(last, colors.end)}</g>`;
 }

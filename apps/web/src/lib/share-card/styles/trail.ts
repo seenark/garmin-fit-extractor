@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitRoute } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countUp, distanceAt, partialStroke } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -98,6 +99,11 @@ export const trail: ShareStyle = {
     const splits = model.splits && model.splits.length > 0 ? model.splits : null;
     const bare = !route && !splits;
     const hero = model.hero.slice(0, 2);
+    // Share Video: the route draws at the run's real pace; distance counts with the line, other numbers with time.
+    const progress = ctx.progress ?? 1;
+    const drawn = progress < 1 && splits ? distanceAt(splits, progress) : progress;
+    const count = (view: MetricView, text: string) => countUp(text, view.metric === "distance" ? drawn : progress);
+    const dash = partialStroke(drawn);
     const parts: string[] = [];
     parts.push(`<defs><linearGradient id="tr-grad" gradientUnits="userSpaceOnUse" x1="${M}" y1="0" x2="${width - M}" y2="0"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`);
 
@@ -143,9 +149,9 @@ export const trail: ShareStyle = {
       const pts = fitRoute(route, box, 0);
       const d = smoothPath(pts);
       const sw = Math.max(12, width / 80);
-      parts.push(`<path d="${d}" fill="none" stroke="${theme.accent}" stroke-opacity=".14" stroke-width="${f(sw * 4.2)}" stroke-linecap="round" stroke-linejoin="round"/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="${theme.accent}" stroke-opacity=".28" stroke-width="${f(sw * 2.4)}" stroke-linecap="round" stroke-linejoin="round"/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="url(#tr-grad)" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="${theme.accent}" stroke-opacity=".14" stroke-width="${f(sw * 4.2)}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="${theme.accent}" stroke-opacity=".28" stroke-width="${f(sw * 2.4)}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="url(#tr-grad)" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`);
 
       const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
       const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
@@ -170,17 +176,22 @@ export const trail: ShareStyle = {
         const qy = Math.min(regionBottom - ph / 2, Math.max(regionTop + ph / 2, py + dy * reach));
         const fill = final ? theme.accent : theme.surface;
         const ink = final ? onAccent : theme.ink;
-        dots.push(`<circle cx="${f(px)}" cy="${f(py)}" r="${f(sw * .75)}" fill="${theme.background}" stroke="${final ? theme.accent2 : theme.ink}" stroke-width="${f(sw * .32)}"/>`);
+        const dot = `<circle cx="${f(px)}" cy="${f(py)}" r="${f(sw * .75)}" fill="${theme.background}" stroke="${final ? theme.accent2 : theme.ink}" stroke-width="${f(sw * .32)}"/>`;
         const tx = qx + flag / 2;
-        pills.push(`<rect x="${f(qx - pw / 2)}" y="${f(qy - ph / 2)}" width="${f(pw)}" height="${f(ph)}" rx="${f(ph * .3)}" fill="${fill}" fill-opacity="${final ? 1 : .94}" stroke="${final ? theme.accent : theme.muted}" stroke-opacity="${final ? 0 : .45}" stroke-width="2"/>`);
+        const pill: string[] = [];
+        pill.push(`<rect x="${f(qx - pw / 2)}" y="${f(qy - ph / 2)}" width="${f(pw)}" height="${f(ph)}" rx="${f(ph * .3)}" fill="${fill}" fill-opacity="${final ? 1 : .94}" stroke="${final ? theme.accent : theme.muted}" stroke-opacity="${final ? 0 : .45}" stroke-width="2"/>`);
         if (final) {
           // Chequered finish flag glyph: pole + 3x2 cells.
           const c = ps * .26, fx = qx - pw / 2 + ps * .5, fy = qy - c * 1.6;
-          pills.push(`<path d="M${f(fx)} ${f(fy)}V${f(fy + c * 3.2)}" stroke="${onAccent}" stroke-width="${f(c * .28)}" stroke-linecap="round"/>`);
-          for (let r = 0; r < 2; r += 1) for (let k = 0; k < 3; k += 1) pills.push(`<rect x="${f(fx + k * c)}" y="${f(fy + r * c)}" width="${f(c)}" height="${f(c)}" fill="${onAccent}" fill-opacity="${(r + k) % 2 ? 1 : .35}"/>`);
+          pill.push(`<path d="M${f(fx)} ${f(fy)}V${f(fy + c * 3.2)}" stroke="${onAccent}" stroke-width="${f(c * .28)}" stroke-linecap="round"/>`);
+          for (let r = 0; r < 2; r += 1) for (let k = 0; k < 3; k += 1) pill.push(`<rect x="${f(fx + k * c)}" y="${f(fy + r * c)}" width="${f(c)}" height="${f(c)}" fill="${onAccent}" fill-opacity="${(r + k) % 2 ? 1 : .35}"/>`);
         }
-        pills.push(textElement({ x: tx, y: qy - ph * .06 - ps * .02, text: split.label, size: ps * .8, fill: final ? onAccent : theme.muted, weight: 500, anchor: "middle" }));
-        pills.push(textElement({ x: tx, y: qy + ph * .34, text: split.time, size: ps, fill: ink, weight: 700, italic: true, anchor: "middle" }));
+        pill.push(textElement({ x: tx, y: qy - ph * .06 - ps * .02, text: split.label, size: ps * .8, fill: final ? onAccent : theme.muted, weight: 500, anchor: "middle" }));
+        pill.push(textElement({ x: tx, y: qy + ph * .34, text: split.time, size: ps, fill: ink, weight: 700, italic: true, anchor: "middle" }));
+        // Each split fades in as the line reaches it.
+        const shown = progress < 1 ? Math.min(1, Math.max(0, (drawn - fraction) / .02)) : 1;
+        if (shown >= 1) { dots.push(dot); pills.push(pill.join("")); }
+        else if (shown > 0) { const g = `<g opacity="${shown.toFixed(3)}">`; dots.push(`${g}${dot}</g>`); pills.push(`${g}${pill.join("")}</g>`); }
       }
       parts.push(...dots);
 
@@ -248,7 +259,7 @@ export const trail: ShareStyle = {
           const labelY = stacked ? rowTop + rowH / 2 + P.label * .35 : panelTop + pad + P.label * .75;
           parts.push(textElement({ x: right && !stacked ? M + inner - pad : M + pad, y: labelY, text: view.label, size: P.label, fill: theme.muted, weight: 500, anchor: right && !stacked ? "end" : "start" }));
           if (stacked && i > 0) parts.push(`<path d="M${f(M + pad)} ${f(rowTop)}H${f(M + inner - pad)}" stroke="${theme.muted}" stroke-opacity=".4" stroke-width="2"/>`);
-          parts.push(textElement({ x: left, y: base, text: r.text, size: r.size, fill: i === 0 ? theme.accent : theme.ink, weight: 700, italic: true }));
+          parts.push(textElement({ x: left, y: base, text: count(view, r.text), size: r.size, fill: i === 0 ? theme.accent : theme.ink, weight: 700, italic: true }));
           if (r.unit) parts.push(textElement({ x: left + r.width + 10, y: base, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }));
         }
       }
@@ -264,7 +275,7 @@ export const trail: ShareStyle = {
           parts.push(textElement({ x, y: y + P.secH * .38, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
           const r = run(view, vs, col - 36, measure);
           const base = y + P.secH * .78;
-          parts.push(textElement({ x, y: base, text: r.text, size: r.size, fill: theme.ink, weight: 700, italic: true }));
+          parts.push(textElement({ x, y: base, text: count(view, r.text), size: r.size, fill: theme.ink, weight: 700, italic: true }));
           if (r.unit) parts.push(textElement({ x: x + r.width + 8, y: base, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }));
         }
       }

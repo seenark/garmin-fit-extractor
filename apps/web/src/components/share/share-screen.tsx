@@ -12,6 +12,7 @@ import { StyleStrip } from "./style-strip";
 import { SizeChips } from "./size-chips";
 import { ThemeChips } from "./theme-chips";
 import { useSharePng } from "./use-share-png";
+import { ShareReplay } from "./share-replay";
 
 interface Props {
   detail: RunDetail & { revisionId: string };
@@ -53,6 +54,7 @@ export function ShareScreen({ detail, back }: Props) {
       <div className="card share-stage" aria-busy={rendering}>
         {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" /> : null}
         {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
+        {options.style === "bento" || (options.style === "trail" && options.showRoute && (pinned.routeShape?.points.length ?? 0) > 1) ? <ShareReplay key={options.style} input={pinned} options={options} photo={photo} /> : null}
       </div>
       <div className="share-controls">
         {/* Never disabled while rendering: the preview keeps only the latest render, and disabling mid-tap cancels the strips' glide to centre. */}

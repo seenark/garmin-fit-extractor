@@ -6,6 +6,8 @@ export interface ShareRenderContext {
   measure: TextMeasure;
   /** `@font-face` CSS with data-URL fonts; empty in tests. */
   fontFaceCss: string;
+  /** Animation position of a Share Video, 0 to 1. Absent draws the still Share Card; 1 draws the same image. */
+  progress?: number;
 }
 
 export interface ShareStyle {

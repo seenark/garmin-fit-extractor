@@ -6,6 +6,7 @@ import { formatSplitTime } from "../splits";
 import type { ShareRenderContext } from "./index";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countUp, distanceAt } from "../video";
 import type { ShareStyle } from "./index";
 
 /** Natural heights are scaled by one factor so the tile stack fills the canvas. */
@@ -44,7 +45,8 @@ const ICONS: Record<string, string> = {
 };
 
 /** Bento: a grid of rounded tiles of mixed spans; accent hero tile with bleeding numerals. */
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, ctx: ShareRenderContext): string {
+  const { measure } = ctx;
   const { width, height, theme, backdrop } = model;
   const p = PROFILE[model.size];
   const inner = width - 2 * p.margin;
@@ -68,18 +70,23 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
 
   const defs: string[] = [];
   const body: string[] = [];
+  // Share Video: tiles rise in during the intro, then the route draws at the run's real pace while numbers count and split bars grow.
+  const progress = ctx.progress ?? 1;
+  const q = progress >= 1 ? 1 : clamp((progress - .2) / .8, 0, 1);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const count = (view: MetricView, text: string) => countUp(text, view.metric === "distance" ? drawn : q);
   const onAccent = contrast(theme.accent, theme.background) >= contrast(theme.accent, theme.ink) ? theme.background : theme.ink;
   const onAccent2 = contrast(theme.accent2, theme.background) >= contrast(theme.accent2, theme.ink) ? theme.background : theme.ink;
 
   if (heroView) {
     const h = p.hero * k;
-    heroTile(heroView, x0, y, inner, h);
+    enter(0, () => heroTile(heroView, x0, y, inner, h));
     y += h + p.gap;
   }
   if (midNatural) {
     const h = midNatural * k;
     const routeWidth = route ? (n ? (inner - p.gap) / 2 : inner) : 0;
-    if (route) routeTile(x0, y, routeWidth, h);
+    if (route) enter(1, () => routeTile(x0, y, routeWidth, h));
     if (n) {
       const sx = route ? x0 + routeWidth + p.gap : x0;
       const sw = route ? inner - routeWidth - p.gap : inner;
@@ -88,19 +95,19 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const spanFirst = cols === 2 && n % 2 === 1;
       for (const [i, view] of tiles.entries()) {
         const cell = spanFirst && i > 0 ? i + 1 : i;
-        metricTile(view, sx + (cell % cols) * (cw + p.gap), y + Math.floor(cell / cols) * (th + p.gap), spanFirst && i === 0 ? sw : cw, th, i === 0 && heroRest.length > 0);
+        enter(2 + i, () => metricTile(view, sx + (cell % cols) * (cw + p.gap), y + Math.floor(cell / cols) * (th + p.gap), spanFirst && i === 0 ? sw : cw, th, i === 0 && heroRest.length > 0));
       }
     }
     y += h + p.gap;
   }
-  if (model.splits && model.splits.length > 0) splitsTile(model.splits, x0, y, inner, p.splits * k);
+  if (model.splits && model.splits.length > 0) enter(2 + n, () => splitsTile(model.splits!, x0, y, inner, p.splits * k));
 
   if (model.brandMark) {
     const brand = fitText(model.brandMark, { weight: 500, italic: false }, 28, inner, measure, .7);
     body.push(textElement({ x: width / 2, y: height - bottom + p.bottom * .55, text: brand.text, size: brand.size, fill: theme.muted, weight: 500, anchor: "middle" }));
   }
 
-  return svgDocument(model, { measure, fontFaceCss }, `<defs>${defs.join("")}</defs>${body.join("")}`);
+  return svgDocument(model, ctx, `<defs>${defs.join("")}</defs>${body.join("")}`);
 
   function tileRect(x: number, top: number, w: number, h: number, fill: string, outline = true): string {
     return `<rect x="${f(x)}" y="${f(top)}" width="${f(w)}" height="${f(h)}" rx="${p.radius}" fill="${fill}"${outline ? ` stroke="${theme.ink}" stroke-opacity=".12" stroke-width="2"` : ""}/>`;
@@ -141,7 +148,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const number = fitNumber(view.value, { weight: 700, italic: true }, cap, w - 2 * pad - sideWidth, measure);
     const base = top + h - pad;
     const numberWidth = measure(number.text, { weight: 700, italic: true, size: number.size });
-    body.push(textElement({ x: x + pad, y: base, text: number.text, size: number.size, fill: onAccent, weight: 700, italic: true }));
+    body.push(textElement({ x: x + pad, y: base, text: count(view, number.text), size: number.size, fill: onAccent, weight: 700, italic: true }));
     const sideX = x + pad + numberWidth + 20;
     if (showUnit) body.push(textElement({ x: sideX, y: base, text: unit, size: unitSize, fill: onAccent, weight: 700, italic: true }));
     body.push(`<g opacity=".78">${textElement({ x: sideX, y: base - (showUnit ? unitSize * 1.3 : 0), text: label, size: labelSize, fill: onAccent, weight: 500 })}</g>`);
@@ -165,7 +172,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const unitWidth = showUnit ? measure(view.unit, { weight: 500, italic: false, size: unitSize }) + 12 : 0;
     const value = fitNumber(view.value, { weight: 700, italic: true }, cap, w - 2 * pad - unitWidth, measure);
     const base = top + h - pad;
-    body.push(textElement({ x: x + pad, y: base, text: value.text, size: value.size, fill: ink, weight: 700, italic: true }));
+    body.push(textElement({ x: x + pad, y: base, text: count(view, value.text), size: value.size, fill: ink, weight: 700, italic: true }));
     if (showUnit) body.push(textElement({ x: x + pad + measure(value.text, { weight: 700, italic: true, size: value.size }) + 12, y: base, text: view.unit, size: unitSize, fill: sub, weight: 500 }));
   }
 
@@ -182,7 +189,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       + `</g>`;
     body.push(tileRect(x, top, w, h, theme.surface), streets);
     const pad = Math.min(w, h) * .14;
-    body.push(routeElements(model.route!, { x: x + pad, y: top + pad, width: w - 2 * pad, height: h - 2 * pad }, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.surface }, 12));
+    body.push(routeElements(model.route!, { x: x + pad, y: top + pad, width: w - 2 * pad, height: h - 2 * pad }, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.surface }, 12, drawn));
   }
 
   /** One vertical bar per split segment: height from its pace (faster = taller), pace above, km mark below. */
@@ -204,16 +211,29 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const maxBar = baseline - (chartTop + paceSize + 12);
     const col = (w - 2 * pad) / splits.length;
     const barWidth = Math.min(col * .6, 140);
+    const reached = drawn * km[km.length - 1]!;
     for (const [i, split] of splits.entries()) {
       const t = hi > lo ? (speed[i]! - lo) / (hi - lo) : 1;
-      const bar = maxBar * (.4 + .6 * t);
+      // Each bar grows while the runner covers its kilometre.
+      const grown = q >= 1 ? 1 : clamp((reached - (km[i - 1] ?? 0)) / (km[i]! - (km[i - 1] ?? 0)), 0, 1);
+      const bar = maxBar * (.4 + .6 * t) * (Number.isFinite(grown) ? grown : q);
       const cx = x + pad + col * (i + .5);
-      body.push(`<rect x="${f(cx - barWidth / 2)}" y="${f(baseline - bar)}" width="${f(barWidth)}" height="${f(bar)}" rx="${f(Math.min(18, barWidth / 3))}" fill="${theme.accent}"${i === fastest ? "" : ' fill-opacity=".5"'}/>`);
-      const value = fitNumber(formatSplitTime(pace[i]!), { weight: 700, italic: true }, paceSize, col - 8, measure);
-      body.push(textElement({ x: cx, y: baseline - bar - 12, text: value.text, size: value.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
+      if (bar > 0) {
+        body.push(`<rect x="${f(cx - barWidth / 2)}" y="${f(baseline - bar)}" width="${f(barWidth)}" height="${f(bar)}" rx="${f(Math.min(18, barWidth / 3, q < 1 ? bar / 2 : Infinity))}" fill="${theme.accent}"${i === fastest ? "" : ' fill-opacity=".5"'}/>`);
+        const value = fitNumber(formatSplitTime(pace[i]!), { weight: 700, italic: true }, paceSize, col - 8, measure);
+        body.push(textElement({ x: cx, y: baseline - bar - 12, text: value.text, size: value.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
+      }
       const mark = fitText(split.label, { weight: 500, italic: false }, kmSize, col - 8, measure, .6);
       body.push(textElement({ x: cx, y: chartBottom - 2, text: mark.text, size: mark.size, fill: theme.muted, weight: 500, anchor: "middle" }));
     }
+  }
+
+  /** Share Video: tile `order` fades and rises into place during the intro. */
+  function enter(order: number, draw: () => void): void {
+    const start = body.length;
+    draw();
+    const shown = clamp((progress - order * .03) / .07, 0, 1);
+    if (shown < 1) body.splice(start, body.length - start, shown > 0 ? `<g opacity="${shown.toFixed(3)}" transform="translate(0 ${f((1 - shown) * 48)})">${body.slice(start).join("")}</g>` : "");
   }
 }
 
