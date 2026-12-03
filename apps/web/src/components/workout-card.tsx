@@ -52,16 +52,17 @@ interface WorkoutCardProps {
   reason: string | undefined;
   onEdit: () => void;
   onToggleDone: () => void;
+  toggling?: boolean;
 }
 
-export function WorkoutCard({ workout: w, today, hrZones, offline, reason, onEdit, onToggleDone }: WorkoutCardProps) {
+export function WorkoutCard({ workout: w, today, hrZones, offline, reason, onEdit, onToggleDone, toggling = false }: WorkoutCardProps) {
   const done = isDone(w);
   const intensity = w.kind === "Run" ? parseIntensity(w.intensity, hrZones) : null;
   const steps = noteSteps(w.notes);
   const purpose = w.purpose?.trim() || null;
   const slot = w.slot ? ` · ${w.slot}` : "";
   const edit = <div className="cal-actions">
-    {w.kind === "Strength" ? <button type="button" className="quiet cal-btn cal-toggle" aria-pressed={done} disabled={offline} title={reason} onClick={onToggleDone}>
+    {w.kind === "Strength" ? <button type="button" className="quiet cal-btn cal-toggle" aria-pressed={done} disabled={offline || toggling} aria-busy={toggling} title={reason} onClick={onToggleDone}>
       {done ? <CheckIcon size={14} /> : null} ทำเสร็จแล้ว
     </button> : null}
     <button type="button" className="quiet cal-btn cal-edit" aria-label={`แก้ไข ${w.title}`} disabled={offline} title={reason} onClick={onEdit}>แก้ไข</button>

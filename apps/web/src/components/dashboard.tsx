@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import "../dashboard.css";
-import { datePlus, needsWarning, openGarminSheet, warningText } from "../lib/garmin-api";
+import { useRememberedHeight } from "../lib/remembered-height";
+import { datePlus, needsWarning, openGarminSheet, warningText, weekStart } from "../lib/garmin-api";
 import { formatDate, formatDateTime, formatDuration, formatHeartRate, formatPace } from "../lib/formatters";
 import { getPlan, type PlanRange, type PlannedWorkout } from "../lib/plan-api";
 import { listRuns } from "../lib/runs-api";
@@ -28,19 +29,24 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): Load<T> {
   return result;
 }
 
-function Card({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
-  return <section className="card dash-card" aria-labelledby={`dash-${id}-title`} data-testid={`dash-${id}`}>
+/** Each card reserves the height its content had on the last visit (or a measured default), so loading and failed states never move what is below. */
+function Card({ id, title, ready, children }: { id: string; title: string; ready: boolean; children: React.ReactNode }) {
+  const { ref, style } = useRememberedHeight<HTMLElement>(id, ready);
+  return <section ref={ref} style={style} className={`card dash-card dash-size-${id}`} aria-labelledby={`dash-${id}-title`} data-testid={`dash-${id}`}>
     <h2 id={`dash-${id}-title`}>{title}</h2>
     {children}
   </section>;
 }
 
-const Pending = () => <p className="dash-note" role="status">กำลังโหลด…</p>;
+const Pending = () => <div className="dash-skeleton" role="status" aria-busy="true">
+  <span className="dash-sr">กำลังโหลด…</span>
+  <i /><i /><i />
+</div>;
 const Failed = ({ what }: { what: string }) => <p className="dash-note" role="alert">โหลด{what}ไม่สำเร็จ ลองรีเฟรชหน้านี้อีกครั้ง</p>;
 
 function LatestRun() {
   const result = useLoad(() => listRuns({ limit: 1 }));
-  return <Card id="latest-run" title="Run ล่าสุด">
+  return <Card id="latest-run" title="Run ล่าสุด" ready={result.state !== "loading"}>
     {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="run ล่าสุด" /> : <LatestRunBody run={result.data.items[0]} />}
   </Card>;
 }
@@ -63,17 +69,14 @@ function LatestRunBody({ run }: { run: RunSummary | undefined }) {
   </Link>;
 }
 
-/** Monday-start week containing today, plus four weeks ahead so the next three workouts are almost always in range. */
-const weekStart = () => datePlus(-((new Date().getDay() + 6) % 7));
-
 function Plan() {
   const monday = weekStart();
   const result = useLoad(() => getPlan(monday, datePlus(28)), [monday]);
   return <>
-    <Card id="week" title="สัปดาห์นี้">
+    <Card id="week" title="สัปดาห์นี้" ready={result.state !== "loading"}>
       {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="แผนซ้อม" /> : <WeekBody plan={result.data} monday={monday} />}
     </Card>
-    <Card id="next" title="แผนซ้อมถัดไป">
+    <Card id="next" title="แผนซ้อมถัดไป" ready={result.state !== "loading"}>
       {result.state === "loading" ? <Pending /> : result.state === "error" ? <Failed what="แผนซ้อม" /> : <NextWorkouts workouts={result.data.workouts} />}
     </Card>
   </>;
@@ -122,8 +125,9 @@ function GarminStatus() {
   const connection = useGarminConnection();
   const { latest, active, error } = useLatestSync();
   let body: React.ReactNode;
+  let settled = true;
   if (connection === "error" || (connection !== null && connection.status !== "none" && latest === null && error)) body = <Failed what="สถานะ Garmin" />;
-  else if (connection === null || (connection.status !== "none" && latest === null)) body = <Pending />;
+  else if (connection === null || (connection.status !== "none" && latest === null)) { settled = false; body = <Pending />; }
   else if (connection.status === "none") body = <div className="dash-empty">
     <p>ยังไม่ได้เชื่อม Garmin</p>
     <p className="dash-note">ใส่ Garmin API key ครั้งเดียว แล้ว run ใหม่จะเข้ามาเองโดยไม่ต้องอัปโหลดไฟล์</p>
@@ -139,11 +143,11 @@ function GarminStatus() {
     {needsWarning(connection) ? <p className="dash-note" role="alert">{warningText(connection)}</p> : null}
     <button type="button" className="secondary" onClick={openGarminSheet}>ตั้งค่า Garmin</button>
   </>;
-  return <Card id="garmin" title="Garmin">{body}</Card>;
+  return <Card id="garmin" title="Garmin" ready={settled}>{body}</Card>;
 }
 
 function AiLink() {
-  return <Card id="ai" title="เชื่อมกับ AI">
+  return <Card id="ai" title="เชื่อมกับ AI" ready>
     <p className="dash-note">ให้ผู้ช่วย AI อย่าง Claude อ่านการวิ่งและช่วยวางแผนซ้อมให้</p>
     <Link to="/settings" hash={AI_GUIDE_ID} className="button secondary">ดูวิธีเชื่อมกับ AI</Link>
   </Card>;

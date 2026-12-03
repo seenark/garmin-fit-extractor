@@ -3,6 +3,7 @@ import { loadShareFonts } from "../../lib/share-card/fonts";
 import type { ShareInput } from "../../lib/share-card/model";
 import { SHARE_SIZES, type ShareOptions } from "../../lib/share-card/options";
 import { shareSvgToPng } from "../../lib/share-card/raster";
+import { loadShareStyle } from "../../lib/share-card/styles";
 import { renderShareSvg } from "../../lib/share-card/svg";
 
 export interface SharePng { blob: Blob; url: string }
@@ -18,7 +19,7 @@ export function useSharePng(input: ShareInput, options: ShareOptions, attempt: n
     setRendering(true);
     setError(null);
     (async () => {
-      const ctx = await loadShareFonts();
+      const [ctx] = await Promise.all([loadShareFonts(), loadShareStyle(options.style)]);
       const { width, height } = SHARE_SIZES[options.size];
       // Photo mode without a loaded photo draws like theme until one is chosen.
       const rendered = options.background === "photo" && !photo ? { ...options, background: "theme" as const } : options;

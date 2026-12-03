@@ -23,7 +23,7 @@
 .cal-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 .cal-heading { min-width: 0; display: grid; }
 .cal-title { margin: 0; font-size: var(--text-lg); line-height: var(--leading-heading); letter-spacing: var(--tracking-heading); }
-.cal-summary { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
+.cal-summary { min-height: 1lh; margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
 .cal-nav { position: relative; display: flex; gap: var(--space-xs); flex: none; }
 /* Phone width: the nav shares a row with ดูทั้งเดือน, so the title gets the full width and stays on one line. */
 @media (max-width: 30rem) {

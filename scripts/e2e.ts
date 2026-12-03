@@ -5,9 +5,15 @@ const repositoryRoot = resolve(import.meta.dir, "..");
 const bun = process.execPath;
 const bunx = Bun.which("bunx") ?? "bunx";
 const cargo = Bun.which("cargo") ?? "cargo";
-const apiAddress = "127.0.0.1:3000";
-const webAddress = "127.0.0.1:5173";
-const adminAddress = "127.0.0.1:5174";
+// Overridable so independent e2e runs can share one machine without port clashes.
+const apiPort = process.env.E2E_API_PORT ?? "3000";
+const webPort = process.env.E2E_WEB_PORT ?? "5173";
+const adminPort = process.env.E2E_ADMIN_PORT ?? "5174";
+const apiAddress = `127.0.0.1:${apiPort}`;
+const webAddress = `127.0.0.1:${webPort}`;
+const adminAddress = `127.0.0.1:${adminPort}`;
+// One production build per API port, so parallel runs never empty each other's served files.
+const webBuildDir = apiPort === "3000" ? "dist" : `.e2e-dist-${apiPort}`;
 // Test-only admin credentials (password: e2e-admin-password); apps/admin/e2e/admin.spec.ts signs in with them.
 const e2eAdminHash =
   "$argon2id$v=19$m=19456,t=2,p=1$GcOFWYSWZF9hx4ydD49W4A$6caQTJoa4e71gliCEx7BstI7D3V5ZU8xlGnz9MNkn1k";
@@ -151,12 +157,16 @@ async function run(): Promise<void> {
   const environment: Record<string, string | undefined> = {
     ...process.env,
     GARMIN_FIT_BIND: apiAddress,
+    GARMIN_FIT_API_PROXY: `http://${apiAddress}`,
+    GARMIN_FIT_STATIC_DIR: resolve(repositoryRoot, "apps/web", webBuildDir),
     DATABASE_URL: databaseUrl,
     GARMIN_FIT_TEST_AUTH: "true",
     ADMIN_USERNAME: "e2e-admin",
     ADMIN_PASSWORD_HASH: e2eAdminHash,
   };
-  const testMode = process.argv.slice(2).includes("--test");
+  const cliArgs = process.argv.slice(2);
+  const testMode = cliArgs.includes("--test");
+  const playwrightArgs = cliArgs.filter((argument) => argument !== "--" && argument !== "--test");
   const started: ManagedProcess[] = [];
   let failure: unknown;
 
@@ -204,6 +214,17 @@ async function run(): Promise<void> {
       resolve(repositoryRoot, "apps/web"),
     );
     started.push(browser);
+
+    const webBuild = startProcess(
+      "web production build",
+      [bunx, "--no-env-file", "--no-install", "vite", "build", "--outDir", webBuildDir, "--emptyOutDir"],
+      environment,
+      resolve(repositoryRoot, "apps/web"),
+    );
+    started.push(webBuild);
+    if ((await webBuild.child.exited) !== 0) {
+      throw new Error("Web production build failed.");
+    }
     if ((await browser.child.exited) !== 0) {
       throw new Error("Playwright browser installation failed.");
     }
@@ -225,7 +246,7 @@ async function run(): Promise<void> {
         "--host",
         "127.0.0.1",
         "--port",
-        "5173",
+        webPort,
         "--strictPort",
       ],
       environment,
@@ -235,7 +256,7 @@ async function run(): Promise<void> {
 
     const admin = startProcess(
       "admin server",
-      [bunx, "--no-env-file", "--no-install", "vite", "--host", "127.0.0.1", "--port", "5174", "--strictPort"],
+      [bunx, "--no-env-file", "--no-install", "vite", "--host", "127.0.0.1", "--port", adminPort, "--strictPort"],
       environment,
       resolve(repositoryRoot, "apps/admin"),
     );
@@ -253,10 +274,12 @@ async function run(): Promise<void> {
         "playwright",
         "test",
         "--config=playwright.config.ts",
+        ...playwrightArgs,
       ],
       {
         ...environment,
         PLAYWRIGHT_BASE_URL: `http://${webAddress}`,
+        PLAYWRIGHT_PROD_URL: `http://${apiAddress}`,
       },
       resolve(repositoryRoot, "apps/web"),
     );
@@ -265,6 +288,10 @@ async function run(): Promise<void> {
     const exitCode = await playwright.child.exited;
     if (exitCode !== 0) {
       throw new Error(`Playwright exited with code ${exitCode}.`);
+    }
+
+    if (playwrightArgs.length > 0) {
+      return;
     }
 
     const adminPlaywright = startProcess(

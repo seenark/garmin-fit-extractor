@@ -25,3 +25,4 @@ migration-artifacts/
 *.sqlite3-*
 sample-sources/
 backups/
+apps/web/.e2e-dist-*/

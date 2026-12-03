@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import { sharedGet } from "./prefetch";
 import type { ApiErrorDetail } from "./api-types";
 import type { RunDetail, RunExportMode, RunExportSnapshot, RunImportResult, RunOrder, RunPage } from "./runs-types";
 const BASE = "/api/v2/runs";
@@ -10,7 +11,7 @@ export async function responseOrError(response: Response): Promise<Response> {
   return response;
 }
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await responseOrError(await fetch(path, { ...init, credentials: "same-origin", cache: "no-store" }))).json() as Promise<T>;
+  return (await responseOrError(await sharedGet(path, { ...init, credentials: "same-origin", cache: "no-store" }))).json() as Promise<T>;
 }
 export function validateHistorySearch(search: Record<string, unknown>): { offset: number; order: RunOrder } {
   const offset = typeof search.offset === "number" ? search.offset : typeof search.offset === "string" ? Number(search.offset) : 0;

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { baseInput, ctx, options, texts } from "./fixtures";
 import { SHARE_SIZES, type ShareSize, type ShareStyleId } from "./options";
-import { SHARE_STYLES } from "./styles";
+import { SHARE_STYLE_NAMES } from "./styles";
 import { renderShareSvg } from "./svg";
 
 const GLYPH_STYLES: ShareStyleId[] = ["matrix", "scoreboard"];
@@ -9,7 +9,7 @@ const route = { points: [[0, .4], [.5, .5], [1, .6]] as [number, number][] };
 const input = { ...baseInput, routeShape: route, summary: { ...baseInput.summary, timerTimeSeconds: 36_015 } };
 
 test("numbers shrink to fit and are never cut with an ellipsis, in every style and size", () => {
-  for (const style of Object.keys(SHARE_STYLES) as ShareStyleId[]) {
+  for (const style of Object.keys(SHARE_STYLE_NAMES) as ShareStyleId[]) {
     for (const size of Object.keys(SHARE_SIZES) as ShareSize[]) {
       const svg = renderShareSvg(input, options({ style, size, hero: ["timer", "timer"] }), ctx);
       const drawn = texts(svg).map((run) => run.text);

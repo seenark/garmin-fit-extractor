@@ -1,11 +1,12 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { settleGarminConnection, useGarminConnection } from "./garmin-sync";
 import { GarminKeyGuide } from "./garmin-key-guide";
 import "../garmin.css";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
 import {
-  GARMIN_CHANGED_EVENT, datePlus, deleteGarminConnection, getGarminConnection, needsWarning, openGarminSheet,
+  datePlus, deleteGarminConnection, needsWarning, openGarminSheet,
   saveGarminConnection, warningText, type GarminConnection,
 } from "../lib/garmin-api";
 
@@ -13,7 +14,7 @@ const PRESETS = [30, 90, 180, 365];
 const STATUS_LABEL = { none: "ยังไม่เชื่อมต่อ", connected: "เชื่อมต่อแล้ว", expiring: "ใกล้หมดอายุ", expired: "หมดอายุแล้ว", needs_reentry: "ต้องใส่ key ใหม่" } as const;
 
 /** Sheet part: connect step by step, or change/delete the stored Garmin Personal API key. */
-export function GarminConnectionPanel({ connection, onChanged }: { connection: GarminConnection; onChanged: () => Promise<unknown> }) {
+export function GarminConnectionPanel({ connection }: { connection: GarminConnection }) {
   const [error, setError] = useState<string | null>(null);
   const { offline, reason } = useOffline();
   const [busy, setBusy] = useState(false);
@@ -22,7 +23,7 @@ export function GarminConnectionPanel({ connection, onChanged }: { connection: G
 
   async function run(action: () => Promise<unknown>, failure: string) {
     setBusy(true); setError(null);
-    try { await action(); await onChanged(); return true; }
+    try { await action(); await settleGarminConnection(); return true; }
     catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : failure); return false; }
     finally { setBusy(false); }
   }
@@ -66,12 +67,12 @@ export function GarminConnectionPanel({ connection, onChanged }: { connection: G
           </label></li>
       </ul>
       <div className="dialog-actions">
-        <button type="submit" disabled={busy || offline} title={reason}>{connected ? "เปลี่ยน key" : "เชื่อมต่อ"}</button>
+        <button type="submit" disabled={busy || offline} title={reason} aria-busy={busy}>{connected ? "เปลี่ยน key" : "เชื่อมต่อ"}</button>
         {editing ? <button type="button" className="quiet" onClick={() => setEditing(false)}>ยกเลิก</button> : null}
       </div>
     </form></> : <div className="dialog-actions">
       <button type="button" className="secondary" disabled={busy || offline} title={reason} onClick={() => setEditing(true)}>เปลี่ยน key</button>
-      <button type="button" className="quiet" disabled={busy || offline} title={reason}
+      <button type="button" className="quiet" disabled={busy || offline} title={reason} aria-busy={busy}
         onClick={() => { if (window.confirm("ลบ Garmin API key ที่บันทึกไว้?")) void run(deleteGarminConnection, "ลบ key ไม่สำเร็จ"); }}>ลบ key</button>
     </div>}
   </section>;
@@ -79,14 +80,8 @@ export function GarminConnectionPanel({ connection, onChanged }: { connection: G
 
 /** Site-wide warning shown in the shell when the key is expiring or expired. */
 export function GarminKeyBanner() {
-  const [connection, setConnection] = useState<GarminConnection | null>(null);
-  useEffect(() => {
-    const load = () => getGarminConnection().then(setConnection, () => setConnection(null));
-    void load();
-    window.addEventListener(GARMIN_CHANGED_EVENT, load);
-    return () => window.removeEventListener(GARMIN_CHANGED_EVENT, load);
-  }, []);
-  if (!connection || !needsWarning(connection)) return null;
+  const connection = useGarminConnection();
+  if (!connection || connection === "error" || !needsWarning(connection)) return null;
   return <p className="error garmin-banner" role="status" data-testid="garmin-banner">
     {warningText(connection)} <button type="button" className="secondary" onClick={openGarminSheet}>จัดการ key</button>
   </p>;

@@ -8,9 +8,11 @@ test("the first Share Card PNG in a fresh page equals a warm render of the same 
   const renders = await page.evaluate(async () => {
     const { renderShareSvg } = await import("/src/lib/share-card/svg.ts");
     const { loadShareFonts } = await import("/src/lib/share-card/fonts.ts");
+    const { loadShareStyle } = await import("/src/lib/share-card/styles/index.ts");
     const { shareSvgToPng } = await import("/src/lib/share-card/raster.ts");
     const { DEFAULT_SHARE_OPTIONS, SHARE_SIZES } = await import("/src/lib/share-card/options.ts");
     const context = await loadShareFonts();
+    await loadShareStyle("glass");
     const input = {
       revisionId: "r", startTime: "2026-12-01T23:30:00Z", localDate: "2026-12-02",
       summary: { distanceMeters: 10240, timerTimeSeconds: 3735, elapsedTimeSeconds: 3800, movingTimeSeconds: null, averageSpeedMps: 2.74, averagePaceSecondsPerKm: 365, averageHeartRateBpm: 148, averagePowerWatts: null, averageCadenceStepsPerMinute: 172 },

@@ -171,7 +171,7 @@ test("rows are links to the run, show avg HR, and carry no LT card, thresholds r
   await history(page);
   for (const id of [firstId, secondId]) {
     await page.route(`**/api/v2/runs/${id}`, route => route.fulfill({ json: {
-      ...rows.find(row => row.id === id), view: null, analysis: null, historicalThresholds: null,
+      ...rows.find(row => row.id === id), view: null, analysis: null,
     } }));
   }
   await page.goto("/history?offset=0&order=asc");

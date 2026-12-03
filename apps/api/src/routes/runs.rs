@@ -207,7 +207,12 @@ fn activity_row(row: &sqlx::postgres::PgRow) -> Result<Value, ApiError> {
     Ok(result)
 }
 
-async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Result<Value, ApiError> {
+async fn detail_value(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    with_thresholds: bool,
+) -> Result<Value, ApiError> {
     let row=sqlx::query("SELECT a.id,a.start_time,a.end_time,a.summary::text,a.processing_status,a.error_code,a.current_manifest_id,a.desired_generation,a.history_generation,m.generation AS manifest_generation,m.versions->>'observationRule'=$3 AS history_compatible,false AS source_unavailable,a.duplicate_evidence::text,z.payload::text AS analysis FROM runs_activities a LEFT JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id LEFT JOIN runs_revisions z ON z.id=m.analysis_revision_id WHERE a.owner_id=$1 AND a.id=$2")
         .bind(owner.to_string()).bind(activity.to_string()).bind(OBSERVATION_RULE).fetch_optional(pool).await.map_err(database)?;
     if let Some(row) = row {
@@ -227,9 +232,16 @@ async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Resul
         };
         let manifest: Option<String> = row.try_get("current_manifest_id").map_err(database)?;
         let generation: i64 = row.try_get("history_generation").map_err(database)?;
-        detail["historicalThresholds"] =
-            history::for_manifest(pool, owner, activity, manifest.as_deref(), generation).await?;
-        let history_status = if !detail["historicalThresholds"].is_null() {
+        let ready = if with_thresholds {
+            detail["historicalThresholds"] =
+                history::for_manifest(pool, owner, activity, manifest.as_deref(), generation)
+                    .await?;
+            !detail["historicalThresholds"].is_null()
+        } else {
+            history::exists_for_manifest(pool, owner, activity, manifest.as_deref(), generation)
+                .await?
+        };
+        let history_status = if ready {
             "ready"
         } else if row
             .try_get::<Option<bool>, _>("history_compatible")
@@ -250,8 +262,11 @@ async fn detail_value(pool: &sqlx::PgPool, owner: Uuid, activity: Uuid) -> Resul
     let row=sqlx::query("SELECT id,start_time,end_time,summary::text,processing_status,error_code FROM runs_legacy_summaries WHERE owner_id=$1 AND id=$2")
         .bind(owner.to_string()).bind(activity.to_string()).fetch_optional(pool).await.map_err(database)?.ok_or_else(ApiError::not_found)?;
     let mut detail = legacy::row_json(&row)?;
-    for field in ["view", "analysis", "historicalThresholds", "hrZones"] {
+    for field in ["view", "analysis", "hrZones"] {
         detail[field] = Value::Null;
+    }
+    if with_thresholds {
+        detail["historicalThresholds"] = Value::Null;
     }
     Ok(detail)
 }
@@ -262,7 +277,7 @@ async fn detail(
     Path(activity): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let activity = id(&activity)?;
-    let mut value = detail_value(&state.db, user_id, activity).await?;
+    let mut value = detail_value(&state.db, user_id, activity, false).await?;
     value["localDate"] = Value::Null;
     value["matchedWorkout"] = Value::Null;
     value["routeShape"] = Value::Null;
@@ -283,8 +298,12 @@ async fn detail(
         }
     }
     if let Some(manifest) = value["revisionId"].as_str().map(str::to_owned) {
-        value["view"] = load_view(&state.db, user_id, activity, &manifest).await?;
-        value["routeShape"] = load_route_shape(&state.db, user_id, activity, &manifest).await;
+        let (view, route_shape) = tokio::join!(
+            load_view(&state.db, user_id, activity, &manifest),
+            load_route_shape(&state.db, user_id, activity, &manifest)
+        );
+        value["view"] = view?;
+        value["routeShape"] = route_shape;
     }
     Ok(Json(value))
 }
@@ -357,17 +376,17 @@ async fn load_document(
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(ApiError::processing_error)?;
     let revision: String = row.try_get("id").map_err(database)?;
-    let mut bytes = Vec::new();
-    for position in 0..chunk_count {
-        let chunk=sqlx::query_scalar::<_,Vec<u8>>("SELECT payload FROM runs_revision_chunks WHERE owner_id=$1 AND revision_id=$2 AND document='archive' AND position=$3")
-            .bind(owner.to_string()).bind(&revision).bind(position as i64).fetch_optional(pool).await.map_err(store::database_error)?;
-        match chunk {
-            Some(chunk) if !chunk.is_empty() && chunk.len() <= 65536 => {
-                bytes.extend_from_slice(&chunk)
-            }
-            _ => return Err(ApiError::processing_error()),
-        }
+    let chunks=sqlx::query_scalar::<_,Vec<u8>>("SELECT payload FROM runs_revision_chunks WHERE owner_id=$1 AND revision_id=$2 AND document='archive' AND position<$3 ORDER BY position")
+        .bind(owner.to_string()).bind(&revision).bind(chunk_count as i64).fetch_all(pool).await.map_err(store::database_error)?;
+    // (owner, revision, document, position) is unique, so a full count means positions 0..n-1.
+    if chunks.len() as u64 != chunk_count
+        || chunks
+            .iter()
+            .any(|chunk| chunk.is_empty() || chunk.len() > 65536)
+    {
+        return Err(ApiError::processing_error());
     }
+    let bytes = chunks.concat();
     if bytes.len() as u64 != expected_bytes
         || format!("{:x}", Sha256::digest(&bytes)) != expected_hash
     {
@@ -409,7 +428,7 @@ async fn reprocess(
     Path(activity): Path<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let activity = id(&activity)?;
-    let detail = detail_value(&state.db, user_id, activity).await?;
+    let detail = detail_value(&state.db, user_id, activity, false).await?;
     if detail["sourceUnavailable"] == true {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -440,7 +459,7 @@ async fn evidence(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(activity): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let mut detail = detail_value(&state.db, user_id, id(&activity)?).await?;
+    let mut detail = detail_value(&state.db, user_id, id(&activity)?, true).await?;
     Ok(Json(detail["historicalThresholds"].take()))
 }
 async fn create_export(

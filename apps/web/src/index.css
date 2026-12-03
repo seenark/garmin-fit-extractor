@@ -1,7 +1,6 @@
 /* Hallmark · macrostructure: Narrative Workflow · surface: authenticated homepage · existing app surfaces: Workbench · tone: technical · anchor hue: Catppuccin Latte */
 /* Hallmark · pre-emit critique: P5 H4 E5 S5 R5 V4 · contrast: pass (40–41) · mobile: pass (34, 49, 50–57) */
 @import "../../../tokens.css";
-@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;600&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600;700&display=swap");
 
 :root {
   color: var(--color-ink);
@@ -1340,4 +1339,40 @@ td {
   .shell {
     padding-bottom: calc(var(--space-3xl) + 3.5rem + env(safe-area-inset-bottom));
   }
+}
+
+/* Router pending: bar above content, old page dimmed, progress cursor. Shown by the root layout only after ~150 ms. */
+.nav-progress {
+  position: fixed;
+  inset: env(safe-area-inset-top) 0 auto 0;
+  height: 3px;
+  z-index: 1000;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-accent) 25%, transparent);
+}
+.nav-progress[hidden] { display: none; }
+.nav-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: var(--color-accent);
+  animation: nav-progress-slide 1s ease-in-out infinite;
+}
+@keyframes nav-progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+main.page[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity 120ms ease-out;
+}
+@media (hover: hover) and (pointer: fine) {
+  body:has(main.page[aria-busy="true"]),
+  body:has(main.page[aria-busy="true"]) a { cursor: progress; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress::after { animation: none; width: 100%; }
+  main.page[aria-busy="true"] { transition: none; }
 }

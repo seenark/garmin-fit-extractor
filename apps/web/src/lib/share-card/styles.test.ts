@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { baseInput, ctx, options, texts } from "./fixtures";
+import { baseInput, ctx, loadedStyles, options, texts } from "./fixtures";
 import { buildShareCardModel, type ShareInput } from "./model";
 import { SHARE_SIZES, type ShareBackground, type ShareOptions, type ShareSize, type ShareStyleId } from "./options";
-import { SHARE_STYLE_GROUPS, SHARE_STYLES } from "./styles";
+import { SHARE_STYLE_GROUPS, SHARE_STYLE_NAMES } from "./styles";
 import { renderShareSvg } from "./svg";
 
-const styles = Object.keys(SHARE_STYLES) as ShareStyleId[];
+const styles = Object.keys(SHARE_STYLE_NAMES) as ShareStyleId[];
 const sizes = Object.keys(SHARE_SIZES) as ShareSize[];
 /** Build numerals from dots or one tile per character, so their values are not single text runs. */
 const GLYPH_STYLES: ShareStyleId[] = ["matrix", "scoreboard"];
@@ -52,4 +52,8 @@ test("every style renders a bare run on every size, backdrop and tone without br
 test("every style sits in exactly one picker group", () => {
   const grouped = SHARE_STYLE_GROUPS.flatMap((group) => group.styles);
   expect([...grouped].sort()).toEqual([...styles].sort());
+});
+
+test("each loaded renderer carries the id and display name the strip shows before it loads", () => {
+  expect(loadedStyles.map((style) => [style.id, style.name]).sort()).toEqual(Object.entries(SHARE_STYLE_NAMES).sort());
 });

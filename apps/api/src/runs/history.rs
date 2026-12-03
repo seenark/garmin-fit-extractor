@@ -225,6 +225,17 @@ pub async fn for_manifest(
         .map(|result| result.unwrap_or(Value::Null))
 }
 
+pub async fn exists_for_manifest(
+    pool: &PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    manifest: Option<&str>,
+    generation: i64,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_estimates e JOIN runs_manifests m ON m.id=e.manifest_id AND m.owner_id=e.owner_id WHERE e.owner_id=$1 AND e.activity_id=$2 AND e.generation=$3 AND e.manifest_id=$4 AND m.versions->>'observationRule'=$5)")
+        .bind(owner.to_string()).bind(activity.to_string()).bind(generation).bind(manifest).bind(super::stream::OBSERVATION_RULE).fetch_one(pool).await.map_err(database)
+}
+
 pub async fn trend(pool: &PgPool, owner: Uuid) -> Result<Value, ApiError> {
     let rows: Vec<String> = sqlx::query_scalar("SELECT e.payload::text FROM runs_estimates e JOIN runs_activities a ON a.id=e.activity_id AND a.owner_id=e.owner_id JOIN runs_manifests m ON m.id=e.manifest_id AND m.owner_id=e.owner_id WHERE a.owner_id=$1 AND e.generation=a.history_generation AND e.manifest_id=a.current_manifest_id AND m.versions->>'observationRule'=$2 ORDER BY a.end_order ASC,a.id ASC")
         .bind(owner.to_string()).bind(super::stream::OBSERVATION_RULE).fetch_all(pool).await.map_err(database)?;

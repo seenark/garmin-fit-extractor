@@ -1,8 +1,9 @@
+import { sharedGet } from "./prefetch";
 import { responseOrError } from "./runs-api";
 
 const URL = "/api/v2/settings/hr-zones";
 async function call(init?: RequestInit): Promise<{ boundariesBpm: number[] | null }> {
-  return (await responseOrError(await fetch(URL, { ...init, credentials: "same-origin", cache: "no-store" }))).json();
+  return (await responseOrError(await sharedGet(URL, { ...init, credentials: "same-origin", cache: "no-store" }))).json();
 }
 export const getUserHrZones = () => call();
 /** null clears the override. */
@@ -16,7 +17,7 @@ export function parseHrEdges(text: string): number[] | null {
 export type HrZoneSource = "device" | "custom" | "lthr";
 export interface HrZoneSourceView { source: HrZoneSource; lthrBpm: number | null }
 async function sourceCall(init?: RequestInit): Promise<HrZoneSourceView> {
-  return (await responseOrError(await fetch("/api/v2/settings/hr-zone-source", { ...init, credentials: "same-origin", cache: "no-store" }))).json();
+  return (await responseOrError(await sharedGet("/api/v2/settings/hr-zone-source", { ...init, credentials: "same-origin", cache: "no-store" }))).json();
 }
 export const getHrZoneSource = () => sourceCall();
 export const saveHrZoneSource = (source: HrZoneSource) => sourceCall({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source }) });

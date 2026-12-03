@@ -239,6 +239,17 @@ async fn delete_erases_dependent_export_committed_while_waiting_for_owner_lock()
 }
 
 async fn run_detail(pool: &PgPool, owner: Uuid, activity: Uuid) -> Value {
+    let mut detail = http_get(pool, owner, &format!("/api/v2/runs/{activity}"))
+        .await
+        .1;
+    detail["historicalThresholds"] =
+        http_get(pool, owner, &format!("/api/v2/runs/{activity}/evidence"))
+            .await
+            .1;
+    detail
+}
+
+async fn http_get(pool: &PgPool, owner: Uuid, uri: &str) -> (axum::http::StatusCode, Value) {
     use axum::{body::Body, http::Request};
     use garmin_fit_extractor_api::{
         app::{AppState, router},
@@ -260,7 +271,7 @@ async fn run_detail(pool: &PgPool, owner: Uuid, activity: Uuid) -> Value {
     let response = Box::pin(
         app.oneshot(
             Request::builder()
-                .uri(format!("/api/v2/runs/{activity}"))
+                .uri(uri)
                 .header("cookie", format!("garmin_fit_session={token}"))
                 .body(Body::empty())
                 .unwrap(),
@@ -268,13 +279,11 @@ async fn run_detail(pool: &PgPool, owner: Uuid, activity: Uuid) -> Value {
     )
     .await
     .unwrap();
-    assert_eq!(response.status(), axum::http::StatusCode::OK);
-    serde_json::from_slice(
-        &Box::pin(axum::body::to_bytes(response.into_body(), 10 * 1024 * 1024))
-            .await
-            .unwrap(),
-    )
-    .unwrap()
+    let status = response.status();
+    let body = Box::pin(axum::body::to_bytes(response.into_body(), 10 * 1024 * 1024))
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&body).unwrap())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -575,6 +584,40 @@ async fn retained_manifest_history_survives_processing_failure(version_scan: boo
     let original = Box::pin(run_detail(&pool, owner, activity)).await;
     let manifest = original["revisionId"].as_str().unwrap().to_owned();
     assert!(original["historicalThresholds"].is_object());
+    let (status, light) = http_get(&pool, owner, &format!("/api/v2/runs/{activity}")).await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    assert!(light.get("historicalThresholds").is_none());
+    assert_eq!(light["processing"]["historyStatus"], "ready");
+    assert!(light["view"].is_object());
+    assert!(light.get("routeShape").is_some());
+    let normalized: String =
+        sqlx::query_scalar("SELECT normalized_revision_id FROM runs_manifests WHERE id=$1")
+            .bind(&manifest)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (position, payload): (i64, Vec<u8>) = sqlx::query_as("SELECT position,payload FROM runs_revision_chunks WHERE revision_id=$1 AND document='archive' ORDER BY position DESC LIMIT 1")
+        .bind(&normalized)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM runs_revision_chunks WHERE revision_id=$1 AND document='archive' AND position=$2")
+        .bind(&normalized)
+        .bind(position)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, broken) = http_get(&pool, owner, &format!("/api/v2/runs/{activity}")).await;
+    assert_eq!(status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(broken["error"]["code"], "PROCESSING_ERROR");
+    sqlx::query("INSERT INTO runs_revision_chunks(revision_id,owner_id,document,position,payload) VALUES($1,$2,'archive',$3,$4)")
+        .bind(&normalized)
+        .bind(owner.to_string())
+        .bind(position)
+        .bind(payload)
+        .execute(&pool)
+        .await
+        .unwrap();
     let old_estimate: (String, String) =
         sqlx::query_as("SELECT id,payload::text FROM runs_estimates WHERE activity_id=$1")
             .bind(activity.to_string())

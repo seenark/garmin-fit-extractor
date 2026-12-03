@@ -83,7 +83,7 @@ function AddToPlan() {
 
   return <div className="lt-protocol-plan">
     <label>วันที่จะเทสต์ <input type="date" value={date} min={datePlus(0)} onChange={(event) => setDate(event.target.value)} /></label>
-    <button type="button" disabled={busy || offline || !date} title={reason} onClick={() => { void add(); }}>เพิ่มลงแผนซ้อม</button>
+    <button type="button" disabled={busy || offline || !date} title={reason} aria-busy={busy} onClick={() => { void add(); }}>เพิ่มลงแผนซ้อม</button>
     {message ? <p className={message.ok ? "muted" : "error"} role={message.ok ? "status" : "alert"}>{message.text}</p> : null}
   </div>;
 }

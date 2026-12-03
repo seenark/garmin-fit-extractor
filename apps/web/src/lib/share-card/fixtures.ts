@@ -1,7 +1,10 @@
 import type { ShareInput } from "./model";
 import { DEFAULT_SHARE_OPTIONS, type ShareOptions } from "./options";
-import type { ShareRenderContext } from "./styles";
+import { loadAllShareStyles, type ShareRenderContext } from "./styles";
 import type { RunSeriesPoint } from "../runs-types";
+
+/** Tests render synchronously, so every style chunk is fetched once up front. */
+export const loadedStyles = await loadAllShareStyles();
 
 const point = (altitudeMeters: number | null): RunSeriesPoint => ({ elapsedSeconds: 0, distanceMeters: null, paceSecondsPerKm: null, heartRateBpm: null, powerWatts: null, cadenceStepsPerMinute: null, altitudeMeters });
 

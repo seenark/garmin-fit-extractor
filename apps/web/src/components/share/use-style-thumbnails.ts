@@ -3,7 +3,7 @@ import { loadShareFonts } from "../../lib/share-card/fonts";
 import type { ShareInput } from "../../lib/share-card/model";
 import { SHARE_SIZES, type ShareOptions, type ShareStyleId } from "../../lib/share-card/options";
 import { shareSvgToPng } from "../../lib/share-card/raster";
-import { SHARE_STYLES } from "../../lib/share-card/styles";
+import { loadShareStyle } from "../../lib/share-card/styles";
 import { renderShareSvg } from "../../lib/share-card/svg";
 
 const THUMB_LONG_EDGE = 240;
@@ -25,6 +25,7 @@ export function useStyleThumbnails(input: ShareInput, options: ShareOptions, pho
       const next: Partial<Record<ShareStyleId, string>> = {};
       for (const id of styles) {
         try {
+          await loadShareStyle(id);
           const blob = await shareSvgToPng(renderShareSvg(input, { ...rendered, style: id }, ctx), Math.round(width * scale), Math.round(height * scale), raster);
           next[id] = URL.createObjectURL(blob);
           made.push(next[id]);
