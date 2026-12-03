@@ -274,11 +274,23 @@ body:has(.gear[data-tab-root]) .navbar[data-collapsed] .navbar-actions { transfo
 @media (min-width: 48rem) {
   /* The top bar already carries the wordmark and byline. */
   .dashboard .subtitle { display: none; }
-  .navbar { align-items: center; display: flex; justify-content: space-between; min-block-size: 0; position: static; }
+  /* The bar leaves the page flow: the large title sits right under the scene whatever gap the page puts between its children. */
+  :has(> .navbar) { position: relative; }
+  .navbar { align-items: center; display: flex; inset-inline: 0; justify-content: space-between; min-block-size: 0; position: absolute; }
+  .navbar:has(> .navbar-side:first-child:not(:empty)) + .titlewrap { padding-top: calc(2.75rem + var(--space-3xs)); }
   .navbar::before, .navbar-title { display: none; }
   .navbar-side:empty { display: none; }
-  .titlewrap { padding-top: var(--space-xs); }
+  .titlewrap { padding-top: var(--space-3xs); }
   .title { font-size: 2.5rem; }
+  /* Trailing actions share the large title's line instead of a row of their own: pinned to the title row just under the bar. */
+  .navbar-actions {
+    align-items: center;
+    block-size: calc(2.5rem * 1.45 + var(--space-2xs));
+    inset-block-start: calc(100% + var(--space-3xs));
+    inset-inline-end: 0;
+    position: absolute;
+  }
+  .navbar:has(.navbar-actions:not(:empty)) + .titlewrap .title-text { padding-inline-end: 8rem; }
 }
 
 /* ---------- Paper card: hard layered offset shadow, no blur ---------- */

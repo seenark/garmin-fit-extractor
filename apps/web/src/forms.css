@@ -1,5 +1,6 @@
 /* One iOS-style form field look: text/password/date/number inputs, the file picker, tap-row links and small destructive buttons. Every control is >= 44pt tall. */
-input.field-control {
+input.field-control,
+select.field-control {
   background: var(--color-paper-2);
   border: var(--rule-thin) solid var(--color-rule-strong);
   border-radius: 0.625rem;
@@ -14,8 +15,10 @@ input.field-control {
   text-transform: none;
   width: 100%;
 }
-input.field-control:hover:not(:disabled) { border-color: var(--color-accent); }
-input.field-control:disabled { opacity: 0.56; }
+input.field-control:hover:not(:disabled),
+select.field-control:hover:not(:disabled) { border-color: var(--color-accent); }
+input.field-control:disabled,
+select.field-control:disabled { opacity: 0.56; }
 input.field-control::placeholder { color: var(--color-muted); }
 /* Native date/number widgets ignore line-height; give the inner value the same box as a text field. */
 input.field-control[type="date"] { appearance: none; -webkit-appearance: none; text-align: start; }

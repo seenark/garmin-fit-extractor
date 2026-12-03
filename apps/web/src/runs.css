@@ -36,7 +36,7 @@
 
 .runs-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); justify-content: space-between; }
 .runs-toolbar .field-label { align-items: center; display: flex; flex: 1; flex-direction: row; gap: var(--space-xs); min-width: 0; white-space: nowrap; }
-.runs-toolbar select { flex: 1; max-width: 22rem; min-width: 0; }
+.runs-toolbar select.field-control { flex: 1; max-width: 22rem; min-width: 0; padding-inline-end: var(--space-xl); }
 .runs-selection { align-items: center; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); }
 .runs-selection button { padding-inline: var(--space-xs); }
 .runs-selection > span { color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }

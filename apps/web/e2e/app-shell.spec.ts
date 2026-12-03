@@ -200,3 +200,18 @@ test.describe("desktop shell", () => {
     expect(await gutter(400)).toBe(top);
   });
 });
+
+test.describe("desktop page header on the production build", () => {
+  test.skip(!prodBaseUrl, "PLAYWRIGHT_PROD_URL is unset; run through scripts/e2e.ts so the production build is served.");
+  test.use({ baseURL: prodBaseUrl, viewport: { width: 1365, height: 800 } });
+
+  test("Runs: the select button shares the large title's line and the order select is a 44pt field", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/history");
+    const title = (await page.getByRole("heading", { level: 1, name: "Runs" }).boundingBox())!;
+    const button = (await page.getByRole("button", { name: "เลือก", exact: true }).boundingBox())!;
+    expect(button.y).toBeLessThan(title.y + title.height);
+    expect(button.y + button.height).toBeGreaterThan(title.y);
+    expect((await page.getByLabel("เรียงลำดับ").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+});

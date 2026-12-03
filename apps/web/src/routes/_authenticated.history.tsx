@@ -94,7 +94,7 @@ function HistoryPage() {
     <RunsHeaderActions />
     <GarminInviteCard />
     <div className="runs-toolbar">
-      <label className="field-label" htmlFor="history-order"><span>เรียงลำดับ</span><select id="history-order" value={search.order} onChange={event => { void navigate({ to: "/history", search: { offset: 0, order: event.target.value === "asc" ? "asc" : "desc" } }); }}><option value="desc">กิจกรรมใหม่สุดก่อน</option><option value="asc">กิจกรรมเก่าสุดก่อน</option></select></label>
+      <label className="field-label" htmlFor="history-order"><span>เรียงลำดับ</span><select id="history-order" className="field-control" value={search.order} onChange={event => { void navigate({ to: "/history", search: { offset: 0, order: event.target.value === "asc" ? "asc" : "desc" } }); }}><option value="desc">กิจกรรมใหม่สุดก่อน</option><option value="asc">กิจกรรมเก่าสุดก่อน</option></select></label>
       {selectMode ? <div className="runs-selection">
         <span aria-live="polite">เลือก {selected.size} กิจกรรม</span>
         <button className="quiet" type="button" disabled={page.items.length === 0} onClick={() => setSelected(previous => new Set([...previous, ...page.items.map(item => item.id)]))}>เลือกหน้านี้</button>
