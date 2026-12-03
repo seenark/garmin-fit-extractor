@@ -168,7 +168,8 @@ browser. Home asks for the latest run, not the run list.
   and the gear. A signed-out visitor, a pending, rejected or suspended
   account, and the error screen get neither.
 - **Phone (under 48rem):** a fixed bottom tab bar, 49 pt plus the safe-area
-  inset, with an icon over a label for each tab. The active tab uses the
+  inset, so its icons sit above the iPhone Home indicator. The viewport uses
+  `viewport-fit=cover` so `env(safe-area-inset-*)` is real. Each tab is an icon over a label. The active tab uses the
   accent. A frosted `--color-paper` backdrop holds the bar. Select mode on
   Runs hides it.
 - **Desktop (48rem and up):** a sticky top bar with the wordmark and byline,
@@ -376,8 +377,9 @@ Tab roots are depth 0 and every other path is as deep as its segment count.
 - Opening a deeper page (a run from Runs, Home or the calendar) slides in from
   the right.
 - Going back slides out to the right.
-- Switching tabs cross-fades briefly.
-- The top bar, tab bar and gear stay still while the page animates.
+- Switching tabs is instant, like an iOS tab bar: no transition.
+- The top bar, tab bar and gear are never part of a transition. They stay on
+  screen while the next page loads, and the tapped tab highlights at once.
 - Opening or closing Settings uses no page transition, because the sheet
   animates itself.
 - A transition starts only after the next page’s data is ready. The
