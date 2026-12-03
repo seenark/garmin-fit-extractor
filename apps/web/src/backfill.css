@@ -1,0 +1,42 @@
+/* Garmin Backfill sheet: segmented control, day strip, month calendar, progress. Strip and calendar have fixed sizes so nothing shifts. */
+.bf-hint { font-size: var(--text-sm); }
+
+/* The global button rules paint an accent fill and lift on hover; these selectors out-rank them. */
+.bf-seg { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2xs); padding: var(--space-3xs); background: var(--color-paper-2); border-radius: 999px; }
+.bf-seg button:not(.quiet):not(.secondary):not(.danger) { min-height: 2.75rem; border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: var(--color-ink-2); font-weight: var(--font-weight-medium); transform: none; }
+.bf-seg button:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled) { background: transparent; color: var(--color-ink); box-shadow: none; transform: none; }
+.bf-seg button:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"], .bf-seg button:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"]:hover:not(:disabled) { background: var(--color-paper); box-shadow: 0 2px 0 var(--art-lav), 0 0 0 1px var(--color-rule); color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
+
+.bf-strip { display: flex; gap: var(--space-2xs); height: 6.75rem; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-behavior: auto; scrollbar-width: none; padding: var(--space-3xs); }
+.bf-strip::-webkit-scrollbar { display: none; }
+.bf-day:not(.quiet):not(.secondary):not(.danger) { flex: none; display: grid; grid-template-rows: 1rem 1.5rem 1rem 0.5rem; justify-items: center; align-content: center; gap: 0; width: 3.25rem; height: 6.25rem; min-height: 2.75rem; padding: var(--space-2xs) 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--font-weight-medium); transform: none; }
+.bf-day:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled), .bf-day:not(.quiet):not(.secondary):not(.danger):active:not(:disabled) { background: var(--color-paper-2); color: var(--color-ink); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); transform: none; }
+.bf-day:not(.quiet):not(.secondary):not(.danger)[aria-pressed="true"], .bf-day:not(.quiet):not(.secondary):not(.danger)[aria-pressed="true"]:hover:not(:disabled) { background: var(--color-accent-soft); box-shadow: 0 0 0 2px var(--color-accent), 0 4px 0 var(--art-lav); color: var(--color-accent-strong); }
+.bf-day:disabled { opacity: 1; }
+.bf-day:disabled:not([aria-busy="true"]) { opacity: .56; }
+.bf-day-week, .bf-day-month { font-size: var(--text-xs); line-height: 1rem; color: var(--color-ink-2); }
+.bf-day-num { font-size: var(--text-lg, 1.125rem); line-height: 1.5rem; }
+.bf-dot { width: .375rem; height: .375rem; border-radius: 50%; background: transparent; align-self: end; }
+.bf-dot[data-on] { background: var(--color-accent); }
+
+.bf-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
+.bf-presets button[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent-strong); }
+
+.bf-cal { display: grid; gap: var(--space-2xs); }
+.bf-cal-head { display: grid; grid-template-columns: 2.75rem 1fr 2.75rem; align-items: center; text-align: center; height: 2.75rem; }
+.bf-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 1.5rem repeat(6, 2.75rem); gap: var(--space-3xs) 0; }
+.bf-cal-weekday { text-align: center; font-size: var(--text-xs); color: var(--color-ink-2); line-height: 1.5rem; }
+.bf-cal-day:not(.quiet):not(.secondary):not(.danger) { width: 100%; height: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--color-ink); font-weight: var(--font-weight-medium); transform: none; }
+.bf-cal-day:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled), .bf-cal-day:not(.quiet):not(.secondary):not(.danger):active:not(:disabled) { background: var(--color-paper-2); color: var(--color-ink); transform: none; }
+.bf-cal-day[data-today] { text-decoration: underline; text-underline-offset: .25rem; }
+.bf-cal-day:not(.quiet):not(.secondary):not(.danger)[data-in-range] { background: var(--color-accent-soft); color: var(--color-accent-strong); }
+.bf-cal-day:not(.quiet):not(.secondary):not(.danger)[data-edge], .bf-cal-day:not(.quiet):not(.secondary):not(.danger)[data-edge]:hover:not(:disabled) { background: var(--color-accent); color: var(--color-accent-ink); border-radius: var(--radius-control); }
+.bf-cal-day:disabled { opacity: .35; }
+.bf-range { min-height: 2.5rem; font-size: var(--text-sm); color: var(--color-ink-2); text-align: center; }
+
+.bf-status { min-height: 5rem; display: grid; gap: var(--space-xs); align-content: start; }
+.bf-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2xs); margin: 0; text-align: center; }
+.bf-counts div { display: flex; flex-direction: column-reverse; justify-content: center; gap: 0; padding: var(--space-2xs); background: var(--color-paper-2); border-radius: var(--radius-control); }
+.bf-counts dd { margin: 0; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+.bf-counts dt { font-size: var(--text-xs); color: var(--color-ink-2); }
+.bf-failures { display: grid; gap: var(--space-xs); margin: 0; padding-inline-start: var(--space-lg); font-size: var(--text-sm); }

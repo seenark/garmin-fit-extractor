@@ -61,5 +61,6 @@ test("the + menu offers add files and Garmin backfill", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
   await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
-  await expect(page.getByTestId("garmin-sheet")).toBeVisible();
+  await expect(page.getByTestId("backfill-sheet")).toBeVisible();
+  await expect(page.getByTestId("garmin-sheet")).toHaveCount(0);
 });

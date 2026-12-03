@@ -1,4 +1,5 @@
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
+import { BackfillSheet } from "../components/backfill-sheet";
 import { RunSelectionProvider } from "../components/run-selection";
 
 import type { UserStatus } from "../lib/api-types";
@@ -36,7 +37,7 @@ function AuthenticatedLayout() {
     return <AccountStatusScreen status={user.status} />;
   }
 
-  return user ? <RunSelectionProvider key={user.id}><Outlet /></RunSelectionProvider> : <Outlet />;
+  return user ? <RunSelectionProvider key={user.id}><Outlet /><BackfillSheet /></RunSelectionProvider> : <Outlet />;
 }
 
 function AccountStatusScreen({ status }: { status: Exclude<UserStatus, "Approved"> }) {

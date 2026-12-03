@@ -18,6 +18,9 @@ export function directionBetween(from: string, to: string): Direction {
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Settings is a sheet that animates itself, so opening or closing it must not also slide the page. */
+const isSettings = (pathname: string) => pathname === "/settings" || pathname.startsWith("/settings/");
+
 /**
  * TanStack calls this only after the next route's loaders resolved (inside `onReady`),
  * so the nav progress bar covers the wait and the animation never delays content.
@@ -26,6 +29,7 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 export const pageTransition: ViewTransitionOptions = {
   types: ({ fromLocation, toLocation, pathChanged }) => {
     if (!fromLocation || !pathChanged || reducedMotion()) return false;
+    if (isSettings(fromLocation.pathname) || isSettings(toLocation.pathname)) return false;
     return [directionBetween(fromLocation.pathname, toLocation.pathname)];
   },
 };

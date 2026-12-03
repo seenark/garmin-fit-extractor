@@ -11,6 +11,7 @@ import { AI_GUIDE_ID } from "./ai-guide";
 import { Chevron } from "./chevron";
 import { LtDashboardCard } from "./lt-dashboard-card";
 import { PageHeader } from "./page-header";
+import { GarminSyncButton } from "./garmin-sync-button";
 import { useGarminConnection, useLatestSync } from "./garmin-sync";
 import { WeeklyPlanChart } from "./weekly-plan-chart";
 
@@ -142,17 +143,20 @@ function GarminStatus() {
   else if (connection.status === "none") body = <div className="dash-empty">
     <p>ยังไม่ได้เชื่อม Garmin</p>
     <p className="dash-note">ใส่ Garmin API key ครั้งเดียว แล้ว run ใหม่จะเข้ามาเองโดยไม่ต้องอัปโหลดไฟล์</p>
-    <button type="button" onClick={openGarminSheet}>เชื่อม Garmin</button>
+    <GarminSyncButton testId="dash-sync" />
   </div>;
   else body = <>
     {active
       ? <p role="status">กำลังดึงข้อมูลจาก Garmin…</p>
       : latest?.lastSuccessSyncAt
         ? <p>ซิงก์ล่าสุด <time dateTime={latest.lastSuccessSyncAt}>{formatDateTime(latest.lastSuccessSyncAt)}</time></p>
-        : <p>ยังไม่เคยซิงก์ ลองดึงข้อมูลครั้งแรกได้ที่การตั้งค่า Garmin</p>}
-    {latest?.job?.state === "failed" && !active ? <p className="dash-note" role="alert">การซิงก์ครั้งล่าสุดไม่สำเร็จ ลองซิงก์อีกครั้งจากการตั้งค่า Garmin</p> : null}
+        : <p>ยังไม่เคยซิงก์ กดซิงก์เพื่อดึง 30 วันล่าสุด</p>}
+    {latest?.job?.state === "failed" && !active ? <p className="dash-note" role="alert">การซิงก์ครั้งล่าสุดไม่สำเร็จ ลองซิงก์อีกครั้ง</p> : null}
     {needsWarning(connection) ? <p className="dash-note" role="alert">{warningText(connection)}</p> : null}
-    <button type="button" className="secondary" onClick={openGarminSheet}>ตั้งค่า Garmin</button>
+    <div className="dash-garmin-actions">
+      <GarminSyncButton testId="dash-sync" />
+      <button type="button" className="quiet" onClick={openGarminSheet}>ตั้งค่า Garmin</button>
+    </div>
   </>;
   return <Card id="garmin" title="Garmin" ready={settled}>{body}</Card>;
 }

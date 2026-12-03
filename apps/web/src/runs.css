@@ -3,7 +3,6 @@
 
 /* Sync button + "+" menu under the title */
 .runs-header-actions { align-items: stretch; display: flex; gap: var(--space-sm); }
-.runs-header-actions > .garmin-sync-button { flex: 1; min-width: 0; }
 .runs-add-menu { flex: none; position: relative; }
 .runs-add-menu > button { font-size: 1.5rem; font-weight: var(--font-weight-regular); height: 100%; min-height: 2.75rem; min-width: 2.75rem; padding: 0; }
 .runs-add-list {

@@ -62,7 +62,7 @@ export const isSyncActive = (job: SyncJob | null) => job?.state === "queued" || 
 
 export const getLatestSync = () => request<SyncLatest>(undefined, "/api/v2/garmin/sync/latest");
 export const getSyncJob = (id: string) => request<SyncJob>(undefined, `/api/v2/garmin/sync/${id}`);
-/** Without a range the server continues from the last succeeded sync; the first sync needs one. */
+/** Without a range the server continues from the last succeeded sync; the first sync pulls the last 30 days. */
 export const startGarminSync = async (kind: "incremental" | "backfill", range?: { from: string; to: string }) => {
   const job = await request<SyncJob>({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, ...range }) }, "/api/v2/garmin/sync");
   window.dispatchEvent(new Event(GARMIN_SYNC_EVENT));

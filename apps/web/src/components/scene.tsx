@@ -1,6 +1,6 @@
 /* Paper-cut scenes: hand-drawn SVG layers from fixed seeds, no raster art. Colours are --art-* tokens, so Latte is a day scene and Mocha a night scene
    (moon, stars, cool light). The markup is built from seeds and numbers only (no user text), so injecting it as HTML is safe. */
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useSyncExternalStore } from "react";
 
 export type SceneKind = "home" | "runs" | "run-detail" | "plan" | "lt" | "settings" | "landing";
 
@@ -233,6 +233,8 @@ const WIDE: Record<Exclude<SceneKind, "landing" | "run-detail">, () => string> =
     lay([[1120, 170, 22, "pink"], [1000, 190, 20, "rose"], [940, 150, 18, "pink"], [900, 248, 20, "pink"], [40, 166, 22, "pink"], [150, 186, 20, "rose"], [220, 238, 22, "pink"]].map(([x, y, r, c]) => blossom(x as number, y as number, r as number, c as string)).join("")) + `</g>`,
 };
 
+// Filter ids are per Scene instance: markup is cached with a placeholder that Scene swaps for its useId.
+const ID = "pp-";
 function markup(kind: SceneKind, wide: boolean, elevation: readonly number[] | null) {
   const key = `${kind}:${wide ? "w" : "t"}`;
   if (kind === "run-detail") return sheet(runDetail(wide, elevation), 7);
@@ -280,7 +282,8 @@ const getWide = () => matchMedia(WIDE_QUERY).matches;
 export function Scene({ kind }: { kind: SceneKind }) {
   const wide = useSyncExternalStore(subscribeWide, getWide, () => false) && kind !== "landing";
   const elevation = useSyncExternalStore(subscribeProfile, getProfile, () => null);
-  const html = useMemo(() => markup(kind, wide, kind === "run-detail" ? elevation : null), [kind, wide, elevation]);
+  const uid = useId().replace(/:/g, "");
+  const html = useMemo(() => markup(kind, wide, kind === "run-detail" ? elevation : null).replaceAll(`#${ID}`, `#${uid}-`).replaceAll(`id="${ID}`, `id="${uid}-`), [kind, wide, elevation, uid]);
   return (
     <div className="scene" data-scene={kind} aria-hidden="true">
       <svg

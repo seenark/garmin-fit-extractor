@@ -53,6 +53,27 @@ test.describe("phone shell", () => {
     await expect(page).toHaveURL(/\/settings/);
   });
 
+  for (const scheme of ["light", "dark"] as const) {
+    test(`sign-in and account status screens show exactly one scene (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/history");
+      await expect(page.locator(".scene")).toHaveCount(1);
+      await expect(page.locator(".auth-shell > .scene")).toBeVisible();
+
+      await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Pending" }, isAdmin: false } }));
+      await page.goto("/");
+      await expect(page.getByTestId("account-status")).toBeVisible();
+      await expect(page.locator(".scene")).toHaveCount(1);
+      await expect(page.locator(".auth-shell > .scene")).toBeVisible();
+    });
+  }
+
+  test("the share screen wears no shell scene", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/extractions/00000000-0000-0000-0000-000000000000/share");
+    await expect(page.locator(".app-shell > .scene")).toHaveCount(0);
+  });
+
   test("the scene is decorative, reserves its height and the title sits fully below it", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");

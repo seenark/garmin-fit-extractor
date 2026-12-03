@@ -105,10 +105,12 @@ function useNavigationPending(): boolean {
   return shown;
 }
 
-// Which paper-cut scene a route wears. Tool surfaces (share) and signed-out screens other than the landing page have none.
-function sceneFor(pathname: string, signedIn: boolean): SceneKind | null {
-  if (pathname === "/") return signedIn ? "home" : "landing";
-  if (!signedIn) return null;
+// Which paper-cut scene a route wears. Tool surfaces (share), signed-out screens other than the landing page and accounts
+// that are not Approved have none: the sign-in and account status screens bring their own large scene.
+function sceneFor(pathname: string, user: ShellUser): SceneKind | null {
+  if (pathname === "/" && !user) return "landing";
+  if (!user || user.status !== "Approved") return null;
+  if (pathname === "/") return "home";
   if (pathname === "/history") return "runs";
   if (pathname === "/calendar") return "plan";
   if (pathname === "/lt") return "lt";
@@ -123,7 +125,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
   const pathname = useRouterState({ select: s => s.location.pathname });
   const isHome = pathname === "/";
   const navigating = useNavigationPending();
-  const scene = sceneFor(pathname, user !== null);
+  const scene = sceneFor(pathname, user);
   // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
   const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);

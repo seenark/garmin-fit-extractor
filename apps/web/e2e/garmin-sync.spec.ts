@@ -51,7 +51,7 @@ test("opening Runs continues from the last sync by itself; the header shows prog
   await expect(sync).toBeEnabled();
 });
 
-test("a never-synced connected user syncs incrementally without a range or the sheet, then sees Import Result counts and backfill", async ({ page }) => {
+test("a never-synced connected user syncs incrementally without a range or a sheet; the Garmin sheet shows the result and no sync controls", async ({ page }) => {
   await mockShell(page);
   const posts = mockSync(page, { job: null, lastSuccessSyncAt: null });
   await page.goto("/history");
@@ -60,35 +60,27 @@ test("a never-synced connected user syncs incrementally without a range or the s
   expect(posts).toEqual([{ kind: "incremental" }]);
   await expect(page.getByTestId("runs-sync-last")).toHaveText("ล่าสุด เมื่อสักครู่");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["เพิ่มไฟล์", "ดึงย้อนหลังจาก Garmin"]);
+  await page.keyboard.press("Escape");
+  await page.goto("/settings");
+  await page.getByTestId("settings-garmin").click();
   const panel = page.getByTestId("garmin-sheet").getByTestId("garmin-sync");
   await expect(panel.getByText("เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก")).toHaveCount(0);
   await expect(panel.getByTestId("garmin-sync-status")).toContainText("ดึงเสร็จแล้ว");
   await expect(panel.getByTestId("garmin-sync-status")).toContainText("นำเข้า 2 · ซ้ำ 0 · ไม่รองรับ 1 · ไม่สำเร็จ 0");
-
-  await panel.getByText("ดึงย้อนหลังเป็นช่วงวันที่").click();
-  await panel.getByLabel("ตั้งแต่วันที่").fill("2026-01-01");
-  await panel.getByLabel("ถึงวันที่").fill("2026-03-11");
-  await panel.getByRole("button", { name: "ดึงย้อนหลัง" }).click();
-  await expect.poll(() => posts.length).toBe(2);
-  expect(posts[1]).toEqual({ kind: "backfill", from: "2026-01-01", to: "2026-03-11" });
+  await expect(page.getByTestId("garmin-sheet").getByRole("button", { name: /ดึง|ซิงก์/ })).toHaveCount(0);
+  await expect(page.getByTestId("garmin-sheet").locator("input[type=date]")).toHaveCount(0);
 });
 
-test("sync controls are disabled with a reason while offline", async ({ page, context }) => {
+test("sync button is disabled with a reason while offline", async ({ page, context }) => {
   await mockShell(page);
   mockSync(page, { job: null, lastSuccessSyncAt: "2026-11-30T10:00:00.000Z" });
   await page.goto("/history");
   const sync = page.getByTestId("runs-sync");
   await expect(sync).toBeEnabled();
-  await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
-  const panel = page.getByTestId("garmin-sheet").getByTestId("garmin-sync");
-  await panel.getByText("ดึงย้อนหลังเป็นช่วงวันที่").click();
   await context.setOffline(true);
   await expect(sync).toBeDisabled();
   await expect(sync).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
-  await expect(panel.getByRole("button", { name: "ดึงจาก Garmin" })).toBeDisabled();
-  await expect(panel.getByRole("button", { name: "ดึงย้อนหลัง" })).toBeDisabled();
 });
 
 test("a partial sync lists each failed activity with a Thai reason and says pressing the button retries", async ({ page }) => {
@@ -102,8 +94,8 @@ test("a partial sync lists each failed activity with a Thai reason and says pres
     skipped: [{ garminActivityId: 3333, reason: "NOT_RUNNING_TYPE:cycling" }],
   }) });
   await page.goto("/history");
-  await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
+  await page.goto("/settings");
+  await page.getByTestId("settings-garmin").click();
   const failures = page.getByTestId("garmin-sync-failures");
   await expect(failures).toContainText("กิจกรรม 1111");
   await expect(failures).toContainText("Garmin ปฏิเสธการดาวน์โหลดไฟล์ (HTTP 403)");
@@ -111,7 +103,7 @@ test("a partial sync lists each failed activity with a Thai reason and says pres
   await expect(failures).not.toContainText("SOMETHING_NEW");
   await expect(failures).not.toContainText("DOWNLOAD_HTTP_403");
   await expect(page.getByTestId("garmin-sync-skipped")).toContainText("กิจกรรม 3333 · ไม่ใช่กิจกรรมวิ่ง (ประเภทใน Garmin: cycling)");
-  await expect(failures).toContainText("กดปุ่มดึงจาก Garmin อีกครั้งเพื่อลองใหม่");
+  await expect(failures).toContainText("กดซิงก์ Garmin อีกครั้งเพื่อลองใหม่");
 });
 
 test("opening Runs starts one incremental sync by itself and shows no error when the server just returns the latest job", async ({ page }) => {

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { reasonMessage } from "../lib/reason-copy";
 import { useOffline } from "../lib/offline";
 import {
-  GARMIN_CHANGED_EVENT, GARMIN_SYNC_EVENT, datePlus, getGarminConnection, getLatestSync, isSyncActive, startGarminSync, syncSummary, type GarminConnection, type SyncJob, type SyncLatest,
+  GARMIN_CHANGED_EVENT, GARMIN_SYNC_EVENT, getGarminConnection, getLatestSync, isSyncActive, startGarminSync, syncSummary, type GarminConnection, type SyncJob, type SyncLatest,
 } from "../lib/garmin-api";
 
 const POLL_MS = 1500;
@@ -30,7 +30,6 @@ function loadLatest() {
 function setLatest(next: SyncLatest | ((current: SyncLatest | null) => SyncLatest)) {
   publish({ latest: typeof next === "function" ? next(store.latest) : next });
 }
-const setError = (error: string | null) => publish({ error });
 
 /** One fetch, one poll and one event listener for every subscriber; the first subscriber starts them, the last stops them. */
 function subscribe(listener: () => void) {
@@ -52,7 +51,7 @@ const snapshot = () => store;
 /** Latest sync job from the shared store: polled while it runs and refreshed whenever any surface starts a sync. */
 export function useLatestSync() {
   const { latest, error } = useSyncExternalStore(subscribe, snapshot);
-  return { latest, setLatest, error, setError, active: isSyncActive(latest?.job ?? null) };
+  return { latest, setLatest, error, active: isSyncActive(latest?.job ?? null) };
 }
 
 interface ConnectionStore { connection: GarminConnection | null; error: string | null }
@@ -131,58 +130,20 @@ export function useAutoSync(onDone?: () => void) {
   }, [active]);
 }
 
-/** Sync part of the Garmin sheet: an incremental sync (the server picks the range) or an explicit backfill range. */
-export function GarminSyncPanel() {
-  const { offline, reason } = useOffline();
-  const { latest, setLatest, error, setError, active } = useLatestSync();
-  const [busy, setBusy] = useState(false);
-  const [from, setFrom] = useState(() => datePlus(-28));
-  const [to, setTo] = useState(() => datePlus(0));
+/** Last sync status in the Garmin sheet: state, time range, counts and the failed or skipped activities. Starting a sync lives in GarminSyncButton. */
+export function GarminSyncStatus() {
+  const { latest, error, active } = useLatestSync();
   const job: SyncJob | null = latest?.job ?? null;
-
-  async function start(kind: "incremental" | "backfill", withRange: boolean) {
-    setBusy(true); setError(null);
-    try {
-      const started = await startGarminSync(kind, withRange ? { from, to } : undefined);
-      setLatest(current => ({ lastSuccessSyncAt: current?.lastSuccessSyncAt ?? null, nextIncrementalAt: current?.nextIncrementalAt ?? null, job: started }));
-    } catch (cause) {
-      setError(cause instanceof ApiError ? formatApiError(cause) : "เริ่มดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง");
-    } finally { setBusy(false); }
-  }
-
-  const rangeFields = <>
-    <label className="field-label">ตั้งแต่วันที่
-      <input type="date" name="sync-from" required value={from} max={to} onChange={e => setFrom(e.target.value)} />
-    </label>
-    <label className="field-label">ถึงวันที่
-      <input type="date" name="sync-to" required value={to} min={from} max={datePlus(1)} onChange={e => setTo(e.target.value)} />
-    </label>
-  </>;
-  const submit = (kind: "incremental" | "backfill", withRange: boolean) => (event: FormEvent) => {
-    event.preventDefault(); void start(kind, withRange);
-  };
-
   return <section className="garmin-sync" aria-labelledby="garmin-sync-title" data-testid="garmin-sync">
-    <h3 id="garmin-sync-title">ดึงกิจกรรมจาก Garmin</h3>
-    <p className="muted">ดึงกิจกรรมวิ่งจาก Garmin Connect โดยตรง ระบบข้ามกิจกรรมที่ดึงแล้วหรือไม่ใช่การวิ่ง และกิจกรรมที่ลบไปแล้วจะไม่กลับมา </p>
-    <div className="dialog-actions">
-      <button type="button" disabled={busy || active || offline || latest === null} title={reason} aria-busy={busy || active} onClick={() => void start("incremental", false)}>ดึงจาก Garmin</button>
-    </div>
-    {latest ? <details className="garmin-backfill">
-      <summary>ดึงย้อนหลังเป็นช่วงวันที่</summary>
-      <form className="garmin-form" onSubmit={submit("backfill", true)}>
-        {rangeFields}
-        <div className="dialog-actions"><button type="submit" className="secondary" disabled={busy || active || offline} title={reason} aria-busy={busy || active}>ดึงย้อนหลัง</button></div>
-      </form>
-    </details> : null}
+    <h3 id="garmin-sync-title">ซิงก์ล่าสุด</h3>
     {error ? <p className="error" role="alert">{error}</p> : null}
     {job ? <p data-testid="garmin-sync-status" aria-live="polite">
       <strong>{STATE_LABEL[job.state]}</strong> · {job.from} ถึง {job.to}
       {job.found > 0 || !active ? <> · {syncSummary(job)}</> : null}
       {job.error ? <> · {formatApiError({ code: job.error, message: "" })}</> : null}
-    </p> : null}
+    </p> : <p className="muted">ยังไม่เคยซิงก์</p>}
     {job && !active && job.failures.length > 0 ? <div data-testid="garmin-sync-failures">
-      <p className="muted">กิจกรรมที่ดึงไม่สำเร็จ กดปุ่มดึงจาก Garmin อีกครั้งเพื่อลองใหม่เฉพาะรายการเหล่านี้</p>
+      <p className="muted">กิจกรรมที่ดึงไม่สำเร็จ กดซิงก์ Garmin อีกครั้งเพื่อลองใหม่เฉพาะรายการเหล่านี้</p>
       <ul>
         {job.failures.map(failure => <li key={failure.garminActivityId}>
           กิจกรรม {failure.garminActivityId} · {reasonMessage(failure.reason)}

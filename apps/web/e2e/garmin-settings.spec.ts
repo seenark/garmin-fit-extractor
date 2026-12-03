@@ -54,9 +54,11 @@ test("connect step by step, get the expiry banner that opens the sheet, replace 
   await expect(sheet.getByTestId("garmin-status")).toContainText("2099-01-01");
   expect(saved).toEqual({ apiKey: "good-key", keyExpiresOn: "2099-01-01" });
   await expect(page.getByText("good-key")).toHaveCount(0);
-  // Connected: the invite is gone and the sync part appears in the same sheet.
+  // Connected: the invite is gone and the last sync status appears in the same sheet, without sync or backfill controls.
   await expect(page.getByTestId("garmin-invite")).toHaveCount(0);
   await expect(sheet.getByTestId("garmin-sync")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /ดึง|ซิงก์/ })).toHaveCount(0);
+  await expect(sheet.locator("input[type=date]")).toHaveCount(0);
 
   await sheet.getByRole("button", { name: "ปิด" }).click();
   await expect(sheet).toHaveCount(0);
@@ -74,24 +76,20 @@ test("connect step by step, get the expiry banner that opens the sheet, replace 
   await expect(page.getByTestId("garmin-banner")).toHaveCount(0);
 });
 
-test("the + menu opens the Garmin sheet and offline disables key changes", async ({ page, context }) => {
+test("the Settings Garmin row opens the sheet, offline disables key changes, and Escape returns focus", async ({ page, context }) => {
   await mockShell(page);
   await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: { status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 } }));
-  await page.goto("/history");
-  await expect(page.getByTestId("garmin-invite")).toHaveCount(0);
-  await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "เพิ่มไฟล์" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
+  await page.goto("/settings");
+  await page.getByTestId("settings-garmin").click();
   const sheet = page.getByTestId("garmin-sheet");
   await expect(sheet.getByTestId("garmin-status")).toContainText("เชื่อมต่อแล้ว");
   await context.setOffline(true);
   await expect(sheet.getByRole("button", { name: "เปลี่ยน key" })).toBeDisabled();
   await expect(sheet.getByRole("button", { name: "ลบ key" })).toBeDisabled();
-  // Escape closes the sheet and focus goes back to the "+" button that led to it.
   await expect(sheet).toHaveAttribute("role", "dialog");
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "เพิ่ม", exact: true })).toBeFocused();
+  await expect(page.getByTestId("settings-garmin")).toBeFocused();
 });
 
 test("settings: Garmin row opens the Garmin sheet; theme and sign-out live there next to HR zones", async ({ page }) => {
