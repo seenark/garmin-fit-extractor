@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Runner’s Garage · ต้นแบบดีไซน์</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;600;700&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<div class="app index">
+  <main class="screen">
+    <div class="scene" id="scene"></div>
+    <div class="titlewrap"><div class="tt"><h1 class="title">ต้นแบบดีไซน์</h1><p class="sub">Runner’s Garage · by น้ำเน่ารันคลับ</p></div></div>
+    <h2 class="sec">เลือกโครงสร้างที่ชอบ (หน้าตาเหมือนกันทั้ง 3 แบบ)</h2>
+    <a class="card" href="a-large-title.html"><span class="bigcard" style="display:block"><h2>A · Large Title</h2><p>ชื่อหน้าใหญ่แบบ iOS ที่ย่อเมื่อเลื่อน รายการแบบ inset grouped แท็บล่าง 5 แท็บ</p></span></a>
+    <a class="card c-pink" href="b-cards.html"><span class="bigcard" style="display:block"><h2>B · Cards</h2><p>การ์ดกระดาษตัวเลขใหญ่แบบ Apple Fitness แท็บล่าง 5 แท็บ</p></span></a>
+    <a class="card c-green" href="c-sheets.html"><span class="bigcard" style="display:block"><h2>C · Sheets</h2><p>แท็บล่าง 3 แท็บ (Home, Runs, แผนซ้อม) ส่วนที่เหลือ (LT, ตั้งค่า, เพิ่มไฟล์) เปิดเป็น bottom sheet</p></span></a>
+    <p class="foot">ข้อมูลตัวอย่างทั้งหมด ไม่ใช่ข้อมูลจริง</p>
+  </main>
+  <div class="fab"><button type="button" class="ibtn" data-act="theme" aria-label="สลับธีม"></button></div>
+</div>
+<script src="paper.js"></script>
+<script>
+document.getElementById('scene').innerHTML = Paper.scene('fuji', 1);
+Paper.init();
+</script>
+</body>
+</html>
