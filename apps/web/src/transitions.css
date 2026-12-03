@@ -1,13 +1,5 @@
-/* Page transitions (View Transitions API). Names exist only while a transition runs, so the shell is untouched otherwise. */
-:root:active-view-transition .site-header { view-transition-name: topbar; }
-:root:active-view-transition .site-header nav { view-transition-name: tabbar; }
-:root:active-view-transition .gear { view-transition-name: gear; }
+/* Page transitions (View Transitions API). Only page content moves; the top bar and tab bar stay in the root snapshot, so they never disappear. */
 :root:active-view-transition .shell { view-transition-name: page; }
-
-/* Chrome stays still: show only the new snapshot, no cross-fade. */
-::view-transition-old(topbar), ::view-transition-old(tabbar), ::view-transition-old(gear) { display: none; }
-::view-transition-new(topbar), ::view-transition-new(tabbar), ::view-transition-new(gear) { animation: none; }
-::view-transition-group(topbar), ::view-transition-group(tabbar), ::view-transition-group(gear) { animation: none; }
 
 ::view-transition-group(root), ::view-transition-group(page) { animation-duration: 200ms; animation-timing-function: ease-out; }
 

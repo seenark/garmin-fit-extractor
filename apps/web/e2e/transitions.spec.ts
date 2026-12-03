@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { signIn } from "./cls";
 
@@ -33,13 +34,12 @@ async function record(page: Page) {
 const transitions = (page: Page) => page.evaluate(() => (window as unknown as { __vt: Array<{ types: string[] | null }> }).__vt);
 const tabs = (page: Page) => page.getByRole("navigation", { name: "เมนูหลัก" });
 
-test("switching tabs cross-fades and opening or closing Settings uses no view transition", async ({ page }) => {
+test("switching tabs and opening or closing Settings use no view transition", async ({ page }) => {
   await mock(page);
   await page.goto("/");
   await expect(tabs(page)).toBeVisible();
   await tabs(page).getByRole("link", { name: "LT" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "LT" })).toBeVisible();
-  expect(await transitions(page)).toEqual([{ types: ["fade"] }]);
 
   await page.getByRole("link", { name: "ตั้งค่า" }).click();
   await expect(page).toHaveURL(/\/settings$/);
@@ -48,7 +48,24 @@ test("switching tabs cross-fades and opening or closing Settings uses no view tr
   await page.goBack();
   await expect(page).toHaveURL(/\/lt$/);
   await expect(page.getByRole("heading", { level: 1, name: "LT" })).toBeVisible();
-  expect(await transitions(page)).toEqual([{ types: ["fade"] }]);
+  expect(await transitions(page)).toEqual([]);
+});
+
+test("the tab bar stays on screen and highlights the tapped tab while the next page loads", async ({ page }) => {
+  await mock(page);
+  await page.route("**/api/v2/lt/current", async route => {
+    await sleep(1500);
+    await route.fulfill({ json: { current: null, average: null } });
+  });
+  await page.goto("/");
+  await expect(tabs(page)).toBeVisible();
+  await tabs(page).getByRole("link", { name: "LT" }).click();
+  for (let sample = 0; sample < 5; sample++) {
+    await expect(tabs(page)).toBeVisible();
+    await expect(tabs(page).locator('[aria-current="page"]')).toHaveText("LT", { timeout: 300 });
+    await page.waitForTimeout(200);
+  }
+  await expect(page.getByRole("heading", { level: 1, name: "LT" })).toBeVisible();
 });
 
 test("drilling into a run slides forward and going back slides back", async ({ page }) => {

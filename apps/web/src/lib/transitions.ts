@@ -2,7 +2,7 @@ import type { createRouter } from "@tanstack/react-router";
 
 type ViewTransitionOptions = Exclude<NonNullable<Parameters<typeof createRouter>[0]["defaultViewTransition"]>, boolean>;
 
-type Direction = "forward" | "back" | "fade";
+type Direction = "forward" | "back";
 
 export const TAB_ROOTS = new Set(["/", "/history", "/calendar", "/lt"]);
 
@@ -11,9 +11,10 @@ function depth(pathname: string): number {
   return TAB_ROOTS.has(pathname) ? 0 : pathname.split("/").filter(Boolean).length;
 }
 
-export function directionBetween(from: string, to: string): Direction {
+/** Deeper pages slide in, shallower ones slide back; tab-to-tab switches are instant like an iOS tab bar. */
+export function directionBetween(from: string, to: string): Direction | null {
   const delta = depth(to) - depth(from);
-  return delta > 0 ? "forward" : delta < 0 ? "back" : "fade";
+  return delta > 0 ? "forward" : delta < 0 ? "back" : null;
 }
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -30,6 +31,7 @@ export const pageTransition: ViewTransitionOptions = {
   types: ({ fromLocation, toLocation, pathChanged }) => {
     if (!fromLocation || !pathChanged || reducedMotion()) return false;
     if (isSettings(fromLocation.pathname) || isSettings(toLocation.pathname)) return false;
-    return [directionBetween(fromLocation.pathname, toLocation.pathname)];
+    const direction = directionBetween(fromLocation.pathname, toLocation.pathname);
+    return direction ? [direction] : false;
   },
 };
