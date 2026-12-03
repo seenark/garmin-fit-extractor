@@ -4,7 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitRoute } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, distanceAt, fade, partialStroke, splitGrown, splitShown } from "../video";
+import { alongPolyline, countFit, distanceAt, fade, routeHead, routeStroke, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -46,18 +46,6 @@ function smoothPath(points: readonly [number, number][]): string {
   return d;
 }
 
-/** Point at `fraction` of the polyline's length. */
-function along(points: readonly [number, number][], fraction: number): [number, number] {
-  const lengths = [0];
-  for (let i = 1; i < points.length; i += 1) lengths.push(lengths[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]));
-  const target = Math.min(1, Math.max(0, fraction)) * lengths[lengths.length - 1]!;
-  let i = 1;
-  while (i < points.length - 1 && lengths[i]! < target) i += 1;
-  const span = lengths[i]! - lengths[i - 1]!;
-  const t = span > 0 ? (target - lengths[i - 1]!) / span : 0;
-  const [a, b] = [points[i - 1]!, points[i]!];
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-}
 
 /** Faint contour rings: decoration only, no data. */
 function contours(cx: number, cy: number, reach: number, stroke: string): string {
@@ -103,7 +91,6 @@ export const trail: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const drawn = progress < 1 && splits ? distanceAt(splits, progress) : progress;
     const count = (view: MetricView, r: Run) => countFit(r.text, view.metric === "distance" ? drawn : progress, { weight: 700, italic: true }, r.size, measure);
-    const dash = partialStroke(drawn);
     const parts: string[] = [];
     parts.push(`<defs><linearGradient id="tr-grad" gradientUnits="userSpaceOnUse" x1="${M}" y1="0" x2="${width - M}" y2="0"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`);
 
@@ -149,9 +136,11 @@ export const trail: ShareStyle = {
       const pts = fitRoute(route, box, 0);
       const d = smoothPath(pts);
       const sw = Math.max(12, width / 80);
-      parts.push(`<path d="${d}" fill="none" stroke="${theme.accent}" stroke-opacity=".14" stroke-width="${f(sw * 4.2)}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="${theme.accent}" stroke-opacity=".28" stroke-width="${f(sw * 2.4)}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="url(#tr-grad)" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`);
+      const stroke = (attrs: string) => parts.push(routeStroke(d, `fill="none" ${attrs} stroke-linecap="round" stroke-linejoin="round"`, drawn));
+      stroke(`stroke="${theme.accent}" stroke-opacity=".14" stroke-width="${f(sw * 4.2)}"`);
+      stroke(`stroke="${theme.accent}" stroke-opacity=".28" stroke-width="${f(sw * 2.4)}"`);
+      stroke(`stroke="url(#tr-grad)" stroke-width="${f(sw)}"`);
+      parts.push(routeHead(pts, drawn, sw, theme.accent2, theme.background));
 
       const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
       const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
@@ -162,7 +151,7 @@ export const trail: ShareStyle = {
         const km = parseFloat(split.label);
         const final = i === splits!.length - 1;
         const fraction = final ? 1 : Number.isFinite(km) && total > 0 ? km / total : (i + 1) / splits!.length;
-        const [px, py] = along(pts, fraction);
+        const [px, py] = alongPolyline(pts, fraction);
         const ps = P.pill;
         const w1 = measure(split.label, { weight: 500, italic: false, size: ps * .8 });
         const w2 = measure(split.time, { weight: 700, italic: true, size: ps });

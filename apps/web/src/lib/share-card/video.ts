@@ -37,6 +37,48 @@ export function countUp(text: string, k: number): string {
 /** Dash attributes that show the first `drawn` fraction of a path; empty once it is whole. */
 export const partialStroke = (drawn: number) => drawn < 1 ? ` pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${(1 - drawn).toFixed(4)}"` : "";
 
+/** Share Video: opacity of the already-drawn part of a route, and the length of the bright tail as a fraction of the route. */
+export const DIM = .35, TAIL = .08;
+const rounded = (value: number) => Math.round(value * 10) / 10;
+
+/** Dash attributes that show only the newest stretch of a path (the last 8% of its length, clamped to what is drawn). */
+export const tailStroke = (drawn: number) => {
+  const length = Math.min(TAIL, drawn);
+  return ` pathLength="1" stroke-dasharray="${length.toFixed(4)} 1" stroke-dashoffset="${(length - drawn).toFixed(4)}"`;
+};
+
+/** Point at `fraction` of the polyline's length. */
+export function alongPolyline(points: readonly (readonly [number, number])[], fraction: number): [number, number] {
+  const lengths = [0];
+  for (let i = 1; i < points.length; i += 1) lengths.push(lengths[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]));
+  const target = Math.min(1, Math.max(0, fraction)) * lengths[lengths.length - 1]!;
+  let i = 1;
+  while (i < points.length - 1 && lengths[i]! < target) i += 1;
+  const span = lengths[i]! - lengths[i - 1]!;
+  const t = span > 0 ? (target - lengths[i - 1]!) / span : 0;
+  const [a, b] = [points[i - 1]!, points[i]!];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+/**
+ * Share Video: a Route Shape stroke while it draws. The drawn part is dimmed and its newest stretch (the comet tail) is redrawn bright on top,
+ * so a run that returns over its own road still shows where the runner is. Whole (drawn >= 1) it is the plain stroke. `attrs` carries every
+ * attribute but the dash.
+ */
+export function routeStroke(d: string, attrs: string, drawn: number): string {
+  const path = (extra: string) => `<path d="${d}" ${attrs}${extra}/>`;
+  if (drawn >= 1) return path("");
+  return path(` opacity="${DIM}"${partialStroke(drawn)}`) + (drawn > 0 ? path(tailStroke(drawn)) : "");
+}
+
+/** Share Video: the head marker at the runner's current point, a filled dot with a soft halo, sized from the route's stroke width. Empty once the route is whole. */
+export function routeHead(points: readonly (readonly [number, number])[], drawn: number, strokeWidth: number, fill: string, rim?: string): string {
+  if (drawn >= 1 || drawn <= 0 || points.length < 2) return "";
+  const [x, y] = alongPolyline(points, drawn);
+  const at = `cx="${rounded(x)}" cy="${rounded(y)}"`;
+  return `<g data-route-head=""><circle ${at} r="${rounded(strokeWidth * 2.6)}" fill="${fill}" fill-opacity=".3"/><circle ${at} r="${rounded(strokeWidth * 1.4)}" fill="${fill}"${rim ? ` stroke="${rim}" stroke-width="${rounded(strokeWidth * .45)}"` : ""}/></g>`;
+}
+
 /** `final` counted up to fraction `k`, sized so it is never wider than `final` at `size` (digit widths differ, e.g. "0:00:00" vs "2:20:46"). Layout stays the final value's. */
 export function countFit(final: string, k: number, font: Omit<ShareFont, "size">, size: number, measure: TextMeasure): { text: string; size: number } {
   const text = countUp(final, k);

@@ -127,7 +127,7 @@ export const episode: ShareStyle = {
       const box = { x: M, y: topEnd + 8, width: inner, height: Math.max(0, heroH - 8 + P.title * .08) };
       const halo = solid ? theme.accent : theme.surface;
       const hs = P.stroke * 2.4, grow = 2 * (hs - P.stroke);
-      parts.push(`<g opacity="${solid ? .28 : .6}">${routeElements(route, { x: box.x - grow, y: box.y - grow, width: box.width + 2 * grow, height: box.height + 2 * grow }, { line: halo, start: "none", end: "none" }, hs, drawn)}</g>`);
+      parts.push(`<g opacity="${solid ? .28 : .6}">${routeElements(route, { x: box.x - grow, y: box.y - grow, width: box.width + 2 * grow, height: box.height + 2 * grow }, { line: halo, start: "none", end: "none" }, hs, drawn, false)}</g>`);
       parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: solid ? theme.background : theme.surface }, P.stroke, drawn));
     } else if (lead && heroH > 0) {
       const big = fitNumber(lead.value, bold, Math.min(heroH * .62, 520), inner, measure);

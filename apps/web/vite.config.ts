@@ -16,7 +16,7 @@ function precache(): Plugin {
     configResolved: config => { outDir = join(config.root, config.build.outDir); },
     async writeBundle(_, bundle) {
       const files = [...Object.keys(bundle).filter(name => !name.endsWith(".map")).map(name => `/${name}`),
-        "/favicon.svg", "/icon-192.png", "/icon-512.png", "/maskable-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"].sort();
+        "/favicon.png", "/favicon-32.png", "/icon-192.png", "/icon-512.png", "/maskable-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"].sort();
       const build = createHash("sha256").update(files.join()).digest("hex").slice(0, 12);
       const path = join(outDir, "sw.js");
       const source = (await readFile(path, "utf8")).replace("/*__PRECACHE__*/[]", JSON.stringify(files)).replace('/*__BUILD__*/"dev"', JSON.stringify(build));

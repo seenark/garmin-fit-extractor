@@ -27,7 +27,7 @@ export function SignInScreen({
         </div>
         <section className="card auth-card" data-tone="pink" aria-labelledby="auth-card-title">
           <div className="auth-card-brand">
-            <img className="brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
+            <img className="brand-mark" src="/favicon.png" alt="" width="32" height="32" />
             <div>
               <p className="auth-brand-byline">by น้ำเน่ารันคลับ</p>
               <span className="auth-card-product">Runner’s Garage</span>

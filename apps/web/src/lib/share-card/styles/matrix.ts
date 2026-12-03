@@ -5,7 +5,7 @@ import type { ShareRenderContext } from "./index";
 import { fitRoute } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
-import { countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
+import { countUp, DIM, distanceAt, drawPhase, enter, splitGrown, TAIL } from "../video";
 
 const MARGIN = 70;
 const PAD = 28;
@@ -248,7 +248,12 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       const circle = ([c, rw]: [number, number], rad: number, extra = "") =>
         `<circle cx="${f(bx + (c + .5) * g)}" cy="${f(by + (rw + .5) * g)}" r="${f(rad)}"${extra}/>`;
       const shownN = drawn >= 1 ? all.length : Math.floor(drawn * all.length);
-      const body = all.map((cell, i) => (i === 0 || i === last || i >= shownN ? "" : circle(cell, r, ` fill-opacity="${f(.4 + .6 * (i / Math.max(1, last)))}"`))).join("");
+      // While drawing, the cells run so far dim and the newest 8% stay bright; a head marks the current cell.
+      const tailFrom = drawn >= 1 ? 0 : shownN - Math.max(1, Math.ceil(TAIL * all.length));
+      const body = all.map((cell, i) => (i === 0 || i === last || i >= shownN ? "" : circle(cell, r, ` fill-opacity="${f((.4 + .6 * (i / Math.max(1, last))) * (i < tailFrom ? DIM : 1))}"`))).join("");
+      const head = drawn < 1 && shownN > 0
+        ? `<g data-route-head="" fill="${accent2}">${circle(all[shownN - 1]!, r * 2.3, ` fill-opacity=".3"`)}${circle(all[shownN - 1]!, r * 1.45)}</g>`
+        : "";
       // The start dot lights first; the end dot only once the whole route is drawn.
       const ends = all.length > 1
         ? (shownN > 0 ? circle(all[0]!, r * 1.45, ` fill="${theme.ink}"`) : "") + (shownN >= all.length ? circle(all[last]!, r * 1.45, ` fill="${accent2}"`) : "")
@@ -256,7 +261,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       return {
         h,
         svg: panel(x, y, w, h) + label("Route", bx, y + pad) + grid(bx, by, nCols * g, boxH, g, g, r)
-          + `<g fill="${accent}">${body}</g>${ends}`,
+          + `<g fill="${accent}">${body}</g>${ends}${head}`,
       };
     };
 

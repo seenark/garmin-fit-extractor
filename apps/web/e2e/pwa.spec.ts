@@ -46,7 +46,7 @@ const cachedApi = (page: Page) => page.evaluate(async () => (await (await caches
 
 test("manifest is installable and scoped away from the Admin PWA", async ({ page, request }) => {
   const manifest = await (await request.get("/manifest.webmanifest")).json();
-  expect(manifest).toMatchObject({ id: "/", scope: "/", start_url: "/", name: "Runner’s Garage", display: "standalone", background_color: "#eff1f5", theme_color: "#1e66f5" });
+  expect(manifest).toMatchObject({ id: "/", scope: "/", start_url: "/", name: "Runner’s Garage", display: "standalone", background_color: "#eff1f5", theme_color: "#013eb5" });
   expect(manifest.icons.map((icon: { src: string; purpose?: string }) => [icon.src, icon.purpose])).toEqual([["/icon-192.png", undefined], ["/icon-512.png", undefined], ["/maskable-512.png", "maskable"]]);
   for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true);
   await page.goto("/");

@@ -1,4 +1,4 @@
-import { partialStroke } from "../../video";
+import { routeHead, routeStroke } from "../../video";
 
 export interface RouteBox { x: number; y: number; width: number; height: number }
 export interface RouteColors { line: string; start: string; end: string; /** Optional outline drawn around both dots. */ rim?: string }
@@ -34,14 +34,15 @@ function smoothPath(points: readonly [number, number][]): string {
   return path;
 }
 
-/** SVG for a Route Shape: a smooth line with a start and an end dot. No map, no coordinates. `drawn` below 1 shows only that fraction of the line, without the end dot. */
-export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteColors, strokeWidth = 12, drawn = 1): string {
+/** SVG for a Route Shape: a smooth line with a start and an end dot. No map, no coordinates. `drawn` below 1 shows only that fraction of the line, dimmed, with a bright tail and a head marker (`head` off for casings and ghosts), without the end dot. */
+export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteColors, strokeWidth = 12, drawn = 1, head = true): string {
   if (points.length === 0) return "";
   const fitted = fitRoute(points, box, strokeWidth * 2);
   const first = fitted[0]!, last = fitted[fitted.length - 1]!;
   const dot = ([x, y]: [number, number], fill: string) => `<circle cx="${round(x)}" cy="${round(y)}" r="${round(strokeWidth * 1.1)}" fill="${fill}"${colors.rim ? ` stroke="${colors.rim}" stroke-width="${round(strokeWidth * .4)}"` : ""}/>`;
   const line = fitted.length > 1
-    ? `<path d="${smoothPath(fitted)}" fill="none" stroke="${colors.line}" stroke-width="${round(strokeWidth)}" stroke-linecap="round" stroke-linejoin="round"${partialStroke(drawn)}/>`
+    ? routeStroke(smoothPath(fitted), `fill="none" stroke="${colors.line}" stroke-width="${round(strokeWidth)}" stroke-linecap="round" stroke-linejoin="round"`, drawn)
     : "";
-  return `<g data-share-route="">${line}${dot(first, colors.start)}${drawn < 1 ? "" : dot(last, colors.end)}</g>`;
+  const marker = head ? routeHead(fitted, drawn, strokeWidth, colors.end === "none" ? colors.line : colors.end, colors.rim) : "";
+  return `<g data-share-route="">${line}${dot(first, colors.start)}${drawn < 1 ? marker : dot(last, colors.end)}</g>`;
 }

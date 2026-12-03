@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Route head and new app icon
+
+- Share Video: while the route draws, the part already run dims, the latest stretch stays bright, and a marker shows where the runner is now, so out-and-back and repeated laps stay readable. The final frame is unchanged.
+- New paper-cut app icon for the home screen, PWA and browser tab (the tab and the header logo use the runner crop). Light theme colour now matches the icon blue. `scripts/make-icons.py` regenerates every size from `docs/brand/app-icon-source.png`.
+
 ## Unreleased — Share Video
 
 - Share card: every style now has an 8-second Share Video. Parts of the card rise in, the route draws at the run's real pace (from its splits), distance counts with the line, other numbers count up from zero, splits appear as the line reaches them, and the last 2 seconds hold the still card exactly.

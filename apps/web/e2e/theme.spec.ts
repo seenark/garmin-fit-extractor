@@ -41,7 +41,7 @@ test("theme follows the OS, toggles, persists across reload and is set before Re
 
 test("favicon and app icons are served", async ({ page, request }) => {
   await page.goto("/");
-  for (const href of ["/favicon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"]) {
+  for (const href of ["/favicon.png", "/favicon-32.png", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"]) {
     await expect(page.locator(`head link[href="${href}"]`)).toHaveCount(1);
     expect((await request.get(href)).ok()).toBe(true);
   }
