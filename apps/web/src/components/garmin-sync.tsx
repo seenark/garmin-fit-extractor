@@ -119,22 +119,19 @@ export function useAutoSync(onDone?: () => void) {
   const wasActive = useRef(false);
   const done = useRef(onDone);
   done.current = onDone;
+  const connection = useGarminConnection();
   useEffect(() => {
-    if (started.current || latest === null || offline) return;
+    if (started.current || latest === null || offline || connection === null) return;
     started.current = true;
-    // Never synced: the first pull needs a date range, which only the sheet asks for.
-    if (latest.lastSuccessSyncAt === null) return;
-    void getGarminConnection()
-      .then(c => (c.status === "connected" || c.status === "expiring" ? startGarminSync("incremental") : undefined))
-      .catch(() => {});
-  }, [latest, offline]);
+    if (connection !== "error" && (connection.status === "connected" || connection.status === "expiring")) void startGarminSync("incremental").catch(() => {});
+  }, [latest, offline, connection]);
   useEffect(() => {
     if (wasActive.current && !active) done.current?.();
     wasActive.current = active;
   }, [active]);
 }
 
-/** Sync part of the Garmin sheet: incremental from the last success (first time asks for a range) or an explicit backfill range. */
+/** Sync part of the Garmin sheet: an incremental sync (the server picks the range) or an explicit backfill range. */
 export function GarminSyncPanel() {
   const { offline, reason } = useOffline();
   const { latest, setLatest, error, setError, active } = useLatestSync();
@@ -142,13 +139,12 @@ export function GarminSyncPanel() {
   const [from, setFrom] = useState(() => datePlus(-28));
   const [to, setTo] = useState(() => datePlus(0));
   const job: SyncJob | null = latest?.job ?? null;
-  const firstTime = latest !== null && latest.lastSuccessSyncAt === null;
 
   async function start(kind: "incremental" | "backfill", withRange: boolean) {
     setBusy(true); setError(null);
     try {
       const started = await startGarminSync(kind, withRange ? { from, to } : undefined);
-      setLatest(current => ({ lastSuccessSyncAt: current?.lastSuccessSyncAt ?? null, job: started }));
+      setLatest(current => ({ lastSuccessSyncAt: current?.lastSuccessSyncAt ?? null, nextIncrementalAt: current?.nextIncrementalAt ?? null, job: started }));
     } catch (cause) {
       setError(cause instanceof ApiError ? formatApiError(cause) : "เริ่มดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง");
     } finally { setBusy(false); }
@@ -169,16 +165,10 @@ export function GarminSyncPanel() {
   return <section className="garmin-sync" aria-labelledby="garmin-sync-title" data-testid="garmin-sync">
     <h3 id="garmin-sync-title">ดึงกิจกรรมจาก Garmin</h3>
     <p className="muted">ดึงกิจกรรมวิ่งจาก Garmin Connect โดยตรง ระบบข้ามกิจกรรมที่ดึงแล้วหรือไม่ใช่การวิ่ง และกิจกรรมที่ลบไปแล้วจะไม่กลับมา </p>
-    {firstTime
-      ? <form className="garmin-form" onSubmit={submit("incremental", true)}>
-        <p className="muted">ยังไม่เคยดึงสำเร็จ เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก</p>
-        {rangeFields}
-        <div className="dialog-actions"><button type="submit" disabled={busy || active || offline} title={reason} aria-busy={busy || active}>ดึงจาก Garmin</button></div>
-      </form>
-      : <div className="dialog-actions">
-        <button type="button" disabled={busy || active || offline || latest === null} title={reason} aria-busy={busy || active} onClick={() => void start("incremental", false)}>ดึงจาก Garmin</button>
-      </div>}
-    {!firstTime && latest ? <details className="garmin-backfill">
+    <div className="dialog-actions">
+      <button type="button" disabled={busy || active || offline || latest === null} title={reason} aria-busy={busy || active} onClick={() => void start("incremental", false)}>ดึงจาก Garmin</button>
+    </div>
+    {latest ? <details className="garmin-backfill">
       <summary>ดึงย้อนหลังเป็นช่วงวันที่</summary>
       <form className="garmin-form" onSubmit={submit("backfill", true)}>
         {rangeFields}

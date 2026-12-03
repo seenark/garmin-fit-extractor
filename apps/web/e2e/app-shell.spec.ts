@@ -1,0 +1,111 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// A real session against the real API: the shell must hold for every tab's actual page, not for mocked shapes.
+const mockApp = (page: Page) => page.goto("/api/v1/auth/test-login?user=shell");
+
+const tabs = [
+  { name: "Home", path: "/", url: /\/$/ },
+  { name: "Runs", path: "/history", url: /\/history/ },
+  { name: "แผนซ้อม", path: "/calendar", url: /\/calendar/ },
+  { name: "LT", path: "/lt", url: /\/lt$/ },
+] as const;
+
+test.describe("phone shell", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the four tabs navigate and exactly the current one is marked; Settings is not a tab", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "เมนูหลัก" });
+    await expect(nav.getByRole("link")).toHaveText(tabs.map((t) => t.name));
+    for (const tab of tabs) {
+      await nav.getByRole("link", { name: tab.name, exact: true }).click();
+      await expect(page).toHaveURL(tab.url);
+      await expect(nav.locator('[aria-current="page"]')).toHaveText(tab.name);
+      await expect(nav.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
+    }
+  });
+
+  test("the tab bar is 49pt plus the safe area, pinned to the bottom, with 44pt targets", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "เมนูหลัก" });
+    const bar = (await nav.boundingBox())!;
+    expect(bar.height).toBe(49);
+    expect(bar.y + bar.height).toBe(844);
+    for (const link of await nav.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test("the gear on a tab page is 44pt, sits at the top right and opens Settings", async ({ page }) => {
+    await mockApp(page);
+    for (const tab of tabs) {
+      await page.goto(tab.path);
+      const gear = page.getByRole("link", { name: "ตั้งค่า" });
+      await expect(gear).toBeVisible();
+      const box = (await gear.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeGreaterThan(390 - 24);
+      expect(box.y).toBeLessThan(24);
+    }
+    await page.goto("/");
+    await page.getByRole("link", { name: "ตั้งค่า" }).click();
+    await expect(page).toHaveURL(/\/settings/);
+  });
+
+  test("the scene is decorative, reserves its height and the title sits fully below it", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const scene = page.locator(".scene");
+    await expect(scene).toHaveAttribute("aria-hidden", "true");
+    const sceneBox = (await scene.boundingBox())!;
+    expect(sceneBox.height).toBeGreaterThan(100);
+    const title = (await page.getByRole("heading", { level: 1, name: "Runner’s Garage" }).boundingBox())!;
+    expect(title.y).toBeGreaterThanOrEqual(sceneBox.y + sceneBox.height);
+  });
+
+  test("the large title collapses into a compact bar on scroll and returns at the top", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const bar = page.locator(".navbar");
+    await expect(bar).not.toHaveAttribute("data-collapsed", "");
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    await expect(bar).toHaveAttribute("data-collapsed", "");
+    expect((await bar.boundingBox())!.y).toBe(0);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect(bar).not.toHaveAttribute("data-collapsed", "");
+  });
+
+  test("banners sit under the scene and above the title", async ({ page }) => {
+    await mockApp(page);
+    await page.route("**/api/v2/garmin/connection", (route) => route.fulfill({ json: { status: "expiring", keyExpiresOn: "2099-01-01", daysLeft: 5 } }));
+    await page.goto("/");
+    const banner = (await page.getByTestId("garmin-banner").boundingBox())!;
+    const scene = (await page.locator(".scene").boundingBox())!;
+    const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+    expect(banner.y).toBeGreaterThanOrEqual(scene.y + scene.height - 1);
+    expect(banner.y + banner.height).toBeLessThanOrEqual(title.y);
+  });
+});
+
+test.describe("desktop shell", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("a top bar carries the four destinations and the gear at the right; no tab bar, content within ~1100px", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const header = page.locator("header.site-header");
+    const nav = header.getByRole("navigation", { name: "เมนูหลัก" });
+    await expect(nav.getByRole("link")).toHaveText(tabs.map((t) => t.name));
+    const bar = (await nav.boundingBox())!;
+    expect(bar.y).toBeLessThan(80); // in the top bar, not pinned to the bottom
+    const gear = header.getByRole("link", { name: "ตั้งค่า" });
+    const gearBox = (await gear.boundingBox())!;
+    expect(gearBox.x).toBeGreaterThan(bar.x + bar.width);
+    expect(gearBox.height).toBeGreaterThanOrEqual(44);
+    expect((await page.locator(".shell").boundingBox())!.width).toBeLessThanOrEqual(1100);
+    await gear.click();
+    await expect(page).toHaveURL(/\/settings/);
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+  });
+});

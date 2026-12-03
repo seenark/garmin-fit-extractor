@@ -2,7 +2,8 @@ import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import { RunSelectionProvider } from "../components/run-selection";
 
 import type { UserStatus } from "../lib/api-types";
-import { Route as RootRoute, SignInScreen } from "./__root";
+import { SignInScreen } from "../components/sign-in-screen";
+import { Route as RootRoute } from "./__root";
 
 export const Route = createFileRoute("/_authenticated")({
   component: AuthenticatedLayout,

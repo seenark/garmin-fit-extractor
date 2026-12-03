@@ -26,7 +26,7 @@ function mockSync(page: Page, initial: { job: Record<string, unknown> | null; la
       state.job = { ...state.job, state: "succeeded", found: 3, counts: counts(2, 0, 1, 0) };
       state.lastSuccessSyncAt = new Date().toISOString();
     }
-    return route.fulfill({ json: state });
+    return route.fulfill({ json: { ...state, nextIncrementalAt: null } });
   });
   void page.route("**/api/v2/garmin/sync", route => {
     const body = route.request().postDataJSON();
@@ -51,18 +51,18 @@ test("opening Runs continues from the last sync by itself; the header shows prog
   await expect(sync).toBeEnabled();
 });
 
-test("first sync asks for a range in the sheet, shows Import Result counts, then offers backfill", async ({ page }) => {
+test("a never-synced connected user syncs incrementally without a range or the sheet, then sees Import Result counts and backfill", async ({ page }) => {
   await mockShell(page);
   const posts = mockSync(page, { job: null, lastSuccessSyncAt: null });
   await page.goto("/history");
   await page.getByTestId("runs-sync").click();
+  await expect(page.getByTestId("garmin-sheet")).toHaveCount(0);
+  expect(posts).toEqual([{ kind: "incremental" }]);
+  await expect(page.getByTestId("runs-sync-last")).toHaveText("ล่าสุด เมื่อสักครู่");
+  await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
+  await page.getByRole("menuitem", { name: "ตั้งค่า Garmin" }).click();
   const panel = page.getByTestId("garmin-sheet").getByTestId("garmin-sync");
-  await expect(panel.getByText("เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก")).toBeVisible();
-  await panel.getByLabel("ตั้งแต่วันที่").fill("2026-11-01");
-  await panel.getByLabel("ถึงวันที่").fill("2026-11-30");
-  await panel.getByRole("button", { name: "ดึงจาก Garmin" }).click();
-  await expect(panel.getByTestId("garmin-sync-status")).toContainText("กำลังดึงจาก Garmin");
-  expect(posts[0]).toEqual({ kind: "incremental", from: "2026-11-01", to: "2026-11-30" });
+  await expect(panel.getByText("เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก")).toHaveCount(0);
   await expect(panel.getByTestId("garmin-sync-status")).toContainText("ดึงเสร็จแล้ว");
   await expect(panel.getByTestId("garmin-sync-status")).toContainText("นำเข้า 2 · ซ้ำ 0 · ไม่รองรับ 1 · ไม่สำเร็จ 0");
 

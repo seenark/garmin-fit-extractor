@@ -65,12 +65,13 @@ const navCases = [
   { path: "/", item: "Home" },
   { path: "/history", item: "Runs" },
   { path: "/calendar", item: "แผนซ้อม" },
-  { path: "/settings", item: "ตั้งค่า" },
-];
+  // Settings is the gear, not a tab: no tab is current there.
+  { path: "/settings", item: null },
+] as const;
 
 for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["390px", { width: 390, height: 844 }]] as const) {
   for (const theme of ["latte", "mocha"] as const) {
-    test(`shell nav at ${name} in ${theme}: five items, one active, no add-run pill`, async ({ page }) => {
+    test(`shell nav at ${name} in ${theme}: four tabs, at most one active, no add-run pill`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
       await mockApp(page);
@@ -78,11 +79,11 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["390
         await page.goto(path);
         const nav = page.getByRole("navigation", { name: "เมนูหลัก" });
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "LT", "ตั้งค่า"]);
-        await expect(nav.locator('[aria-current="page"]')).toHaveText(item);
+        await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "LT"]);
+        await expect(nav.locator('[aria-current="page"]')).toHaveText(item ?? []);
         await expect(nav.getByRole("link", { name: "เพิ่มข้อมูลวิ่ง" })).toHaveCount(0);
-        // HeroScene is for the home page only.
-        await expect(page.locator(".scene-band")).toHaveCount(path === "/" ? 1 : 0);
+        // Every main page wears one decorative, aria-hidden scene.
+        await expect(page.locator(".scene[aria-hidden=true]")).toHaveCount(1);
         if (name === "390px") {
           const bar = (await nav.boundingBox())!;
           expect(bar.y + bar.height).toBeCloseTo(844, 0);
@@ -107,5 +108,6 @@ test("Runs stays active on a run detail page", async ({ page }) => {
   await mockApp(page);
   await page.goto("/extractions/does-not-exist");
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" }).locator('[aria-current="page"]')).toHaveText("Runs");
-  await expect(page.locator(".scene-band")).toHaveCount(0);
+  // The unknown run lands on the root error screen, which carries no scene.
+  await expect(page.locator(".scene")).toHaveCount(0);
 });

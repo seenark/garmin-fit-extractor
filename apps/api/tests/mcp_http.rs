@@ -1933,6 +1933,15 @@ async fn sync_tools_pull_incrementally_rate_limit_and_report_status() {
         .unwrap();
     assert_eq!(jobs, 2);
 
+    // The claim shows up for the web as the time the next incremental sync is allowed.
+    let (_, latest) = http_json(&app, &alice, "GET", "/api/v2/garmin/sync/latest", None).await;
+    let next = chrono::DateTime::parse_from_rfc3339(
+        latest["nextIncrementalAt"].as_str().expect("a timestamp"),
+    )
+    .unwrap();
+    let ahead = (next.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_seconds();
+    assert!((290..=300).contains(&ahead), "{ahead}");
+
     // Second call inside 5 minutes: refused with the seconds to wait; no job started.
     let text = error_text(&call(&app, s, "sync_garmin", json!({})).await);
     let seconds: i64 = text

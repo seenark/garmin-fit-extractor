@@ -56,7 +56,7 @@ export interface SyncJob {
   failures: SyncFailure[];
   skipped: SyncFailure[];
 }
-export interface SyncLatest { job: SyncJob | null; lastSuccessSyncAt: string | null }
+export interface SyncLatest { job: SyncJob | null; lastSuccessSyncAt: string | null; nextIncrementalAt: string | null }
 
 export const isSyncActive = (job: SyncJob | null) => job?.state === "queued" || job?.state === "running";
 

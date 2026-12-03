@@ -40,12 +40,12 @@ export function RunsHeaderActions() {
   const status = connection === "error" ? undefined : connection?.status;
   const ready = status === "connected" || status === "expiring";
   const last = latest?.lastSuccessSyncAt ?? null;
-  // Not connected, or never synced (needs a date range): the sheet handles it. Otherwise sync right away.
-  const direct = ready && last !== null;
+  // Not connected: the sheet handles it. Otherwise sync right away, even before the first success.
+  const direct = ready;
   async function sync() {
     if (!direct) { openGarminSheet(); return; }
     setError(null); setStarting(true);
-    try { const job = await startGarminSync("incremental"); setLatest({ lastSuccessSyncAt: last, job }); }
+    try { const job = await startGarminSync("incremental"); setLatest({ lastSuccessSyncAt: last, job, nextIncrementalAt: latest?.nextIncrementalAt ?? null }); }
     catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "เริ่มซิงก์ไม่สำเร็จ ลองใหม่อีกครั้ง"); }
     finally { setStarting(false); }
   }

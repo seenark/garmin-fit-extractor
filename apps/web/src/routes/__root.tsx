@@ -7,9 +7,11 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
+import "../paper.css";
 import { GarminKeyBanner } from "../components/garmin-connection";
 import { GarminSheet } from "../components/garmin-sheet";
-import { HeroScene } from "../components/HeroScene";
+import { Scene, type SceneKind } from "../components/scene";
+import { SignInScreen } from "../components/sign-in-screen";
 import { formatApiError } from "../lib/copy";
 import { OfflineBanner, clearApiCache } from "../lib/offline";
 import { getGarminConnection } from "../lib/garmin-api";
@@ -58,56 +60,6 @@ export const Route = createRootRoute({
   ),
 });
 
-interface SignInScreenProps {
-  authError?: boolean;
-  eyebrow?: string;
-  title?: string;
-  description?: string;
-}
-
-export function SignInScreen({
-  authError = false,
-  eyebrow = "RUNS / ข้อมูลการวิ่ง",
-  title = "เปิดข้อมูลวิ่งของคุณ",
-  description = "เข้าสู่ระบบเพื่อเพิ่มข้อมูลวิ่งและกลับไปดูข้อมูลที่บันทึกไว้",
-}: SignInScreenProps) {
-  return (
-    <div className="auth-shell">
-      <div className="auth-gate">
-        <div className="auth-context">
-          <p className="auth-eyebrow">{eyebrow}</p>
-          <h1>{title}</h1>
-          <p>{description}</p>
-        </div>
-        <section className="card auth-card" aria-labelledby="auth-card-title">
-          <div className="auth-card-brand">
-            <img className="brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
-            <div>
-              <p className="auth-brand-byline">by น้ำเน่ารันคลับ</p>
-              <span className="auth-card-product">Runner’s Garage</span>
-            </div>
-          </div>
-          <h2 id="auth-card-title">เข้าสู่ระบบเพื่อไปต่อ</h2>
-          <p className="auth-card-description">ใช้ Google เพื่อเข้าถึงข้อมูล Runs ของคุณ</p>
-          {authError ? (
-            <p className="error" role="alert">
-              <span>เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองใหม่อีกครั้ง</span>
-            </p>
-          ) : null}
-          <div className="auth-actions">
-            <button type="button" onClick={startGoogleLogin}>
-              เข้าสู่ระบบด้วย Google
-            </button>
-            <Link className="button quiet" to="/">
-              กลับหน้าหลัก
-            </Link>
-          </div>
-        </section>
-      </div>
-    </div>
-  );
-}
-
 function ThemeToggle() {
   const theme = useTheme();
   const next: Theme = theme === "mocha" ? "latte" : "mocha";
@@ -137,7 +89,12 @@ const ICON_HOME = icon("M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10");
 const ICON_RUNS = icon("M4 19h16M6 15l4-4 3 3 5-6");
 const ICON_PLAN = icon("M4 6h16v14H4zM4 10h16M8 3v4M16 3v4");
 const ICON_LT = icon("M3 12h4l3-8 4 16 3-8h4");
-const ICON_SETTINGS = icon("M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4");
+const ICON_GEAR = (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
 
 function NavLabel({ icon, label }: { icon: ReactNode; label: string }) {
   return (
@@ -166,13 +123,27 @@ function useNavigationPending(): boolean {
   return shown;
 }
 
-// Hero scene (home only), header and page frame. Shared by the app and its error screens so both always carry the theme toggle.
+// Which paper-cut scene a route wears. Tool surfaces (share) and signed-out screens other than the landing page have none.
+function sceneFor(pathname: string, signedIn: boolean): SceneKind | null {
+  if (pathname === "/") return signedIn ? "home" : "landing";
+  if (!signedIn) return null;
+  if (pathname === "/history") return "runs";
+  if (pathname === "/calendar") return "plan";
+  if (pathname === "/lt") return "lt";
+  if (pathname === "/settings") return "settings";
+  if (/^\/extractions\/[^/]+$/.test(pathname)) return "run-detail";
+  return null;
+}
+const TAB_ROOTS = ["/", "/history", "/calendar", "/lt"];
+
+// Scene, header and page frame. Shared by the app and its error screens so both always carry the theme toggle.
 function SiteShell({ user, children }: { user: ShellUser; children: ReactNode }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const pathname = useRouterState({ select: s => s.location.pathname });
   const isHome = pathname === "/";
   const navigating = useNavigationPending();
+  const scene = sceneFor(pathname, user !== null);
   // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
   const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -180,8 +151,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
   return (
     <>
     <div className="nav-progress" data-testid="nav-progress" role="progressbar" aria-label="กำลังโหลดหน้า" hidden={!navigating} />
-    {isHome ? <HeroScene /> : null}
-    <div className={isHome ? "shell has-scene" : "shell"}>
+    <div className="app-shell">
       <header className="site-header">
         <Link className="brand" to="/" aria-label="Runner’s Garage กลับหน้าหลัก">
           <img className="brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
@@ -190,7 +160,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
             <span className="brand-byline">by น้ำเน่ารันคลับ</span>
           </span>
         </Link>
-        {/* Top nav on desktop, fixed bottom tab bar on narrow screens. Add future items here. */}
+        {/* Top bar on desktop, fixed bottom tab bar on narrow screens. Four destinations; Settings is the gear. */}
         <nav aria-label="เมนูหลัก">
           <Link to="/" {...current(isHome)}>
             <NavLabel icon={ICON_HOME} label="Home" />
@@ -203,9 +173,6 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
           </Link>
           <Link to="/lt" {...current(under("/lt"))}>
             <NavLabel icon={ICON_LT} label="LT" />
-          </Link>
-          <Link to="/settings" {...current(under("/settings"))}>
-            <NavLabel icon={ICON_SETTINGS} label="ตั้งค่า" />
           </Link>
         </nav>
         <div className="account-area">
@@ -231,6 +198,10 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
               >
                 ออกจากระบบ
               </button>
+              {/* Top bar item on desktop; a floating button at the top right of each tab page on a phone. */}
+              <Link className="gear" to="/settings" aria-label="ตั้งค่า" data-tab-root={TAB_ROOTS.includes(pathname) || undefined} {...current(under("/settings"))}>
+                {ICON_GEAR}
+              </Link>
             </>
           ) : (
             <button
@@ -243,11 +214,17 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
           )}
         </div>
       </header>
-      <main className="page" aria-busy={navigating}>
-        <OfflineBanner />
-        {user ? <><GarminKeyBanner /><GarminSheet /></> : null}
-        {children}
-      </main>
+      {scene ? <Scene kind={scene} /> : null}
+      <div className="shell">
+        <main className="page" aria-busy={navigating}>
+          <div className="banner-stack">
+            <OfflineBanner />
+            {user ? <GarminKeyBanner /> : null}
+          </div>
+          {user ? <GarminSheet /> : null}
+          {children}
+        </main>
+      </div>
     </div>
     </>
   );

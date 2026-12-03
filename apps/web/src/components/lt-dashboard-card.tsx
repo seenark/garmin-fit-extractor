@@ -16,15 +16,20 @@ export function LtDashboardCard() {
       .catch(() => { if (live) setState("failed"); });
     return () => { live = false; };
   }, []);
-  const { ref, style } = useRememberedHeight<HTMLElement>("lt", state !== "loading" && state !== "failed");
+  const { ref, style } = useRememberedHeight<HTMLDivElement>("lt", state !== "loading" && state !== "failed");
   if (state === "failed") return null;
-  if (state === "loading") return <section ref={ref} style={style} className="card lt-card dash-skeleton" role="status" aria-busy="true">
-    <span className="dash-sr">กำลังโหลด…</span>
-    <i /><i /><i />
+  if (state === "loading") return <section className="dash-section">
+    <h2 className="section-label">LT</h2>
+    <div ref={ref} style={style} className="card lt-card dash-skeleton" data-tone="pink" role="status" aria-busy="true">
+      <span className="dash-sr">กำลังโหลด…</span>
+      <i /><i /><i />
+    </div>
   </section>;
   const { current } = state;
   const due = retestDue(current?.testedAt);
-  return <section ref={ref} style={style} className="card lt-card" aria-labelledby="lt-card-title" data-testid="lt-card">
+  return <section className="dash-section">
+    <h2 className="section-label" aria-hidden="true">LT</h2>
+    <div ref={ref} style={style} className="card lt-card" data-tone="pink" role="group" aria-labelledby="lt-card-title" data-testid="lt-card">
     {!current ? <>
       <h2 id="lt-card-title">รู้โซนของคุณใน 1 ชั่วโมง</h2>
       <p className="muted">เทสต์วิ่งบนถนนครั้งเดียว ได้โซนหัวใจและเพซของตัวเอง</p>
@@ -40,5 +45,6 @@ export function LtDashboardCard() {
       {due ? <p className="muted">เทสต์ครั้งล่าสุดผ่านมาเกิน 6 สัปดาห์แล้ว</p> : null}
       <Link to="/lt" className="button">{due ? "เทสต์ใหม่" : "ดูรายละเอียด"}</Link>
     </>}
+    </div>
   </section>;
 }
