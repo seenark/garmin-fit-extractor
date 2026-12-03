@@ -69,17 +69,22 @@ def resized(im, size):
     return im.resize((size, size), Image.LANCZOS)
 
 
+def save_small(im, path):
+    """256-colour palette: the textured artwork stays visually the same at a third of the bytes, which the service worker precaches."""
+    im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG).save(path, optimize=True)
+
+
 def main():
     src = Image.open(SOURCE).convert("RGB")
     full = crop(src, FULL_BLEED_BOX)
     for name, size in (("icon-192.png", 192), ("icon-512.png", 512), ("apple-touch-icon.png", 180)):
-        resized(full, size).save(OUT / name, optimize=True)
+        save_small(resized(full, size), OUT / name)
 
     size = 512
     tile = round(size * SAFE_ZONE * (FULL_BLEED_BOX[2] - FULL_BLEED_BOX[0]) / CONTENT_SPAN)
     canvas = Image.new("RGB", (size, size), BLUE)
     canvas.paste(resized(full, tile), ((size - tile) // 2, (size - tile) // 2))
-    canvas.save(OUT / "maskable-512.png", optimize=True)
+    save_small(canvas, OUT / "maskable-512.png")
 
     figure = crop(src, RUNNER_BOX)
     side = max(figure.size)
