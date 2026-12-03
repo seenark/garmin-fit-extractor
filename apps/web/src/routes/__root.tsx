@@ -146,7 +146,7 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
     <div className="app-shell">
       <header className="site-header">
         <Link className="brand" to="/" aria-label="Runner’s Garage กลับหน้าหลัก">
-          <img className="brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
+          <img className="brand-mark" src="/favicon.png" alt="" width="32" height="32" />
           <span className="brand-lockup">
             <span className="brand-text">Runner’s Garage</span>
             <span className="brand-byline">by น้ำเน่ารันคลับ</span>

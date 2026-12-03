@@ -152,7 +152,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
     if (hasRoute) {
       const tx = cardX + cardW - tile;
       body += `<rect x="${f(tx)}" y="${f(y)}" width="${f(tile)}" height="${f(tile)}" rx="${f(rx)}" fill="${theme.surface}" stroke="${theme.ink}" stroke-opacity=".12" stroke-width="2"/>`;
-      body += routeElements(model.route!, { x: tx + 20 * s, y: y + 20 * s, width: tile - 40 * s, height: tile - 40 * s }, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: theme.surface }, 9 * s);
+      body += routeElements(model.route!, { x: tx + 20 * s, y: y + 20 * s, width: tile - 40 * s, height: tile - 40 * s }, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: theme.surface }, 9 * s, drawn);
     }
     seal(0, at);
     y += startH + gap;

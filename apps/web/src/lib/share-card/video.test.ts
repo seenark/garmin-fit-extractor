@@ -75,3 +75,15 @@ test("countUp keeps each value's format", () => {
   expect(countUp("—", .5)).toBe("—");
   expect(countUp("10.26", 1)).toBe("10.26");
 });
+
+test("a partly drawn route shows a head marker; the still card shows none", () => {
+  const bare = { ...run, routeShape: null };
+  for (const { id } of loadedStyles) for (const size of sizes) {
+    const chosen = { ...trail, style: id, size };
+    const final = renderShareSvg(run, chosen, ctx);
+    expect(final).not.toContain("data-route-head");
+    // Layouts that leave the route out (it does not fit) have nothing to mark.
+    if (final === renderShareSvg(bare, chosen, ctx)) continue;
+    expect(renderShareSvg(run, chosen, { ...ctx, progress: .6 })).toContain("data-route-head");
+  }
+});

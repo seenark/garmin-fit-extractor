@@ -172,7 +172,7 @@ export const directions: ShareStyle = {
       const box = { x: M + sw * 2, y: mapTop + 20 + pinH, width: inner - sw * 4, height: Math.max(60, sheetTop - 28 - (mapTop + 20 + pinH)) };
       const fitted = fitRoute(route, box, sw * 2);
       const a = fitted[0]!, b = fitted[fitted.length - 1]!;
-      parts.push(routeElements(route, { x: box.x - 4 * o, y: box.y - 4 * o, width: box.width + 8 * o, height: box.height + 8 * o }, { line: casing, start: casing, end: casing }, sw + 2 * o, drawn));
+      parts.push(routeElements(route, { x: box.x - 4 * o, y: box.y - 4 * o, width: box.width + 8 * o, height: box.height + 8 * o }, { line: casing, start: casing, end: casing }, sw + 2 * o, drawn, false));
       parts.push(routeElements(route, box, { line: theme.accent, start: theme.accent, end: theme.accent2 }, sw, drawn));
       parts.push(`<circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * 1.5)}" fill="${theme.surface}" stroke="${casing}" stroke-width="${f(sw * .55)}"/><circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * .55)}" fill="${theme.accent}"/>`);
       if (drawn >= 1) parts.push(pin(b[0], b[1], pinH, theme.accent2, theme.surface, mix(theme.accent2, theme.tone === "dark" ? "#ffffff" : "#000000", .45)));

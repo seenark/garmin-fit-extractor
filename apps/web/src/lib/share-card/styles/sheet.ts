@@ -102,7 +102,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     parts.push(`<rect width="${width}" height="${height}" fill="url(#sh-glow)"/>`);
     if (model.route && model.route.length > 1) {
       const box = { x: m, y: titleBottom + p.gap, width: inner, height: Math.max(0, groundBottom - titleBottom - p.gap * 2) };
-      parts.push(`<g opacity=".16">${routeElements(model.route, box, { line: theme.accent, start: theme.accent, end: theme.accent }, 30, drawn)}</g>`);
+      parts.push(`<g opacity=".16">${routeElements(model.route, box, { line: theme.accent, start: theme.accent, end: theme.accent }, 30, drawn, false)}</g>`);
     }
   }
 

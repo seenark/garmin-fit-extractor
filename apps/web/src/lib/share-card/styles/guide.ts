@@ -152,7 +152,7 @@ export const guide: ShareStyle = {
       const bx = M + 40 * u, bw = W - 2 * bx - 90 * u;
       const by = P.top + 30 * u, bh = Math.max(120, sTop - 40 * u - by);
       const box = { x: bx, y: by, width: bw, height: bh };
-      parts.push(routeElements(route, { x: box.x - d, y: box.y - d, width: box.width + 2 * d, height: box.height + 2 * d }, { line: theme.surface, start: theme.surface, end: theme.surface }, sw2, drawn));
+      parts.push(routeElements(route, { x: box.x - d, y: box.y - d, width: box.width + 2 * d, height: box.height + 2 * d }, { line: theme.surface, start: theme.surface, end: theme.surface }, sw2, drawn, false));
       parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw1, drawn));
     }
 

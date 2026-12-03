@@ -231,7 +231,7 @@ export const reel: ShareStyle = {
       if (route && routeH > 40) {
         const box = { x: zx, y, width: zw, height: routeH };
         const sw = Math.min(Math.max(10, routeH / 34), 24);
-        if (!themed) parts.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 12, drawn));
+        if (!themed) parts.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 12, drawn, false));
         parts.push(routeElements(route, box, { line: accentInk === theme.accent ? theme.accent : theme.ink, start: theme.ink, end: theme.accent2, rim: base }, sw, drawn));
         y += routeH + gap;
       }

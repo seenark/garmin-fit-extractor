@@ -169,7 +169,7 @@ export const feed: ShareStyle = {
     if (route) {
       const pad = Math.min(mapH * .12, 70), sw = Math.max(9, mapH / 40);
       const box = { x: pad, y: y + pad, width: width - 2 * pad, height: mapH - 2 * pad };
-      out.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 10, drawn));
+      out.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 10, drawn, false));
       out.push(routeElements(route, box, { line: rc, start: theme.muted, end: theme.accent2, rim: theme.surface }, sw, drawn));
     } else if (lead && lead.value !== "—") {
       const r = run(lead, mapH * .42, width * .7, measure);

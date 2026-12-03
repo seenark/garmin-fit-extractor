@@ -142,7 +142,7 @@ export const moments: ShareStyle = {
     parts.push(`<rect width="${W}" height="${coverH}" fill="url(#${gid})" fill-opacity="${solid ? 1 : .88}"/>`);
     if (route) {
       const box = { x: M, y: 24, width: W - 2 * M, height: coverH - 48 };
-      parts.push(`<g opacity=".42">${routeElements(route, box, { line: onCover, start: onCover, end: onCover }, Math.max(14, coverH * .04), drawn)}</g>`);
+      parts.push(`<g opacity=".42">${routeElements(route, box, { line: onCover, start: onCover, end: onCover }, Math.max(14, coverH * .04), drawn, false)}</g>`);
     }
     // ---- page below cover ----
     parts.push(`<rect y="${coverH}" width="${W}" height="${H - coverH}" fill="${theme.surface}" fill-opacity="${solid ? 1 : .93}"/>`);
