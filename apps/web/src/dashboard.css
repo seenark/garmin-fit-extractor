@@ -24,6 +24,29 @@
 .dash-workouts li { display: grid; gap: var(--space-3xs); }
 .dash-workouts time { color: var(--color-muted); font-size: var(--text-sm); }
 
+.dash-sr { block-size: 1px; clip-path: inset(50%); inline-size: 1px; overflow: hidden; position: absolute; white-space: nowrap; }
+.dash-skeleton { display: grid; align-content: start; gap: var(--space-sm); }
+.dash-skeleton i { background: var(--color-rule); border-radius: var(--radius-control); block-size: 1.25rem; }
+.dash-skeleton i:nth-of-type(1) { inline-size: 55%; }
+.dash-skeleton i:nth-of-type(2) { inline-size: 85%; }
+.dash-skeleton i:nth-of-type(3) { inline-size: 40%; }
+@media (prefers-reduced-motion: no-preference) {
+  .dash-skeleton i { animation: dash-pulse 1.4s ease-in-out infinite; }
+}
+@keyframes dash-pulse { 50% { opacity: 0.45; } }
+/* First-visit heights, measured on the production build with the Run, plan and Garmin cards loaded; later visits reuse the remembered height. */
+.dash-size-latest-run { min-block-size: 16.4rem; }
+.dash-size-week { min-block-size: 18.2rem; }
+.dash-size-next { min-block-size: 12.3rem; }
+.dash-size-garmin { min-block-size: 13.9rem; }
+.dash-size-ai { min-block-size: 11.8rem; }
+.lt-card { min-block-size: 13rem; }
+@media (min-width: 60rem) {
+  .dash-size-latest-run, .dash-size-week { min-block-size: 17.7rem; }
+  .dash-size-next, .lt-card { min-block-size: 13.3rem; }
+  .dash-size-garmin, .dash-size-ai { min-block-size: 13.5rem; }
+}
+
 .dash-card button, .dash-card .button { justify-self: start; }
 
 @media (min-width: 60rem) {

@@ -63,6 +63,7 @@ function CalendarPage() {
   const days = weekDays(selected);
   const [plan, setPlan] = useState<(PlanRange & { from: string; to: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [toggling, setToggling] = useState<string | null>(null);
   const [editing, setEditing] = useState<PlanEditing | null>(null);
   const [deleting, setDeleting] = useState<PlanEditing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -145,10 +146,12 @@ function CalendarPage() {
   }
 
   async function toggleCompleted(w: PlannedWorkout) {
+    setToggling(w.id);
     try {
       await saveWorkout({ date: w.date, kind: w.kind, slot: w.slot, title: w.title, purpose: w.purpose, targetDurationSeconds: w.targetDurationSeconds, targetDistanceMeters: w.targetDistanceMeters, intensity: w.intensity, notes: w.notes, completedManually: !w.completedManually }, w.id);
       await load();
     } catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+    finally { setToggling(null); }
   }
 
   // Dates in the URL: the default (today) stays out of it.
@@ -305,7 +308,7 @@ function CalendarPage() {
     {!ready ? (error ? null : <p className="cal-soft">กำลังโหลดตารางซ้อม…</p>) : <div className="cal-cards">
       {total === 0 ? <EmptyCard title={emptyTitle} offline={offline} reason={reason} onAdd={add} /> : <>
         {info.workouts.map(w => <WorkoutCard key={w.id} workout={w} today={today} hrZones={plan.hrZones} offline={offline} reason={reason}
-          onEdit={() => setEditing({ type: "workout", item: w, date: w.date })} onToggleDone={() => void toggleCompleted(w)} />)}
+          onEdit={() => setEditing({ type: "workout", item: w, date: w.date })} onToggleDone={() => void toggleCompleted(w)} toggling={toggling === w.id} />)}
         {info.runs.map(r => <RunCard key={r.id} run={r} />)}
         <button type="button" className="secondary cal-add" disabled={offline} title={reason} onClick={add}>เพิ่มรายการ</button>
       </>}
@@ -394,10 +397,10 @@ function CalendarPage() {
           : <button type="button" className="quiet cal-btn cal-viewlink" onClick={openMonth}>ดูทั้งเดือน</button>}
         <h1 id="calendar-title" className="cal-title">{monthView ? monthTitle(shownMonth) : weekTitle(start)}</h1>
         {monthView
-          ? (ready ? <p className="cal-summary">{monthItems.length ? `ทำแล้ว ${monthItems.filter(isDone).length} จาก ${monthItems.length} รายการ` : "เดือนนี้ยังไม่มีแผน"}</p> : null)
-          : ready && week ? <p className="cal-summary">{week.plannedDistanceMeters > 0
+          ? <p className="cal-summary">{ready ? (monthItems.length ? `ทำแล้ว ${monthItems.filter(isDone).length} จาก ${monthItems.length} รายการ` : "เดือนนี้ยังไม่มีแผน") : null}</p>
+          : <p className="cal-summary">{ready && week ? (week.plannedDistanceMeters > 0
             ? `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} จาก ${(week.plannedDistanceMeters / 1000).toFixed(1)} กม.`
-            : `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} กม.`}</p> : null}
+            : `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} กม.`) : null}</p>}
       </div>
       <div className="cal-nav">
         <button type="button" className="secondary cal-today" onClick={() => (monthView ? monthToday() : go(today))}>วันนี้</button>

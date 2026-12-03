@@ -1,24 +1,30 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import "../lt-protocol.css";
+import { useRememberedHeight } from "../lib/remembered-height";
 import { formatHeartRate, formatPace } from "../lib/formatters";
 import { getLtCurrent, ltSourceLabel, type LtCurrentValue } from "../lib/lt-api";
 import { retestDue } from "./lt-protocol";
 
 /** Dashboard card: current LT, an invite when never tested, a nudge when the test is old. */
 export function LtDashboardCard() {
-  const [state, setState] = useState<{ current: LtCurrentValue | null } | null>(null);
+  const [state, setState] = useState<{ current: LtCurrentValue | null } | "loading" | "failed">("loading");
   useEffect(() => {
     let live = true;
     getLtCurrent()
       .then(({ current }) => { if (live) setState({ current }); })
-      .catch(() => undefined);
+      .catch(() => { if (live) setState("failed"); });
     return () => { live = false; };
   }, []);
-  if (!state) return null;
+  const { ref, style } = useRememberedHeight<HTMLElement>("lt", state !== "loading" && state !== "failed");
+  if (state === "failed") return null;
+  if (state === "loading") return <section ref={ref} style={style} className="card lt-card dash-skeleton" role="status" aria-busy="true">
+    <span className="dash-sr">กำลังโหลด…</span>
+    <i /><i /><i />
+  </section>;
   const { current } = state;
   const due = retestDue(current?.testedAt);
-  return <section className="card lt-card" aria-labelledby="lt-card-title" data-testid="lt-card">
+  return <section ref={ref} style={style} className="card lt-card" aria-labelledby="lt-card-title" data-testid="lt-card">
     {!current ? <>
       <h2 id="lt-card-title">รู้โซนของคุณใน 1 ชั่วโมง</h2>
       <p className="muted">เทสต์วิ่งบนถนนครั้งเดียว ได้โซนหัวใจและเพซของตัวเอง</p>

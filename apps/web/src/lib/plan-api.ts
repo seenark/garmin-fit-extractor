@@ -1,3 +1,4 @@
+import { sharedGet } from "./prefetch";
 import { responseOrError } from "./runs-api";
 
 export type WorkoutKind = "Run" | "Strength" | "Rest";
@@ -25,7 +26,7 @@ export type PhaseInput = Omit<TrainingPhase, "id" | "author">;
 
 const BASE = "/api/v2/plan";
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await responseOrError(await fetch(path, { credentials: "same-origin", cache: "no-store", ...init }));
+  const response = await responseOrError(await sharedGet(path, { credentials: "same-origin", cache: "no-store", ...init }));
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;
 }
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

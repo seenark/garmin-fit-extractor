@@ -1,4 +1,5 @@
 import { formatDate } from "./formatters";
+import { sharedGet } from "./prefetch";
 import { responseOrError } from "./runs-api";
 
 export type LtWindowMethod = "manual-lap-20" | "manual-lap-30-last-20" | "user-start";
@@ -55,7 +56,7 @@ const BASE = "/api/v2/lt";
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: "same-origin", cache: "no-store" };
   if (body !== undefined) Object.assign(init, { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return (await responseOrError(await fetch(`${BASE}${path}`, init))).json() as Promise<T>;
+  return (await responseOrError(await sharedGet(`${BASE}${path}`, init))).json() as Promise<T>;
 }
 /** `windowStartMinute`: the runner-chosen start of the 20 minutes, when the laps do not show it. */
 export const previewLtTest = (activityId: string, windowStartMinute?: number) => call<LtPreviewResult>("/preview", "POST", { activityId, windowStartMinute });

@@ -1,4 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { onPreloadError } from "./chunk-reload";
+
+const UPDATE_CHECK_MS = 60 * 60 * 1000;
 
 export const OFFLINE_REASON = "ใช้ไม่ได้ขณะออฟไลน์";
 
@@ -29,6 +32,8 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     const sw = navigator.serviceWorker;
     if (!sw) return;
     const onMessage = (event: MessageEvent) => { if (event.data?.type === "rg-cache") setStale(event.data.stale); };
+    let stopChecks = () => {};
+    let unmounted = false;
     // A waiting worker with an existing controller is an update; the very first install has no controller.
     const watch = (registration: ServiceWorkerRegistration | undefined) => {
       // Playwright's blocked service workers resolve register() with undefined.
@@ -38,6 +43,11 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
         const next = registration.installing;
         next?.addEventListener("statechange", () => { if (next.state === "installed" && sw.controller) setWaiting(next); });
       });
+      // An installed iOS PWA can stay open for days; the browser only checks for a new worker on navigation.
+      const checkForUpdate = () => { if (document.visibilityState === "visible") registration.update().catch(() => {}); };
+      const timer = window.setInterval(checkForUpdate, UPDATE_CHECK_MS);
+      document.addEventListener("visibilitychange", checkForUpdate);
+      stopChecks = () => { document.removeEventListener("visibilitychange", checkForUpdate); window.clearInterval(timer); };
     };
     // Reload only after the user accepted the update, not when the first install claims the page.
     const onControllerChange = () => { if (updating.current) window.location.reload(); };
@@ -45,8 +55,18 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     sw.addEventListener("controllerchange", onControllerChange);
     // A blocked or failed registration (tests, insecure origin) just means no offline support.
     sw.controller?.postMessage({ type: "rg-status" });
-    sw.register("/sw.js", { scope: "/" }).then(watch, () => {});
-    return () => { sw.removeEventListener("message", onMessage); sw.removeEventListener("controllerchange", onControllerChange); };
+    sw.register("/sw.js", { scope: "/" }).then(r => { if (unmounted) return; watch(r); }, () => {});
+    return () => {
+      unmounted = true;
+      stopChecks();
+      sw.removeEventListener("message", onMessage);
+      sw.removeEventListener("controllerchange", onControllerChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("vite:preloadError", onPreloadError);
+    return () => window.removeEventListener("vite:preloadError", onPreloadError);
   }, []);
 
   useEffect(() => {

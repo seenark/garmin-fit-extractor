@@ -1,7 +1,9 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { AiGuide } from "../components/ai-guide";
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError, getCurrentUser, logout } from "../lib/api";
+import { ApiError, logout } from "../lib/api";
+import { speculate } from "../lib/prefetch";
+import { Route as RootRoute } from "./__root";
 import { formatApiError } from "../lib/copy";
 import { clearApiCache, useOffline } from "../lib/offline";
 import { setTheme, useTheme, type Theme } from "../lib/theme";
@@ -9,22 +11,27 @@ import "../garmin.css";
 import "../lt-zones.css";
 import { getHrZoneSource, getUserHrZones, parseHrEdges, saveHrZoneSource, saveUserHrZones, type HrZoneSource, type HrZoneSourceView } from "../lib/hr-zones-api";
 
-export const Route = createFileRoute("/_authenticated/settings")({ component: SettingsPage });
+export const Route = createFileRoute("/_authenticated/settings")({
+  loader: ({ cause }) => { if (cause !== "stay") speculate(getHrZoneSource, getUserHrZones); },
+  component: SettingsPage,
+});
 
 function SettingsPage() {
   const [text, setText] = useState("");
   const { offline, reason } = useOffline();
   const [saved, setSaved] = useState<number[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<HrZoneSourceView | null>(null);
   const refreshSource = () => getHrZoneSource().then(setSource, () => setError("โหลดการตั้งค่าไม่สำเร็จ"));
   useEffect(() => { void refreshSource(); }, []);
   useEffect(() => { void getUserHrZones().then(({ boundariesBpm }) => { setSaved(boundariesBpm); setText(boundariesBpm?.join(", ") ?? ""); }, () => setError("โหลดการตั้งค่าไม่สำเร็จ")); }, []);
   async function save(edges: number[] | null) {
-    setError(null); setMessage(null);
+    setError(null); setMessage(null); setSaving(true);
     try { const result = await saveUserHrZones(edges); setSaved(result.boundariesBpm); setText(result.boundariesBpm?.join(", ") ?? ""); setMessage(edges ? "บันทึกแล้ว" : "ล้างแล้ว กลับไปใช้ขอบเขตจากนาฬิกา"); await refreshSource(); }
     catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "บันทึกไม่สำเร็จ"); }
+    finally { setSaving(false); }
   }
   async function choose(next: HrZoneSource) {
     const previous = source;
@@ -56,8 +63,8 @@ function SettingsPage() {
       </fieldset>
       <form className="actions" onSubmit={submit}>
         <label>ขอบเขต (bpm คั่นด้วยจุลภาค) <input name="hr-edges" value={text} onChange={(event) => setText(event.target.value)} placeholder="120, 136, 151, 166, 181, 202" inputMode="numeric" /></label>
-        <button type="submit" disabled={offline} title={reason}>บันทึก</button>
-        <button type="button" className="secondary" disabled={offline || saved === null} title={reason} onClick={() => { void save(null); }}>ล้างค่าที่กำหนดเอง</button>
+        <button type="submit" disabled={offline || saving} title={reason} aria-busy={saving}>บันทึก</button>
+        <button type="button" className="secondary" disabled={offline || saving || saved === null} title={reason} aria-busy={saving} onClick={() => { void save(null); }}>ล้างค่าที่กำหนดเอง</button>
       </form>
       <p className="section-note">N ค่า = N−1 zone: zone k คือ ≥ ค่าที่ k และ &lt; ค่าถัดไป · ต่ำกว่าค่าแรกคือ “ต่ำกว่า Z1”</p>
       {message ? <p role="status">{message}</p> : null}
@@ -82,9 +89,9 @@ function AppearanceSection() {
 
 function AccountSection() {
   const router = useRouter();
-  const [name, setName] = useState<string | null>(null);
+  const { user } = RootRoute.useLoaderData();
+  const name = user ? user.displayName ?? user.email : null;
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void getCurrentUser().then(({ user }) => setName(user ? user.displayName ?? user.email : null), () => {}); }, []);
   async function signOut() {
     setBusy(true);
     try { await logout(); await clearApiCache(); await router.invalidate(); }

@@ -55,16 +55,56 @@ export function useLatestSync() {
   return { latest, setLatest, error, setError, active: isSyncActive(latest?.job ?? null) };
 }
 
-/** Garmin key status, refreshed when the key changes; "error" when it cannot be loaded. */
+interface ConnectionStore { connection: GarminConnection | null; error: string | null }
+const EMPTY_CONNECTION: ConnectionStore = { connection: null, error: null };
+let connectionStore = EMPTY_CONNECTION;
+const connectionListeners = new Set<() => void>();
+let pending: Promise<void> | null = null;
+let fetchSeq = 0;
+
+function publishConnection(next: ConnectionStore) {
+  if (connectionListeners.size === 0) return;
+  connectionStore = next;
+  connectionListeners.forEach(listener => listener());
+}
+/** Starts a fetch; only the newest one may publish, so a stale answer cannot overwrite a fresher one. */
+function refreshConnection() {
+  const seq = ++fetchSeq;
+  const request: Promise<void> = getGarminConnection().then(
+    connection => { if (seq === fetchSeq) publishConnection({ connection, error: null }); },
+    cause => { if (seq === fetchSeq) publishConnection({ connection: null, error: cause instanceof ApiError ? formatApiError(cause) : "โหลดสถานะ Garmin ไม่สำเร็จ" }); },
+  ).finally(() => { if (pending === request) pending = null; });
+  pending = request;
+  return request;
+}
+/** Resolves once the connection in the store is current: joins the fetch in flight, or starts one. */
+export const settleGarminConnection = () => pending ?? refreshConnection();
+
+function subscribeConnection(listener: () => void) {
+  connectionListeners.add(listener);
+  if (connectionListeners.size === 1) {
+    void refreshConnection();
+    window.addEventListener(GARMIN_CHANGED_EVENT, refreshConnection);
+  }
+  return () => {
+    connectionListeners.delete(listener);
+    if (connectionListeners.size === 0) {
+      window.removeEventListener(GARMIN_CHANGED_EVENT, refreshConnection);
+      connectionStore = EMPTY_CONNECTION; pending = null; fetchSeq++;
+    }
+  };
+}
+const connectionSnapshot = () => connectionStore;
+
+/** The one shared Garmin key status: one fetch for every surface, refreshed once when the key changes. */
+export function useGarminConnectionState() {
+  return useSyncExternalStore(subscribeConnection, connectionSnapshot);
+}
+
+/** Garmin key status; null while loading, "error" when it cannot be loaded. */
 export function useGarminConnection() {
-  const [connection, setConnection] = useState<GarminConnection | null | "error">(null);
-  useEffect(() => {
-    const load = () => getGarminConnection().then(setConnection, () => setConnection("error"));
-    void load();
-    window.addEventListener(GARMIN_CHANGED_EVENT, load);
-    return () => window.removeEventListener(GARMIN_CHANGED_EVENT, load);
-  }, []);
-  return connection;
+  const { connection, error } = useGarminConnectionState();
+  return error ? "error" as const : connection;
 }
 
 /**
@@ -133,16 +173,16 @@ export function GarminSyncPanel() {
       ? <form className="garmin-form" onSubmit={submit("incremental", true)}>
         <p className="muted">ยังไม่เคยดึงสำเร็จ เลือกช่วงวันที่ที่ต้องการดึงครั้งแรก</p>
         {rangeFields}
-        <div className="dialog-actions"><button type="submit" disabled={busy || active || offline} title={reason}>ดึงจาก Garmin</button></div>
+        <div className="dialog-actions"><button type="submit" disabled={busy || active || offline} title={reason} aria-busy={busy || active}>ดึงจาก Garmin</button></div>
       </form>
       : <div className="dialog-actions">
-        <button type="button" disabled={busy || active || offline || latest === null} title={reason} onClick={() => void start("incremental", false)}>ดึงจาก Garmin</button>
+        <button type="button" disabled={busy || active || offline || latest === null} title={reason} aria-busy={busy || active} onClick={() => void start("incremental", false)}>ดึงจาก Garmin</button>
       </div>}
     {!firstTime && latest ? <details className="garmin-backfill">
       <summary>ดึงย้อนหลังเป็นช่วงวันที่</summary>
       <form className="garmin-form" onSubmit={submit("backfill", true)}>
         {rangeFields}
-        <div className="dialog-actions"><button type="submit" className="secondary" disabled={busy || active || offline} title={reason}>ดึงย้อนหลัง</button></div>
+        <div className="dialog-actions"><button type="submit" className="secondary" disabled={busy || active || offline} title={reason} aria-busy={busy || active}>ดึงย้อนหลัง</button></div>
       </form>
     </details> : null}
     {error ? <p className="error" role="alert">{error}</p> : null}

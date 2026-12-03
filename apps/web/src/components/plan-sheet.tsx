@@ -39,7 +39,7 @@ function FormShell({ isNew, busy, error, onSubmit, onClose, onDelete, children }
     <div className="dialog-actions">
       <button type="submit" disabled={busy || offline} title={reason} aria-busy={busy}>บันทึก</button>
       <button className="secondary" type="button" disabled={busy} onClick={onClose}>ยกเลิก</button>
-      {isNew ? null : <button className="danger" type="button" disabled={busy || offline} title={reason} onClick={onDelete}>ลบ</button>}
+      {isNew ? null : <button className="danger" type="button" disabled={busy || offline} title={reason} aria-busy={busy} onClick={onDelete}>ลบ</button>}
     </div>
   </form>;
 }
@@ -117,8 +117,8 @@ function WorkoutForm({ workout: w, date, onClose, onSaved, onDelete }: { workout
             {runs.map(r => <option key={r.id} value={r.id}>{r.startTime ?? r.id}{r.summary.distanceMeters === null ? "" : ` · ${formatKm(r.summary.distanceMeters)} กม.`}</option>)}
           </select>
           <div className="dialog-actions">
-            <button className="secondary" type="button" disabled={busy || offline || !pick} title={reason} onClick={() => void match(pick)}>จับคู่</button>
-            <button className="secondary" type="button" disabled={busy || offline || !w.matchedActivity} title={reason} onClick={() => void match(null)}>ยกเลิกการจับคู่</button>
+            <button className="secondary" type="button" disabled={busy || offline || !pick} title={reason} aria-busy={busy} onClick={() => void match(pick)}>จับคู่</button>
+            <button className="secondary" type="button" disabled={busy || offline || !w.matchedActivity} title={reason} aria-busy={busy} onClick={() => void match(null)}>ยกเลิกการจับคู่</button>
           </div>
         </fieldset> : null}
       </div>

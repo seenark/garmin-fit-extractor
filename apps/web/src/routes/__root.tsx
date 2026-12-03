@@ -5,13 +5,15 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, getCurrentUser, logout, startGoogleLogin } from "../lib/api";
 import { GarminKeyBanner } from "../components/garmin-connection";
 import { GarminSheet } from "../components/garmin-sheet";
 import { HeroScene } from "../components/HeroScene";
 import { formatApiError } from "../lib/copy";
 import { OfflineBanner, clearApiCache } from "../lib/offline";
+import { getGarminConnection } from "../lib/garmin-api";
+import { settleSession, speculate } from "../lib/prefetch";
 import { setTheme, useTheme, type Theme } from "../lib/theme";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
@@ -21,11 +23,16 @@ export const Route = createRootRoute({
     authError:
       search.authError === "AUTH_FAILED" ? "AUTH_FAILED" : undefined,
   }),
-  loader: async () => {
+  loader: async ({ cause }) => {
+    // The banner in the shell needs the Garmin key status on every page; start it beside /auth/me, not after it.
+    if (cause !== "stay") speculate(getGarminConnection);
     try {
-      return await getCurrentUser();
+      const me = await getCurrentUser();
+      settleSession(me.user);
+      return me;
     } catch (error) {
       if (error instanceof ApiError && error.code === "AUTH_REQUIRED") {
+        settleSession(null);
         return { user: null };
       }
       throw error;
@@ -141,18 +148,38 @@ function NavLabel({ icon, label }: { icon: ReactNode; label: string }) {
   );
 }
 
+// Raw router pending, debounced: invisible under SHOW_AFTER_MS, then held for at least MIN_SHOWN_MS so it never flashes.
+const SHOW_AFTER_MS = 150;
+const MIN_SHOWN_MS = 300;
+function useNavigationPending(): boolean {
+  const pending = useRouterState({ select: s => s.status === "pending" || s.isLoading });
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (pending === shown) return;
+    if (pending) {
+      const timer = setTimeout(() => setShown(true), SHOW_AFTER_MS);
+      return () => clearTimeout(timer);
+    }
+    const timer = setTimeout(() => setShown(false), MIN_SHOWN_MS - SHOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [pending, shown]);
+  return shown;
+}
+
 // Hero scene (home only), header and page frame. Shared by the app and its error screens so both always carry the theme toggle.
 function SiteShell({ user, children }: { user: ShellUser; children: ReactNode }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const pathname = useRouterState({ select: s => s.location.pathname });
   const isHome = pathname === "/";
+  const navigating = useNavigationPending();
   // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
   const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
 
   return (
     <>
+    <div className="nav-progress" data-testid="nav-progress" role="progressbar" aria-label="กำลังโหลดหน้า" hidden={!navigating} />
     {isHome ? <HeroScene /> : null}
     <div className={isHome ? "shell has-scene" : "shell"}>
       <header className="site-header">
@@ -216,7 +243,7 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
           )}
         </div>
       </header>
-      <main className="page">
+      <main className="page" aria-busy={navigating}>
         <OfflineBanner />
         {user ? <><GarminKeyBanner /><GarminSheet /></> : null}
         {children}

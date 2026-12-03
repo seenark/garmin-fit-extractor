@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { prodBaseUrl } from "./cls";
 import type { RunDetail } from "../src/lib/runs-types";
 
 // Lets context.route() see requests made by the service worker, so the API can be mocked and then cut off.
@@ -133,4 +134,38 @@ test("an OAuth consent page is never cached as the offline app shell", async ({ 
   await expect(page.locator("#consent")).toHaveCount(0);
   // The cached document is the app shell (its mount point), not the one-time consent HTML.
   await expect(page.locator("#app")).toHaveCount(1);
+});
+
+test.describe("production build", () => {
+// Without a worker, no precache answers for the vanished chunk, which is the failure a first visit or an evicted cache sees.
+test.use({ baseURL: prodBaseUrl, serviceWorkers: "block" });
+test.skip(!prodBaseUrl, "PLAYWRIGHT_PROD_URL is unset; run through scripts/e2e.ts so the production build is served.");
+
+test("a lazy route chunk that vanished after a deploy reloads once and never loops", async ({ page, context }) => {
+  await mockApi(context);
+  await page.goto("/");
+  await page.waitForLoadState("load");
+  await context.route(/_authenticated\.history[^/]*\.js$/, route => route.request().resourceType() === "script" ? route.abort("failed") : route.fallback());
+  let loads = 0;
+  page.on("load", () => loads++);
+  await page.locator('a[href^="/history"]').first().click();
+  await expect.poll(() => loads).toBe(1);
+  await page.waitForTimeout(2000);
+  expect(loads).toBe(1);
+});
+});
+
+test("returning to the app checks the service worker for a new version", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    const w = window as unknown as { __updateChecks: number };
+    w.__updateChecks = 0;
+    const original = ServiceWorkerRegistration.prototype.update;
+    ServiceWorkerRegistration.prototype.update = function () { w.__updateChecks++; return original.call(this); };
+  });
+  await mockApi(context);
+  await controlled(page);
+  const checks = () => page.evaluate(() => (window as unknown as { __updateChecks: number }).__updateChecks);
+  expect(await checks()).toBe(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(checks).toBe(1);
 });

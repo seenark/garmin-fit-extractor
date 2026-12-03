@@ -23,6 +23,7 @@ export function RunsHeaderActions() {
   const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
   // The menu item unmounts with the menu; park focus on "+" so the sheet returns it there.
@@ -43,13 +44,14 @@ export function RunsHeaderActions() {
   const direct = ready && last !== null;
   async function sync() {
     if (!direct) { openGarminSheet(); return; }
-    setError(null);
+    setError(null); setStarting(true);
     try { const job = await startGarminSync("incremental"); setLatest({ lastSuccessSyncAt: last, job }); }
     catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "เริ่มซิงก์ไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+    finally { setStarting(false); }
   }
   return <>
     <div className="runs-header-actions">
-      <button type="button" className="secondary garmin-sync-button" data-testid="runs-sync" disabled={active || connection === null || (direct && offline)} title={direct ? reason : undefined} onClick={() => void sync()}>
+      <button type="button" className="secondary garmin-sync-button" data-testid="runs-sync" disabled={active || starting || connection === null || (direct && offline)} title={direct ? reason : undefined} aria-busy={active || starting} onClick={() => void sync()}>
         <span>{active ? "กำลังซิงก์…" : "ซิงก์ Garmin"}</span>
         {last ? <small data-testid="runs-sync-last">{ago(last)}</small> : null}
       </button>

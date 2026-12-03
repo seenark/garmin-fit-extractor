@@ -79,7 +79,7 @@ function LtPage() {
       </> : <p className="muted">ยังไม่มีผลเทสต์ เปิด run ที่คุณวิ่งเทสต์ไว้ แล้วเลือก “ใช้ run นี้คำนวณ LT” จากเมนู ⋯</p>}
       {average && current?.source !== "average-of-two" ? <div className="lt-average" data-testid="lt-average">
         <p>เทสต์ 2 ครั้งล่าสุดห่างกันไม่เกิน 14 วัน ค่าเฉลี่ย: LTHR {bpm(average.lthrBpm)} · เพซ {formatPace(average.ltPaceSecondsPerKm)}</p>
-        <button type="button" disabled={busy || offline} title={reason} onClick={() => { void choose({ source: "average" }); }}>ใช้ค่าเฉลี่ยนี้</button>
+        <button type="button" disabled={busy || offline} title={reason} aria-busy={busy} onClick={() => { void choose({ source: "average" }); }}>ใช้ค่าเฉลี่ยนี้</button>
       </div> : null}
       {error ? <p className="error" role="alert">{error}</p> : null}
     </section>
@@ -90,7 +90,7 @@ function LtPage() {
         <label>LTHR (ครั้งต่อนาที) <input name="lthr" value={lthr} onChange={(event) => setLthr(event.target.value)} inputMode="numeric" placeholder="เช่น 165" /></label>
         <label>เพซ LT (นาที:วินาที ต่อ กม.) <input name="pace" value={pace} onChange={(event) => setPace(event.target.value)} placeholder="เช่น 5:30" /></label>
         <label>หมายเหตุ (ไม่บังคับ) <input name="note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} /></label>
-        <button type="submit" disabled={busy || offline} title={reason}>บันทึกค่าที่กรอก</button>
+        <button type="submit" disabled={busy || offline} title={reason} aria-busy={busy}>บันทึกค่าที่กรอก</button>
       </form>
     </section>
     <LtZones />
@@ -103,9 +103,9 @@ function LtPage() {
         {test.note ? <span className="muted lt-history-note">{test.note}</span> : null}
         <span className="lt-history-actions">
           {index === 0 && current && current.source !== "latest-test"
-            ? <button type="button" className="secondary" disabled={busy || offline} title={reason} onClick={() => { void choose({ source: "latest" }); }}>ใช้ค่านี้</button>
+            ? <button type="button" className="secondary" disabled={busy || offline} title={reason} aria-busy={busy} onClick={() => { void choose({ source: "latest" }); }}>ใช้ค่านี้</button>
             : null}
-          <button type="button" className="secondary" disabled={busy || offline} title={reason} onClick={() => setDeleting(test.activityId)}>ลบเทสต์</button>
+          <button type="button" className="secondary" disabled={busy || offline} title={reason} aria-busy={busy} onClick={() => setDeleting(test.activityId)}>ลบเทสต์</button>
         </span>
       </li>)}</ul> : <p className="muted">ยังไม่มีประวัติ</p>}
     </section>

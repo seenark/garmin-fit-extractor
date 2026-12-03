@@ -3,7 +3,8 @@ use axum::{
     Router,
     extract::State,
     http::{HeaderValue, header},
-    response::Json,
+    middleware::map_response,
+    response::{Json, Response},
     routing::get,
 };
 use serde::Serialize;
@@ -11,6 +12,7 @@ use sqlx::PgPool;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tower_http::{
+    compression::CompressionLayer,
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeader,
     trace::TraceLayer,
@@ -37,11 +39,29 @@ pub fn router(state: AppState, static_dir: PathBuf) -> Router {
     );
     Router::new()
         .merge(routes::router(state.clone()))
+        .nest_service("/admin/assets", hashed_assets(admin_dir.join("assets")))
         .nest_service("/admin", admin_files)
+        .nest_service("/assets", hashed_assets(static_dir.join("assets")))
         .route("/healthz", get(health))
         .fallback_service(static_files)
+        .layer(CompressionLayer::new().gzip(true).br(true))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+// Vite content-hashes these files, so they never change under one URL. No SPA fallback: a missing asset is a 404.
+fn hashed_assets(dir: PathBuf) -> Router {
+    Router::new()
+        .fallback_service(ServeDir::new(dir))
+        .layer(map_response(|mut response: Response| async move {
+            if response.status().is_success() {
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=31536000, immutable"),
+                );
+            }
+            response
+        }))
 }
 
 #[derive(Serialize)]

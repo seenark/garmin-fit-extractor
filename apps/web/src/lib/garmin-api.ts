@@ -1,3 +1,4 @@
+import { sharedGet } from "./prefetch";
 import { responseOrError } from "./runs-api";
 
 export type GarminStatus = "none" | "connected" | "expiring" | "expired" | "needs_reentry";
@@ -20,8 +21,11 @@ export function datePlus(days: number) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** Monday-start week containing today; the dashboard plan covers it plus four weeks ahead. */
+export const weekStart = () => datePlus(-((new Date().getDay() + 6) % 7));
+
 async function request<T>(init?: RequestInit, path = "/api/v2/garmin/connection"): Promise<T> {
-  const response = await responseOrError(await fetch(path, { credentials: "same-origin", cache: "no-store", ...init }));
+  const response = await responseOrError(await sharedGet(path, { credentials: "same-origin", cache: "no-store", ...init }));
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;
 }
 

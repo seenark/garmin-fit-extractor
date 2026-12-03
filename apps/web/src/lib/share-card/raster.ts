@@ -1,4 +1,4 @@
-import { SHARE_FONT_PROBE_ROWS, SHARE_FONT_PROBE_ROW_HEIGHT, SHARE_FONT_PROBE_SVG } from "./fonts";
+import { loadShareFontAssets, SHARE_FONT_PROBE_ROWS, SHARE_FONT_PROBE_ROW_HEIGHT } from "./fonts";
 
 const PNG_FAILED = "สร้าง PNG ไม่สำเร็จ ลองอีกครั้ง";
 const FONT_READY_TIMEOUT_MS = 10_000;
@@ -30,10 +30,11 @@ function awaitSvgImageFonts(): Promise<void> {
     canvas.height = height;
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("เบราว์เซอร์นี้ไม่รองรับ Canvas");
+    const { probeSvg } = await loadShareFontAssets();
     const deadline = performance.now() + FONT_READY_TIMEOUT_MS;
     for (;;) {
       context.clearRect(0, 0, width, height);
-      context.drawImage(await loadSvgImage(SHARE_FONT_PROBE_SVG), 0, 0);
+      context.drawImage(await loadSvgImage(probeSvg), 0, 0);
       const { data } = context.getImageData(0, 0, width, height);
       let painted = 0;
       for (let row = 0; row < SHARE_FONT_PROBE_ROWS; row++) {

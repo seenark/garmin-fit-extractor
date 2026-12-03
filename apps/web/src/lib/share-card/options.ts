@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SHARE_METRIC_IDS, type ShareMetric } from "./metrics";
 import { COLOR_THEMES, DEFAULT_COLOR_THEME_ID, type ColorThemeId } from "./themes";
-import { SHARE_STYLES } from "./styles";
+import { SHARE_STYLE_NAMES } from "./styles";
 import { graphemes } from "./text";
 
 export type ShareStyleId =
@@ -79,7 +79,7 @@ export const DEFAULT_SHARE_OPTIONS: Readonly<ShareOptions> = Object.freeze(defau
 const metric = z.enum(SHARE_METRIC_IDS as [ShareMetric, ...ShareMetric[]]);
 // Each field validates alone so one bad stored value never resets the rest.
 const fields = {
-  style: z.string().refine((id): id is ShareStyleId => Object.hasOwn(SHARE_STYLES, id)),
+  style: z.string().refine((id): id is ShareStyleId => Object.hasOwn(SHARE_STYLE_NAMES, id)),
   theme: z.string().refine((id): id is ColorThemeId => Object.hasOwn(COLOR_THEMES, id)),
   size: z.string().refine((id): id is ShareSize => Object.hasOwn(SHARE_SIZES, id)),
   title: z.string().transform((text) => text.trim() || null).refine((text) => text === null || graphemes(text).length <= SHARE_TITLE_MAX_GRAPHEMES),
