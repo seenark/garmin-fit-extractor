@@ -55,6 +55,8 @@ test("without a window the sheet asks for the start minute and recalculates", as
   await expect(sheet).toContainText("หาช่วง 20 นาทีของเทสต์ไม่เจอ");
   await expect(sheet).not.toContainText("no-window");
   await expect(sheet.getByRole("button", { name: "บันทึกเป็นค่า LT" })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await sheet.getByLabel("ช่วงเทสต์เริ่มนาทีที่").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await sheet.getByLabel("ช่วงเทสต์เริ่มนาทีที่").fill("25");
   await sheet.getByRole("button", { name: "คำนวณจากนาทีนี้" }).click();
 

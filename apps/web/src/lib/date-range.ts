@@ -25,10 +25,10 @@ export function addDays(day: string, n: number): string {
 /** Whole days from `a` to `b`; negative when `b` is earlier. */
 export const daysBetween = (a: string, b: string) => Math.round((parseLocalDate(b).getTime() - parseLocalDate(a).getTime()) / 86_400_000);
 
-export const isFuture = (day: string, today: string) => day > today;
+const isFuture = (day: string, today: string) => day > today;
 /** Earlier day first, whichever order the taps came in. */
 export const normalizeRange = (a: string, b: string): DateRange => (a <= b ? { from: a, to: b } : { from: b, to: a });
-export const isTooLong = ({ from, to }: DateRange) => daysBetween(from, to) > MAX_SPAN_DAYS;
+const isTooLong = ({ from, to }: DateRange) => daysBetween(from, to) > MAX_SPAN_DAYS;
 
 /** The preset covers `days` days ending today. */
 export const presetRange = (days: number, today: string): DateRange => ({ from: addDays(today, -(days - 1)), to: today });

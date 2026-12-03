@@ -88,6 +88,12 @@ async function enterSelectMode(page: Page) {
   await page.getByRole("button", { name: "เลือก", exact: true }).click();
 }
 
+// The bar holds the count and one action; mode, privacy and snapshot steps live in the sheet it opens.
+async function openExport(page: Page) {
+  await page.getByRole("region", { name: "แถบส่งออก" }).getByRole("button", { name: "ส่งออก JSON", exact: true }).click();
+  await expect(page.getByTestId("export-sheet")).toBeVisible();
+}
+
 async function history(page: Page) {
   await page.route("**/api/v2/runs?*", route => {
     const url = new URL(route.request().url());
@@ -148,7 +154,6 @@ test("pending ascending history keeps current URL order when opening an existing
     await page.getByTestId("history-table").getByRole("link").first().click();
     await expect(page.getByRole("link", { name: "กลับไปประวัติ", exact: true })).toBeVisible();
     currentUser = { id: "next-runner", email: "next@example.test", displayName: "Next Runner", status: "Approved" };
-    // The shell no longer shows the account name; the revalidation request is the observable.
     await page.waitForResponse(response => response.url().includes("/api/v1/auth/me"));
     await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
     await expect(selectedRun).toHaveCount(0);
@@ -204,9 +209,12 @@ test("select mode reveals checkboxes and export, and leaving it clears the selec
   await expect(page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก" })).toHaveCount(0);
   await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   await expect(actions.getByRole("region", { name: "ส่งออก Coach JSON" })).toBeVisible();
   await expect(actions.getByRole("region", { name: "ส่งออก Full JSON" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("export-sheet")).toHaveCount(0);
   await page.getByRole("button", { name: "เสร็จ", exact: true }).click();
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(actions).toHaveCount(0);
@@ -287,6 +295,7 @@ test("selection survives pages and copy plus download preserve pinned Coach and 
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
   await page.getByRole("button", { name: "ก่อนหน้า", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` })).toBeChecked();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   await expect(actions).toContainText("เลือกไว้ 2 กิจกรรม");
   for (const mode of ["Coach", "Full"] as const) {
@@ -352,6 +361,7 @@ test("failed complete-selection exports never remove selected activities or expo
   await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
   await page.getByRole("button", { name: "ก่อนหน้า", exact: true }).click();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
   for (const error of errors) {
@@ -378,6 +388,7 @@ test("privacy switches stay independent and changing either invalidates the prev
   await page.goto("/history");
   await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
   await coach.getByRole("button", { name: "เตรียม Coach JSON", exact: true }).click();
@@ -417,6 +428,7 @@ test("clipboard denial preserves snapshot download while revoked tokens block bo
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
   await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
   await coach.getByRole("button", { name: "เตรียม Coach JSON", exact: true }).click();
@@ -467,6 +479,7 @@ test("ready activity with pending historical thresholds keeps selection and unlo
   await enterSelectMode(page);
   const selected = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
   await selected.check();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   await expect(actions).toContainText("เลือกไว้ 1 กิจกรรม");
   const coach = actions.getByRole("button", { name: "เตรียม Coach JSON", exact: true });
@@ -498,6 +511,7 @@ test("browser text-capacity failure leaves clipboard untouched and preserves the
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true }).check();
   await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}`, exact: true }).check();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
   await coach.getByRole("button", { name: "เตรียม Coach JSON", exact: true }).click();
@@ -540,6 +554,7 @@ test("native download HTTP and midstream failures never save error JSON or a tru
   await page.goto(`${exportTransport.url}/history`);
   await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true }).check();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
   await coach.getByRole("button", { name: "เตรียม Coach JSON", exact: true }).click();
@@ -589,6 +604,7 @@ test("failed history refresh retains rows, selection, and pinned snapshot throug
   await enterSelectMode(page);
   const selected = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
   await selected.check();
+  await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
   const full = actions.getByRole("button", { name: "เตรียม Full JSON", exact: true });

@@ -9,6 +9,8 @@
 .runs-chart-interaction:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; border-radius: var(--radius-control); }
 
 /* Weekly plan vs actual: actual = solid bar, plan = dashed outline bar. */
+.weekly-plan .section-heading { flex-direction: column; gap: var(--space-xs); }
+.weekly-legend { align-items: center; display: flex; flex-wrap: wrap; min-block-size: 1.75rem; }
 .weekly-legend span { border-radius: var(--radius-control); display: inline-block; margin-right: var(--space-xs); padding: 0 var(--space-xs); }
 .weekly-legend [data-series="plan"] { background: transparent; border: 2px dashed var(--color-ink-2); }
 .weekly-legend [data-series="actual"] { background: var(--color-pace); color: var(--color-paper); }

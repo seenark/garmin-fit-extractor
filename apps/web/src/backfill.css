@@ -1,4 +1,6 @@
 /* Garmin Backfill sheet: segmented control, day strip, month calendar, progress. Strip and calendar have fixed sizes so nothing shifts. */
+/* Both modes share one body height so switching never resizes the sheet. */
+.bf-mode { display: grid; gap: var(--space-md); align-content: start; min-block-size: 33rem; }
 .bf-hint { font-size: var(--text-sm); }
 
 /* The global button rules paint an accent fill and lift on hover; these selectors out-rank them. */

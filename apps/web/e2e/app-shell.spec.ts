@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { prodBaseUrl } from "./cls";
+
 // A real session against the real API: the shell must hold for every tab's actual page, not for mocked shapes.
 const mockApp = (page: Page) => page.goto("/api/v1/auth/test-login?user=shell");
 
@@ -106,6 +108,53 @@ test.describe("phone shell", () => {
     const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
     expect(banner.y).toBeGreaterThanOrEqual(scene.y + scene.height - 1);
     expect(banner.y + banner.height).toBeLessThanOrEqual(title.y);
+  });
+});
+
+test.describe("phone shell for signed-out and waiting accounts", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a signed-out visitor gets neither tabs nor gear", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("header.site-header")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
+  });
+
+  test("a waiting account gets neither tabs nor gear, and its scene meets the header", async ({ page }) => {
+    await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Pending" }, isAdmin: false } }));
+    await page.goto("/");
+    await expect(page.getByTestId("account-status")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
+    const header = (await page.locator("header.site-header").boundingBox())!;
+    const scene = (await page.locator(".scene").boundingBox())!;
+    expect(scene.y).toBeLessThanOrEqual(header.y + header.height + 1);
+  });
+
+  test("the Home title takes the place of the empty bar row instead of sitting under it", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const scene = (await page.locator(".scene").boundingBox())!;
+    const title = (await page.getByRole("heading", { level: 1, name: "Runner’s Garage" }).boundingBox())!;
+    expect(title.y - (scene.y + scene.height)).toBeLessThan(40);
+  });
+});
+
+// Computed styles only match what users get on the production build: Vite links its CSS chunks in a different order there.
+test.describe("production build cascade", () => {
+  test.skip(!prodBaseUrl, "PLAYWRIGHT_PROD_URL is unset; run through scripts/e2e.ts so the production build is served.");
+  test.use({ baseURL: prodBaseUrl, viewport: { width: 390, height: 844 } });
+
+  test("a card is paper: no border and the two hard offset layers", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/");
+    const style = await page.locator(".card").first().evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { border: s.borderTopWidth, shadow: s.boxShadow };
+    });
+    expect(style.border).toBe("0px");
+    expect(style.shadow).toMatch(/^[^,]+ 0px 3px 0px 0px, [^,]+ 0px 6px 0px 0px$/);
   });
 });
 

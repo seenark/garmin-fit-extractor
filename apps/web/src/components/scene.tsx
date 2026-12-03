@@ -70,7 +70,6 @@ const clouds = (list: [number, number, number][]) => lay(list.map(([x, y, s]) =>
 const bush = (x: number, y: number, s: number) =>
   `<g transform="translate(${x} ${y}) scale(${s})" ${fill("green-d")}><circle cx="0" cy="-10" r="14"/><circle cx="18" cy="-16" r="18"/><circle cx="38" cy="-9" r="13"/><rect x="-14" y="-8" width="66" height="8"/></g>`;
 
-// Straight-cut slopes with a zig-zag snow line.
 function fuji(cx: number, by: number, w: number, h: number) {
   const t = w * 0.07;
   const fr = 0.72;
@@ -99,7 +98,6 @@ function branch(x: number, y: number, s: number, flip = 1) {
   );
 }
 
-// Runner from round-capped strokes; legs end bare, no footwear.
 const runner = (x: number, y: number, s: number) =>
   `<g transform="translate(${x} ${y}) scale(${s})" fill="none" stroke="${stroke("ink")}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="26" cy="6" r="5" ${fill("ink")}/><path d="M23 14 L17 28 M22 17 L29 23 L34 18 M21 18 L14 21 L10 16 M17 28 L26 34 L25 45 M17 28 L10 37 L2 34"/></g>`;
 
@@ -170,7 +168,6 @@ function runDetail(wide: boolean, elevation: readonly number[] | null) {
 
 const FILTERS =
   `<filter id="pp-cut" x="-5%" y="-10%" width="110%" height="125%"><feDropShadow dx="0" dy="-1.5" stdDeviation="0" style="flood-color:var(--art-glint)" flood-opacity=".35"/><feDropShadow dx="0" dy="5" stdDeviation="0" style="flood-color:var(--art-shadow)" flood-opacity=".28"/></filter>` +
-  // Paper grain: fractal noise stretched over the sheet.
   `<filter id="pp-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .5 0"/></filter>`;
 
 function stars(seed: number) {

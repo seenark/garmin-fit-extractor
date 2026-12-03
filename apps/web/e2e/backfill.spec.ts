@@ -58,6 +58,21 @@ test("tapping a day starts a one-day backfill at once; days with runs have a dot
   await expect(strip.getByTestId(`backfill-day-${yesterday}`)).toBeDisabled();
 });
 
+test("the sheet keeps one height in both modes and dates use Buddhist years", async ({ page }) => {
+  await mockApp(page);
+  const sheet = await openSheet(page);
+  const dialog = page.getByRole("dialog", { name: "ดึงย้อนหลัง" });
+  const dayHeight = (await dialog.boundingBox())!.height;
+  await sheet.getByRole("radio", { name: "ช่วงวันที่" }).click();
+  await expect(sheet.getByTestId("backfill-calendar")).toBeVisible();
+  expect((await dialog.boundingBox())!.height).toBeCloseTo(dayHeight, 0);
+  const buddhistYear = new Date().getFullYear() + 543;
+  await expect(sheet.getByTestId("backfill-calendar").locator("strong").first()).toContainText(String(buddhistYear));
+  await sheet.getByRole("button", { name: /^\d+ วัน$/ }).first().click();
+  await expect(sheet.getByTestId("backfill-range")).toContainText(String(buddhistYear));
+  await expect(sheet.getByTestId("backfill-range")).not.toContainText(String(buddhistYear - 543));
+});
+
 test("range mode: preset, then two taps in either order, future days disabled", async ({ page }) => {
   const posts = await mockApp(page);
   const sheet = await openSheet(page);

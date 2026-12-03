@@ -35,7 +35,7 @@ test("connect step by step, get the expiry banner that opens the sheet, replace 
 
   await page.goto("/history");
   await expect(page.getByTestId("garmin-banner")).toHaveCount(0);
-  await page.getByTestId("garmin-invite").getByRole("button", { name: "เชื่อม Garmin" }).click();
+  await page.getByTestId("runs-sync").click();
   const sheet = page.getByTestId("garmin-sheet");
   await expect(sheet.getByTestId("garmin-status")).toContainText("ยังไม่เชื่อมต่อ");
   await expect(sheet.getByRole("link", { name: /Personal API Key/ })).toHaveAttribute("href", "https://connect.garmin.com/app/settings/personalApiToken");
@@ -126,4 +126,28 @@ test("settings: Garmin row opens the Garmin sheet; theme and sign-out live there
 
   await settings.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect.poll(() => signOuts).toBe(1);
+});
+
+test.describe("phone forms", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("Garmin key form fields and links are at least 44px tall, and the guide keeps numbered steps", async ({ page }) => {
+    await mockShell(page);
+    await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: none }));
+    await page.goto("/history");
+    await page.getByTestId("runs-sync").click();
+    const sheet = page.getByTestId("garmin-sheet");
+    for (const field of [sheet.getByLabel("Personal API key"), sheet.getByLabel("วันหมดอายุ"), sheet.getByRole("link", { name: /หน้าทางการของ Garmin/ })]) {
+      expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    const steps = sheet.getByTestId("garmin-key-steps").getByRole("listitem");
+    await expect(steps).toHaveCount(7);
+    expect(await steps.evaluateAll(items => items.map(item => getComputedStyle(item).display))).toEqual(Array(7).fill("list-item"));
+    // Step 1 is one flowing line of text with its link inline, not three stacked rows.
+    const first = steps.first();
+    const link = first.getByRole("link");
+    expect((await link.boundingBox())!.height).toBeLessThan(40);
+    const [li, a] = [(await first.boundingBox())!, (await link.boundingBox())!];
+    expect(li.height).toBeLessThan(a.height * 3);
+  });
 });

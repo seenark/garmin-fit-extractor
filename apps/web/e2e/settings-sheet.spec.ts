@@ -73,7 +73,8 @@ test.describe("phone", () => {
     await expect(sheet.getByTestId("theme-toggle")).toBeVisible();
     await expect(sheet.getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
     for (const control of [sheet.getByTestId("theme-toggle"), sheet.getByRole("button", { name: "ออกจากระบบ" }), sheet.getByRole("button", { name: "เสร็จ" })]) {
-      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      // The sheet may still be mid-rise, which scales boxes by a sub-pixel.
+      expect(Math.round((await control.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
     }
   });
 });
@@ -82,4 +83,20 @@ test("a waiting account can still sign out from the header", async ({ page }) =>
   await mockApp(page, "Pending");
   await page.goto("/");
   await expect(page.locator("header.site-header").getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
+  await expect(page.locator("header.site-header").getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
+});
+
+test.describe("phone forms", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the HR boundaries input is at least 44px tall and the theme row is as wide as the other rows", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/settings");
+    const sheet = page.getByTestId("settings-sheet");
+    expect((await sheet.getByRole("textbox", { name: /ขอบเขต/ }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const theme = (await sheet.getByTestId("theme-toggle").boundingBox())!;
+    const garmin = (await sheet.getByTestId("settings-garmin").boundingBox())!;
+    expect(theme.width).toBeCloseTo(garmin.width, 0);
+    expect(theme.x + theme.width).toBeLessThanOrEqual(390);
+  });
 });

@@ -30,7 +30,6 @@
 .share-swatch { width: 1rem; height: 1rem; border-radius: 50%; border: var(--rule-thin) solid var(--color-rule); }
 .share-background { display: grid; gap: var(--space-xs); }
 
-/* Style thumbnails: small paper cards. */
 .share-styles { background: transparent; border-radius: 0; gap: var(--space-xs); padding: var(--space-3xs) var(--space-3xs) var(--space-2xs); }
 .share-style:not(.quiet):not(.secondary):not(.danger) { flex: none; display: grid; justify-items: center; gap: var(--space-2xs); margin-bottom: 0; padding: var(--space-2xs); border: 0; border-radius: var(--radius-md, .5rem); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
 .share-style:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled), .share-style:not(.quiet):not(.secondary):not(.danger):active:not(:disabled) { background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink); transform: none; }
@@ -67,7 +66,6 @@
 .share-sheet .sheet-head h2 { font-size: var(--text-lg); }
 .share-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--space-md); align-content: start; padding: var(--space-md); padding-bottom: max(var(--space-lg), env(safe-area-inset-bottom)); background: var(--color-paper-2); }
 .share-sheet-body > * { min-width: 0; }
-/* Each section is a grouped paper card with a small label above it. */
 .share-section { display: grid; gap: var(--space-sm); min-width: 0; background: var(--color-paper); border-radius: 0.875rem; box-shadow: 0 0 0 1px var(--color-rule), 0 3px 0 var(--art-lav); padding: var(--space-sm) var(--space-md); }
 .share-section h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--font-weight-semibold); color: var(--color-muted); letter-spacing: 0.02em; }
 .share-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }

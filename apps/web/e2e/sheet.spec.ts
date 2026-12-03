@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { prodBaseUrl } from "./cls";
+
 test.use({ viewport: { width: 390, height: 844 } });
 
 async function mockShell(page: Page) {
@@ -30,7 +32,7 @@ async function dragGrabber(page: Page, sheet: Locator, distance: number, steps: 
 
 const sheets = [
   { name: "add files", dialog: (page: Page) => page.getByRole("dialog", { name: "เพิ่มไฟล์" }), opener: (page: Page) => page.getByRole("button", { name: "เพิ่มไฟล์" }) },
-  { name: "Garmin", dialog: (page: Page) => page.getByTestId("garmin-sheet"), opener: (page: Page) => page.getByTestId("garmin-invite").getByRole("button", { name: "เชื่อม Garmin" }) },
+  { name: "Garmin", dialog: (page: Page) => page.getByTestId("garmin-sheet"), opener: (page: Page) => page.getByTestId("runs-sync") },
 ];
 
 for (const { name, dialog, opener } of sheets) {
@@ -82,3 +84,28 @@ for (const { name, dialog, opener } of sheets) {
     });
   });
 }
+
+// Computed styles only match what users get on the production build: Vite links its CSS chunks in a different order there.
+test.describe("production build", () => {
+  test.skip(!prodBaseUrl, "PLAYWRIGHT_PROD_URL is unset; run through scripts/e2e.ts so the production build is served.");
+  test.use({ baseURL: prodBaseUrl });
+
+  for (const { name, dialog, opener } of sheets) {
+    test(`the ${name} sheet docks at the bottom edge of the phone`, async ({ page }) => {
+      await mockShell(page);
+      await opener(page).click();
+      const sheet = dialog(page);
+      await expect(sheet).toBeVisible();
+      await settled(sheet);
+      const box = (await sheet.boundingBox())!;
+      expect(box.x).toBe(0);
+      expect(box.width).toBe(390);
+      expect(box.y + box.height).toBe(844);
+      const backdrop = await page.locator(".sheet-backdrop").evaluate(el => {
+        const style = getComputedStyle(el);
+        return { padding: style.padding, alignItems: style.alignItems };
+      });
+      expect(backdrop).toEqual({ padding: "0px", alignItems: "end" });
+    });
+  }
+});

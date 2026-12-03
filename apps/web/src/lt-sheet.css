@@ -1,2 +1,2 @@
 .lt-start { align-items: end; display: flex; flex-wrap: wrap; gap: var(--space-sm); margin: 0; }
-.lt-start input { background: var(--color-paper-2); border: 0; border-radius: 0.625rem; width: 6rem; }
+.lt-start input { width: 6rem; }

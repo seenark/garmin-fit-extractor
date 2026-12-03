@@ -80,6 +80,34 @@ sub line, an optional value (tabular numbers), and a chevron for rows that open
 something. `.section-label` is the small muted group heading above a card.
 `.meter` is the thin progress bar for planned against actual distance.
 
+### CSS layers
+
+`src/index.css` declares the order `@layer base, components;`. Its own rules
+sit in `base`. `src/paper.css` and `src/sheet.css` put their rules in
+`components`, so the paper-cut shell, cards and sheets beat `index.css`
+whatever order the bundler links the chunks in. Custom properties and the page
+colour in `paper.css`, and `tokens.css`, stay unlayered. Page CSS (`runs.css`,
+`garmin.css`, `backfill.css`, `forms.css` and the rest) is unlayered. Unlayered
+rules beat both layers, so a page can refine a shared component without
+raising specificity. Put a new shared rule in a layer. Put a page rule in
+its page file, unlayered.
+
+### Form fields
+
+`src/forms.css` holds the one look for form controls. It is imported by the
+components that render them: the add-files sheet, the Garmin key form and
+guide, the LT test sheet and Settings.
+
+- `input.field-control`: text, password, date and number inputs. Paper-2 fill,
+  a 0.625rem radius, 1rem text, at least 2.75rem (44 pt) high, full width. The
+  border turns accent on hover and the placeholder is muted. A date input
+  gets the same box as a text field.
+- `.file-picker`: a dashed 44 pt target that covers a real, focusable file
+  input. The focus ring draws on the picker.
+- `a.tap-row`: a link that is its own 44 pt row.
+- `button.small-destructive`: a transparent button in `--color-danger-ink`,
+  44 pt square at minimum, with a `--color-danger-soft` hover.
+
 ## Pages
 
 - **Landing** (signed out, `/`): the large scene, a hero with one
@@ -90,24 +118,29 @@ something. `.section-label` is the small muted group heading above a card.
   (ADR 0009).
 - **Sign-in and account status**: the large scene with a paper card. A
   pending, rejected or suspended account sees one status card and signs out
-  from the header, because Settings is out of reach until the account is
-  approved.
+  from the header. It gets no tabs and no gear, because Settings is out of
+  reach until the account is approved.
 - **Home** (signed in, `/`, large title “Runner’s Garage”): five cards. *Run
   ล่าสุด* (the latest run, one row that opens it), *สัปดาห์นี้* (distance run
   against the plan), *แผนซ้อมถัดไป* (the next three open workouts), the
-  current LT card, and *Garmin* (status, the Garmin Sync button, and a link to
-  key management). A last card links to the AI guide in Settings. Opening Home
-  triggers an automatic incremental Garmin Sync.
+  current LT card, and *Garmin*. The Garmin card shows the last sync time (or
+  a first-sync prompt), a failure or key warning when there is one, the
+  Garmin Sync button, and **ตั้งค่า Garmin**, which opens the Garmin sheet.
+  With no key the card says so and shows only the sync button, labelled
+  `เชื่อม Garmin`. A last card links to the AI guide in Settings. Opening Home
+  triggers an automatic incremental Garmin Sync, and a pull down reloads the
+  cards.
 - **Runs** (`/history`, large title “Runs”): the run count as subtitle and a
   **เลือก** button at the top right. Under the title sit the Garmin Sync
   button and a `+` menu (**เพิ่มไฟล์**, **ดึงย้อนหลังจาก Garmin**). Below
   them are the sort control, the run list with paging, and, until a Garmin
   key exists, an invite card to connect Garmin. Opening Runs triggers an
-  automatic incremental Garmin Sync. In select mode the export bar replaces
-  the tab bar.
+  automatic incremental Garmin Sync, and a pull down reloads the list. In
+  select mode the export bar replaces the tab bar on a phone.
 - **Run detail** (`/extractions/:id`): the bar carries **‹ Runs** at the left
   and a `⋯` menu at the right (use this run for LT, share card, reprocess,
-  delete). Then the summary metrics, one main chart, a lap column chart
+  and **ลบ**, which is the last row and uses the danger colour). Then the
+  summary metrics, one main chart, a lap column chart
   (taller = faster, width = distance), one HR-zone bar, the data limitations,
   and the export actions. Raw JSON and `<pre>` blocks are never on screen.
 - **แผนซ้อม** (`/calendar`): one week at a time (a day strip and that day’s
@@ -131,13 +164,18 @@ browser. Home asks for the latest run, not the run list.
 
 - **Four tabs: Home, Runs, แผนซ้อม, LT.** Exactly one carries `aria-current`.
   Runs also owns run detail and share. The fourth-tab room freed by Settings
-  stays free for future destinations.
+  stays free for future destinations. Only an Approved account gets the tabs
+  and the gear. A signed-out visitor, a pending, rejected or suspended
+  account, and the error screen get neither.
 - **Phone (under 48rem):** a fixed bottom tab bar, 49 pt plus the safe-area
   inset, with an icon over a label for each tab. The active tab uses the
-  accent. A frosted `--color-paper` backdrop holds the bar.
+  accent. A frosted `--color-paper` backdrop holds the bar. Select mode on
+  Runs hides it.
 - **Desktop (48rem and up):** a sticky top bar with the wordmark and byline,
   the same four items as pills, and the gear at the right. Content is at
   most `--content-width` (68.75rem, about 1100 px).
+- **Account control in the header.** Approved: the gear. Signed in but not
+  Approved: **ออกจากระบบ**. Signed out: **เข้าสู่ระบบ**.
 - **Gear:** a 44 pt round button that opens Settings. On a phone it floats at
   the top right of each tab page. On desktop it sits in the top bar. It has
   `aria-label="ตั้งค่า"` and carries `aria-current` while Settings is open.
@@ -211,22 +249,42 @@ Thai sentence under the button.
 
 ### Pull to refresh
 
-On Runs and Home, a pull-down at the top of the page runs the same action as
-the button in Ready, then reloads the page data. Inside the cooldown it only
-reloads and shows a short `ซิงก์แล้วเมื่อสักครู่` note. The spinner uses
-reserved space above the list, so nothing shifts.
+`PullToRefresh` wraps Runs and Home. It handles touch only. A one-finger
+downward pull that starts at the top of the page follows the finger with
+resistance. Past 70 px the page holds, a paper-disc spinner turns for at least
+0.5 s, and the page reloads. A sideways or upward first move, an open dialog,
+or a refresh already running leaves the gesture to the page.
+
+What a pull does depends on the same state as the Garmin Sync button:
+
+- Ready: start an incremental sync, then reload.
+- Cooldown: reload only, and show the hint `ซิงก์แล้วเมื่อสักครู่` for two
+  seconds in a note under the top bar.
+- Any other state: reload only.
+- Offline: do nothing except show the offline reason.
+
+Under `prefers-reduced-motion` the page does not follow the finger and the
+spinner fades in at its resting place.
 
 ### The Garmin Backfill sheet
 
 Opened from the `+` menu on Runs (**ดึงย้อนหลังจาก Garmin**, always
-available) or from the Sync button in the cooldown. A segmented control at the
-top picks the mode. The sheet opens in **วันเดียว**.
+available) or from the Sync button in the cooldown. The sheet is mounted for
+signed-in accounts under the authenticated layout. A segmented control in the
+sheet header picks the mode. The sheet opens in **วันเดียว**. Both modes share
+one body height (`min-block-size: 33rem`), so switching modes never resizes
+the sheet.
+
+Every date in the sheet uses the Buddhist era (`th-TH-u-ca-buddhist`): the
+strip, the range summary, the progress line and the day labels show years
+such as 2568, not 2025. Requests to the API still use ISO local dates.
 
 - **วันเดียว (single day).** A horizontally scrolling strip of past days,
-  newest on the right, each showing weekday, date and month. A dot marks a
-  day that already has a run. The strip starts at today (or the day passed
-  in) and loads older days as you scroll back. Tapping a day starts the
-  backfill for that day at once, with no confirm step.
+  newest on the right, each showing weekday, date and month. A day outside
+  the current year also shows a two-digit Buddhist year. A dot marks a day
+  that already has a run. The strip starts at today (or the day passed in)
+  and loads older days as you scroll back. Tapping a day starts the backfill
+  for that day at once, with no confirm step.
 - **ช่วงวันที่ (range).** A month calendar. Tap a start day, then an end day.
   The presets **7 วัน**, **30 วัน** and **90 วัน** fill the range in one tap.
   A summary line shows the chosen days. **ดึงช่วงนี้** starts the pull.
@@ -344,9 +402,14 @@ Tab roots are depth 0 and every other path is as deep as its segment count.
 - Deletion is permanent, so the confirmation surface is retained. The dialog
   states exactly what will be removed and offers an explicit cancel action.
 - The `⋯` and `+` menus close on Escape and on an outside tap. Choosing an
-  item returns focus to the trigger before a sheet opens.
-- Select mode on Runs (**เลือก**, then **เสร็จ**) shows a count and moves
-  the export actions into a bar that replaces the tab bar.
+  item returns focus to the trigger before a sheet opens. The destructive row
+  of the `⋯` menu (**ลบ** on run detail) uses `--color-danger-ink`.
+- Select mode on Runs (**เลือก**, then **เสร็จ**) shows checkboxes, a
+  selection row (**เลือกหน้านี้**, **ล้างการเลือก**) and an export bar with the
+  count and **ส่งออก JSON**. On a phone the bar is fixed to the bottom and
+  hides the tab bar. On desktop it sticks to the bottom of the page. **ส่งออก
+  JSON** opens the export sheet (privacy options, Coach JSON, Full JSON).
+  Run detail shows the same export actions inline in a card.
 
 ## Loading feedback and layout stability
 
@@ -365,8 +428,9 @@ A visitor is never left guessing, and nothing jumps.
   height they had on the last visit (`useRememberedHeight`) and fall back to
   a measured minimum on the first visit. A failed card says so in place and
   does not take the others down. Scenes reserve their height in CSS. The
-  pull-to-refresh spinner uses reserved space. The calendar subtitle reserves
-  a line while its summary loads.
+  pull-to-refresh spinner is fixed under the top bar and the page content
+  moves by `transform`, so a pull never changes layout. The calendar subtitle
+  reserves a line while its summary loads.
 - **Budget: CLS of 0.05 or less on every page**, on a phone (390 px) with
   slow-4G and a 4x slower CPU, and on desktop for Home. The Playwright specs
   `layout-stability-home`, `layout-stability-pages` (Runs, run detail,

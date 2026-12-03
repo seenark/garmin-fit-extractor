@@ -29,7 +29,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 test("select mode swaps the tab bar for the export bar and Done brings it back", async ({ page }) => {
   await mockRuns(page);
   const tabBar = page.getByRole("navigation", { name: "เมนูหลัก" });
-  const exportBar = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก" });
+  const exportBar = page.getByRole("region", { name: "แถบส่งออก" });
   await expect(tabBar).toBeVisible();
   await expect(exportBar).toHaveCount(0);
 

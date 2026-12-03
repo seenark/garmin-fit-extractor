@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import "../dashboard.css";
 import { useRememberedHeight } from "../lib/remembered-height";
 import { datePlus, needsWarning, openGarminSheet, warningText, weekStart } from "../lib/garmin-api";
@@ -12,23 +12,28 @@ import { Chevron } from "./chevron";
 import { LtDashboardCard } from "./lt-dashboard-card";
 import { PageHeader } from "./page-header";
 import { GarminSyncButton } from "./garmin-sync-button";
-import { useGarminConnection, useLatestSync } from "./garmin-sync";
+import { useAutoSync, useGarminConnection, useLatestSync } from "./garmin-sync";
+import { PullToRefresh } from "./pull-to-refresh";
 import { WeeklyPlanChart } from "./weekly-plan-chart";
 
 const km = (meters: number | null) => meters === null ? "ไม่มีข้อมูล" : `${(meters / 1000).toFixed(2)} กม.`;
 const WORKOUT_KIND = { Run: "วิ่ง", Strength: "เสริมแรง", Rest: "พัก" } as const;
+
+/** Bumped by pull-to-refresh; every card reloads while keeping what it shows. */
+const ReloadContext = createContext(0);
 
 type Load<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T };
 
 /** One request per card; a failed card says so without taking the others down. */
 function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): Load<T> {
   const [result, setResult] = useState<Load<T>>({ state: "loading" });
+  const reloads = useContext(ReloadContext);
   useEffect(() => {
     let live = true;
     load().then((data) => live && setResult({ state: "ready", data }), () => live && setResult({ state: "error" }));
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, reloads]);
   return result;
 }
 
@@ -171,16 +176,18 @@ function AiLink() {
   </Card>;
 }
 
-/** Signed-in home: only what each card shows is loaded; the run detail payload is never fetched. */
+/** Signed-in home: only what each card shows is loaded; the run detail payload is never fetched. A finished sync reloads the cards, as a pull does. */
 export function Dashboard() {
-  return <div className="dashboard" data-testid="dashboard">
+  const [reloads, setReloads] = useState(0);
+  useAutoSync(() => setReloads(count => count + 1));
+  return <PullToRefresh reload={() => setReloads(count => count + 1)}><ReloadContext value={reloads}><div className="dashboard" data-testid="dashboard">
     <PageHeader title="Runner’s Garage" subtitle="by น้ำเน่ารันคลับ" />
     <div className="dash-grid">
       <LatestRun />
       <Plan />
-      <LtDashboardCard />
+      <LtDashboardCard reloads={reloads} />
       <GarminStatus />
       <AiLink />
     </div>
-  </div>;
+  </div></ReloadContext></PullToRefresh>;
 }

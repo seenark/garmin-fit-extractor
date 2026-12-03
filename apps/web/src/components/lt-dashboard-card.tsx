@@ -7,7 +7,7 @@ import { getLtCurrent, ltSourceLabel, type LtCurrentValue } from "../lib/lt-api"
 import { retestDue } from "./lt-protocol";
 
 /** Dashboard card: current LT, an invite when never tested, a nudge when the test is old. */
-export function LtDashboardCard() {
+export function LtDashboardCard({ reloads }: { reloads: number }) {
   const [state, setState] = useState<{ current: LtCurrentValue | null } | "loading" | "failed">("loading");
   useEffect(() => {
     let live = true;
@@ -15,7 +15,7 @@ export function LtDashboardCard() {
       .then(({ current }) => { if (live) setState({ current }); })
       .catch(() => { if (live) setState("failed"); });
     return () => { live = false; };
-  }, []);
+  }, [reloads]);
   const { ref, style } = useRememberedHeight<HTMLDivElement>("lt", state !== "loading" && state !== "failed");
   if (state === "failed") return null;
   if (state === "loading") return <section className="dash-section">

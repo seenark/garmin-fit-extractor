@@ -17,6 +17,7 @@ import { setTheme, useTheme, type Theme } from "../lib/theme";
 import "../garmin.css";
 import "../lt-zones.css";
 import "../settings.css";
+import "../forms.css";
 import { getHrZoneSource, getUserHrZones, parseHrEdges, saveHrZoneSource, saveUserHrZones, type HrZoneSource, type HrZoneSourceView } from "../lib/hr-zones-api";
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -83,7 +84,7 @@ function SettingsContent() {
         })}
       </fieldset>
       <form className="settings-hr-form" onSubmit={submit}>
-        <label>ขอบเขต (bpm คั่นด้วยจุลภาค) <input name="hr-edges" value={text} onChange={(event) => setText(event.target.value)} placeholder="120, 136, 151, 166, 181, 202" inputMode="numeric" /></label>
+        <label>ขอบเขต (bpm คั่นด้วยจุลภาค) <input className="field-control" name="hr-edges" value={text} onChange={(event) => setText(event.target.value)} placeholder="120, 136, 151, 166, 181, 202" inputMode="numeric" /></label>
         <div className="actions">
           <button type="submit" disabled={offline || saving} title={reason} aria-busy={saving}>บันทึก</button>
           <button type="button" className="secondary" disabled={offline || saving || saved === null} title={reason} aria-busy={saving} onClick={() => { void save(null); }}>ล้างค่าที่กำหนดเอง</button>

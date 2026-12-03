@@ -1,8 +1,12 @@
 /* Runs: large title, a sync row, one paper card holding an inset grouped list, and (in select mode) a bottom export bar. */
 .runs-page { gap: var(--space-md); }
 
-/* Sync button + "+" menu under the title */
 .runs-header-actions { align-items: stretch; display: flex; gap: var(--space-sm); }
+/* The sync control sizes to its label on wide screens; the single-line "connect" label stays centred at the two-line height so the hint arriving later does not move anything. */
+.runs-header-actions .garmin-sync-control { flex: 0 1 auto; }
+.runs-header-actions .garmin-sync-button { align-content: center; min-block-size: 3.25rem; }
+.runs-header-actions .garmin-sync-button small:empty { display: none; }
+@media (max-width: 47.99rem) { .runs-header-actions .garmin-sync-control { flex: 1; } }
 .runs-add-menu { flex: none; position: relative; }
 .runs-add-menu > button { font-size: 1.5rem; font-weight: var(--font-weight-regular); height: 100%; min-height: 2.75rem; min-width: 2.75rem; padding: 0; }
 .runs-add-list {
@@ -27,9 +31,9 @@
 .runs-page .navbar { justify-content: flex-end; }
 .runs-select-toggle { color: var(--color-accent); font-weight: var(--font-weight-semibold); min-width: 2.75rem; }
 
-.garmin-invite { padding: var(--space-md); }
+.garmin-invite { padding: 0 var(--space-xs); }
+.garmin-invite p { font-size: var(--text-sm); }
 
-/* Order and selection controls */
 .runs-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); justify-content: space-between; }
 .runs-toolbar .field-label { align-items: center; display: flex; flex: 1; flex-direction: row; gap: var(--space-xs); min-width: 0; white-space: nowrap; }
 .runs-toolbar select { flex: 1; max-width: 22rem; min-width: 0; }
@@ -37,7 +41,6 @@
 .runs-selection button { padding-inline: var(--space-xs); }
 .runs-selection > span { color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 
-/* Inset grouped list */
 .runs-list { list-style: none; margin: 0; padding: 0; }
 .runs-row { align-items: stretch; display: flex; min-width: 0; position: relative; }
 .runs-row + .runs-row::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto var(--space-md); opacity: 0.6; pointer-events: none; position: absolute; z-index: 1; }
@@ -53,27 +56,32 @@
 .runs-history .pagination span { color: var(--color-muted); font-size: var(--text-sm); min-width: 0; order: 0; text-align: center; width: auto; }
 .runs-history .pagination .secondary { flex: none; min-width: 5rem; }
 
-/* Select mode: the export bar takes the tab bar's place on a phone */
-.runs-export-bar { padding: var(--space-md); }
-.runs-export-bar .run-export-modes { grid-template-columns: minmax(0, 1fr); }
+/* Select mode: a compact export bar (count + one action) takes the tab bar's place on a phone and sticks to the bottom of the page on desktop. */
+.runs-export-bar {
+  align-items: center;
+  background: var(--color-paper);
+  border-radius: 1rem;
+  bottom: var(--space-md);
+  box-shadow: 0 3px 0 var(--art-lav), 0 6px 0 var(--art-blue);
+  display: flex;
+  gap: var(--space-md);
+  justify-content: space-between;
+  padding: var(--space-xs) var(--space-md);
+  position: sticky;
+  z-index: calc(var(--z-sticky) + 5);
+}
+.runs-export-count { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.run-export-sheet-body .run-export-modes { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 47.99rem) {
   html[data-runs-select] .site-header nav { display: none; }
-  html[data-runs-select] .runs-page { padding-bottom: 46dvh; }
+  html[data-runs-select] .runs-page { padding-bottom: 5rem; }
   .runs-export-bar {
     border-radius: 1rem 1rem 0 0;
     bottom: 0;
     box-shadow: 0 -3px 0 var(--art-lav), 0 -6px 0 var(--art-blue);
     left: 0;
-    margin: 0;
-    max-block-size: 44dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
     position: fixed;
     right: 0;
-    z-index: calc(var(--z-sticky) + 5);
   }
-}
-@media (min-width: 48rem) {
-  .runs-export-bar .run-export-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

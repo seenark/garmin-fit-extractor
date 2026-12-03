@@ -2,7 +2,13 @@
 .garmin-form { display: grid; gap: var(--space-sm); }
 .garmin-banner { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: var(--space-md); }
 .garmin-steps { display: grid; gap: var(--space-md); margin: 0; padding-inline-start: var(--space-lg); }
-.garmin-steps li { display: grid; gap: var(--space-xs); }
+/* Numbered steps: each li stays a list item so its text and link flow on one line and the marker shows. */
+ol.garmin-steps li { display: list-item; padding-inline-start: var(--space-2xs); }
+ol.garmin-steps li::marker { color: var(--color-muted); font-weight: var(--font-weight-semibold); }
+/* The key form's fields are a plain stack, not numbered steps. */
+ul.garmin-fields { list-style: none; padding-inline-start: 0; }
+ul.garmin-fields li { display: grid; gap: var(--space-xs); }
+.garmin-fields .field-label { text-transform: none; }
 .sheet h3 { margin: 0 0 var(--space-xs); }
 .garmin-connection, .garmin-sync { border-top: var(--rule-thin) solid var(--color-rule); padding-top: var(--space-md); }
 .garmin-connection { display: grid; gap: var(--space-sm); }
@@ -19,6 +25,3 @@
 .runs-add-list button { justify-content: flex-start; text-align: start; }
 .garmin-invite { display: grid; gap: var(--space-sm); justify-items: start; }
 .garmin-invite h2, .garmin-invite p { margin: 0; }
-
-.settings-theme { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
-.settings-account { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-sm); justify-content: space-between; }

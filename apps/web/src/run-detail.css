@@ -9,7 +9,9 @@
 
 .run-menu { position: relative; }
 .run-menu-trigger { min-height: 2.75rem; min-width: 2.75rem; font-size: var(--text-lg); line-height: 1; padding-inline: var(--space-sm); }
-.run-menu-list { position: absolute; right: 0; top: calc(100% + var(--space-2xs)); z-index: var(--z-dropdown); display: grid; min-width: 11rem; padding: var(--space-xs); background: var(--color-paper); border-radius: 0.875rem; box-shadow: 0 3px 0 var(--art-pink), 0 6px 0 var(--art-mauve); }
+.run-menu-list { position: absolute; right: 0; top: calc(100% + var(--space-2xs)); z-index: var(--z-dropdown); display: grid; min-width: 11rem; padding: var(--space-xs); background: var(--color-paper); border: var(--rule-thin) solid var(--color-ink-2); border-radius: 0.875rem; box-shadow: 0 3px 0 var(--art-pink), 0 6px 0 var(--art-mauve); }
+.run-menu-list button + button { border-top: var(--rule-thin) solid var(--color-rule); border-radius: 0; }
+.run-menu-list .run-menu-danger, .run-menu-list .run-menu-danger:hover:not(:disabled) { color: var(--color-danger-ink); }
 .run-menu-list button { justify-content: flex-start; min-height: 2.75rem; text-align: left; width: 100%; }
 
 .runs-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); margin: 0; padding-bottom: var(--space-2xs); }

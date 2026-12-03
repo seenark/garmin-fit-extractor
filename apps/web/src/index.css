@@ -1,6 +1,10 @@
 /* Hallmark · macrostructure: Narrative Workflow · surface: authenticated homepage · existing app surfaces: Workbench · tone: technical · anchor hue: Catppuccin Latte */
 /* Hallmark · pre-emit critique: P5 H4 E5 S5 R5 V4 · contrast: pass (40–41) · mobile: pass (34, 49, 50–57) */
+@layer base, components;
 @import "../../../tokens.css";
+
+/* Everything below is the base layer: paper.css and sheet.css (components) override it whatever order the chunks load in. */
+@layer base {
 
 :root {
   color: var(--color-ink);
@@ -40,8 +44,6 @@ body::after {
 
 /* Diorama hero band behind the header */
 
-
-
 .petal {
   animation: petal-drift 9s linear infinite;
   opacity: 0;
@@ -57,13 +59,6 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   .petal { animation: none; }
   * { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
-}
-
-.theme-toggle {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  min-height: 2.75rem;
-  padding-inline: var(--space-sm);
 }
 
 ::selection {
@@ -186,8 +181,6 @@ button.danger:disabled {
   color: var(--color-muted);
 }
 
-
-
 .brand {
   align-items: center;
   color: var(--color-ink);
@@ -245,26 +238,12 @@ button.danger:disabled {
   margin: calc(var(--space-2xs) * -1) 0 var(--space-xs);
 }
 
-
-
-
-
 .account-area {
   align-items: center;
   display: flex;
   gap: var(--space-2xs);
   justify-content: flex-end;
   min-width: 0;
-}
-
-.account-name {
-  color: var(--color-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  max-width: 12ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .account-area .quiet {
@@ -278,14 +257,6 @@ button.danger:disabled {
   gap: var(--space-xl);
 }
 
-.page-intro {
-  align-items: flex-end;
-  display: flex;
-  gap: var(--space-lg);
-  justify-content: space-between;
-}
-
-.page-intro h1,
 .auth-card h1,
 .card h1,
 .card h2,
@@ -296,20 +267,6 @@ button.danger:disabled {
   letter-spacing: var(--tracking-heading);
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.page-intro h1 {
-  font-size: var(--text-3xl);
-  line-height: var(--leading-tight);
-  max-width: var(--measure-heading);
-}
-
-.page-lede {
-  color: var(--color-ink-2);
-  font-size: var(--text-md);
-  line-height: var(--leading-body);
-  margin: var(--space-sm) 0 0;
-  max-width: var(--measure-copy);
 }
 
 .actions {
@@ -828,19 +785,11 @@ pre {
 }
 
 @media (max-width: 60rem) {
-  
-
-  
-
-  
-
   table {
     max-width: 100%;
     min-width: 0;
     table-layout: fixed;
   }
-
-  
 
   thead {
     height: 1px;
@@ -907,20 +856,6 @@ pre {
 }
 
 @media (max-width: 42rem) {
-  .page-intro {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--space-md);
-  }
-
-  .page-intro h1 {
-    font-size: var(--text-2xl);
-  }
-
-  
-
-  
-
   .field-label,
 select {
     width: 100%;
@@ -933,24 +868,6 @@ select {
   .card {
     padding: var(--space-md);
   }
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
 
   .result-row,
 .file-list li {
@@ -984,10 +901,6 @@ select {
 
   .brand-byline {
     font-size: var(--text-2xs);
-  }
-
-  .account-name {
-    display: none;
   }
 
 }
@@ -1082,13 +995,6 @@ select {
 .plan-form input:not([type="checkbox"]),
 .plan-form textarea { background: var(--color-surface); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-control); color: var(--color-ink); font-family: var(--font-body); min-height: 2.75rem; padding: var(--space-xs) var(--space-sm); text-transform: none; width: 100%; }
 
-
-.page-intro h1 {
-  font-weight: var(--font-weight-bold);
-}
-
-.page-intro h1 { font-size: clamp(var(--text-2xl), 1.2rem + 3vw, var(--text-3xl)); }
-
 .button,
 button {
   border-radius: var(--radius-card);
@@ -1118,7 +1024,6 @@ button.danger,
 .button.danger {
   border-width: var(--rule-emphasis);
 }
-
 
 .status-badge {
   border-radius: var(--radius-pill);
@@ -1185,4 +1090,5 @@ main.page[aria-busy="true"] {
 @media (prefers-reduced-motion: reduce) {
   .nav-progress::after { animation: none; width: 100%; }
   main.page[aria-busy="true"] { transition: none; }
+}
 }

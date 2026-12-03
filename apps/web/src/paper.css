@@ -1,5 +1,8 @@
 /* Paper-cut layer shared by every page: night values for the scene tokens, paper cards, scenes, the app shell
-   (top bar, bottom tab bar, large title) and iOS-style grouped rows. Imported once, from the root route. */
+   (top bar, bottom tab bar, large title) and iOS-style grouped rows. Imported once, from the root route.
+   Rules sit in the components layer so they beat index.css (base) whatever order Vite links the chunks in;
+   the custom properties and the page colour stay unlayered like tokens.css. */
+@layer base, components;
 
 :root {
   /* Mocha is a night scene: dim hills, a moon, stars and cool light. Latte keeps the day values from tokens.css. */
@@ -31,6 +34,7 @@
 /* One page colour on the canvas and the body, so a short page never shows a seam where the body ends. */
 html:root, body { background: var(--color-paper-2); }
 
+@layer components {
 /* ---------- Scene ---------- */
 /* Height is reserved here, never taken from the art, so the page below does not move. */
 .scene {
@@ -41,7 +45,6 @@ html:root, body { background: var(--color-paper-2); }
 }
 .scene svg { block-size: 100%; display: block; inline-size: 100%; inset: 0; position: absolute; }
 .scene[data-scene="landing"] { block-size: clamp(12rem, 52vw, 16rem); }
-/* Torn paper edge where the scene meets the page */
 .scene::after {
   background: var(--color-paper-2);
   bottom: -1px;
@@ -67,7 +70,6 @@ html:root, body { background: var(--color-paper-2); }
 @media (min-width: 48rem) {
   .shell { width: min(100% - (var(--space-lg) * 2), var(--content-width)); }
 }
-.app-shell:not(:has(.scene)) .shell { padding-top: var(--space-lg); }
 .page { margin: 0 auto; min-width: 0; padding-top: var(--space-sm); }
 
 .site-header {
@@ -137,9 +139,9 @@ html:root, body { background: var(--color-paper-2); }
 @media (max-width: 47.99rem) {
   .gear { display: none; position: fixed; right: 0.625rem; top: calc(env(safe-area-inset-top, 0px) + 0.25rem); z-index: calc(var(--z-sticky) + 10); }
   .gear[data-tab-root] { display: inline-flex; }
-  /* Phones: the account controls stay on the sky strip above the scene for now. */
-  .account-area .quiet, .theme-toggle { padding-inline: var(--space-xs); }
-  .account-name { display: none; }
+  .account-area .quiet { padding-inline: var(--space-xs); }
+  /* The right gutter is only reserved for the floating gear. */
+  .site-header:not(:has(.gear)) { padding-inline-end: var(--space-md); }
 }
 
 /* Desktop top bar: four destinations, account controls and the gear at the right. */
@@ -183,7 +185,7 @@ html:root, body { background: var(--color-paper-2); }
   .site-header nav a:hover { background: var(--color-paper-2); color: var(--color-ink); }
   .site-header nav a[aria-current="page"] { background: var(--color-accent-soft); }
   .nav-icon { display: none; }
-  .account-area { gap: var(--space-xs); }
+  .account-area { gap: var(--space-xs); grid-column: 3; }
   .shell { padding-bottom: var(--space-3xl); }
 }
 
@@ -265,7 +267,13 @@ body:has(.gear[data-tab-root]) .navbar[data-collapsed] .navbar-actions { transfo
 }
 .subtitle { color: var(--color-muted); font-size: var(--text-sm); margin: 0; }
 
+/* A phone bar with nothing in it adds no row: the large title takes its place and the bar only shows once stuck. */
+@media (max-width: 47.99rem) {
+  .navbar:not(:has(.navbar-side:not(:empty))) { margin-block-end: calc(var(--bar-height) * -1); pointer-events: none; }
+}
 @media (min-width: 48rem) {
+  /* The top bar already carries the wordmark and byline. */
+  .dashboard .subtitle { display: none; }
   .navbar { align-items: center; display: flex; justify-content: space-between; min-block-size: 0; position: static; }
   .navbar::before, .navbar-title { display: none; }
   .navbar-side:empty { display: none; }
@@ -327,9 +335,8 @@ a.list-row:active, button.list-row:active:not(:disabled) { background: var(--col
 .list-row-value { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); text-align: right; }
 .list-row-lead { color: var(--color-muted); flex: none; font-size: var(--text-sm); font-weight: var(--font-weight-semibold); width: 3.25rem; }
 .chev { color: var(--color-rule-strong); flex: none; height: 1rem; opacity: 0.7; width: 1rem; }
-.meter { background: var(--color-paper-3); block-size: 0.625rem; border-radius: 0.3125rem; overflow: hidden; }
-.meter > i { background: var(--color-pace); block-size: 100%; border-radius: 0.3125rem; display: block; }
 
 @media (prefers-reduced-motion: reduce) {
   .navbar::before, .navbar-title, .navbar-actions { transition: none; }
+}
 }

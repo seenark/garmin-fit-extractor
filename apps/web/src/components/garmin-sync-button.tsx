@@ -24,6 +24,12 @@ function useClock(deadline: number | null) {
   return Date.now();
 }
 
+/** The one way to start an incremental sync (the button and pull-to-refresh): posts it and publishes the job to the shared store. */
+export async function startIncrementalSync(setLatest: ReturnType<typeof useLatestSync>["setLatest"]) {
+  const job = await startGarminSync("incremental");
+  setLatest(current => ({ lastSuccessSyncAt: current?.lastSuccessSyncAt ?? null, nextIncrementalAt: current?.nextIncrementalAt ?? null, job }));
+}
+
 /**
  * The one Garmin sync button (Runs and Home): connect, sync now, running, or backfill during the 5-minute cooldown.
  * `testId` names the button; the hint line is `${testId}-last`.
@@ -45,8 +51,7 @@ export function GarminSyncButton({ testId }: { testId: string }) {
     if (state.kind === "cooldown") { openBackfillSheet({ day: datePlus(0) }); return; }
     setError(null); setStarting(true);
     try {
-      const job = await startGarminSync("incremental");
-      setLatest(current => ({ lastSuccessSyncAt: current?.lastSuccessSyncAt ?? null, nextIncrementalAt: current?.nextIncrementalAt ?? null, job }));
+      await startIncrementalSync(setLatest);
     } catch (cause) {
       setError(cause instanceof ApiError ? formatApiError(cause) : "เริ่มซิงก์ไม่สำเร็จ ลองใหม่อีกครั้ง");
     } finally { setStarting(false); }

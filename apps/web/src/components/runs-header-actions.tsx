@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { openGarminSheet } from "../lib/garmin-api";
 import { AddFilesSheet } from "./add-files-sheet";
 import { openBackfillSheet } from "./backfill-sheet";
 import { GarminSyncButton } from "./garmin-sync-button";
@@ -38,13 +37,11 @@ export function RunsHeaderActions() {
   </>;
 }
 
-/** Invite shown on Runs only until a Garmin key is connected. */
+/** Explains the sync button on Runs until a Garmin key is connected; the button itself ("เชื่อม Garmin") is the only call to action. */
 export function GarminInviteCard() {
   const connection = useGarminConnection();
   if (connection === "error" || connection?.status !== "none") return null;
-  return <section className="card garmin-invite" data-testid="garmin-invite">
-    <h2>เชื่อม Garmin</h2>
+  return <section className="garmin-invite" data-testid="garmin-invite">
     <p className="muted">ดึงกิจกรรมวิ่งจาก Garmin Connect เข้ามาโดยตรง ตั้งค่าครั้งเดียวใช้ได้เลย</p>
-    <button type="button" onClick={openGarminSheet}>เชื่อม Garmin</button>
   </section>;
 }

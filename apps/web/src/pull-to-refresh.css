@@ -1,0 +1,63 @@
+/* Pull-to-refresh: everything moves by transform or opacity, so a pull never shifts layout. */
+
+/* Stop the browser's own refresh and bounce from also firing on pages that own the gesture. */
+html:has(.ptr) { overscroll-behavior-y: contain; }
+
+.ptr { --ptr: 0; --ptr-progress: 0; position: relative; }
+
+.ptr[data-live] .ptr-content { transform: translate3d(0, calc(var(--ptr) * 1px), 0); will-change: transform; }
+.ptr[data-phase="settle"] .ptr-content { transition: transform var(--dur-short, 200ms) var(--ease-out, ease-out); }
+
+.ptr-indicator {
+  position: fixed;
+  inset-inline: 0;
+  top: calc(var(--bar-height) + env(safe-area-inset-top, 0px));
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 3rem;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, calc(var(--ptr) * 1px - 3rem), 0);
+}
+.ptr[data-live] .ptr-indicator { opacity: var(--ptr-progress); }
+.ptr[data-phase="settle"] .ptr-indicator { transition: transform var(--dur-short, 200ms) var(--ease-out, ease-out), opacity var(--dur-short, 200ms) ease-out; }
+
+/* A paper disc with a dashed rose ring; it turns with the finger, then spins while the refresh runs. */
+.ptr-spinner {
+  display: block;
+  width: 2rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--art-snow);
+  box-shadow: 0 2px 0 var(--art-wood), 0 4px 8px oklch(0% 0 0 / 0.18);
+  border: 3px dashed var(--art-rose);
+  rotate: calc(var(--ptr-progress) * 270deg);
+}
+.ptr[data-phase="hold"] .ptr-spinner { animation: ptr-spin 0.9s linear infinite; }
+@keyframes ptr-spin { to { rotate: 360deg; } }
+
+.ptr-note {
+  position: fixed;
+  inset-inline: 0;
+  top: calc(var(--bar-height) + env(safe-area-inset-top, 0px) + var(--space-xs));
+  z-index: 1;
+  margin: 0 auto;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: var(--space-3xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--art-snow);
+  color: var(--color-ink, inherit);
+  box-shadow: 0 2px 0 var(--art-wood);
+  pointer-events: none;
+}
+.ptr-note:empty { display: none; }
+
+/* Reduced motion: no rubber band. The page stays put and the spinner just fades in at its resting place. */
+@media (prefers-reduced-motion: reduce) {
+  .ptr[data-live] .ptr-content { transform: none; will-change: auto; }
+  .ptr-indicator { transform: none; transition: none !important; }
+  .ptr-content { transition: none !important; }
+  .ptr[data-phase="hold"] .ptr-spinner { animation: none; }
+}

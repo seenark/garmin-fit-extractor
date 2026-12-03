@@ -17,6 +17,7 @@ import { OfflineBanner } from "../lib/offline";
 import { getGarminConnection } from "../lib/garmin-api";
 import { settleSession, speculate } from "../lib/prefetch";
 import { useSignOut } from "../lib/sign-out";
+import { TAB_ROOTS } from "../lib/transitions";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
 
@@ -41,9 +42,18 @@ export const Route = createRootRoute({
     }
   },
   component: RootLayout,
-  errorComponent: ({ error }) => (
-    <SiteShell user={null}>
-      {error instanceof ApiError && error.code === "AUTH_REQUIRED" ? (
+  errorComponent: RootError,
+});
+
+// The root loader's user, when it succeeded: a child route that failed must not cost a signed-in user the tabs.
+function RootError({ error }: { error: unknown }) {
+  const loaded = useRouterState({
+    select: s => (s.matches[0]?.loaderData as { user: ShellUser } | undefined)?.user ?? null,
+  });
+  const authRequired = error instanceof ApiError && error.code === "AUTH_REQUIRED";
+  return (
+    <SiteShell user={authRequired ? null : loaded} sceneless={!authRequired}>
+      {authRequired ? (
         <SignInScreen />
       ) : (
         <section className="card error-screen" role="alert">
@@ -57,8 +67,8 @@ export const Route = createRootRoute({
         </section>
       )}
     </SiteShell>
-  ),
-});
+  );
+}
 
 type ShellUser = { status: UserStatus } | null;
 
@@ -117,15 +127,15 @@ function sceneFor(pathname: string, user: ShellUser): SceneKind | null {
   if (/^\/extractions\/[^/]+$/.test(pathname)) return "run-detail";
   return null;
 }
-const TAB_ROOTS = ["/", "/history", "/calendar", "/lt"];
 
 // Scene, header and page frame. Shared by the app and its error screens. Theme and sign-out live in Settings.
-function SiteShell({ user, children }: { user: ShellUser; children: ReactNode }) {
+function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sceneless?: boolean; children: ReactNode }) {
   const { busy, signOut } = useSignOut();
   const pathname = useRouterState({ select: s => s.location.pathname });
   const isHome = pathname === "/";
   const navigating = useNavigationPending();
-  const scene = sceneFor(pathname, user);
+  const scene = sceneless ? null : sceneFor(pathname, user);
+  const approved = user?.status === "Approved";
   // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
   const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -142,34 +152,37 @@ function SiteShell({ user, children }: { user: ShellUser; children: ReactNode })
             <span className="brand-byline">by น้ำเน่ารันคลับ</span>
           </span>
         </Link>
-        {/* Top bar on desktop, fixed bottom tab bar on narrow screens. Four destinations; Settings is the gear. */}
-        <nav aria-label="เมนูหลัก">
-          <Link to="/" {...current(isHome)}>
-            <NavLabel icon={ICON_HOME} label="Home" />
-          </Link>
-          <Link to="/history" search={{ offset: 0, order: "desc" }} {...current(under("/history") || under("/extractions"))}>
-            <NavLabel icon={ICON_RUNS} label="Runs" />
-          </Link>
-          <Link to="/calendar" search={{}} {...current(under("/calendar"))}>
-            <NavLabel icon={ICON_PLAN} label="แผนซ้อม" />
-          </Link>
-          <Link to="/lt" {...current(under("/lt"))}>
-            <NavLabel icon={ICON_LT} label="LT" />
-          </Link>
-        </nav>
+        {/* Top bar on desktop, fixed bottom tab bar on narrow screens. Four destinations; Settings is the gear. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
+        {approved ? (
+          <nav aria-label="เมนูหลัก">
+            <Link to="/" {...current(isHome)}>
+              <NavLabel icon={ICON_HOME} label="Home" />
+            </Link>
+            <Link to="/history" search={{ offset: 0, order: "desc" }} {...current(under("/history") || under("/extractions"))}>
+              <NavLabel icon={ICON_RUNS} label="Runs" />
+            </Link>
+            <Link to="/calendar" search={{}} {...current(under("/calendar"))}>
+              <NavLabel icon={ICON_PLAN} label="แผนซ้อม" />
+            </Link>
+            <Link to="/lt" {...current(under("/lt"))}>
+              <NavLabel icon={ICON_LT} label="LT" />
+            </Link>
+          </nav>
+        ) : null}
         <div className="account-area">
           {user ? (
             <>
               {/* Settings is out of reach until the account is approved, so a waiting or blocked account signs out here. */}
-              {user.status !== "Approved" ? (
+              {approved ? (
+                /* Top bar item on desktop; a floating button at the top right of each tab page on a phone. */
+                <Link className="gear" to="/settings" aria-label="ตั้งค่า" data-tab-root={TAB_ROOTS.has(pathname) || undefined} {...current(under("/settings"))}>
+                  {ICON_GEAR}
+                </Link>
+              ) : (
                 <button className="quiet" type="button" disabled={busy} aria-busy={busy} onClick={() => void signOut()}>
                   ออกจากระบบ
                 </button>
-              ) : null}
-              {/* Top bar item on desktop; a floating button at the top right of each tab page on a phone. */}
-              <Link className="gear" to="/settings" aria-label="ตั้งค่า" data-tab-root={TAB_ROOTS.includes(pathname) || undefined} {...current(under("/settings"))}>
-                {ICON_GEAR}
-              </Link>
+              )}
             </>
           ) : (
             <button

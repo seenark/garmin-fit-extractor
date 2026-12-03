@@ -5,8 +5,9 @@ import { RunsDropZone } from "../components/runs-drop-zone";
 import { HistoryTable } from "../components/history-table";
 import { useAutoSync } from "../components/garmin-sync";
 import { GarminInviteCard, RunsHeaderActions } from "../components/runs-header-actions";
+import { PullToRefresh } from "../components/pull-to-refresh";
 import { PageHeader } from "../components/page-header";
-import { RunExportActions } from "../components/run-export-actions";
+import { RunExportBar } from "../components/run-export-actions";
 import { ApiError } from "../lib/api";
 import { listRuns, validateHistorySearch } from "../lib/runs-api";
 import type { RunOrder, RunPage } from "../lib/runs-types";
@@ -84,7 +85,7 @@ function HistoryPage() {
     return () => { delete document.documentElement.dataset.runsSelect; };
   }, [selectMode]);
   const historyReady = page.items.every(item => !selected.has(item.id) || item.sourceUnavailable || !item.processing.historyStatus || item.processing.historyStatus === "ready");
-  return <RunsDropZone><div className="page-stack runs-page">
+  return <PullToRefresh reload={refreshHistory}><RunsDropZone><div className="page-stack runs-page">
     <PageHeader
       title="Runs"
       subtitle={`${page.total} กิจกรรม`}
@@ -102,6 +103,6 @@ function HistoryPage() {
     </div>
     {currentRefresh?.error ? <div className="error" role="alert">{currentRefresh.error}<button type="button" className="secondary" onClick={() => { void refreshHistory(); }}>ลองโหลดประวัติอีกครั้ง</button></div> : null}
     <HistoryTable page={page} search={search} selectMode={selectMode} selected={selected} onSelect={select} onPageChange={offset => { void navigate({ to: "/history", search: { offset, order: search.order } }); }} onAddFiles={() => setAddFilesOpen(true)} />
-    {selectMode ? <div className="card runs-export-bar"><RunExportActions activityIds={[...selected]} historyReady={historyReady} /></div> : null}
-  </div><AddFilesSheet open={addFilesOpen} onClose={() => setAddFilesOpen(false)} /></RunsDropZone>;
+    {selectMode ? <RunExportBar activityIds={[...selected]} historyReady={historyReady} /> : null}
+  </div><AddFilesSheet open={addFilesOpen} onClose={() => setAddFilesOpen(false)} /></RunsDropZone></PullToRefresh>;
 }

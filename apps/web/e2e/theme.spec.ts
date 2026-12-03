@@ -53,7 +53,9 @@ test("sign-in and error screens keep the shell", async ({ page }) => {
   await page.route("**/api/v2/runs?*", route => route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED", message: "x" } } }));
   await page.goto("/history");
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toBeVisible();
+  await expect(page.locator("header.site-header")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
 });
 
 // Shell navigation: top nav on desktop, fixed bottom tab bar at 390px, in both themes.
@@ -83,7 +85,6 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["390
         await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "LT"]);
         await expect(nav.locator('[aria-current="page"]')).toHaveText(item ?? []);
         await expect(nav.getByRole("link", { name: "เพิ่มข้อมูลวิ่ง" })).toHaveCount(0);
-        // Every main page wears one decorative, aria-hidden scene.
         await expect(page.locator(".scene[aria-hidden=true]")).toHaveCount(1);
         if (name === "390px") {
           const bar = (await nav.boundingBox())!;

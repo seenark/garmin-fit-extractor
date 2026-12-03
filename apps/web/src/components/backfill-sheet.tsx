@@ -35,7 +35,7 @@ const STATE_LABEL = { queued: "รอเริ่ม", running: "กำลัง
 const MODES = [["day", "วันเดียว"], ["range", "ช่วงวันที่"]] as const;
 type Mode = (typeof MODES)[number][0];
 
-const dayFormat = new Intl.DateTimeFormat("th-TH-u-ca-gregory", { day: "numeric", month: "short", year: "numeric" });
+const dayFormat = new Intl.DateTimeFormat("th-TH-u-ca-buddhist", { day: "numeric", month: "short", year: "numeric" });
 const label = (day: string) => dayFormat.format(parseLocalDate(day));
 
 function SheetBody({ initialDay, onClose }: { initialDay?: string; onClose: () => void }) {
@@ -76,7 +76,7 @@ function SheetBody({ initialDay, onClose }: { initialDay?: string; onClose: () =
   const range = selectedRange(selection);
 
   return <Sheet title="ดึงย้อนหลัง" onClose={onClose} testId="backfill-sheet" header={modeSwitch}>
-    {mode === "day" ? <>
+    <div className="bf-mode">{mode === "day" ? <>
       <p className="muted bf-hint">แตะวันที่ต้องการ ระบบดึงกิจกรรมวันนั้นจาก Garmin ทันที จุดคือวันที่มีกิจกรรมวิ่งอยู่แล้ว</p>
       <DayStrip today={today} picked={picked} version={version} locked={locked} busyDay={busy} onPick={day => { setPicked(day); void start({ from: day, to: day }, day); }} />
     </> : <>
@@ -92,7 +92,7 @@ function SheetBody({ initialDay, onClose }: { initialDay?: string; onClose: () =
         {range ? `${label(range.from)} – ${label(range.to)} · ${rangeDays(range)} วัน` : selection.start ? `เริ่ม ${label(selection.start)} · แตะวันสุดท้าย` : "แตะวันเริ่มต้น แล้วแตะวันสุดท้าย"}
       </p>
       <button type="button" data-testid="backfill-range-submit" disabled={locked || !range} title={reason} aria-busy={busy === "range"} onClick={() => range && void start(range, "range")}>ดึงช่วงนี้</button>
-    </>}
+    </>}</div>
     <section className="bf-status" aria-live="polite" data-testid="backfill-status">
       {offline ? <p className="error">{reason}</p> : null}
       {error ? <p className="error" role="alert">{error}</p> : null}
@@ -118,9 +118,10 @@ function Progress({ job, active }: { job: SyncJob; active: boolean }) {
 
 const STRIP_CHUNK = 60;
 const STRIP_LIMIT_DAYS = 3660;
-const weekdayFormat = new Intl.DateTimeFormat("th-TH-u-ca-gregory", { weekday: "short" });
-const monthFormat = new Intl.DateTimeFormat("th-TH-u-ca-gregory", { month: "short" });
-const longFormat = new Intl.DateTimeFormat("th-TH-u-ca-gregory", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const weekdayFormat = new Intl.DateTimeFormat("th-TH-u-ca-buddhist", { weekday: "short" });
+const monthFormat = new Intl.DateTimeFormat("th-TH-u-ca-buddhist", { month: "short" });
+const shortYearFormat = new Intl.DateTimeFormat("th-TH-u-ca-buddhist", { year: "2-digit" });
+const longFormat = new Intl.DateTimeFormat("th-TH-u-ca-buddhist", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 /** Run Activity dates from the runs list, newest first, paged back until `coverFrom` is reached. Reloads from the top when `version` changes. */
 function useRunDays(coverFrom: string, version: number) {
@@ -194,7 +195,7 @@ function DayStrip({ today, picked, version, locked, busyDay, onPick }: { today: 
         aria-label={`${longFormat.format(date)}${hasRun ? " มีกิจกรรมวิ่งแล้ว" : ""}`} onClick={() => onPick(day)}>
         <span className="bf-day-week">{weekdayFormat.format(date)}</span>
         <strong className="bf-day-num">{date.getDate()}</strong>
-        <span className="bf-day-month">{monthFormat.format(date)}{day.slice(0, 4) === year ? "" : ` ${day.slice(2, 4)}`}</span>
+        <span className="bf-day-month">{monthFormat.format(date)}{day.slice(0, 4) === year ? "" : ` ${shortYearFormat.format(date)}`}</span>
         <span className="bf-dot" data-on={hasRun || undefined} aria-hidden="true" />
       </button>;
     })}
@@ -202,7 +203,7 @@ function DayStrip({ today, picked, version, locked, busyDay, onPick }: { today: 
 }
 
 const weekHeads = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
-const monthTitle = new Intl.DateTimeFormat("th-TH-u-ca-gregory", { month: "long", year: "numeric" });
+const monthTitle = new Intl.DateTimeFormat("th-TH-u-ca-buddhist", { month: "long", year: "numeric" });
 
 function Calendar({ today, selection, locked, onTap, initial }: { today: string; selection: Selection; locked: boolean; onTap: (day: string) => void; initial: string }) {
   const [view, setView] = useState(() => ({ year: Number(initial.slice(0, 4)), month: Number(initial.slice(5, 7)) }));

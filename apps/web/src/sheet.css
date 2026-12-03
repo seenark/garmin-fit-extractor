@@ -1,4 +1,6 @@
 /* The shared Sheet: paper bottom sheet on phones, centred paper panel on wide screens. Layered paper edge like the prototype cards. */
+@layer base, components;
+@layer components {
 .sheet-backdrop { align-items: end; padding: 0; animation: sheet-fade 0.25s ease-out; }
 .dialog-card.sheet {
   --sheet-edge-1: var(--art-lav); --sheet-edge-2: var(--art-blue);
@@ -32,4 +34,5 @@
   .dialog-card.sheet[data-size="full"] { height: calc(100dvh - 2 * var(--space-lg)); max-width: 48rem; }
   .sheet-grabber { display: none; }
   .sheet-grip { cursor: default; }
+}
 }
