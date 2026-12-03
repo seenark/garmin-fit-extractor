@@ -5,6 +5,7 @@ import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LtTestSheet } from "../components/lt-test-sheet";
 import { PageHeader } from "../components/page-header";
 import { useSceneElevation } from "../components/scene";
+import { ShareIconButton } from "../components/share-icon-button";
 import { RunActionsMenu } from "../components/run-actions-menu";
 import { RunCharts } from "../components/run-charts";
 import { RunLapChart } from "../components/run-lap-chart";
@@ -71,14 +72,16 @@ function ExtractionDetailPage() {
   const reprocessBlocked = busy || offline || processing || detail.sourceUnavailable;
   const menu = <RunActionsMenu items={[
     { key: "lt", label: "ใช้ run นี้คำนวณ LT", onSelect: () => setLtOpen(true), disabled: !detail.revisionId || detail.sourceUnavailable || offline, title: reason },
-    { key: "share", label: "แชร์โซเชียล", onSelect: () => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }, disabled: !detail.revisionId || detail.sourceUnavailable, title: detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined },
     { key: "reprocess", label: busy ? "กำลังส่งงาน…" : "ประมวลผลใหม่", onSelect: () => { void reprocess(); }, disabled: reprocessBlocked, title: reason },
     { key: "delete", label: "ลบ", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
   ]} />;
   return <div className="page-stack run-detail">
     <PageHeader title="กิจกรรมวิ่ง" subtitle={formatDateTime(detail.startTime)}
       leading={<Link className="navbar-back" to="/history" search={search} aria-label="กลับไปประวัติ"><span aria-hidden="true">‹ Runs</span></Link>}
-      actions={menu} />
+      actions={<>
+        <ShareIconButton onClick={() => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }} disabled={!detail.revisionId || detail.sourceUnavailable} title={detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined} />
+        {menu}
+      </>} />
     <section className="run-summary" aria-label="สรุปกิจกรรม">
       <RunProcessingStatus processing={detail.processing} sourceUnavailable={detail.sourceUnavailable} />
       {error ? <p className="error" role="alert">{error}</p> : null}

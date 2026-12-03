@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { baseInput, ctx, options, texts } from "./fixtures";
+import { baseInput, ctx, loadedStyles, options, texts } from "./fixtures";
 import { buildShareCardModel, type ShareInput } from "./model";
+import { SHARE_SIZES, type ShareSize } from "./options";
 import { renderShareSvg } from "./svg";
+import { countUp } from "./video";
 
 const series = Array.from({ length: 61 }, (_, i) => ({
   elapsedSeconds: i * 60, distanceMeters: i * 171, paceSecondsPerKm: 351, heartRateBpm: 150,
@@ -14,11 +16,34 @@ const run: ShareInput = {
 const trail = options({ style: "trail", hero: ["distance", "timer"] });
 const values = buildShareCardModel(run, trail).hero.map((metric) => metric.value);
 
-test("the last Share Video frame is the still Share Card", () => {
-  for (const style of ["trail", "bento"] as const) {
-    const chosen = { ...trail, style };
-    expect(renderShareSvg(run, chosen, { ...ctx, progress: 1 })).toBe(renderShareSvg(run, chosen, ctx));
-    expect(renderShareSvg(run, chosen, { ...ctx, progress: .5 })).not.toBe(renderShareSvg(run, chosen, ctx));
+const sizes = Object.keys(SHARE_SIZES) as ShareSize[];
+const shown = (svg: string) => texts(svg).map((t) => t.text);
+
+test("the last Share Video frame is the still Share Card, in every style and size", () => {
+  for (const { id } of loadedStyles) for (const size of sizes) {
+    const chosen = { ...trail, style: id, size };
+    const final = renderShareSvg(run, chosen, ctx);
+    expect(renderShareSvg(run, chosen, { ...ctx, progress: 1 })).toBe(final);
+    expect(renderShareSvg(run, chosen, { ...ctx, progress: .5 })).not.toBe(final);
+    // The start frame never shows a final number: blocks are still entering or count from zero. Km marks such as "10.26 KM" are labels, not values.
+    const start = shown(renderShareSvg(run, chosen, { ...ctx, progress: 0 }));
+    expect(start).not.toContain(values[0]);
+    expect(start.join(" ")).not.toContain(values[1]);
+    const splits = buildShareCardModel(run, chosen).splits;
+    if (!splits) continue;
+    // A style that prints the last split time shows it only once the run is complete.
+    const last = splits[splits.length - 1]!.time;
+    if (!shown(final).includes(last)) continue;
+    expect(shown(renderShareSvg(run, chosen, { ...ctx, progress: .5 }))).not.toContain(last);
+  }
+});
+
+test("every style animates without a route shape", () => {
+  const bare = { ...run, routeShape: null };
+  for (const { id } of loadedStyles) for (const size of sizes) {
+    const chosen = { ...trail, style: id, size };
+    expect(renderShareSvg(bare, chosen, { ...ctx, progress: 1 })).toBe(renderShareSvg(bare, chosen, ctx));
+    expect(renderShareSvg(bare, chosen, { ...ctx, progress: .5 })).not.toBe(renderShareSvg(bare, chosen, ctx));
   }
 });
 
@@ -38,4 +63,15 @@ test("numbers count up from zero in their own format and splits appear with the 
   const middle = texts(renderShareSvg(run, trail, { ...ctx, progress: .5 })).map((t) => t.text);
   expect(splitTimes.filter((time) => middle.includes(time)).length).toBeGreaterThan(0);
   expect(middle).not.toContain(splitTimes[splitTimes.length - 1]);
+});
+
+test("countUp keeps each value's format", () => {
+  expect(countUp("10.26", 0)).toBe("0.00");
+  expect(countUp("10.26", .5)).toBe("5.13");
+  expect(countUp("1:00:00", 0)).toBe("0:00:00");
+  expect(countUp("1:00:00", .5)).toBe("0:30:00");
+  expect(countUp("6:33", .5)).toBe("3:16");
+  expect(countUp("1,234", .5)).toBe("617");
+  expect(countUp("—", .5)).toBe("—");
+  expect(countUp("10.26", 1)).toBe("10.26");
 });

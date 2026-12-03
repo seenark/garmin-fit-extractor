@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { u: number; margin: number; top: number; maxFrac: number }
@@ -14,6 +15,7 @@ const PROFILE: Record<ShareSize, Profile> = {
 };
 
 const f = (v: number) => Math.round(v * 10) / 10;
+const seconds = (t: string) => t.split(":").reduce((s, p) => s * 60 + Number(p), 0);
 
 function rgb(hex: string): [number, number, number] {
   const d = hex.replace("#", "");
@@ -60,6 +62,11 @@ export const guide: ShareStyle = {
   name: "Guide",
   render(model: ShareCardModel, ctx): string {
     const { measure } = ctx;
+    // Share Video: the map controls, sheet and tiles rise in one after another, then the route draws, numbers count and split rows appear.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
     const { width: W, height: H, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const { u, margin: M } = P;
@@ -125,6 +132,9 @@ export const guide: ShareStyle = {
       parts.push(`<g transform="rotate(-14 ${W / 2} ${H * .35})">${blocks.join("")}<path d="M${-W * .3} ${H * .55}C${W * .2} ${H * .2} ${W * .7} ${H * .6} ${W * 1.3} ${H * .15}" fill="none" stroke="${road}" stroke-width="${f(44 * u)}" stroke-linecap="round"/></g>`);
     }
 
+    let from = parts.length;
+    /** Wraps everything drawn since the previous call in the intro of block `order`. */
+    const rise = (order: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); from = parts.length; };
     // ---- Floating map controls ----
     {
       const cw = 96 * u, ch = 196 * u, cx = W - M - cw, cy = P.top;
@@ -135,16 +145,18 @@ export const guide: ShareStyle = {
       parts.push(`<path d="M${f(g1x + gs * .38)} ${f(g2y - gs * .4)}L${f(g1x - gs * .02)} ${f(g2y + gs * .4)}L${f(g1x - gs * .06)} ${f(g2y + gs * .06)}L${f(g1x - gs * .4)} ${f(g2y + gs * .02)}Z" fill="${theme.ink}" stroke="${theme.ink}" stroke-width="${f(gs * .06)}" stroke-linejoin="round"/>`);
     }
 
+    rise(0);
     // ---- Route ----
     if (route) {
       const sw1 = 14 * u, sw2 = sw1 + 11 * u, d = 2 * (sw2 - sw1);
       const bx = M + 40 * u, bw = W - 2 * bx - 90 * u;
       const by = P.top + 30 * u, bh = Math.max(120, sTop - 40 * u - by);
       const box = { x: bx, y: by, width: bw, height: bh };
-      parts.push(routeElements(route, { x: box.x - d, y: box.y - d, width: box.width + 2 * d, height: box.height + 2 * d }, { line: theme.surface, start: theme.surface, end: theme.surface }, sw2));
-      parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw1));
+      parts.push(routeElements(route, { x: box.x - d, y: box.y - d, width: box.width + 2 * d, height: box.height + 2 * d }, { line: theme.surface, start: theme.surface, end: theme.surface }, sw2, drawn));
+      parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw1, drawn));
     }
 
+    from = parts.length;
     // ---- Sheet ----
     parts.push(`<rect x="${f(sx)}" y="${f(sTop + 10 * u)}" width="${f(sw)}" height="${f(sH)}" rx="${f(56 * u)}" fill="${theme.ink}" fill-opacity=".1"/>`);
     parts.push(`<rect x="${f(sx)}" y="${f(sTop)}" width="${f(sw)}" height="${f(sH)}" rx="${f(56 * u)}" fill="${sheetC}" fill-opacity=".97"/>`);
@@ -161,6 +173,7 @@ export const guide: ShareStyle = {
     const ccy = titleY - 14 * u;
     parts.push(`<circle cx="${f(closeX)}" cy="${f(ccy)}" r="${f(closeR)}" fill="${theme.muted}" fill-opacity=".22"/><path d="M${f(closeX - closeR * .32)} ${f(ccy - closeR * .32)}L${f(closeX + closeR * .32)} ${f(ccy + closeR * .32)}M${f(closeX + closeR * .32)} ${f(ccy - closeR * .32)}L${f(closeX - closeR * .32)} ${f(ccy + closeR * .32)}" stroke="${theme.muted}" stroke-width="${f(6 * u)}" stroke-linecap="round"/>`);
 
+    rise(1);
     // action tiles
     let y = sTop + headH + 14 * u;
     if (tiles.length) {
@@ -176,10 +189,12 @@ export const guide: ShareStyle = {
         const v = fitNumber(m.value, bold, s0, inW - unitW(s0), measure);
         const total = measure(v.text, { ...bold, size: v.size }) + unitW(v.size);
         const vx = cx - total / 2;
-        parts.push(textElement({ x: vx, y: y + th * .86, text: v.text, size: v.size, fill: ink, weight: 700, italic: true }));
+        const c = countFit(v.text, live(m), bold, v.size, measure);
+        parts.push(textElement({ x: vx, y: y + th * .86, text: c.text, size: c.size, fill: ink, weight: 700, italic: true }));
         if (unit) parts.push(textElement({ x: vx + total - unitW(v.size) + 6 * u, y: y + th * .86, text: unit, size: v.size * .42, fill: ink, weight: 500 }));
         const cap = fitText(m.label, regular, 30 * u, tw + 8 * u, measure, .6);
         parts.push(textElement({ x: cx, y: y + th + 38 * u, text: cap.text, size: cap.size, fill: theme.muted, weight: 500, anchor: "middle" }));
+        rise(2 + i);
       }
       y += 190 * u + 52 * u;
     }
@@ -199,7 +214,8 @@ export const guide: ShareStyle = {
         const unit = m.unit, uW = unit ? measure(unit, { ...regular, size: us }) + 8 * u : 0;
         const v = fitNumber(m.value, bold, vs, gw * .4 - uW, measure);
         const vr = gx + gw - pad;
-        parts.push(textElement({ x: vr - uW, y: mid + v.size * .35, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+        const c = countFit(v.text, live(m), bold, v.size, measure);
+        parts.push(textElement({ x: vr - uW, y: mid + v.size * .35, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
         if (unit) parts.push(textElement({ x: vr, y: mid + v.size * .35, text: unit, size: us, fill: theme.muted, weight: 500, anchor: "end" }));
         const lx = gx + pad + chip + 20 * u;
         const lab = fitText(m.label, regular, rh * .42, vr - uW - measure(v.text, { ...bold, size: v.size }) - 20 * u - lx, measure, .5);
@@ -207,6 +223,7 @@ export const guide: ShareStyle = {
         if (i < rows.length - 1) parts.push(`<path d="M${f(lx)} ${f(ry + rh)}H${f(gx + gw)}" ${hair()}/>`);
       }
       y += rows.length * rh + rowsGap;
+      rise(2 + tiles.length);
     }
 
     // splits
@@ -217,7 +234,10 @@ export const guide: ShareStyle = {
       parts.push(group(y, nr, rh));
       for (let c = 1; c < cols; c++) parts.push(`<path d="M${f(gx + c * cw)} ${f(y + 14 * u)}V${f(y + nr * rh - 14 * u)}" ${hair()}/>`);
       for (let r = 1; r < nr; r++) parts.push(`<path d="M${f(gx + pad)} ${f(y + r * rh)}H${f(gx + gw - pad)}" ${hair()}/>`);
+      const runTime = seconds(splits[splits.length - 1]!.time);
       for (const [i, s] of splits.entries()) {
+        const at = seconds(s.time) / runTime;
+        if (q < 1 && (Number.isFinite(at) ? at : (i + 1) / splits.length) > q) continue;
         const col = i % cols, row = Math.floor(i / cols);
         const x0 = gx + col * cw, mid = y + row * rh + rh / 2, last = i === splits.length - 1;
         const time = fitNumber(s.time, bold, rh * .5, cw * .58, measure);
@@ -227,6 +247,8 @@ export const guide: ShareStyle = {
         parts.push(textElement({ x: x0 + pad * .8, y: mid + lab.size * .35, text: lab.text, size: lab.size, fill: theme.muted, weight: 500 }));
       }
     }
+
+    rise(3 + tiles.length);
 
     return svgDocument(model, ctx, parts.join(""));
   },

@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitRoute, routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -62,6 +63,10 @@ export const chat: ShareStyle = {
   name: "Chat",
   render(model: ShareCardModel, ctx): string {
     const { measure } = ctx;
+    // Share Video: messages arrive one after another during the intro, then the sticker counts, the route draws and the split card fills.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
     const { width, height, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const M = P.margin, ts = P.text;
@@ -115,7 +120,8 @@ export const chat: ShareStyle = {
     const nameH = model.brandMark ? ts * .7 + 8 : 0;
     const stampSize = ts * .5;
     const stampW = (stamp: string[] | null) => stamp ? Math.max(...stamp.map((s) => measure(s, { weight: 500, italic: false, size: stampSize }))) + 18 : 0;
-    const drawStamp = (stamp: string[] | null, left: number, bottom: number) => stamp
+    // A read receipt carrying a split time shows once the run has reached that split.
+    const drawStamp = (stamp: string[] | null, left: number, bottom: number) => stamp && !(q < 1 && stamp[1] !== undefined && seconds(stamp[1]) / seconds(splits![splits!.length - 1]!.time) > q)
       ? (() => {
         const w = Math.max(...stamp.map((s) => measure(s, { ...regular, size: stampSize }))), lh = stampSize * 1.25, top = bottom - stamp.length * lh - 4;
         return (backdrop === "theme" ? "" : `<rect x="${f(left - 14 - w - 10)}" y="${f(top - 2)}" width="${f(w + 20)}" height="${f(stamp.length * lh + 8)}" rx="${f(lh * .6)}" fill="${theme.surface}" fill-opacity=".85"/>`)
@@ -131,7 +137,7 @@ export const chat: ShareStyle = {
         + `<circle cx="${f(M + d / 2)}" cy="${f(ay + d / 2)}" r="${f(d / 2)}" fill="${theme.accent}"/>${runner(M + d / 2, ay + d / 2, d * .9, onAccent)}`;
     };
 
-    const textBlock = (key: string, side: "in" | "out", text: string): Block => ({
+    const textBlock = (key: string, side: "in" | "out", text: string, live = text): Block => ({
       key, side,
       build(start, stamp) {
         const padX = ts * .7, padY = ts * .5, h = ts * 1.3 + 2 * padY;
@@ -149,28 +155,29 @@ export const chat: ShareStyle = {
               : `<path d="M${f(bx + 26)} ${f(by)}L${f(bx - 18)} ${f(by + 4)}L${f(bx + 2)} ${f(by + 40)}Z" fill="${fill}"/>`;
             return (side === "in" ? sender(y, start) : "") + tail
               + `<rect x="${f(bx)}" y="${f(by)}" width="${f(w)}" height="${f(h)}" rx="${f(h * .4)}" fill="${fill}"/>`
-              + textElement({ x: bx + padX, y: by + h / 2 + fit.size * .34, text: fit.text, size: fit.size, fill: side === "out" ? onAccent : theme.ink, weight: 500 })
+              + textElement({ x: bx + padX, y: by + h / 2 + fit.size * .34, text: fit.text === text ? live : fit.text, size: fit.size, fill: side === "out" ? onAccent : theme.ink, weight: 500 })
               + (side === "out" ? drawStamp(stamp, bx, by + h) : "");
           },
         };
       },
     });
 
-    const phrase = (m: MetricView) => {
+    const phrase = (m: MetricView, live = false) => {
       const prefix = m.metric === "timer" ? "เวลา" : m.metric === "pace" ? "เพซ" : m.metric === "heartRate" ? "ชีพจร" : m.metric === "elevationGain" ? "ไต่" : m.label.toLocaleLowerCase("en-US");
-      return `${prefix} ${m.value}${m.unit !== "" && m.value !== "—" ? ` ${m.unit}` : ""}`;
+      const value = live ? countUp(m.value, m.metric === "distance" ? drawn : q) : m.value;
+      return `${prefix} ${value}${m.unit !== "" && m.value !== "—" ? ` ${m.unit}` : ""}`;
     };
     /** Packs every chosen metric into bubbles that fit on one line at full size. */
     const packBubbles = (prefix: string, views: MetricView[], sep: string, side: "in"): Record<string, Block> => {
       const limit = (inner - P.av - 16) * .96 - 2 * ts * .7;
-      const lines: string[] = [];
+      const lines: MetricView[][] = [];
       for (const view of views) {
         const last = lines[lines.length - 1];
-        const joined = last === undefined ? "" : `${last}${sep}${phrase(view)}`;
-        if (last !== undefined && measure(joined, { ...regular, size: ts }) <= limit) lines[lines.length - 1] = joined;
-        else lines.push(phrase(view));
+        const joined = last === undefined ? "" : `${last.map((v) => phrase(v)).join(sep)}${sep}${phrase(view)}`;
+        if (last !== undefined && measure(joined, { ...regular, size: ts }) <= limit) last.push(view);
+        else lines.push([view]);
       }
-      return Object.fromEntries(lines.map((line, i) => [`${prefix}${i}`, textBlock(`${prefix}${i}`, side, line)]));
+      return Object.fromEntries(lines.map((line, i) => [`${prefix}${i}`, textBlock(`${prefix}${i}`, side, line.map((v) => phrase(v)).join(sep), line.map((v) => phrase(v, true)).join(sep))]));
     };
     const rest = [...model.hero.slice(1), ...model.secondary];
     const timeBlocks = packBubbles("time", rest.filter((m) => m.metric === "timer" || m.metric === "pace"), "  ", "in");
@@ -194,14 +201,14 @@ export const chat: ShareStyle = {
             min: P.stMin, max: P.stMax,
             draw(y, h) {
               const w = Math.min(inner - stampW(stamp) - 24, h * 1.9), x = width - M - w, pd = h * .09, cx = x + w / 2, mid = y + h / 2;
-              const r = run(dist, h * .54, w - 2 * pd, measure);
+              const r = run(dist, h * .54, w - 2 * pd, measure), live = countFit(r.text, drawn, { weight: 700, italic: true }, r.size, measure);
               const label = Math.min(ts * .8, h * .14), d = h * .24;
               const base = y + h - pd - h * .05;
               return drawStamp(stamp, x, y + h)
                 + `<g transform="rotate(-2 ${f(cx)} ${f(mid)})"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(h * .2)}" fill="${theme.surface}" stroke="${theme.accent}" stroke-width="8"/>`
                 + textElement({ x: x + pd, y: y + pd + label * .85, text: dist.label, size: label, fill: theme.muted, weight: 500 })
                 + `<circle cx="${f(x + w - pd - d / 2)}" cy="${f(y + pd + d / 2)}" r="${f(d / 2)}" fill="${theme.accent}"/>${runner(x + w - pd - d / 2, y + pd + d / 2, d * .9, onAccent)}`
-                + textElement({ x: x + pd, y: base, text: r.text, size: r.size, fill: accentInk, weight: 700, italic: true })
+                + textElement({ x: x + pd, y: base, text: live.text, size: live.size, fill: accentInk, weight: 700, italic: true })
                 + (r.unit ? textElement({ x: x + pd + r.width + 10, y: base, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }) : "")
                 + "</g>";
             },
@@ -222,7 +229,7 @@ export const chat: ShareStyle = {
                 + `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="38" fill="${theme.surface}"/>`
                 + `<path d="${grid.join("")}" stroke="${theme.muted}" stroke-opacity=".14" stroke-width="2"/>`
                 + `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="38" fill="none" stroke="${theme.muted}" stroke-opacity=".4" stroke-width="2"/>`
-                + routeElements(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: h - 2 * pd }, { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, Math.max(9, h / 36));
+                + routeElements(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: h - 2 * pd }, { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, Math.max(9, h / 36), drawn);
             },
           };
         },
@@ -257,11 +264,14 @@ export const chat: ShareStyle = {
               out.push(textElement({ x: x0 + w - ts * .6, y: cardY + hdr / 2 + ts * .3, text: splits[n - 1]!.label, size: ts * .8, fill: onAccent, weight: 700, italic: true, anchor: "end" }));
               for (const [r, i] of idx.entries()) {
                 const mid = cardY + hdr + rh * r + rh / 2, final = i === n - 1, bh = rh * .36;
+                // A row appears as the run enters its kilometre, its bar grows across it and its time lands at the end.
+                const grown = splitGrown(splits, drawn, i);
+                if (grown <= 0) continue;
                 const frac = Number.isFinite(segs[i]!) ? Math.max(.35, fastest / segs[i]!) : 1;
                 out.push(textElement({ x: px, y: mid + fs * .34, text: splits[i]!.label, size: fs, fill: theme.muted, weight: 500 }));
                 out.push(`<rect x="${f(barX)}" y="${f(mid - bh / 2)}" width="${f(barW)}" height="${f(bh)}" rx="${f(bh / 2)}" fill="${mix(incoming, theme.ink, .14)}"/>`);
-                out.push(`<rect x="${f(barX)}" y="${f(mid - bh / 2)}" width="${f(barW * frac)}" height="${f(bh)}" rx="${f(bh / 2)}" fill="${final ? theme.accent2 : theme.accent}"/>`);
-                out.push(textElement({ x: x0 + w - ts * .6, y: mid + fs * .38, text: splits[i]!.time, size: fs * 1.1, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+                out.push(`<rect x="${f(barX)}" y="${f(mid - bh / 2)}" width="${f(barW * frac * grown)}" height="${f(bh)}" rx="${f(bh / 2)}" fill="${final ? theme.accent2 : theme.accent}"/>`);
+                if (grown >= 1) out.push(textElement({ x: x0 + w - ts * .6, y: mid + fs * .38, text: splits[i]!.time, size: fs * 1.1, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
               }
               return out.join("");
             },
@@ -304,7 +314,7 @@ export const chat: ShareStyle = {
       let y = top + Math.max(slack, 0) / 2;
       for (const [i, { v }] of built.entries()) {
         y += gaps[i]! ? gaps[i]! + extra : 0;
-        parts.push(v.draw(y, heights[i]!));
+        parts.push(enter(progress, i, v.draw(y, heights[i]!), 40));
         y += heights[i]!;
       }
     }

@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; gap: number; T: number; S: number; B: number; rowMin: number; rowMax: number; vMax: number; vFloor: number; cert: number; pad: number }
@@ -102,19 +103,31 @@ export const course: ShareStyle = {
     const nS = splits ? splits.length : 0;
     const dist = model.hero.find((m) => m.metric === "distance" && m.value !== "—") ?? null;
     const timer = model.hero.find((m) => m.metric === "timer" && m.value !== "—") ?? null;
+    // Share Video: the cards rise in one after another, then the lesson plays: route draws, scrubber and figures advance, curriculum rows complete as reached.
+    const clock0 = ctx.progress ?? 1;
+    const q = drawPhase(clock0);
+    const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
+    const kOf = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const distLive = dist ? `${countUp(dist.value, drawn)} ${dist.unit}`.trim() : "";
+    const timeLive = timer ? countUp(timer.value, q) : "";
     const distText = dist ? `${dist.value} ${dist.unit}`.trim() : "";
     const shown = (m: MetricView) => (m.value === "—" ? m.value : `${m.value} ${m.unit}`.trim());
     const spoken = (label: string) => label.split(" ").map((w, i) => (i ? (w.length <= 2 ? w : w.toLowerCase()) : w.charAt(0) + w.slice(1).toLowerCase())).join(" ");
 
-    const bullets = [...model.hero, ...model.secondary].map((m) => {
-      const v = shown(m);
+    const bulletOf = (m: MetricView, live: boolean) => {
+      const v = live && m.value !== "—" ? `${countUp(m.value, kOf(m))} ${m.unit}`.trim() : shown(m);
       if (m.value === "—") return `${spoken(m.label)} ${v}`;
       if (m === dist) return `Covered ${v}`;
       if (m === timer) return `Finished in ${v}`;
       return m.metric === "pace" ? `Held ${v} pace` : m.metric === "elevationGain" ? `Climbed ${v}` : `${spoken(m.label)} ${v}`;
-    });
+    };
+    const everyMetric = [...model.hero, ...model.secondary];
+    const bullets = everyMetric.map((m) => bulletOf(m, false));
+    const bulletsLive = everyMetric.map((m) => bulletOf(m, true));
     const nb = bullets.length;
-    const sub = dist && timer ? `${distText} in ${timer.value}` : dist ? distText : timer ? timer.value : model.hero.map(shown).join(" · ");
+    const subOf = (d: string, t: string) => dist && timer ? `${d} in ${t}` : dist ? d : timer ? t : model.hero.map(shown).join(" · ");
+    const sub = subOf(distText, timer?.value ?? "");
+    const subLive = subOf(distLive, timeLive);
 
     const cardRect = (x: number, y: number, w: number, h: number) =>
       `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(Math.min(30, h / 3))}" fill="${card}" stroke="${theme.muted}" stroke-opacity=".35" stroke-width="2"/>`;
@@ -131,7 +144,7 @@ export const course: ShareStyle = {
       for (let g = 1; g < 4; g++) grid.push(`M${f(x)} ${f(y + h * g / 4)}H${f(x + w)}`);
       out.push(`<path d="${grid.join("")}" stroke="${light}" stroke-opacity=".07" stroke-width="2"/>`);
       if (route) {
-        out.push(routeElements(route, rb, { line: contrast(theme.accent, tile) >= 3 ? theme.accent : light, start: light, end: contrast(theme.accent2, tile) >= 3 ? theme.accent2 : light, rim: tile }, Math.max(8, h / 38)));
+        out.push(routeElements(route, rb, { line: contrast(theme.accent, tile) >= 3 ? theme.accent : light, start: light, end: contrast(theme.accent2, tile) >= 3 ? theme.accent2 : light, rim: tile }, Math.max(8, h / 38), drawn));
       }
       const pr = Math.min(h * .13, 64), pcx = x + w / 2, pcy = rb.y + rb.height / 2;
       out.push(`<circle cx="${f(pcx)}" cy="${f(pcy)}" r="${f(pr)}" fill="${light}" fill-opacity=".88"/>${triangle(pcx, pcy, pr * 1.05, tile)}`);
@@ -140,13 +153,14 @@ export const course: ShareStyle = {
       let trackR = x + w - pd;
       if (timer) {
         const label = `${timer.value} / ${timer.value}`, ts = bar * .5;
-        out.push(textElement({ x: trackR, y: by + ts * .34, text: label, size: ts, fill: light, weight: 500, anchor: "end" }));
+        out.push(textElement({ x: trackR, y: by + ts * .34, text: `${timeLive} / ${timer.value}`, size: ts, fill: light, weight: 500, anchor: "end" }));
         trackR -= measure(label, { ...regular, size: ts }) + 18;
       }
       const tx = x + pd + bar;
       if (trackR > tx + 20) {
         out.push(`<rect x="${f(tx)}" y="${f(by - 3)}" width="${f(trackR - tx)}" height="6" rx="3" fill="${light}" fill-opacity=".3"/>`);
-        out.push(`<rect x="${f(tx)}" y="${f(by - 3)}" width="${f(trackR - tx)}" height="6" rx="3" fill="${contrast(theme.accent, tile) >= 3 ? theme.accent : light}"/><circle cx="${f(trackR)}" cy="${f(by)}" r="9" fill="${light}"/>`);
+        const played = q >= 1 ? trackR - tx : (trackR - tx) * q;
+        out.push(`<rect x="${f(tx)}" y="${f(by - 3)}" width="${f(played)}" height="6" rx="3" fill="${contrast(theme.accent, tile) >= 3 ? theme.accent : light}"/><circle cx="${f(q >= 1 ? trackR : tx + played)}" cy="${f(by)}" r="9" fill="${light}"/>`);
       }
       return out.join("");
     };
@@ -158,7 +172,7 @@ export const course: ShareStyle = {
       const out: string[] = [];
       const tf = fitText(model.title, bold, T, w, measure, .5);
       out.push(textElement({ x, y: y + tH * .78, text: tf.text, size: tf.size, fill: theme.ink, weight: 700, italic: true }));
-      if (sub) out.push(textElement({ x, y: y + tH + S * .95, text: sub, size: S, fill: theme.muted, weight: 500 }));
+      if (sub) out.push(textElement({ x, y: y + tH + S * .95, text: subLive, size: S, fill: theme.muted, weight: 500 }));
       if (model.brandMark) {
         const d = S * 1.5, cy = y + tH + sH + cH / 2, label = "Run by", ls = S * .82;
         out.push(`<circle cx="${f(x + d / 2)}" cy="${f(cy)}" r="${f(d / 2)}" fill="${theme.accent}"/>${runner(x + d / 2, cy, d * .9, onAccent)}`);
@@ -171,10 +185,10 @@ export const course: ShareStyle = {
     };
 
     // ---- Metadata row (glyph + value) ----
-    const meta: { glyph: (cx: number, cy: number, d: number, s: string) => string; text: string }[] = [];
-    if (model.date) meta.push({ glyph: calendar, text: model.date });
-    if (timer) meta.push({ glyph: clockGlyph, text: timer.value });
-    if (dist) meta.push({ glyph: pin, text: distText });
+    const meta: { glyph: (cx: number, cy: number, d: number, s: string) => string; text: string; live: string }[] = [];
+    if (model.date) meta.push({ glyph: calendar, text: model.date, live: model.date });
+    if (timer) meta.push({ glyph: clockGlyph, text: timer.value, live: timeLive });
+    if (dist) meta.push({ glyph: pin, text: distText, live: distLive });
     const ms = B * .86, mGap = 34;
     const metaH = meta.length ? B * 1.6 : 0;
     const metaRow = (x: number, y: number, w: number) => {
@@ -182,14 +196,14 @@ export const course: ShareStyle = {
       const k = Math.min(1, w / total), fs = ms * k;
       let cx = x;
       return meta.map((m) => {
-        const out = m.glyph(cx + fs / 2, y + metaH / 2, fs, theme.muted) + textElement({ x: cx + fs + 10 * k, y: y + metaH / 2 + fs * .34, text: m.text, size: fs, fill: theme.muted, weight: 500 });
+        const out = m.glyph(cx + fs / 2, y + metaH / 2, fs, theme.muted) + textElement({ x: cx + fs + 10 * k, y: y + metaH / 2 + fs * .34, text: m.live, size: fs, fill: theme.muted, weight: 500 });
         cx += fs + 10 * k + measure(m.text, { ...regular, size: fs }) + mGap * k;
         return out;
       }).join("");
     };
     const metaList = (x: number, y: number, w: number) => meta.map((m, i) => {
       const cy = y + metaH * i + metaH / 2, tf = fitText(m.text, regular, ms, w - ms - 14, measure, .6);
-      return m.glyph(x + ms / 2, cy, ms, theme.muted) + textElement({ x: x + ms + 14, y: cy + tf.size * .34, text: tf.text, size: tf.size, fill: theme.muted, weight: 500 });
+      return m.glyph(x + ms / 2, cy, ms, theme.muted) + textElement({ x: x + ms + 14, y: cy + tf.size * .34, text: tf.text === m.text ? m.live : tf.text, size: tf.size, fill: theme.muted, weight: 500 });
     }).join("");
 
     // ---- Run highlights ----
@@ -208,7 +222,7 @@ export const course: ShareStyle = {
       bullets.forEach((text, i) => {
         const bx = x + pad + (i % lc) * (colW + gapC), cy = top + Math.floor(i / lc) * rh + rh / 2;
         const tf = fitText(text, regular, fs, colW - fs * 1.5, measure, .6);
-        out.push(check(bx + fs * .5, cy, fs, accentOn(card)) + textElement({ x: bx + fs * 1.5, y: cy + tf.size * .34, text: tf.text, size: tf.size, fill: theme.ink, weight: 500 }));
+        out.push(check(bx + fs * .5, cy, fs, accentOn(card)) + textElement({ x: bx + fs * 1.5, y: cy + tf.size * .34, text: tf.text === text ? bulletsLive[i]! : tf.text, size: tf.size, fill: theme.ink, weight: 500 }));
       });
       return out.join("");
     };
@@ -238,9 +252,9 @@ export const course: ShareStyle = {
         const col = Math.floor(i / rows), r = i % rows, x0 = x + padX + col * (colW + colGap);
         const top = y + cPad + hdrH + r * rh, mid = top + rh / 2, gr = fs * .65;
         if (r > 0) out.push(`<path d="M${f(x0)} ${f(top)}H${f(x0 + colW)}" stroke="${theme.muted}" stroke-opacity=".22" stroke-width="2"/>`);
-        out.push(`<circle cx="${f(x0 + gr)}" cy="${f(mid)}" r="${f(gr)}" fill="none" stroke="${accentOn(card)}" stroke-width="${sw(fs * 1.2)}"/>${triangle(x0 + gr + gr * .06, mid, gr * 1.0, accentOn(card))}`);
-        out.push(textElement({ x: x0 + gr * 2 + 12, y: mid + fs * .34, text: s.label, size: fs, fill: theme.ink, weight: 500 }));
-        out.push(textElement({ x: x0 + colW, y: mid + fs * .36, text: s.dur, size: fs, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+        out.push(fade(splitShown(splits!, drawn, i), `<circle cx="${f(x0 + gr)}" cy="${f(mid)}" r="${f(gr)}" fill="none" stroke="${accentOn(card)}" stroke-width="${sw(fs * 1.2)}"/>${triangle(x0 + gr + gr * .06, mid, gr * 1.0, accentOn(card))}`
+          + textElement({ x: x0 + gr * 2 + 12, y: mid + fs * .34, text: s.label, size: fs, fill: theme.ink, weight: 500 })
+          + textElement({ x: x0 + colW, y: mid + fs * .36, text: s.dur, size: fs, fill: theme.ink, weight: 700, italic: true, anchor: "end" })));
       });
       return out.join("");
     };
@@ -252,7 +266,7 @@ export const course: ShareStyle = {
       const fs = B, top = y + (h - progH) / 2, cy = top + B * .75, r = fs * .55;
       return `<circle cx="${f(x + r)}" cy="${f(cy)}" r="${f(r)}" fill="${theme.accent}"/>${check(x + r, cy, r * 1.05, onAccent)}`
         + textElement({ x: x + r * 2 + 14, y: cy + fs * .34, text: "Run complete", size: fs, fill: theme.ink, weight: 700, italic: true })
-        + `<rect x="${f(x)}" y="${f(top + B * 1.5 + 14)}" width="${f(w)}" height="${barH}" rx="${f(barH / 2)}" fill="${mix(ground, theme.ink, .15)}"/><rect x="${f(x)}" y="${f(top + B * 1.5 + 14)}" width="${f(w)}" height="${barH}" rx="${f(barH / 2)}" fill="${theme.accent}"/>`;
+        + `<rect x="${f(x)}" y="${f(top + B * 1.5 + 14)}" width="${f(w)}" height="${barH}" rx="${f(barH / 2)}" fill="${mix(ground, theme.ink, .15)}"/><rect x="${f(x)}" y="${f(top + B * 1.5 + 14)}" width="${f(w * q)}" height="${barH}" rx="${f(barH / 2)}" fill="${theme.accent}"/>`;
     };
     const cert = (x: number, y: number, w: number, h: number) => {
       const out = [cardRect(x, y, w, h).replace(`stroke="${theme.muted}" stroke-opacity=".35"`, `stroke="${theme.accent}" stroke-opacity="1"`)];
@@ -267,7 +281,8 @@ export const course: ShareStyle = {
       out.push(textElement({ x: tx, y: y0 + lf.size, text: lf.text, size: lf.size, fill: theme.muted, weight: 500 }));
       if (big) {
         const by = y0 + lf.size * 1.3 + big.size * .85;
-        out.push(textElement({ x: tx, y: by, text: big.text, size: big.size, fill: accentOn(card), weight: 700, italic: true }));
+        const live = countFit(big.text, kOf(lead!), bold, big.size, measure);
+        out.push(textElement({ x: tx, y: by, text: live.text, size: live.size, fill: accentOn(card), weight: 700, italic: true }));
         if (big.unit) out.push(textElement({ x: tx + big.width + 10, y: by, text: big.unit, size: big.unitSize, fill: theme.muted, weight: 500 }));
       }
       return out.join("");
@@ -332,7 +347,7 @@ export const course: ShareStyle = {
     let y = C + L / 2;
     items.forEach((it, i) => {
       if (i) y += P.gap + extra;
-      parts.push(it.draw(y));
+      parts.push(enter(clock0, i, it.draw(y)));
       y += it.h;
     });
 

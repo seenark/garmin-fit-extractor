@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { margin: number; text: number; av: number; cover: number; gap: number }
@@ -42,7 +43,7 @@ function runner(cx: number, cy: number, d: number, stroke: string): string {
 
 interface Tile { kind: "route" | "metric"; view?: MetricView; fill: string; ink: string; sub: string }
 
-function metricTile(view: MetricView, t: number, x: number, y: number, tile: Tile, measure: TextMeasure): string {
+function metricTile(view: MetricView, t: number, x: number, y: number, tile: Tile, measure: TextMeasure, k = 1): string {
   const pad = t * .09;
   const ls = Math.max(t * .115, 16);
   const unit = view.unit !== "" ? view.unit : "";
@@ -52,8 +53,9 @@ function metricTile(view: MetricView, t: number, x: number, y: number, tile: Til
   const us = Math.min(t * .13, v.size * .5);
   const base = y + t * .66;
   const lab = fitText(view.label, { weight: 500, italic: false }, ls, t - 2 * pad, measure, .6);
+  const counted = countFit(v.text, k, { weight: 700, italic: true }, v.size, measure);
   return textElement({ x: x + pad, y: y + pad + lab.size * .85, text: lab.text, size: lab.size, fill: tile.sub, weight: 500 })
-    + textElement({ x: x + pad, y: base, text: v.text, size: v.size, fill: tile.ink, weight: 700, italic: true })
+    + textElement({ x: x + pad, y: base, text: counted.text, size: counted.size, fill: tile.ink, weight: 700, italic: true })
     + (unit ? textElement({ x: x + pad + vw + 8, y: base, text: unit, size: us, fill: tile.sub, weight: 500 }) : "");
 }
 
@@ -62,6 +64,10 @@ export const moments: ShareStyle = {
   name: "Moments",
   render(model: ShareCardModel, ctx): string {
     const { measure } = ctx;
+    // Share Video: the profile blocks and tiles rise in one after another, then the routes draw, numbers count and comment lines appear.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
     const { width: W, height: H, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const M = P.margin, ts = P.text, gg = P.gap;
@@ -136,11 +142,17 @@ export const moments: ShareStyle = {
     parts.push(`<rect width="${W}" height="${coverH}" fill="url(#${gid})" fill-opacity="${solid ? 1 : .88}"/>`);
     if (route) {
       const box = { x: M, y: 24, width: W - 2 * M, height: coverH - 48 };
-      parts.push(`<g opacity=".42">${routeElements(route, box, { line: onCover, start: onCover, end: onCover }, Math.max(14, coverH * .04))}</g>`);
+      parts.push(`<g opacity=".42">${routeElements(route, box, { line: onCover, start: onCover, end: onCover }, Math.max(14, coverH * .04), drawn)}</g>`);
     }
     // ---- page below cover ----
     parts.push(`<rect y="${coverH}" width="${W}" height="${H - coverH}" fill="${theme.surface}" fill-opacity="${solid ? 1 : .93}"/>`);
 
+    let from = parts.length;
+    /** Wraps everything drawn since the previous call in a fading, rising group; blocks arrive in `order`. */
+    const rise = (order: number) => {
+      parts.splice(from, parts.length - from, enter(progress, order, parts.slice(from).join(""), 40));
+      from = parts.length;
+    };
     // big avatar bottom-right + name beside it
     const ax = W - M - ca, ay = coverH - ca + overhang;
     parts.push(`<rect x="${ax - 6}" y="${ay - 6}" width="${ca + 12}" height="${ca + 12}" rx="${f(ca * .07)}" fill="${theme.surface}"/>`);
@@ -154,6 +166,7 @@ export const moments: ShareStyle = {
       parts.push(textElement({ x: ax - 20 - (solid ? 0 : 20), y: ny, text: nm.text, size: nm.size, fill: solid ? onCover : theme.ink, weight: 700, italic: true, anchor: "end" }));
     }
 
+    rise(0);
     // ---- post ----
     parts.push(`<rect x="${M}" y="${f(y0)}" width="${P.av}" height="${P.av}" rx="${f(P.av * .09)}" fill="${theme.accent}"/>${runner(M + P.av / 2, y0 + P.av / 2, P.av * .85, onOf(theme.accent))}`);
     let y = y0;
@@ -164,10 +177,11 @@ export const moments: ShareStyle = {
     y += titleH;
     if (said) {
       const s = fitText(said, regular, ts * .85, colW, measure, .6);
-      parts.push(textElement({ x: x0, y: y + ts * .85 * .9, text: s.text, size: s.size, fill: theme.muted, weight: 500 }));
+      parts.push(textElement({ x: x0, y: y + ts * .85 * .9, text: s.text === said ? `Ran ${countUp(dist!.value, drawn)}${dist!.unit ? ` ${dist!.unit}` : ""}${time ? ` in ${countUp(time.value, q)}` : ""}` : s.text, size: s.size, fill: theme.muted, weight: 500 }));
       y += saidH;
     }
     y += gg * 2;
+    rise(1);
 
     // grid
     for (const [i, tile] of tiles.entries()) {
@@ -176,8 +190,9 @@ export const moments: ShareStyle = {
       if (tile.kind === "route" && route) {
         const box = { x, y: ty, width: t, height: t };
         const line = contrast(accentInk, tile.fill) >= 2 ? accentInk : theme.ink;
-        parts.push(routeElements(route, box, { line, start: theme.ink, end: line }, Math.max(5, t * .035)));
-      } else if (tile.view) parts.push(metricTile(tile.view, t, x, ty, tile, measure));
+        parts.push(routeElements(route, box, { line, start: theme.ink, end: line }, Math.max(5, t * .035), drawn));
+      } else if (tile.view) parts.push(metricTile(tile.view, t, x, ty, tile, measure, tile.view.metric === "distance" ? drawn : q));
+      rise(2 + i);
     }
     y += gridH + gg;
 
@@ -186,6 +201,7 @@ export const moments: ShareStyle = {
     if (model.date) parts.push(textElement({ x: x0, y: y + dateH / 2 + ts * .22, text: model.date, size: ts * .66, fill: theme.muted, weight: 500 }));
     parts.push(`<rect x="${f(W - M - bw)}" y="${f(by)}" width="${f(bw)}" height="${f(bh)}" rx="${f(bh * .2)}" fill="${tint}"/><circle cx="${f(W - M - bw / 2 - bh * .3)}" cy="${f(by + bh / 2)}" r="${f(bh * .1)}" fill="${accentInk}"/><circle cx="${f(W - M - bw / 2 + bh * .3)}" cy="${f(by + bh / 2)}" r="${f(bh * .1)}" fill="${accentInk}"/>`);
     y += dateH;
+    rise(2 + nT);
 
     // comment box: splits as comment lines
     if (splits) {
@@ -195,15 +211,19 @@ export const moments: ShareStyle = {
       parts.push(`<rect x="${bx}" y="${f(ty)}" width="${colW}" height="${f(cmtH - ts * .3)}" rx="${f(Math.min(10, ts * .25))}" fill="${boxBg}"/>`);
       const cw = (colW - 2 * cpad) / best.c;
       for (const [i, s] of splits.entries()) {
+        const shown = splitShown(splits, drawn, i);
+        if (shown <= 0) continue;
         const cx = bx + cpad + (i % best.c) * cw, cy = ty + cpad + Math.floor(i / best.c) * lh + cl * 1.05;
         const lab = `${s.label}:`;
         const lw = measure(lab, { ...regular, size: cl }) + cl * .35;
         const last = i === splits.length - 1;
         const tm = fitNumber(s.time, { weight: last ? 700 : 500, italic: last }, cl, cw - lw - 12, measure);
-        parts.push(textElement({ x: cx, y: cy, text: lab, size: cl, fill: accentInk, weight: 500 }));
-        parts.push(textElement({ x: cx + lw, y: cy, text: tm.text, size: tm.size, fill: theme.ink, weight: last ? 700 : 500, italic: last }));
+        parts.push(fade(shown, textElement({ x: cx, y: cy, text: lab, size: cl, fill: accentInk, weight: 500 })
+          + textElement({ x: cx + lw, y: cy, text: tm.text, size: tm.size, fill: theme.ink, weight: last ? 700 : 500, italic: last })));
       }
     }
+
+    rise(3 + nT);
 
     return svgDocument(model, ctx, parts.join(""));
   },

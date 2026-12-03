@@ -3,6 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareSize } from "../options";
 import { fitRoute, routeElements } from "./parts/route";
 import { fitText } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -59,13 +60,18 @@ function turn(kind: number, cx: number, cy: number, r: number, stroke: string): 
   return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${f(s)}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
-const show = (m: MetricView) => (m.unit && m.value !== "—" ? `${m.value} ${m.unit}` : m.value);
+const show = (m: MetricView, k = 1) => (m.unit && m.value !== "—" ? `${countUp(m.value, k)} ${m.unit}` : countUp(m.value, k));
 
 export const directions: ShareStyle = {
   id: "directions",
   name: "Directions",
   render(model, ctx): string {
     const { measure } = ctx;
+    // Share Video: the search pill, chips and sheet rise in one after another, then the route is driven, numbers count and steps appear.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
     const { width: W, height: H, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const M = P.margin, inner = W - 2 * M;
@@ -99,6 +105,12 @@ export const directions: ShareStyle = {
       parts.push(`<rect x="${f(W * .06)}" y="${f(H * .36)}" width="${f(W * .3)}" height="${f(H * .1)}" rx="46" fill="${park}"/><ellipse cx="${f(W * .72)}" cy="${f(H * .2)}" rx="${f(W * .16)}" ry="${f(H * .05)}" fill="${park}"/><rect x="${f(W * .62)}" y="${f(H * .38)}" width="${f(W * .26)}" height="${f(H * .08)}" rx="40" fill="${park}"/>`);
     }
 
+    let from = parts.length;
+    /** Wraps everything drawn since the previous call in a fading, rising group; blocks arrive in `order`. */
+    const rise = (order: number) => {
+      if (parts.length > from) parts.push(enter(progress, order, parts.splice(from).join(""), 40));
+      from = parts.length;
+    };
     // ---- Search pill ----
     const ph = P.pill, pcy = P.top + ph / 2;
     parts.push(`<rect x="${M}" y="${P.top}" width="${inner}" height="${ph}" rx="${ph / 2}" fill="${theme.surface}" stroke="${theme.muted}" stroke-opacity=".3" stroke-width="2"/>`);
@@ -110,6 +122,7 @@ export const directions: ShareStyle = {
     const tfit = fitText(model.title, reg, ts, avX - avD / 2 - 24 - tx, measure, .6);
     parts.push(textElement({ x: tx, y: pcy + tfit.size * .34, text: tfit.text, size: tfit.size, fill: theme.ink, weight: 500 }));
 
+    rise(0);
     // ---- Chips under the pill ----
     let mapTop = P.top + ph + 12;
     const crow: { text: string; maxW: number }[] = [];
@@ -129,6 +142,7 @@ export const directions: ShareStyle = {
       mapTop += P.chip + 12;
     }
 
+    rise(1);
     // ---- Sheet geometry ----
     const handleH = 10, handleTop = 16;
     const headH = main ? P.hs * 1.02 : 0;
@@ -149,6 +163,7 @@ export const directions: ShareStyle = {
     const R = 46;
     parts.push(`<rect x="0" y="${f(sheetTop)}" width="${W}" height="${f(sheetH + R)}" rx="${R}" fill="${theme.surface}"/><path d="M0 ${f(sheetTop + R)}Q0 ${f(sheetTop)} ${R} ${f(sheetTop)}H${W - R}Q${W} ${f(sheetTop)} ${W} ${f(sheetTop + R)}" fill="none" stroke="${theme.muted}" stroke-opacity=".35" stroke-width="2"/>`);
     parts.push(`<rect x="${f((W - 96) / 2)}" y="${f(sheetTop + handleTop)}" width="96" height="${handleH}" rx="5" fill="${theme.muted}" fill-opacity=".55"/>`);
+    rise(2);
     let y = sheetTop + handleTop + handleH + P.gap;
 
     // ---- Route on the map ----
@@ -157,31 +172,35 @@ export const directions: ShareStyle = {
       const box = { x: M + sw * 2, y: mapTop + 20 + pinH, width: inner - sw * 4, height: Math.max(60, sheetTop - 28 - (mapTop + 20 + pinH)) };
       const fitted = fitRoute(route, box, sw * 2);
       const a = fitted[0]!, b = fitted[fitted.length - 1]!;
-      parts.push(routeElements(route, { x: box.x - 4 * o, y: box.y - 4 * o, width: box.width + 8 * o, height: box.height + 8 * o }, { line: casing, start: casing, end: casing }, sw + 2 * o));
-      parts.push(routeElements(route, box, { line: theme.accent, start: theme.accent, end: theme.accent2 }, sw));
+      parts.push(routeElements(route, { x: box.x - 4 * o, y: box.y - 4 * o, width: box.width + 8 * o, height: box.height + 8 * o }, { line: casing, start: casing, end: casing }, sw + 2 * o, drawn));
+      parts.push(routeElements(route, box, { line: theme.accent, start: theme.accent, end: theme.accent2 }, sw, drawn));
       parts.push(`<circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * 1.5)}" fill="${theme.surface}" stroke="${casing}" stroke-width="${f(sw * .55)}"/><circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * .55)}" fill="${theme.accent}"/>`);
-      parts.push(pin(b[0], b[1], pinH, theme.accent2, theme.surface, mix(theme.accent2, theme.tone === "dark" ? "#ffffff" : "#000000", .45)));
+      if (drawn >= 1) parts.push(pin(b[0], b[1], pinH, theme.accent2, theme.surface, mix(theme.accent2, theme.tone === "dark" ? "#ffffff" : "#000000", .45)));
     }
 
+    from = parts.length;
     // ---- Headline: time (distance) ----
     if (main) {
       const mUnit = main.unit ? ` ${main.unit}` : "";
       const pText = paren ? `(${show(paren)})` : "";
+      const pLive = paren ? `(${show(paren, live(paren))})` : "";
       const w = (hs: number) => measure(main.value, { ...bold, size: hs }) + (mUnit ? measure(mUnit, { ...reg, size: hs * .4 }) : 0) + (pText ? 18 + measure(pText, { ...reg, size: hs * .5 }) : 0);
       const hs = P.hs * Math.min(1, inner / w(P.hs));
       let x = M;
-      parts.push(textElement({ x, y: y + hs * .82, text: main.value, size: hs, fill: accentInk, weight: 700, italic: true }));
+      const liveMain = countFit(main.value, live(main), bold, hs, measure);
+      parts.push(textElement({ x, y: y + hs * .82, text: liveMain.text, size: liveMain.size, fill: accentInk, weight: 700, italic: true }));
       x += measure(main.value, { ...bold, size: hs });
       if (mUnit) {
         parts.push(textElement({ x, y: y + hs * .82, text: mUnit, size: hs * .4, fill: accentInk, weight: 500 }));
         x += measure(mUnit, { ...reg, size: hs * .4 });
       }
-      if (pText) parts.push(textElement({ x: x + 18, y: y + hs * .82, text: pText, size: hs * .5, fill: theme.ink, weight: 500 }));
+      if (pText) parts.push(textElement({ x: x + 18, y: y + hs * .82, text: pLive, size: hs * .5, fill: theme.ink, weight: 500 }));
       y += headH;
     }
     const via = fitText(`via ${model.title}`, reg, P.vs, inner, measure, .6);
     parts.push(textElement({ x: M, y: y + P.vs * .95, text: via.text, size: via.size, fill: theme.muted, weight: 500 }));
     y += viaH;
+    rise(3);
 
     // ---- Stat chips ----
     if (stats.length) {
@@ -198,12 +217,14 @@ export const directions: ShareStyle = {
         let cx = x + pad;
         parts.push(textElement({ x: cx, y: by, text: m.label, size: s * .52, fill: theme.muted, weight: 500 }));
         cx += measure(m.label, { ...reg, size: s * .52 }) + 12;
-        parts.push(textElement({ x: cx, y: by, text: m.value, size: s, fill: theme.ink, weight: 700, italic: true }));
+        const liveValue = countFit(m.value, live(m), bold, s, measure);
+        parts.push(textElement({ x: cx, y: by, text: liveValue.text, size: liveValue.size, fill: theme.ink, weight: 700, italic: true }));
         cx += measure(m.value, { ...bold, size: s }) + 8;
         if (m.unit) parts.push(textElement({ x: cx, y: by, text: m.unit, size: s * .52, fill: theme.muted, weight: 500 }));
         x += w + gapC;
       }
       y += chipsH;
+      rise(4);
     }
 
     // ---- Step list (splits) ----
@@ -212,6 +233,9 @@ export const directions: ShareStyle = {
       const colGap = 36, colW = (inner - colGap * (cols - 1)) / cols;
       const gr = rowH * .36;
       splits.forEach((sp, i) => {
+        const reached = splitShown(splits, drawn, i);
+        if (!(reached > 0)) return;
+        const rowStart = parts.length;
         const c = Math.floor(i / rows), r = i % rows;
         const x = M + c * (colW + colGap), ry = y + r * rowH, cy = ry + rowH / 2;
         const last = i === splits.length - 1;
@@ -228,8 +252,11 @@ export const directions: ShareStyle = {
         const lf = fitText(label, reg, ts2, colW - (lx - x) - timeWidth - 14, measure, .55);
         parts.push(textElement({ x: lx, y: cy + lf.size * .34, text: lf.text, size: lf.size, fill: theme.ink, weight: 500 }));
         parts.push(textElement({ x: x + colW, y: cy + tFit * .34, text: sp.time, size: tFit, fill: last ? accentInk : theme.ink, weight: 700, italic: true, anchor: "end" }));
+        parts.push(fade(reached, parts.splice(rowStart).join("")));
       });
     }
+
+    rise(5);
 
     return svgDocument(model, ctx, parts.join(""));
   },

@@ -4,8 +4,8 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
 import { routeElements } from "./parts/route";
-import type { ShareRenderContext } from "./index";
-import type { ShareStyle } from "./index";
+import { countFit, distanceAt, drawPhase, enter, splitGrown } from "../video";
+import type { ShareRenderContext, ShareStyle } from "./index";
 
 const MARGIN = 64;
 const RADIUS = 44;
@@ -55,7 +55,8 @@ function contours(width: number, height: number, seed: [number, number], color: 
 
 const clockSeconds = (text: string) => text.split(":").reduce((total, part) => total * 60 + Number(part), 0);
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, ctx: ShareRenderContext): string {
+  const { measure } = ctx;
   const { width, height, theme, backdrop } = model;
   const P = PROFILE[model.size];
   const light = theme.tone === "light";
@@ -108,7 +109,8 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const fitted = fitNumber(view.value, { weight: 700, italic: true }, size, Math.max(10, maxW - unitW), measure);
     const valueW = w(fitted.text, fitted.size, 700, true);
     const left = anchor === "start" ? x : x - valueW - unitW;
-    let out = textOf(left, baseline, fitted.text, fitted.size, color, { weight: 700, italic: true });
+    const counted = countFit(fitted.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, fitted.size, measure);
+    let out = textOf(left, baseline, counted.text, counted.size, color, { weight: 700, italic: true });
     if (unit) out += textOf(left + valueW + unitGap, baseline, unit, Math.min(unitSize, fitted.size * .4), theme.muted);
     return out;
   }
@@ -118,11 +120,17 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     + `<rect x="${f(x)}" y="${f(y)}" width="${f(w0)}" height="${f(h)}" rx="${r}" fill="url(#nn-glass)"/>`;
 
   let body = "";
+  // Share Video: cards rise in one after another, then the route draws, numbers count and the splits track fills with the run.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const seal = (order: number, from: number) => { body = body.slice(0, from) + enter(progress, order, body.slice(from)); };
   const seedSum = route ? route.reduce((sum, [px, py]) => sum + px * 1.3 + py, 0) : 0;
   body += contours(width, height, [(seedSum % 6.2832) + 1, ((seedSum * .37) % 6.2832) + 2], lineColor, light ? .2 : .16);
 
   // Header pill: accent badge, title, date.
   {
+    const headerAt = body.length;
     const { y, h } = at.header!;
     body += glassTile(MARGIN, y, IW, h, h / 2);
     const badge = h * .62, bx = MARGIN + h * .2 + badge / 2, cy = y + h / 2;
@@ -133,10 +141,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     if (model.date) body += textOf(edge, cy + dateSize * .36, model.date, dateSize, theme.muted, { anchor: "end" });
     const title = fitText(model.title, { weight: 700, italic: true }, h * .4, edge - textX - (dateW ? dateW + h * .3 : 0), measure, .6);
     body += textOf(textX, cy + title.size * .36, title.text, title.size, theme.ink, { weight: 700, italic: true });
+    seal(0, headerAt);
   }
 
   // Timer: the big number, with the route card beside it on short canvases.
   if (big && at.timer) {
+    const timerAt = body.length;
     const { y, h } = at.timer;
     const sideW = sideRoute ? h : 0;
     const textW = IW - (sideW ? sideW + gap : 0);
@@ -145,18 +155,22 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     body += valueUnit(big, MARGIN, y + h - h * .03, h * .92, textW, bigColor);
     if (sideRoute) {
       const rx = MARGIN + IW - sideW;
-      body += glassTile(rx, y, sideW, h) + routeElements(route!, { x: rx + 14, y: y + 14, width: sideW - 28, height: h - 28 }, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, Math.max(6, h * .035));
+      body += glassTile(rx, y, sideW, h) + routeElements(route!, { x: rx + 14, y: y + 14, width: sideW - 28, height: h - 28 }, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, Math.max(6, h * .035), drawn);
     }
+    seal(1, timerAt);
   }
 
   // Route stage (story): a wide card with the route sweeping across it.
   if (stageOn) {
+    const stageAt = body.length;
     const { y, h } = at.stage!;
-    body += glassTile(MARGIN, y, IW, h) + routeElements(route!, { x: MARGIN + 30, y: y + 30, width: IW - 60, height: h - 60 }, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12);
+    body += glassTile(MARGIN, y, IW, h) + routeElements(route!, { x: MARGIN + 30, y: y + 30, width: IW - 60, height: h - 60 }, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12, drawn);
+    seal(2, stageAt);
   }
 
   // Two translucent tiles side by side (one full-width when only one metric is left).
   if (tiles.length) {
+    const tilesAt = body.length;
     const { y, h } = at.tiles!;
     const tw = (IW - (tiles.length - 1) * gap) / tiles.length;
     const pad = h * .15;
@@ -168,10 +182,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       body += valueUnit(view, x + pad, y + h - pad, h * .44, tw - 2 * pad, theme.ink);
       body += `<rect x="${f(x + pad)}" y="${f(y + pad + labelSize * 1.5)}" width="${f(h * .16)}" height="5" rx="2.5" fill="${theme.accent}"/>`;
     });
+    seal(3, tilesAt);
   }
 
   // Progress tile: splits as a hatched track, one segment per split, bright = fast.
   if (splits && at.progress) {
+    const progressAt = body.length;
     const { y, h } = at.progress;
     const pad = h * .11, textSize = Math.max(20, h * .085), barH = h * .2;
     body += glassTile(MARGIN, y, IW, h);
@@ -198,22 +214,27 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       const ex = x0 + (kms[i]! / totalKm) * (x1 - x0);
       const sx = x0 + ((kms[i - 1] ?? 0) / totalKm) * (x1 - x0);
       const opacity = slow - fast > 1 ? 1 - ((paces[i]! - fast) / (slow - fast)) * .55 : 1;
-      body += `<rect x="${f(sx)}" y="${f(cy - barH / 2)}" width="${f(Math.max(4, ex - sx - (i === splits.length - 1 ? 0 : seg)))}" height="${f(barH)}" rx="${f(barH * .3)}" fill="${theme.accent}" fill-opacity=".16" stroke="${theme.accent}" stroke-width="3" stroke-opacity="${f(opacity)}"/>`
-        + `<rect x="${f(sx)}" y="${f(cy - barH / 2)}" width="${f(Math.max(4, ex - sx - (i === splits.length - 1 ? 0 : seg)))}" height="${f(barH)}" rx="${f(barH * .3)}" fill="url(#nn-hatch)" opacity="${f(opacity)}"/>`;
+      const grown = splitGrown(splits, drawn, i);
+      const segW = f(Math.max(4, ex - sx - (i === splits.length - 1 ? 0 : seg)) * grown);
+      if (grown > 0) body += `<rect x="${f(sx)}" y="${f(cy - barH / 2)}" width="${segW}" height="${f(barH)}" rx="${f(barH * .3)}" fill="${theme.accent}" fill-opacity=".16" stroke="${theme.accent}" stroke-width="3" stroke-opacity="${f(opacity)}"/>`
+        + `<rect x="${f(sx)}" y="${f(cy - barH / 2)}" width="${segW}" height="${f(barH)}" rx="${f(barH * .3)}" fill="url(#nn-hatch)" opacity="${f(opacity)}"/>`;
       const kmText = splits[i]!.label, timeText = splits[i]!.time;
       const labelW = Math.max(w(kmText, textSize, 500, false), w(timeText, textSize, 500, false));
       const anchorX = i === splits.length - 1 ? ex - r - 10 : ex - seg;
       if (anchorX <= prevLeft - 14 && anchorX - labelW >= x0 - 4) {
-        labels.push(textOf(anchorX, top + textSize * .85, kmText, textSize, theme.muted, { anchor: "end" }) + textOf(anchorX, cy + barH / 2 + 10 + textSize * .9, timeText, textSize, theme.ink, { anchor: "end" }));
+        if (grown >= 1) labels.push(textOf(anchorX, top + textSize * .85, kmText, textSize, theme.muted, { anchor: "end" }) + textOf(anchorX, cy + barH / 2 + 10 + textSize * .9, timeText, textSize, theme.ink, { anchor: "end" }));
         prevLeft = anchorX - labelW;
       }
     }
     body += labels.join("");
-    body += `<circle cx="${f(x1)}" cy="${f(cy)}" r="${f(r)}" fill="${theme.accent}" stroke="${theme.surface}" stroke-width="5"/>` + icon(RUNNER_ICON, x1, cy, r * 1.2, accentInk);
+    const runnerX = drawn >= 1 ? x1 : x0 + drawn * (x1 - x0);
+    body += `<circle cx="${f(runnerX)}" cy="${f(cy)}" r="${f(r)}" fill="${theme.accent}" stroke="${theme.surface}" stroke-width="5"/>` + icon(RUNNER_ICON, runnerX, cy, r * 1.2, accentInk);
+    seal(4, progressAt);
   }
 
   // Chevron list: one row per remaining metric, arrow at the right.
   if (rows.length && at.rows) {
+    const rowsAt = body.length;
     const { y, h } = at.rows;
     const rowH = (h - 2 * padRows * k) / rows.length, pad = rowH * .26 + 18;
     const textSize = rowH * .27;
@@ -227,17 +248,18 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       body += textOf(MARGIN + pad, cy + textSize * .36, view.label, textSize, theme.muted);
       body += valueUnit(view, ax - ar - rowH * .28, cy + rowH * .17, rowH * .5, IW * .5, theme.ink, "end");
     });
+    seal(5, rowsAt);
   }
 
   if (model.brandMark) {
     const mark = fitText(model.brandMark, { weight: 500, italic: false }, Math.max(20, brand * k * .55), IW, measure, .6);
-    body += textOf(width / 2, brandY - brand * k * .2, mark.text, mark.size, theme.muted, { anchor: "middle" });
+    body += enter(progress, 6, textOf(width / 2, brandY - brand * k * .2, mark.text, mark.size, theme.muted, { anchor: "middle" }));
   }
 
   const hi = light ? .6 : .1;
   const defs = `<linearGradient id="nn-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="${hi}"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`
     + `<pattern id="nn-hatch" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="16" height="6.5" fill="${theme.accent}"/></pattern>`;
-  return svgDocument(model, { measure, fontFaceCss }, `<defs>${defs}</defs>${body}`);
+  return svgDocument(model, ctx, `<defs>${defs}</defs>${body}`);
 }
 
 export const neon: ShareStyle = { id: "neon", name: "Neon", render };

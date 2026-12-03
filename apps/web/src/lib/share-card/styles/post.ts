@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareRenderContext } from "./index";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
 import type { ShareStyle } from "./index";
 
 /** Post card drawn in a fixed 640-unit-wide design space, then scaled as one group to the canvas. */
@@ -45,7 +46,12 @@ const ICONS = [
   "M0 8V-14M-8 -6l8-8 8 8M-14 2v10a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4V2",
 ];
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, share: ShareRenderContext): string {
+  const { measure } = share;
+  // Share Video: card sections rise in one after another, then the route draws, numbers count and split bars grow.
+  const progress = share.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
   const { theme, width, height, size, backdrop } = model;
   const paper = theme.surface, ink = theme.ink;
   const dim = contrast(theme.muted, paper) >= 4 ? theme.muted : ink;
@@ -79,16 +85,35 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const heroOk = model.hero.filter((m) => m.value !== "—");
   const stats = heroOk.map((m) => `${m.value} ${m.unit}`.trim()).join(heroOk.length === 2 ? " in " : " · ");
   const sentence = `${model.title}${stats ? ` — ${stats}` : ""}`;
-  const TS = 38;
-  const lines: string[] = [];
-  let current = "";
-  for (const word of sentence.split(/\s+/).filter(Boolean)) {
-    const tryLine = current ? `${current} ${word}` : word;
-    if (current && measure(tryLine, { weight: 500, italic: false, size: TS }) > IW) { lines.push(current); current = word; } else current = tryLine;
+  // Wrapping uses the final sentence; each word remembers the count-up fraction of the metric value it shows.
+  type Word = { text: string; k?: number };
+  const words: Word[] = [];
+  const pushWords = (text: string, k?: number) => { for (const w of text.split(/\s+/).filter(Boolean)) words.push(k === undefined ? { text: w } : { text: w, k }); };
+  pushWords(model.title);
+  if (stats) {
+    pushWords("—");
+    heroOk.forEach((m, i) => {
+      if (i) pushWords(heroOk.length === 2 ? "in" : "·");
+      const k = m.metric === "distance" ? drawn : q;
+      const valueWords = m.value.split(/\s+/).filter(Boolean).length;
+      m.value.split(/\s+/).filter(Boolean).forEach((w) => words.push(valueWords === 1 ? { text: w, k } : { text: w }));
+      pushWords(m.unit);
+    });
   }
-  if (current) lines.push(current);
-  if (lines.length > 3) { lines.length = 3; lines[2] = `${lines[2]}…`; }
-  const textLines = lines.map((line) => fit(line, 500, TS, IW, .6));
+  const TS = 38;
+  const lines: Word[][] = [];
+  let current: Word[] = [];
+  const joined = (ws: Word[]) => ws.map((w) => w.text).join(" ");
+  for (const word of words) {
+    const tryLine = [...current, word];
+    if (current.length && measure(joined(tryLine), { weight: 500, italic: false, size: TS }) > IW) { lines.push(current); current = [word]; } else current = tryLine;
+  }
+  if (current.length) lines.push(current);
+  const truncated = lines.length > 3;
+  if (truncated) lines.length = 3;
+  const finalLines = lines.map((ws, i) => joined(ws) + (truncated && i === 2 ? "…" : ""));
+  const textLines = finalLines.map((line) => fit(line, 500, TS, IW, .6));
+  const countedLines = lines.map((ws, i) => joined(ws.map((w) => w.k === undefined ? w : { text: countUp(w.text, w.k) })) + (truncated && i === 2 ? "…" : ""));
   const textH = textLines.length * LINE;
 
   // --- Hashtags from real data
@@ -118,7 +143,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       + `<rect x="${x}" y="${y}" width="${w}" height="${f(h)}" rx="22" fill="${ink}" fill-opacity=".06"/>`
       + `<g clip-path="url(#${id})"><path d="${grid}" stroke="${ink}" stroke-opacity=".09" stroke-width="2" fill="none"/>`
       + `<path d="M${x - 10} ${f(y + h * .72)}L${f(x + w * .45)} ${f(y + h * .3)}L${x + w + 10} ${f(y + h * .5)}" stroke="${ink}" stroke-opacity=".08" stroke-width="12" stroke-linecap="round" fill="none"/></g>`
-      + routeElements(model.route!, { x: x + 14, y: y + 14, width: w - 28, height: h - 28 }, { line: link, start: ink, end: link, rim: paper }, 7)
+      + routeElements(model.route!, { x: x + 14, y: y + 14, width: w - 28, height: h - 28 }, { line: link, start: ink, end: link, rim: paper }, 7, drawn)
       + `<rect x="${x}" y="${y}" width="${w}" height="${f(h)}" rx="22" fill="none" stroke="${dim}" stroke-opacity=".3" stroke-width="2"/>`;
   };
   const chartTile = (x: number, y: number, w: number, h: number) => {
@@ -130,7 +155,10 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
       + T({ x: x + 22, y: y + 38, text: "SPLIT PACE", size: 22, fill: dim, weight: 500 });
     for (const [i, dur] of d.entries()) {
       const rel = hi === lo ? 1 : 1 - (dur - lo) / (hi - lo) * .6; // faster split = taller bar
-      const bar = Math.max(8, bh * rel), bx = x + 20 + slot * i + (slot - bw) / 2;
+      const full = Math.max(8, bh * rel), bx = x + 20 + slot * i + (slot - bw) / 2;
+      const grown = splitGrown(model.splits!, drawn, i);
+      if (grown <= 0) continue;
+      const bar = full * grown;
       out += `<rect x="${f(bx)}" y="${f(bottom - bar)}" width="${f(bw)}" height="${f(bar)}" rx="${f(Math.min(8, bw / 2))}" fill="${dur === lo ? theme.accent2 : link}"/>`;
       if (labels) out += T({ x: bx + bw / 2, y: bottom + 28, text: model.splits![i]!.label.replace(/\s*KM$/i, ""), size: 20, fill: dim, weight: 500, anchor: "middle" });
     }
@@ -154,9 +182,10 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const uw = unit ? measure(unit, { weight: 500, italic: false, size: us }) + 8 : 0;
     const v = fitNumber(m.value, { weight: 700, italic: true }, vs, colW - uw, measure);
     const k = v.size / vs, base = y + (big ? 90 : 62);
+    const counted = countFit(v.text, m.metric === "distance" ? drawn : q, { weight: 700, italic: true }, v.size, measure);
     const lab = fit(m.label.toUpperCase(), 500, big ? 22 : 19, colW);
     return T({ x, y: y + (big ? 24 : 18), text: lab.text, size: lab.size, fill: dim, weight: 500 })
-      + T({ x, y: base, text: v.text, size: v.size, fill: ink, weight: 700, italic: true })
+      + T({ x, y: base, text: counted.text, size: counted.size, fill: ink, weight: 700, italic: true })
       + (unit ? T({ x: x + measure(v.text, { weight: 700, italic: true, size: v.size }) + 8 * k, y: base, text: unit, size: us * k, fill: dim, weight: 500 }) : "");
   };
   const quote = (y: number) => {
@@ -184,7 +213,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const G = 22;
   const parts = [
     { h: AV, draw: header },
-    { h: textH + (tagFit ? 44 : 0), draw: (y: number) => textLines.map((l, i) => T({ x: 0, y: y + 38 + i * LINE, text: l.text, size: l.size, fill: ink, weight: 500 })).join("")
+    { h: textH + (tagFit ? 44 : 0), draw: (y: number) => textLines.map((l, i) => T({ x: 0, y: y + 38 + i * LINE, text: l.text === finalLines[i] ? countedLines[i]! : l.text, size: l.size, fill: ink, weight: 500 })).join("")
         + (tagFit ? T({ x: 0, y: y + textH + 34, text: tagFit.text, size: tagFit.size, fill: link, weight: 700, italic: true }) : "") },
     ...(hasMedia ? [{ h: MEDIA_MIN, flex: true, draw: (y: number, extra = 0) => media(y, MEDIA_MIN + extra) }] : []),
     { h: quoteH, draw: quote },
@@ -198,8 +227,8 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const totalH = natural + extra;
 
   let y = PAD - 8, body = "";
-  for (const part of parts) {
-    body += part.draw(y, "flex" in part ? extra : 0);
+  for (const [i, part] of parts.entries()) {
+    body += enter(progress, i, part.draw(y, "flex" in part ? extra : 0), 40);
     y += part.h + ("flex" in part ? extra : 0) + G;
   }
 
@@ -213,7 +242,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const card = ground + `<g transform="translate(${f(left)} ${f(top)}) scale(${s})">${shadow}`
     + `<rect width="${DW}" height="${f(totalH)}" rx="40" fill="${paper}" stroke="${dim}" stroke-opacity=".35" stroke-width="2"/>`
     + `<g transform="translate(${PAD} 0)">${body}</g></g>`;
-  return svgDocument(model, { measure, fontFaceCss }, card);
+  return svgDocument(model, share, card);
 }
 
 export const post: ShareStyle = { id: "post", name: "Post", render };

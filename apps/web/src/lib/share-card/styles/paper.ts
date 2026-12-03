@@ -1,6 +1,7 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import { fitNumber, fitText } from "../text";
+import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { routeElements } from "./parts/route";
 import { drawSplits } from "./parts/splits";
@@ -78,7 +79,8 @@ const CALENDAR = '<rect x="2" y="6" width="36" height="32" rx="6"/><path d="M2 1
 const icon = (body: string, x: number, y: number, size: number, stroke: string, filled = "none") =>
   `<g transform="translate(${f(x)} ${f(y)}) scale(${f(size / 40)})" fill="${filled}" stroke="${stroke}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderContext): string {
+function render(model: ShareCardModel, ctx: ShareRenderContext): string {
+  const { measure } = ctx;
   const { width, height, theme } = model;
   const inner = width - 2 * MARGIN;
   const safe = Math.round(height * .06);
@@ -88,6 +90,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     '<filter id="paper-line-shadow" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity=".35"/></filter>',
   ];
   let clips = 0;
+  // Share Video: blocks fade and rise in one after another, then the route draws, numbers count and splits are reached.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  /** Wraps everything pushed since `at` in a group that fades and rises in as `order` comes up; nothing before it, untouched after. */
+  const reveal = (at: number, order: number) => { parts.push(enter(progress, order, parts.splice(at).join(""))); };
 
   const wideRoute = model.route !== null && model.size === "story";
   const besideRoute = model.route !== null && !wideRoute;
@@ -124,13 +132,14 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     panel(x, y, w, h, hillRatio, seed, theme.surface, surfaceOpacity, paperLayers);
 
   /** A bold value with its accent-coloured unit beside it; a missing value ("—") draws no unit. */
-  function value(x: number, baseline: number, text: string, unit: string, size: number, maxWidth: number): string[] {
+  function value(x: number, baseline: number, text: string, unit: string, size: number, maxWidth: number, share: number): string[] {
     const showUnit = unit !== "" && text !== "—";
     const unitSize = Math.max(26 * s, size * .26);
     const unitGap = 14 * s;
     const unitWidth = showUnit ? measure(unit, { weight: 500, italic: false, size: unitSize }) + unitGap : 0;
     const fitted = fitNumber(text, { weight: 700, italic: true }, size, maxWidth - unitWidth, measure);
-    const out = [textElement({ x, y: baseline, text: fitted.text, size: fitted.size, fill: theme.ink, weight: 700, italic: true })];
+    const counted = countFit(fitted.text, share, { weight: 700, italic: true }, fitted.size, measure);
+    const out = [textElement({ x, y: baseline, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true })];
     if (showUnit) out.push(textElement({ x: x + measure(fitted.text, { weight: 700, italic: true, size: fitted.size }) + unitGap, y: baseline, text: unit, size: unitSize, fill: theme.accent, weight: 500 }));
     return out;
   }
@@ -149,6 +158,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
   const titleW = measure(titleFit.text, { weight: 700, italic: true, size: titleFit.size }) + 2 * 44 * s + titleIcon;
   const blobW = Math.min(titleMax, titleW);
   const titleInk = readableOn(theme.accent);
+  const headAt = parts.length;
   parts.push(`<path d="${blobPath(MARGIN, y + 10 * s, blobW, headH, Math.max(2, Math.round(blobW / 150)), 6 * s)}" fill="${theme.accent2}" fill-opacity=".85"/>`);
   parts.push(`<path d="${blobPath(MARGIN, y, blobW, headH, Math.max(2, Math.round(blobW / 150)), 6 * s)}" fill="${theme.accent}" filter="url(#paper-shadow)"/>`);
   parts.push(icon(RUNNER, MARGIN + 40 * s, y + headH / 2 - titleIcon / 2, titleIcon, titleInk));
@@ -163,21 +173,30 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     parts.push(textElement({ x: dateX + 34 * s + 50 * s, y: dateY + dateH / 2 + dateFit.size * .36, text: dateFit.text, size: dateFit.size, fill: theme.ink, weight: 500 }));
     parts.push(sparks(dateX + dateW - 10 * s, dateY + 2 * s, [-80, -45, -10], 24 * s, theme.accent, 5 * s));
   }
+  reveal(headAt, 0);
   y += headH + gap;
 
   // Hero panels, stacked; the route sits beside them when there is room.
   const heroW = besideRoute ? Math.floor(inner * .57) : inner;
   for (const [index, hero] of model.hero.entries()) {
+    const at = parts.length;
     const top = y + index * (heroH + HERO_GAP * s);
     parts.push(paper(MARGIN, top, heroW, heroH, .13, index));
     const label = fitText(hero.label, { weight: 500, italic: false }, 30 * s, heroW - 2 * pad, measure, .6);
     parts.push(textElement({ x: MARGIN + pad, y: top + 50 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
-    parts.push(...value(MARGIN + pad, top + heroH * .87 - 26 * s, hero.value, hero.unit, heroH * .55, heroW - 2 * pad));
+    parts.push(...value(MARGIN + pad, top + heroH * .87 - 26 * s, hero.value, hero.unit, heroH * .55, heroW - 2 * pad, hero.metric === "distance" ? drawn : q));
+    reveal(at, 1 + index);
   }
-  if (besideRoute) parts.push(routePanel(MARGIN + heroW + COLUMN_GAP, y, inner - heroW - COLUMN_GAP, heroStack));
+  if (besideRoute) {
+    const at = parts.length;
+    parts.push(routePanel(MARGIN + heroW + COLUMN_GAP, y, inner - heroW - COLUMN_GAP, heroStack));
+    reveal(at, 1 + model.hero.length);
+  }
   y += heroStack + gap;
   if (wideRoute) {
+    const at = parts.length;
     parts.push(routePanel(MARGIN, y, inner, ROUTE_WIDE * s));
+    reveal(at, 1 + model.hero.length);
     y += ROUTE_WIDE * s + gap;
   }
 
@@ -186,26 +205,30 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const w = (inner - COLUMN_GAP * (count - 1)) / count;
     const h = SECONDARY * s;
     for (const [index, item] of model.secondary.entries()) {
+      const at = parts.length;
       const x = MARGIN + index * (w + COLUMN_GAP);
       parts.push(paper(x, y, w, h, .12, index + 3));
       const label = fitText(item.label, { weight: 500, italic: false }, 26 * s, w - 2 * 28 * s, measure, .6);
       parts.push(textElement({ x: x + 28 * s, y: y + 46 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
-      parts.push(...value(x + 28 * s, y + h * .88 - 24 * s, item.value, item.unit, h * .4, w - 2 * 28 * s));
+      parts.push(...value(x + 28 * s, y + h * .88 - 24 * s, item.value, item.unit, h * .4, w - 2 * 28 * s, item.metric === "distance" ? drawn : q));
+      reveal(at, 2 + model.hero.length + Math.min(index, 1));
     }
     y += h + gap;
   }
 
   if (model.splits) {
     const h = SPLITS_PANEL * s;
+    const at = parts.length;
     parts.push(paper(MARGIN, y, inner, h, .11, 5));
-    parts.push(drawSplits(model.splits, { x: MARGIN + pad, y: y + 34 * s, width: inner - 2 * pad }, theme, measure, s));
+    parts.push(drawSplits(model.splits, { x: MARGIN + pad, y: y + 34 * s, width: inner - 2 * pad }, theme, measure, s, drawn));
+    reveal(at, 4 + model.hero.length);
   }
 
   if (model.brandMark) {
     const brand = fitText(model.brandMark, { weight: 500, italic: false }, 30, inner, measure, .7);
     parts.push(textElement({ x: MARGIN, y: height - safe * .6, text: brand.text, size: brand.size, fill: theme.muted, weight: 500 }));
   }
-  return svgDocument(model, { measure, fontFaceCss }, parts.join(""));
+  return svgDocument(model, ctx, parts.join(""));
 
   /** The route on an accent2 paper tile with a little cloud and hills. */
   function routePanel(x: number, top: number, w: number, h: number): string {
@@ -215,7 +238,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: ShareRenderCont
     const box = { x: x + 30 * s, y: top + 70 * s, width: w - 60 * s, height: h - 70 * s - hillsH - 24 * s };
     return panel(x, top, w, h, .16, 7, theme.accent2, translucent ? .85 : 1, [["#000000", .1], ["#000000", .18], [theme.surface, .55]])
       + cloud
-      + `<g filter="url(#paper-line-shadow)">${routeElements(route, box, { line: "#ffffff", start: "#ffffff", end: theme.accent }, 12 * Math.max(s, .6))}</g>`;
+      + `<g filter="url(#paper-line-shadow)">${routeElements(route, box, { line: "#ffffff", start: "#ffffff", end: theme.accent }, 12 * Math.max(s, .6), drawn)}</g>`;
   }
 }
 

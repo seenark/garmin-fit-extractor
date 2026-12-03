@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Share Video
+
+- Share card: every style now has an 8-second Share Video. Parts of the card rise in, the route draws at the run's real pace (from its splits), distance counts with the line, other numbers count up from zero, splits appear as the line reaches them, and the last 2 seconds hold the still card exactly.
+- The share screen plays a Replay of the video in the preview. It plays when a style is picked unless "เล่นอัตโนมัติ" is off (remembered on the device; off by default with reduced motion). "▶ เล่นอีกครั้ง" plays it again.
+- "ดาวน์โหลดวิดีโอ" saves an H.264 MP4 at the chosen card size, made in the browser; nothing is uploaded. A transparent background uses the theme background in the video. Browsers without H.264 WebCodecs see why the button is off. ADR 0012.
+- Style buttons have one fixed width with a small gap, long names end with "…", and the strip no longer jumps when switching group.
+- Run detail: a share icon button beside ⋯ opens the share screen; ⋯ no longer lists it.
+
 ## Unreleased — 36 more share styles and 22 more themes
 
 - Share card: 36 new styles, 40 in all. The style picker groups them as คลาสสิก (Glass, HUD, Paper, Minimal), ดีไซน์ (Sheet, Ring, Bento, Poster, Neon, Stack, Medal, Bib, Receipt, Matrix, Scoreboard, Cover, Trail, Timeline, Swiss, Postcard), สไตล์แอป (Playing, Post, Chat, Feed, Bubble, Moments, Directions, Guide, Listing, Notes, Checklist, Gram, Cinema, Reel, Cart, Course) and สปอร์ตแบรนด์ (Drop, Campaign, Retro, Heritage). Only the open group's previews are drawn.

@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; pill: number; title: number; row: number; cellL: number; cellT: number; maxRows: number; pad: number; minZone: number }
@@ -44,6 +45,11 @@ export const retro: ShareStyle = {
     const dist = model.hero.find((v) => v.metric === "distance") ?? model.hero[0] ?? null;
     const rows: MetricView[] = [...model.hero, ...model.secondary].filter((v) => v.value !== "—");
     const parts: string[] = [];
+    // Share Video: blocks fade and rise in one after another, then the route draws, numbers count and split cells appear as their km is reached.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    const reveal = (at: number, order: number) => { parts.push(enter(progress, order, parts.splice(at).join(""))); };
 
     // ---- Splits grid geometry: add columns until the rows fit the profile ----
     const cw = W - 2 * M - 2 * pad;
@@ -71,12 +77,14 @@ export const retro: ShareStyle = {
       const bm = fitText(model.brandMark, regular, pillSize, W - 2 * M - (model.date ? measure(model.date, { ...regular, size: pillSize }) + P.pill * 1.9 : 0) - P.pill, measure, .6);
       parts.push(pill(bm.text, W - M, "end"));
     }
+    reveal(0, 0);
 
     // ---- Hero zone: sweeping speed bands behind the distance badge ----
     const gap = 22;
     const zoneTop = M + (hasHeader ? P.pill + gap : 0);
     const cardTop = H - M - cardH;
     const zoneH = Math.max(0, cardTop - gap - zoneTop);
+    const zoneAt = parts.length;
     if (zoneH > 60) {
       const cx = W / 2, cy = zoneTop + zoneH / 2;
       const bh = Math.min(zoneH / 6, P.title * 1.2);
@@ -105,23 +113,29 @@ export const retro: ShareStyle = {
         const base = by + bH * .78;
         const lbl = fitText(dist.label, regular, bH * .13, bw * .7, measure, .6);
         parts.push(textElement({ x: bx + bw / 2, y: by + bH * .27, text: lbl.text, size: lbl.size, fill: theme.muted, weight: 500, anchor: "middle" }));
-        parts.push(textElement({ x: left + 5, y: base + 5, text: probe.text, size: probe.size, fill: theme.accent2, weight: 700, italic: true }));
-        parts.push(textElement({ x: left, y: base, text: probe.text, size: probe.size, fill: theme.ink, weight: 700, italic: true }));
+        const share = dist.metric === "distance" ? drawn : q;
+        const counted = countFit(probe.text, share, bold, probe.size, measure);
+        parts.push(textElement({ x: left + 5, y: base + 5, text: counted.text, size: counted.size, fill: theme.accent2, weight: 700, italic: true }));
+        parts.push(textElement({ x: left, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
         if (unit) parts.push(textElement({ x: left + vW + 12, y: base, text: unit, size: uSize, fill: theme.ink, weight: 500 }));
       }
+      reveal(zoneAt, 1);
 
       // Route sits on a rounded window so it reads over the bands
       if (route) {
+        const routeAt = parts.length;
         const rx0 = bx + bw + 36, rw = W - M - rx0, rh = Math.min(zoneH - 2 * gap, rw * 1.1);
         const box = { x: rx0, y: cy - rh / 2, width: rw, height: rh };
         parts.push(`<rect x="${f(rx0 + 10)}" y="${f(box.y + 10)}" width="${f(rw)}" height="${f(rh)}" rx="40" fill="${theme.ink}"/>`
           + `<rect x="${f(rx0)}" y="${f(box.y)}" width="${f(rw)}" height="${f(rh)}" rx="40" fill="${theme.surface}" stroke="${theme.ink}" stroke-width="6"/>`
-          + routeElements(route, box, { line: theme.ink, start: theme.accent2, end: theme.accent, rim: theme.surface }, 12));
+          + routeElements(route, box, { line: theme.ink, start: theme.accent2, end: theme.accent, rim: theme.surface }, 12, drawn));
+        reveal(routeAt, 2);
       }
     }
 
     // ---- Spec sheet card ----
     const cx0 = M, cxr = W - M;
+    const cardAt = parts.length;
     parts.push(`<rect x="${cx0 + 12}" y="${f(cardTop + 12)}" width="${W - 2 * M}" height="${f(cardH)}" rx="36" fill="${theme.ink}"/>`
       + `<rect x="${cx0}" y="${f(cardTop)}" width="${W - 2 * M}" height="${f(cardH)}" rx="36" fill="${theme.surface}" stroke="${theme.ink}" stroke-width="6"/>`
       + `<rect x="${cx0}" y="${f(cardTop)}" width="${W - 2 * M}" height="${f(cardH)}" rx="36" fill="url(#rt-grain)"/>`);
@@ -132,9 +146,11 @@ export const retro: ShareStyle = {
     parts.push(textElement({ x: lx, y: tBase, text: t.text, size: t.size, fill: theme.ink, weight: 700, italic: true }));
     const ruleY = cardTop + pad + P.title * 1.2 + 4;
     [theme.accent, theme.accent2, theme.muted].forEach((c, i) => parts.push(`<rect x="${lx}" y="${f(ruleY + i * 7)}" width="${cw}" height="5" rx="2.5" fill="${c}"/>`));
+    reveal(cardAt, 3);
 
     let y = cardTop + pad + titleBlock;
     for (const v of rows) {
+      const at = parts.length;
       const lSize = P.row * .4, vSize = P.row * .64;
       const unit = v.unit;
       const uW = unit ? measure(unit, { ...regular, size: vSize * .44 }) + 8 : 0;
@@ -145,17 +161,23 @@ export const retro: ShareStyle = {
       parts.push(textElement({ x: lx, y: base, text: v.label, size: lSize, fill: theme.ink, weight: 500 }));
       const leadL = lx + lW + 16, leadR = rx - uW - vW - 16;
       if (leadR > leadL) parts.push(`<path d="M${f(leadL)} ${f(base - 4)}H${f(leadR)}" stroke="${theme.muted}" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 13"/>`);
-      parts.push(textElement({ x: rx - uW, y: base, text: val.text, size: val.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+      const counted = countFit(val.text, v.metric === "distance" ? drawn : q, bold, val.size, measure);
+      parts.push(textElement({ x: rx - uW, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
       if (unit) parts.push(textElement({ x: rx, y: base, text: unit, size: vSize * .44, fill: theme.muted, weight: 500, anchor: "end" }));
+      reveal(at, 4);
       y += P.row;
     }
 
     if (splits) {
+      const splitsAt = parts.length;
       y += 6;
       parts.push(`<path d="M${lx} ${f(y)}H${rx}" stroke="${theme.ink}" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 10"/>`);
       y += 18;
       const colW = cw / cols;
       for (const [i, s] of splits.entries()) {
+        const shown = splitShown(splits, drawn, i);
+        if (!(shown > 0)) continue;
+        const cellAt = parts.length;
         const x = lx + (i % cols) * colW, top = y + Math.floor(i / cols) * cellH;
         const last = i === splits.length - 1;
         const maxW = colW - 10;
@@ -163,7 +185,9 @@ export const retro: ShareStyle = {
         const tm = fitNumber(s.time, bold, P.cellT, maxW, measure);
         parts.push(textElement({ x, y: top + P.cellL, text: lab.text, size: lab.size, fill: theme.muted, weight: 500 }));
         parts.push(textElement({ x, y: top + P.cellL * 1.2 + P.cellT, text: tm.text, size: tm.size, fill: last ? accentInk : theme.ink, weight: 700, italic: true }));
+        parts.push(fade(shown, parts.splice(cellAt).join("")));
       }
+      reveal(splitsAt, 5);
     }
 
     return svgDocument(model, ctx, parts.join(""));

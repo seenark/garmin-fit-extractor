@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -78,6 +79,12 @@ export const episode: ShareStyle = {
     const cols = rows.length > 2 ? 2 : 1;
     const rowsN = Math.ceil(rows.length / cols);
     const bh = cols === 2 ? Math.round(P.btn * .9) : P.btn;
+    // Share Video: the bars and credits rise in one after another, then the key-art route draws, figures count and split tiles roll in as reached; the synopsis lands last.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
+    const kOf = (m: { metric: string }) => m.metric === "distance" ? drawn : q;
+    const finishShown = q >= 1 ? 1 : Math.min(1, Math.max(0, (q - .92) / .08));
     const WORDS: Record<string, string> = { distance: "Distance", timer: "Time", pace: "Pace", heartRate: "Heart rate", power: "Power", elevationGain: "Elevation", cadence: "Cadence" };
     const pill = (x: number, y: number, w: number, h: number) => solid ? "" : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(h / 2)}" fill="${theme.surface}" fill-opacity=".85"/>`;
 
@@ -87,9 +94,12 @@ export const episode: ShareStyle = {
     const km = lead?.metric === "distance" ? Number.parseFloat(lead.value.replace(/,/g, "")) : NaN;
     const rating = Number.isFinite(km) && km >= 1 ? `${Math.round(km)}K` : null;
     const tSec = timer ? seconds(timer.value) : NaN;
-    const leadText = lead ? (lead.value === "—" ? "—" : `${lead.value} ${lead.unit}`.trim()) : null;
-    const metaParts = [year, leadText, Number.isFinite(tSec) && lead?.metric !== "timer" ? span(tSec, false) : null].filter((p): p is string => !!p);
-    const metaText = metaParts.join(" · ");
+    const metaOf = (counted: boolean) => [
+      year,
+      lead ? (lead.value === "—" ? "—" : `${counted ? countUp(lead.value, kOf(lead)) : lead.value} ${lead.unit}`.trim()) : null,
+      Number.isFinite(tSec) && lead?.metric !== "timer" ? span(counted ? tSec * q : tSec, false) : null,
+    ].filter((p): p is string => !!p).join(" · ");
+    const metaText = metaOf(false);
     const synParts = dist && timer ? `${dist.value} ${dist.unit} in ${timer.value}`.replace(/\s+/g, " ") + (pace ? `, holding ${pace.value} ${pace.unit} on average.` : ".") : null;
     const btnsH = rows.length ? rowsN * bh + (rowsN - 1) * P.btnGap : 0;
     const n = splits?.length ?? 0;
@@ -117,11 +127,12 @@ export const episode: ShareStyle = {
       const box = { x: M, y: topEnd + 8, width: inner, height: Math.max(0, heroH - 8 + P.title * .08) };
       const halo = solid ? theme.accent : theme.surface;
       const hs = P.stroke * 2.4, grow = 2 * (hs - P.stroke);
-      parts.push(`<g opacity="${solid ? .28 : .6}">${routeElements(route, { x: box.x - grow, y: box.y - grow, width: box.width + 2 * grow, height: box.height + 2 * grow }, { line: halo, start: "none", end: "none" }, hs)}</g>`);
-      parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: solid ? theme.background : theme.surface }, P.stroke));
+      parts.push(`<g opacity="${solid ? .28 : .6}">${routeElements(route, { x: box.x - grow, y: box.y - grow, width: box.width + 2 * grow, height: box.height + 2 * grow }, { line: halo, start: "none", end: "none" }, hs, drawn)}</g>`);
+      parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: solid ? theme.background : theme.surface }, P.stroke, drawn));
     } else if (lead && heroH > 0) {
       const big = fitNumber(lead.value, bold, Math.min(heroH * .62, 520), inner, measure);
-      parts.push(textElement({ x: cx, y: topEnd + heroH * .5 + big.size * .3, text: big.text, size: big.size, fill: theme.accent, weight: 700, italic: true, anchor: "middle" }));
+      const c = countFit(big.text, kOf(lead), bold, big.size, measure);
+      parts.push(textElement({ x: cx, y: topEnd + heroH * .5 + big.size * .3, text: c.text, size: c.size, fill: theme.accent, weight: 700, italic: true, anchor: "middle" }));
     }
 
     // Vignette: fades the key art into the background (a translucent panel over photos).
@@ -134,6 +145,8 @@ export const episode: ShareStyle = {
     parts.push(`<rect width="${width}" height="${f(topEnd + 90)}" fill="url(#epi-top)"/>`);
 
     // ---- Top row: account name, date, profile tile ----
+    let block = parts.length;
+    const flush = (order: number) => { parts.push(enter(progress, order, parts.splice(block).join(""))); block = parts.length; };
     const cyBar = P.top + P.bar / 2;
     const av = P.bar * .8;
     const avX = width - M - av;
@@ -152,6 +165,7 @@ export const episode: ShareStyle = {
       parts.push(pill(M - 12, cyBar - nm.size * .95, w + 24, nm.size * 1.7));
       parts.push(textElement({ x: M, y: cyBar + nm.size * .36, text: nm.text, size: nm.size, fill: sub, weight: 500 }));
     }
+    flush(0);
 
     // ---- Title block ----
     let y = titleTop;
@@ -165,14 +179,15 @@ export const episode: ShareStyle = {
       const boxW = rating ? measure(rating, { ...regular, size: ms * .8 }) + ms * .9 : 0;
       const m = fitNumber(metaText, regular, ms, inner - (boxW ? boxW + 18 : 0), measure);
       const mw = measure(m.text, { ...regular, size: m.size });
-      parts.push(textElement({ x: M, y: y + P.meta * .7, text: m.text, size: m.size, fill: sub, weight: 500 }));
+      parts.push(textElement({ x: M, y: y + P.meta * .7, text: q < 1 && m.text === metaText ? metaOf(true) : m.text, size: m.size, fill: sub, weight: 500 }));
       if (rating) {
         const bh = m.size * 1.3, bx = M + mw + 18, by = y + P.meta * .7 - m.size * .95;
-        parts.push(`<rect x="${f(bx)}" y="${f(by)}" width="${f(boxW)}" height="${f(bh)}" rx="${f(bh * .16)}" fill="none" stroke="${sub}" stroke-opacity=".8" stroke-width="${f(Math.max(2, m.size * .07))}"/>`);
-        parts.push(textElement({ x: bx + boxW / 2, y: by + bh * .74, text: rating, size: m.size * .8, fill: sub, weight: 500, anchor: "middle" }));
+        parts.push(fade(finishShown, `<rect x="${f(bx)}" y="${f(by)}" width="${f(boxW)}" height="${f(bh)}" rx="${f(bh * .16)}" fill="none" stroke="${sub}" stroke-opacity=".8" stroke-width="${f(Math.max(2, m.size * .07))}"/>`
+          + textElement({ x: bx + boxW / 2, y: by + bh * .74, text: rating, size: m.size * .8, fill: sub, weight: 500, anchor: "middle" })));
       }
       y += P.meta;
     }
+    flush(1);
 
     // ---- Buttons ----
     const pad = bh * .36;
@@ -203,10 +218,12 @@ export const episode: ShareStyle = {
       const us = bh * .3, uW = unit ? measure(unit, { ...regular, size: us }) + 10 : 0;
       const v = fitNumber(m.value, bold, bh * .5, cw - 2 * pad - (iconEnd - bx - pad) - labW - 24 - uW, measure);
       const vx = bx + cw - pad - uW;
-      parts.push(textElement({ x: vx, y: cyb + v.size * .34, text: v.text, size: v.size, fill: fg, weight: 700, italic: true, anchor: "end" }));
+      const c = countFit(v.text, kOf(m), bold, v.size, measure);
+      parts.push(textElement({ x: vx, y: cyb + v.size * .34, text: c.text, size: c.size, fill: fg, weight: 700, italic: true, anchor: "end" }));
       if (unit) parts.push(textElement({ x: vx + 10, y: cyb + v.size * .34, text: unit, size: us, fill: fg, weight: 500 }));
     }
     y += btnsH;
+    flush(2);
 
     // ---- Synopsis ----
     if (synParts) {
@@ -214,6 +231,8 @@ export const episode: ShareStyle = {
       const s = fitNumber(synParts, regular, P.syn * .95, inner, measure);
       parts.push(textElement({ x: M, y: y + P.syn * .72, text: s.text, size: s.size, fill: sub, weight: 500 }));
       y += P.syn;
+      parts.push(fade(finishShown, parts.splice(block).join("")));
+      block = parts.length;
     }
 
     // ---- Splits ----
@@ -225,12 +244,14 @@ export const episode: ShareStyle = {
       parts.push(`<rect x="${M}" y="${f(y + P.head - 8)}" width="${f(hw)}" height="8" fill="${theme.accent}"/>`);
       parts.push(textElement({ x: M, y: y + P.head - 22, text: "Splits", size: hs, fill: theme.ink, weight: 700, italic: true }));
       y += P.head + P.rowGap;
+      flush(3);
       const clean = (l: string) => l.replace(/\s*km$/i, "");
       const tileH = row - P.rowGap;
       const tileW = Math.min(tileH * 1.75, inner * .4);
       const s1 = Math.min(tileH * .27, P.title * .26);
       const textX = M + tileW + 22;
       for (const [i, sp] of splits.entries()) {
+        const rowStart = parts.length;
         const top = y + i * row - P.rowGap * .5 + 4;
         const prev = i > 0 ? splits[i - 1]! : null;
         const end = seconds(sp.time), start = prev ? seconds(prev.time) : 0;
@@ -249,6 +270,7 @@ export const episode: ShareStyle = {
         parts.push(textElement({ x: width - M, y: top + tileH * .42, text: seg, size: s1, fill: theme.ink, weight: 500, anchor: "end" }));
         const t2 = fitText(`Running total ${sp.time}`, regular, s1 * .8, width - M - textX, measure, .6);
         parts.push(textElement({ x: textX, y: top + tileH * .76, text: t2.text, size: t2.size, fill: sub, weight: 500 }));
+        parts.push(fade(splitShown(splits, drawn, i), parts.splice(rowStart).join("")));
       }
     }
 

@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, partialStroke, splitMark, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 const TOP: Record<ShareSize, number> = { story: 56, portrait: 24, square: 0 };
@@ -52,6 +53,11 @@ export const cart: ShareStyle = {
     const tickets = rest.filter((m) => m.metric === "pace" || m.metric === "heartRate");
     const extras = rest.filter((m) => m.metric !== "pace" && m.metric !== "heartRate");
     const tp = TOP[size];
+    // Share Video: the cards rise in one after another, then the tracker ticks off each split as the route draws and figures count.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
+    const kOf = (m: MetricView) => m.metric === "distance" ? drawn : q;
 
     const withUnit = (v: MetricView, s: number, maxW: number) => {
       const unit = v.unit !== "" && v.value !== "—" ? v.unit : "";
@@ -100,12 +106,16 @@ export const cart: ShareStyle = {
               const cells = splits.slice(r * per, (r + 1) * per);
               const top = y + HEAD + 8 + r * rowH + Math.max(0, (rowH - 110) / 2);
               const dy = top + 22, cx = (j: number) => x + PAD + cellW * (j + .5);
-              if (cells.length > 1) out.push(`<path d="M${f(cx(0))} ${f(dy)}H${f(cx(cells.length - 1))}" stroke="${theme.accent}" stroke-width="6" stroke-linecap="round"/>`);
+              if (cells.length > 1) {
+                const first = r * per, lastIdx = first + cells.length - 1;
+                const reach = drawn >= 1 ? 1 : Math.min(1, Math.max(0, (drawn - splitMark(splits, first)) / (splitMark(splits, lastIdx) - splitMark(splits, first))));
+                out.push(`<path d="M${f(cx(0))} ${f(dy)}H${f(cx(cells.length - 1))}" stroke="${theme.accent}" stroke-width="6" stroke-linecap="round"${partialStroke(reach || 0)}/>`);
+              }
               cells.forEach((s, j) => {
                 const last = r * per + j === n - 1, rad = last ? 22 : 17;
-                out.push(`<circle cx="${f(cx(j))}" cy="${f(dy)}" r="${rad}" fill="${last ? theme.accent2 : theme.accent}" stroke="${theme.surface}" stroke-width="4"/>${check(cx(j), dy, rad, last ? onAccent2 : onAccent)}`);
-                out.push(textElement({ x: cx(j), y: dy + 52, text: s.label, size: ls, fill: theme.muted, weight: 500, anchor: "middle" }));
-                out.push(textElement({ x: cx(j), y: dy + 52 + ts * 1.15, text: s.time, size: ts, fill: theme.ink, weight: 700, italic: true, anchor: "middle" }));
+                out.push(fade(splitShown(splits, drawn, r * per + j), `<circle cx="${f(cx(j))}" cy="${f(dy)}" r="${rad}" fill="${last ? theme.accent2 : theme.accent}" stroke="${theme.surface}" stroke-width="4"/>${check(cx(j), dy, rad, last ? onAccent2 : onAccent)}`
+                  + textElement({ x: cx(j), y: dy + 52, text: s.label, size: ls, fill: theme.muted, weight: 500, anchor: "middle" })
+                  + textElement({ x: cx(j), y: dy + 52 + ts * 1.15, text: s.time, size: ts, fill: theme.ink, weight: 700, italic: true, anchor: "middle" })));
               });
             }
             return out.join("");
@@ -136,17 +146,18 @@ export const cart: ShareStyle = {
             const S = h - shopH - 2 * PAD, tx = x + PAD, ty = y + shopH + PAD;
             out.push(`<rect x="${f(tx)}" y="${f(ty)}" width="${f(S)}" height="${f(S)}" rx="16" fill="${tint}" stroke="${theme.muted}" stroke-opacity=".3" stroke-width="2"/>`);
             out.push(route
-              ? routeElements(route, { x: tx + 14, y: ty + 14, width: S - 28, height: S - 28 }, { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, Math.max(7, S / 28))
+              ? routeElements(route, { x: tx + 14, y: ty + 14, width: S - 28, height: S - 28 }, { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, Math.max(7, S / 28), drawn)
               : `<circle cx="${f(tx + S / 2)}" cy="${f(ty + S / 2)}" r="${f(S * .34)}" fill="${theme.accent}"/>${runner(tx + S / 2, ty + S / 2, S * .6, onAccent)}`);
             const ix = tx + S + 24, iw = x + inner - PAD - ix;
             const t = fitText(model.title, regular, 38, iw, measure, .55);
             out.push(textElement({ x: ix, y: ty + 36, text: t.text, size: t.size, fill: theme.ink, weight: 500 }));
             if (dist) {
-              const txt = `${cap(dist.label)}: ${dist.value}${dist.unit && dist.value !== "—" ? ` ${dist.unit}` : ""}`;
+              const txtOf = (counted: boolean) => `${cap(dist.label)}: ${counted ? countUp(dist.value, drawn) : dist.value}${dist.unit && dist.value !== "—" ? ` ${dist.unit}` : ""}`;
+              const txt = txtOf(false);
               const v = fitText(txt, regular, 26, iw - 28, measure, .55);
               const vw = measure(v.text, { ...regular, size: v.size }) + 28;
               out.push(`<rect x="${f(ix)}" y="${f(ty + 56)}" width="${f(vw)}" height="${f(v.size * 1.6)}" rx="8" fill="${tint}"/>`
-                + textElement({ x: ix + 14, y: ty + 56 + v.size * 1.15, text: v.text, size: v.size, fill: theme.muted, weight: 500 }));
+                + textElement({ x: ix + 14, y: ty + 56 + v.size * 1.15, text: q < 1 && v.text === txt ? txtOf(true) : v.text, size: v.size, fill: theme.muted, weight: 500 }));
             }
             out.push(textElement({ x: x + inner - PAD, y: ty + S - 4, text: "x1", size: 32, fill: theme.muted, weight: 500, anchor: "end" }));
             return out.join("");
@@ -175,7 +186,8 @@ export const cart: ShareStyle = {
               const val = withUnit(v, h * .4, bw);
               out.push(textElement({ x: bx, y: y + h * .32, text: lab.text, size: lab.size, fill: theme.muted, weight: 500 }));
               const base = y + h * .78;
-              out.push(textElement({ x: bx, y: base, text: val.n.text, size: val.n.size, fill: theme.ink, weight: 700, italic: true }));
+              const live = countFit(val.n.text, kOf(v), bold, val.n.size, measure);
+              out.push(textElement({ x: bx, y: base, text: live.text, size: live.size, fill: theme.ink, weight: 700, italic: true }));
               if (val.unit) out.push(textElement({ x: bx + val.w + 8, y: base, text: val.unit, size: val.us, fill: theme.muted, weight: 500 }));
             });
             return out.join("");
@@ -185,14 +197,15 @@ export const cart: ShareStyle = {
 
       // ---- Flash countdown tiles: time ----
       if (timer) {
-        const parts = timer.value.includes(":") ? timer.value.split(":").map((p) => p.padStart(2, "0")) : [timer.value];
+        const partsOf = (value: string) => value.includes(":") ? value.split(":").map((p) => p.padStart(2, "0")) : [value];
+        const parts = partsOf(timer.value);
         blocks.push({
           min: HEAD + 100 + 22, max: HEAD + 170 + 22,
           draw(y, h) {
             const out = [card(x, y, inner, h)];
             out.push(`<circle cx="${f(x + PAD + 16)}" cy="${f(y + HEAD / 2)}" r="22" fill="${theme.accent}"/>${bolt(x + PAD + 16, y + HEAD / 2, 28, onAccent)}`);
             out.push(textElement({ x: x + PAD + 52, y: y + HEAD / 2 + 10, text: timer.label, size: 30, fill: theme.ink, weight: 700, italic: true }));
-            const bh = h - HEAD - 30, cg = 34, p = parts.length;
+            const bh = h - HEAD - 30, cg = 34, p = parts.length, counted = partsOf(countUp(timer.value, q));
             const bw = Math.min(260, (inner - 2 * PAD - (p - 1) * cg) / p);
             const tot = p * bw + (p - 1) * cg, sx = x + (inner - tot) / 2, by = y + HEAD + 8;
             const sz = Math.min(...parts.map((t) => fitNumber(t, bold, bh * .66, bw - 20, measure).size));
@@ -200,7 +213,8 @@ export const cart: ShareStyle = {
               const bx = sx + i * (bw + cg);
               out.push(`<rect x="${f(bx)}" y="${f(by)}" width="${f(bw)}" height="${f(bh)}" rx="16" fill="${theme.ink}"/>`);
               out.push(`<path d="M${f(bx)} ${f(by + bh / 2)}H${f(bx + bw)}" stroke="${theme.surface}" stroke-opacity=".22" stroke-width="3"/>`);
-              out.push(textElement({ x: bx + bw / 2, y: by + bh / 2 + sz * .36, text: t, size: sz, fill: theme.surface, weight: 700, italic: true, anchor: "middle" }));
+              const live = counted[i] ?? t, liveW = measure(live, { ...bold, size: sz }), finalW = measure(t, { ...bold, size: sz });
+              out.push(textElement({ x: bx + bw / 2, y: by + bh / 2 + sz * .36, text: live, size: liveW > finalW ? sz * finalW / liveW : sz, fill: theme.surface, weight: 700, italic: true, anchor: "middle" }));
               if (i < p - 1) {
                 const mx = bx + bw + cg / 2;
                 out.push(`<circle cx="${f(mx)}" cy="${f(by + bh / 2 - 14)}" r="5.5" fill="${theme.ink}"/><circle cx="${f(mx)}" cy="${f(by + bh / 2 + 14)}" r="5.5" fill="${theme.ink}"/>`);
@@ -213,16 +227,16 @@ export const cart: ShareStyle = {
 
       // ---- Order summary ----
       {
-        const rows: [string, string][] = [];
-        if (timer) rows.push(["Time", timer.value]);
-        for (const m of extras) rows.push([cap(m.label), `${m.value}${m.unit && m.value !== "—" ? ` ${m.unit}` : ""}`]);
-        if (splits) rows.push(["Splits", String(splits.length)]);
+        const rows: [string, string, string][] = [];
+        if (timer) rows.push(["Time", timer.value, countUp(timer.value, q)]);
+        for (const m of extras) { const tail = m.unit && m.value !== "—" ? ` ${m.unit}` : ""; rows.push([cap(m.label), `${m.value}${tail}`, `${countUp(m.value, kOf(m))}${tail}`]); }
+        if (splits) rows.push(["Splits", String(splits.length), String(splits.filter((_, i) => splitShown(splits, drawn, i) >= 1).length)]);
         const RH = 52;
         blocks.push({
           min: HEAD + rows.length * RH + 20 + 104 + 12, max: HEAD + rows.length * RH + 20 + 170 + 12,
           draw(y, h) {
             const out = [card(x, y, inner, h), head(x, y, "Run summary")];
-            rows.forEach(([k, v], i) => {
+            rows.forEach(([k, , v], i) => {
               const by = y + HEAD + i * RH + RH * .66;
               out.push(textElement({ x: x + PAD, y: by, text: k, size: 28, fill: theme.muted, weight: 500 }));
               out.push(textElement({ x: x + inner - PAD, y: by, text: v, size: 30, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
@@ -235,7 +249,8 @@ export const cart: ShareStyle = {
               const v = withUnit(dist, Math.min(tH * .78, 150), inner - 2 * PAD - lw);
               const base = ty + tH / 2 + v.n.size * .36;
               out.push(textElement({ x: x + PAD, y: ty + tH / 2 + ls * .34, text: label, size: ls, fill: theme.ink, weight: 500 }));
-              out.push(textElement({ x: x + inner - PAD - (v.unit ? measure(v.unit, { ...regular, size: v.us }) + 8 : 0), y: base, text: v.n.text, size: v.n.size, fill: accentInk, weight: 700, italic: true, anchor: "end" }));
+              const live = countFit(v.n.text, drawn, bold, v.n.size, measure);
+              out.push(textElement({ x: x + inner - PAD - (v.unit ? measure(v.unit, { ...regular, size: v.us }) + 8 : 0), y: base, text: live.text, size: live.size, fill: accentInk, weight: 700, italic: true, anchor: "end" }));
               if (v.unit) out.push(textElement({ x: x + inner - PAD, y: base, text: v.unit, size: v.us, fill: theme.muted, weight: 500, anchor: "end" }));
             }
             return out.join("");
@@ -274,7 +289,7 @@ export const cart: ShareStyle = {
     if (model.date) out.push(textElement({ x: Wd - M, y: cy + 10, text: model.date, size: 28, fill: onAccent, weight: 500, anchor: "end" }));
 
     let y = barBottom + gap;
-    blocks.forEach((b, i) => { out.push(b.draw(y, heights[i]!)); y += heights[i]! + gap; });
+    blocks.forEach((b, i) => { out.push(enter(progress, i, b.draw(y, heights[i]!))); y += heights[i]! + gap; });
 
     return svgDocument(model, ctx, `<g transform="scale(${k.toFixed(4)})">${out.join("")}</g>`);
   },

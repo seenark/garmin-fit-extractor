@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, distanceAt, drawPhase, enter, fade, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -78,6 +79,11 @@ export const gram: ShareStyle = {
     const others = secondary.filter((m) => m !== pace);
     const counters = [dist, timer, pace ?? others[0] ?? null].filter((m): m is NonNullable<typeof m> => m !== null && have(m));
     const rest = others.filter((m) => m !== counters[2]);
+    // Share Video: the profile sections rise in one after another, then the route draws, figures count, split bars grow and highlights appear as reached.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
+    const kOf = (m: { metric: string }) => m.metric === "distance" ? drawn : q;
 
     // ---- Split segments (real, derived from cumulative times) ----
     let segs: Seg[] = [];
@@ -96,16 +102,17 @@ export const gram: ShareStyle = {
     // ---- Tiles ----
     const text = (x: number, y: number, t: string, size: number, fill: string, weight: 500 | 700 = 500, anchor: "start" | "middle" | "end" = "start") =>
       textElement({ x, y, text: t, size, fill, weight, italic: weight === 700, anchor });
-    const numberTile = (label: string, value: string, unitText: string, caption?: string): Tile => ({
+    const numberTile = (label: string, value: string, unitText: string, caption?: string, k = 1): Tile => ({
       draw(x, y, w, h, fill) {
         const tp = w * .08, ls = w * .072;
         const lab = fitText(label.toUpperCase(), regular, ls, w - 2 * tp, measure, .6);
         const v = fitNumber(value, bold, w * .34, w - 2 * tp, measure);
+        const c = countFit(v.text, k, bold, v.size, measure);
         const by = y + h / 2 + v.size * .38, us = w * .075;
         const sub = [unitText, caption].filter(Boolean).join(" · ");
         const subFit = sub ? fitText(sub, regular, us, w - 2 * tp, measure, .6) : null;
         return text(x + tp, y + tp + lab.size * .8, lab.text, lab.size, fill.mut)
-          + text(x + tp, by, v.text, v.size, fill.fg, 700)
+          + text(x + tp, by, c.text, c.size, fill.fg, 700)
           + (subFit ? text(x + tp, by + us * 1.45, subFit.text, subFit.size, fill.mut) : "");
       },
     });
@@ -117,7 +124,7 @@ export const gram: ShareStyle = {
           const tp = Math.min(w, h) * .09, ls = Math.min(w, h) * .075;
           const sw = Math.max(8, Math.min(w, h) * .03);
           const lab = fitText((dist ? `${dist.value}${dist.unit ? ` ${dist.unit}` : ""}` : "Route").toUpperCase(), regular, ls, w - 2 * tp, measure, .6);
-          return routeElements(route, { x: x + tp, y: y + tp + ls * 1.6, width: w - 2 * tp, height: h - 2 * tp - ls * 1.6 }, { line: accentInk, start: theme.accent2, end: accentInk, rim: theme.surface }, sw)
+          return routeElements(route, { x: x + tp, y: y + tp + ls * 1.6, width: w - 2 * tp, height: h - 2 * tp - ls * 1.6 }, { line: accentInk, start: theme.accent2, end: accentInk, rim: theme.surface }, sw, drawn)
             + text(x + tp, y + tp + lab.size * .8, lab.text, lab.size, muted);
         },
       };
@@ -132,21 +139,23 @@ export const gram: ShareStyle = {
           const gap = Math.min(w * .02, ((w - 2 * tp) / segs.length) * .25), bw = (w - 2 * tp - gap * (segs.length - 1)) / segs.length;
           const bt = y + tp + ls * 1.8, bb = y + h - tp;
           const bars = segs.map((s, i) => {
-            const bh = Math.max(4, (bb - bt) * (.25 + .75 * (speeds[i]! / top)));
+            const g = splitGrown(splits!, drawn, i);
+            if (!(g > 0)) return "";
+            const bh = Math.max(4, (bb - bt) * (.25 + .75 * (speeds[i]! / top))) * g;
             return `<rect x="${f(x + tp + i * (bw + gap))}" y="${f(bb - bh)}" width="${f(bw)}" height="${f(bh)}" rx="${f(Math.min(bw / 3, 6))}" fill="${s === fastest ? accentInk : muted}" fill-opacity="${s === fastest ? 1 : .6}"/>`;
           }).join("");
           return text(x + tp, y + tp + lab.size * .8, lab.text, lab.size, muted) + bars;
         },
       });
     }
-    if (fastest) { const v = segValue(fastest); tiles.list.push(numberTile("Fastest", v.value, v.unit, fastest.label)); }
+    if (fastest) { const v = segValue(fastest); tiles.list.push(numberTile("Fastest", v.value, v.unit, fastest.label, q)); }
     if (model.date) {
       const [day = "", ...mon] = model.date.split(" ");
       tiles.list.push(numberTile("Date", day, mon.join(" ")));
     }
-    const must = rest.map((m) => numberTile(m.label, m.value, m.unit));
-    if (slowest) { const v = segValue(slowest); tiles.list.push(numberTile("Slowest", v.value, v.unit, slowest.label)); }
-    for (const m of [dist, timer, pace]) if (m && have(m)) tiles.list.push(numberTile(m.label, m.value, m.unit));
+    const must = rest.map((m) => numberTile(m.label, m.value, m.unit, undefined, kOf(m)));
+    if (slowest) { const v = segValue(slowest); tiles.list.push(numberTile("Slowest", v.value, v.unit, slowest.label, q)); }
+    for (const m of [dist, timer, pace]) if (m && have(m)) tiles.list.push(numberTile(m.label, m.value, m.unit, undefined, kOf(m)));
 
     // ---- Header geometry ----
     const hlN = segs.length;
@@ -186,6 +195,8 @@ export const gram: ShareStyle = {
     const parts: string[] = [];
     parts.push(`<defs><linearGradient id="gram-ag" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`);
     if (!themed) parts.push(`<rect x="${M}" y="${P.top}" width="${width - 2 * M}" height="${f(headerH - P.top)}" rx="${f(P.title * .7)}" fill="${theme.surface}" fill-opacity=".9"/>`);
+    let from = parts.length;
+    const flush = (order: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); from = parts.length; };
 
     let y = P.top + pad;
     // ---- Top bar ----
@@ -200,6 +211,7 @@ export const gram: ShareStyle = {
       parts.push(`<rect x="${f(plx - gs)}" y="${f(cy - gs)}" width="${f(gs * 2)}" height="${f(gs * 2)}" rx="${f(gs * .55)}" fill="none" stroke="${ink}" stroke-width="5"/><path d="M${f(plx - gs * .5)} ${f(cy)}H${f(plx + gs * .5)}M${f(plx)} ${f(cy - gs * .5)}V${f(cy + gs * .5)}" stroke="${ink}" stroke-width="5" stroke-linecap="round"/>`);
       for (const dy of [-.7, 0, .7]) parts.push(`<path d="M${f(mx - gs)} ${f(cy + dy * gs)}H${f(mx + gs)}" stroke="${ink}" stroke-width="5" stroke-linecap="round"/>`);
       y += P.bar + gap;
+      flush(0);
     }
 
     // ---- Profile row ----
@@ -214,10 +226,12 @@ export const gram: ShareStyle = {
         const v = fitNumber(m.value, bold, P.num, cw - 10, measure);
         const ls = P.num * .36;
         const lab = fitText([m.label, unitText].filter(Boolean).join(" · ").toUpperCase(), regular, ls, cw - 8, measure, .6);
-        parts.push(text(mid, cy + v.size * .08, v.text, v.size, ink, 700, "middle"));
+        const c = countFit(v.text, kOf(m), bold, v.size, measure);
+        parts.push(text(mid, cy + v.size * .08, c.text, c.size, ink, 700, "middle"));
         parts.push(text(mid, cy + v.size * .08 + lab.size * 1.55, lab.text, lab.size, muted, 500, "middle"));
       }
       y += P.av + gap;
+      flush(1);
     }
 
     // ---- Bio ----
@@ -226,6 +240,7 @@ export const gram: ShareStyle = {
       parts.push(text(px, y + P.title * .95, t.text, t.size, ink, 700));
       if (model.date) parts.push(text(px, y + bioTitle + bioDate * .8, model.date, P.title * .66, muted));
       y += bioTitle + bioDate + gap;
+      flush(2);
     }
 
     // ---- Highlights ----
@@ -234,13 +249,16 @@ export const gram: ShareStyle = {
         const row = Math.floor(i / hlCols), col = i % hlCols;
         const cx = px + cellW * (col + .5), cy = y + row * hlPitch + D / 2;
         parts.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(D / 2 - 3)}" fill="none" stroke="url(#gram-ag)" stroke-width="5"/>`);
+        const inside = parts.length;
         parts.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(D / 2 - 10)}" fill="${mix(base, ink, .1)}"/>`);
         const lab = fitText(splits![i]!.label.replace(/\s*KM$/i, "K").replace(/\s*MI$/i, "M"), bold, D * .3, D * .66, measure, .5);
         parts.push(text(cx, cy + lab.size * .35, lab.text, lab.size, ink, 700, "middle"));
         const tm = fitNumber(splits![i]!.time, regular, hlTime, cellW - 6, measure);
         parts.push(text(cx, y + row * hlPitch + D + tm.size * 1.25, tm.text, tm.size, muted, 500, "middle"));
+        parts.push(fade(splitShown(splits!, drawn, i), parts.splice(inside).join("")));
       }
       y += hlRows * hlPitch + gap;
+      flush(3);
     }
 
     // ---- Tab glyph row ----
@@ -253,6 +271,7 @@ export const gram: ShareStyle = {
       parts.push(`<rect x="${f(x2 - g)}" y="${f(cy - g)}" width="${f(g * 2)}" height="${f(g * 2)}" rx="${f(g * .5)}" fill="none" stroke="${muted}" stroke-width="${f(sw)}"/><path d="M${f(x2 - g * .3)} ${f(cy - g * .5)}L${f(x2 + g * .55)} ${f(cy)}L${f(x2 - g * .3)} ${f(cy + g * .5)}Z" fill="${muted}" stroke="${muted}" stroke-width="${f(sw * .6)}" stroke-linejoin="round"/>`);
       parts.push(`<rect x="${f(x3 - g)}" y="${f(cy - g)}" width="${f(g * 2)}" height="${f(g * 2)}" rx="${f(g * .2)}" fill="none" stroke="${muted}" stroke-width="${f(sw)}"/><circle cx="${f(x3)}" cy="${f(cy - g * .3)}" r="${f(g * .32)}" fill="none" stroke="${muted}" stroke-width="${f(sw * .8)}"/><path d="M${f(x3 - g * .6)} ${f(cy + g * .85)}Q${f(x3)} ${f(cy + g * .1)} ${f(x3 + g * .6)} ${f(cy + g * .85)}" fill="none" stroke="${muted}" stroke-width="${f(sw * .8)}" stroke-linecap="round"/>`);
       parts.push(`<path d="M${f(px + third * .5 - th * .6)} ${f(y + th - 1)}H${f(px + third * .5 + th * .6)}" stroke="${ink}" stroke-width="5"/>`);
+      from = parts.length;
     }
 
     // ---- Grid ----
@@ -283,6 +302,7 @@ export const gram: ShareStyle = {
       parts.push(`<rect x="${f(x)}" y="${f(yy)}" width="${f(w)}" height="${f(h)}" fill="${fill.paint}"/>`);
       parts.push(tile.draw(x, yy, w, h, fill));
     }
+    flush(4);
 
     return svgDocument(model, ctx, parts.join(""));
   },

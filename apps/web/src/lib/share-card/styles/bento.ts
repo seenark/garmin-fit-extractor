@@ -6,7 +6,7 @@ import { formatSplitTime } from "../splits";
 import type { ShareRenderContext } from "./index";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countUp, distanceAt } from "../video";
+import { countFit, distanceAt, drawPhase, enter as enterAt, splitGrown } from "../video";
 import type { ShareStyle } from "./index";
 
 /** Natural heights are scaled by one factor so the tile stack fills the canvas. */
@@ -72,9 +72,9 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   const body: string[] = [];
   // Share Video: tiles rise in during the intro, then the route draws at the run's real pace while numbers count and split bars grow.
   const progress = ctx.progress ?? 1;
-  const q = progress >= 1 ? 1 : clamp((progress - .2) / .8, 0, 1);
+  const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (view: MetricView, text: string) => countUp(text, view.metric === "distance" ? drawn : q);
+  const count = (view: MetricView, final: string, size: number) => countFit(final, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
   const onAccent = contrast(theme.accent, theme.background) >= contrast(theme.accent, theme.ink) ? theme.background : theme.ink;
   const onAccent2 = contrast(theme.accent2, theme.background) >= contrast(theme.accent2, theme.ink) ? theme.background : theme.ink;
 
@@ -148,7 +148,8 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const number = fitNumber(view.value, { weight: 700, italic: true }, cap, w - 2 * pad - sideWidth, measure);
     const base = top + h - pad;
     const numberWidth = measure(number.text, { weight: 700, italic: true, size: number.size });
-    body.push(textElement({ x: x + pad, y: base, text: count(view, number.text), size: number.size, fill: onAccent, weight: 700, italic: true }));
+    const live = count(view, number.text, number.size);
+    body.push(textElement({ x: x + pad, y: base, text: live.text, size: live.size, fill: onAccent, weight: 700, italic: true }));
     const sideX = x + pad + numberWidth + 20;
     if (showUnit) body.push(textElement({ x: sideX, y: base, text: unit, size: unitSize, fill: onAccent, weight: 700, italic: true }));
     body.push(`<g opacity=".78">${textElement({ x: sideX, y: base - (showUnit ? unitSize * 1.3 : 0), text: label, size: labelSize, fill: onAccent, weight: 500 })}</g>`);
@@ -172,7 +173,8 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const unitWidth = showUnit ? measure(view.unit, { weight: 500, italic: false, size: unitSize }) + 12 : 0;
     const value = fitNumber(view.value, { weight: 700, italic: true }, cap, w - 2 * pad - unitWidth, measure);
     const base = top + h - pad;
-    body.push(textElement({ x: x + pad, y: base, text: count(view, value.text), size: value.size, fill: ink, weight: 700, italic: true }));
+    const live = count(view, value.text, value.size);
+    body.push(textElement({ x: x + pad, y: base, text: live.text, size: live.size, fill: ink, weight: 700, italic: true }));
     if (showUnit) body.push(textElement({ x: x + pad + measure(value.text, { weight: 700, italic: true, size: value.size }) + 12, y: base, text: view.unit, size: unitSize, fill: sub, weight: 500 }));
   }
 
@@ -211,12 +213,10 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const maxBar = baseline - (chartTop + paceSize + 12);
     const col = (w - 2 * pad) / splits.length;
     const barWidth = Math.min(col * .6, 140);
-    const reached = drawn * km[km.length - 1]!;
     for (const [i, split] of splits.entries()) {
       const t = hi > lo ? (speed[i]! - lo) / (hi - lo) : 1;
       // Each bar grows while the runner covers its kilometre.
-      const grown = q >= 1 ? 1 : clamp((reached - (km[i - 1] ?? 0)) / (km[i]! - (km[i - 1] ?? 0)), 0, 1);
-      const bar = maxBar * (.4 + .6 * t) * (Number.isFinite(grown) ? grown : q);
+      const bar = maxBar * (.4 + .6 * t) * splitGrown(splits, drawn, i);
       const cx = x + pad + col * (i + .5);
       if (bar > 0) {
         body.push(`<rect x="${f(cx - barWidth / 2)}" y="${f(baseline - bar)}" width="${f(barWidth)}" height="${f(bar)}" rx="${f(Math.min(18, barWidth / 3, q < 1 ? bar / 2 : Infinity))}" fill="${theme.accent}"${i === fastest ? "" : ' fill-opacity=".5"'}/>`);
@@ -232,8 +232,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   function enter(order: number, draw: () => void): void {
     const start = body.length;
     draw();
-    const shown = clamp((progress - order * .03) / .07, 0, 1);
-    if (shown < 1) body.splice(start, body.length - start, shown > 0 ? `<g opacity="${shown.toFixed(3)}" transform="translate(0 ${f((1 - shown) * 48)})">${body.slice(start).join("")}</g>` : "");
+    body.splice(start, body.length - start, enterAt(progress, order, body.slice(start).join("")));
   }
 }
 

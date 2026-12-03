@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
+import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { top: number; av: number; input: number; home: number; margin: number; text: number; gap: number }
@@ -14,6 +15,7 @@ const PROFILE: Record<ShareSize, Profile> = {
 };
 
 const f = (v: number) => Math.round(v * 10) / 10;
+const seconds = (t: string) => t.split(":").reduce((s, p) => s * 60 + Number(p), 0);
 
 function rgb(hex: string): [number, number, number] {
   const d = hex.replace("#", "");
@@ -57,6 +59,12 @@ export const bubble: ShareStyle = {
   name: "Bubble",
   render(model: ShareCardModel, ctx): string {
     const { measure } = ctx;
+    // Share Video: bubbles arrive one after another during the intro, then the heart bubble counts, the map route draws and split rows appear.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const count = (m: MetricView, final: string, size: number) => countFit(final, live(m), { weight: 700, italic: true }, size, measure);
     const { width, height, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const M = P.margin, ts = P.text, s = ts / 46;
@@ -155,7 +163,8 @@ export const bubble: ShareStyle = {
                 const v = run(m, ts * 1.05, w - 2 * padX - lw - ts * .5, measure);
                 const vx = x + w - padX - (v.unit ? measure(v.unit, { ...regular, size: v.unitSize }) + 10 : 0);
                 out.push(textElement({ x: x + padX + (i === 0 ? ts * .1 : 0), y: base, text: m.label, size: ts * .72, fill: theme.muted, weight: 500 }));
-                out.push(textElement({ x: vx, y: base, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
+                const lv = count(m, v.text, v.size);
+                out.push(textElement({ x: vx, y: base, text: lv.text, size: lv.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
                 if (v.unit) out.push(textElement({ x: vx + 10, y: base, text: v.unit, size: v.unitSize, fill: theme.muted, weight: 500 }));
               }
               return out.join("");
@@ -174,10 +183,11 @@ export const bubble: ShareStyle = {
               const ls = Math.min(ts * .72, bh * .16), r = run(dist, bh * .58, w - 2 * pd, measure);
               const hx = x + heartR * .15, hy = by - heartR * .1, u = heartR * .36;
               const heart = `<path d="M${f(hx)} ${f(hy + u * .95)}C${f(hx - u * 1.6)} ${f(hy - u * .1)} ${f(hx - u * .8)} ${f(hy - u * 1.2)} ${f(hx)} ${f(hy - u * .4)}C${f(hx + u * .8)} ${f(hy - u * 1.2)} ${f(hx + u * 1.6)} ${f(hy - u * .1)} ${f(hx)} ${f(hy + u * .95)}Z" fill="${heartInk}"/>`;
+              const lr = count(dist, r.text, r.size);
               return shape(x, by, w, bh, "out", theme.accent, tail, ts * 1.3)
                 + `<circle cx="${f(hx)}" cy="${f(hy)}" r="${f(heartR)}" fill="${incoming}" stroke="${theme.background}" stroke-width="${f(ts * .12)}"/>` + heart
                 + textElement({ x: x + pd * 1.5 + heartR * .5, y: by + pd + ls * .9, text: dist.label, size: ls, fill: mix(theme.accent, onAccent, .8), weight: 500 })
-                + textElement({ x: x + pd * 1.5, y: by + bh - pd * 1.1, text: r.text, size: r.size, fill: onAccent, weight: 700, italic: true })
+                + textElement({ x: x + pd * 1.5, y: by + bh - pd * 1.1, text: lr.text, size: lr.size, fill: onAccent, weight: 700, italic: true })
                 + (r.unit ? textElement({ x: x + pd * 1.5 + r.width + 10, y: by + bh - pd * 1.1, text: r.unit, size: r.unitSize, fill: mix(theme.accent, onAccent, .85), weight: 500 }) : "")
                 + (last ? delivered(x + w, by + bh + 4) : "");
             },
@@ -201,7 +211,10 @@ export const bubble: ShareStyle = {
               const lw = Math.max(...splits.map((p) => measure(p.label, { ...regular, size: fs })));
               const colW = span(fs) + ts * .9, w = Math.min(wMax, 2 * padX + cols * colW - ts * .9);
               const out: string[] = [shape(M, y, w, h, "in", incoming, tail, ts * 1.1)];
+              const runTime = seconds(splits[splits.length - 1]!.time);
               for (const [i, p] of splits.entries()) {
+                const at = seconds(p.time) / runTime;
+                if (q < 1 && (Number.isFinite(at) ? at : (i + 1) / n) > q) continue;
                 const c = Math.floor(i / rows), r = i % rows, x0 = M + padX + c * colW, tx = x0 + lw + fs * .7, base = y + padY + rh * r + rh / 2 + fs * .34;
                 out.push(textElement({ x: x0, y: base, text: p.label, size: fs, fill: theme.muted, weight: 500 }));
                 out.push(textElement({ x: tx, y: base, text: p.time, size: fs, fill: theme.ink, weight: 700, italic: true }));
@@ -224,14 +237,15 @@ export const bubble: ShareStyle = {
               const mapPath = `M${f(x)} ${f(y + mh)}V${f(y + cr)}A${f(cr)} ${f(cr)} 0 0 1 ${f(x + cr)} ${f(y)}H${f(x + w - cr)}A${f(cr)} ${f(cr)} 0 0 1 ${f(x + w)} ${f(y + cr)}V${f(y + mh)}Z`;
               const roads = `M${f(x)} ${f(y + mh * .3)}L${f(x + w)} ${f(y + mh * .58)}M${f(x)} ${f(y + mh * .78)}L${f(x + w)} ${f(y + mh * .66)}M${f(x + w * .3)} ${f(y)}V${f(y + mh)}M${f(x + w * .72)} ${f(y)}L${f(x + w * .62)} ${f(y + mh)}`;
               const pd = Math.min(mh * .12, ts * .9), sub2 = [dist && dist.value !== "—" ? `${dist.value} ${dist.unit}`.trim() : "", timer ? timer.value : ""].filter(Boolean).join("  ·  ");
+              const liveSub = [dist && dist.value !== "—" ? `${countUp(dist.value, drawn)} ${dist.unit}`.trim() : "", timer ? countUp(timer.value, q) : ""].filter(Boolean).join("  ·  ");
               const tf = fitText(model.title, { weight: 700, italic: true }, ts * .9, w - 2 * ts * .7, measure, .6);
               const sf = sub2 ? fitText(sub2, regular, ts * .68, w - 2 * ts * .7, measure, .6) : null;
               return shape(x, y, w, ch, "out", incoming, tail, cr)
                 + `<path d="${mapPath}" fill="${base}"/><path d="${roads}" stroke="${theme.surface}" stroke-width="${f(Math.max(8, ts * .22))}" stroke-linecap="round" fill="none"/>`
                 + `<ellipse cx="${f(x + w * .16)}" cy="${f(y + mh * .82)}" rx="${f(w * .1)}" ry="${f(mh * .13)}" fill="${theme.accent2}" fill-opacity=".16"/>`
-                + routeElements(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: mh - 2 * pd }, { line, start: theme.ink, end: theme.accent2, rim: base }, Math.max(8, Math.min(ts * .3, mh / 26)))
+                + routeElements(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: mh - 2 * pd }, { line, start: theme.ink, end: theme.accent2, rim: base }, Math.max(8, Math.min(ts * .3, mh / 26)), drawn)
                 + textElement({ x: x + ts * .7, y: y + mh + ts * 1.25, text: tf.text, size: tf.size, fill: theme.ink, weight: 700, italic: true })
-                + (sf ? textElement({ x: x + ts * .7, y: y + mh + ts * 2.35, text: sf.text, size: sf.size, fill: theme.muted, weight: 500 }) : "")
+                + (sf ? textElement({ x: x + ts * .7, y: y + mh + ts * 2.35, text: sf.text === sub2 ? liveSub : sf.text, size: sf.size, fill: theme.muted, weight: 500 }) : "")
                 + (last ? delivered(x + w, y + ch + 4) : "");
             },
           };
@@ -269,7 +283,7 @@ export const bubble: ShareStyle = {
       let y = top + Math.max(slack, 0) / 2;
       for (const [i, { v }] of built.entries()) {
         y += gaps[i]! ? gaps[i]! + extra : 0;
-        parts.push(v.draw(y, heights[i]!));
+        parts.push(enter(progress, i, v.draw(y, heights[i]!), 40));
         y += heights[i]!;
       }
     }

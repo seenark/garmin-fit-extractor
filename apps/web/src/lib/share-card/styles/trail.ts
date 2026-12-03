@@ -4,7 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitRoute } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countUp, distanceAt, partialStroke } from "../video";
+import { countFit, distanceAt, fade, partialStroke, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -102,7 +102,7 @@ export const trail: ShareStyle = {
     // Share Video: the route draws at the run's real pace; distance counts with the line, other numbers with time.
     const progress = ctx.progress ?? 1;
     const drawn = progress < 1 && splits ? distanceAt(splits, progress) : progress;
-    const count = (view: MetricView, text: string) => countUp(text, view.metric === "distance" ? drawn : progress);
+    const count = (view: MetricView, r: Run) => countFit(r.text, view.metric === "distance" ? drawn : progress, { weight: 700, italic: true }, r.size, measure);
     const dash = partialStroke(drawn);
     const parts: string[] = [];
     parts.push(`<defs><linearGradient id="tr-grad" gradientUnits="userSpaceOnUse" x1="${M}" y1="0" x2="${width - M}" y2="0"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`);
@@ -189,9 +189,9 @@ export const trail: ShareStyle = {
         pill.push(textElement({ x: tx, y: qy - ph * .06 - ps * .02, text: split.label, size: ps * .8, fill: final ? onAccent : theme.muted, weight: 500, anchor: "middle" }));
         pill.push(textElement({ x: tx, y: qy + ph * .34, text: split.time, size: ps, fill: ink, weight: 700, italic: true, anchor: "middle" }));
         // Each split fades in as the line reaches it.
-        const shown = progress < 1 ? Math.min(1, Math.max(0, (drawn - fraction) / .02)) : 1;
-        if (shown >= 1) { dots.push(dot); pills.push(pill.join("")); }
-        else if (shown > 0) { const g = `<g opacity="${shown.toFixed(3)}">`; dots.push(`${g}${dot}</g>`); pills.push(`${g}${pill.join("")}</g>`); }
+        const shown = splitShown(splits!, drawn, i);
+        dots.push(fade(shown, dot));
+        pills.push(fade(shown, pill.join("")));
       }
       parts.push(...dots);
 
@@ -216,15 +216,17 @@ export const trail: ShareStyle = {
         const y = top + i * rowH, mid = y + rowH / 2, bh = rowH * .62;
         const final = i === splits.length - 1;
         const frac = Number.isFinite(segs[i]!) ? Math.max(.4, fastest / segs[i]!) : 1;
+        // Each bar grows while the runner covers its kilometre.
+        const grown = splitGrown(splits, drawn, i);
         parts.push(`<rect x="${barX}" y="${f(mid - bh / 2)}" width="${f(barW)}" height="${f(bh)}" rx="${f(bh * .3)}" fill="${theme.surface}" fill-opacity=".6"/>`);
-        parts.push(`<rect x="${barX}" y="${f(mid - bh / 2)}" width="${f(barW * frac)}" height="${f(bh)}" rx="${f(bh * .3)}" fill="${final ? theme.accent2 : theme.accent}"/>`);
+        parts.push(`<rect x="${barX}" y="${f(mid - bh / 2)}" width="${f(barW * frac * grown)}" height="${f(bh)}" rx="${f(bh * .3)}" fill="${final ? theme.accent2 : theme.accent}"/>`);
         parts.push(textElement({ x: M, y: mid + fs * .36, text: s.label, size: fs, fill: theme.muted, weight: 500 }));
-        if (Number.isFinite(segs[i]!)) {
+        if (Number.isFinite(segs[i]!) && grown >= 1) {
           const pace = `${clock(segs[i]!)} /KM`;
           const p = fitText(pace, { weight: 700, italic: true }, fs * .95, barW * frac - 36, measure, .6);
           parts.push(textElement({ x: barX + 20, y: mid + p.size * .36, text: p.text, size: p.size, fill: final ? theme.background : onAccent, weight: 700, italic: true }));
         }
-        parts.push(textElement({ x: M + inner, y: mid + fs * .42, text: s.time, size: fs * 1.15, fill: final ? theme.accent : theme.ink, weight: 700, italic: true, anchor: "end" }));
+        if (grown >= 1) parts.push(textElement({ x: M + inner, y: mid + fs * .42, text: s.time, size: fs * 1.15, fill: final ? theme.accent : theme.ink, weight: 700, italic: true, anchor: "end" }));
       }
     } else {
       // Nothing to draw: the hero pair fills the area.
@@ -236,7 +238,8 @@ export const trail: ShareStyle = {
         const base = regionTop + rh * i + rh * .78;
         const left = M;
         parts.push(textElement({ x: left, y: regionTop + rh * i + rh * .12 + P.label * .3, text: view.label, size: P.label, fill: theme.muted, weight: 500 }));
-        parts.push(textElement({ x: left, y: base, text: r.text, size: r.size, fill: theme.ink, weight: 700, italic: true }));
+        const counted = count(view, r);
+        parts.push(textElement({ x: left, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
         if (r.unit) parts.push(textElement({ x: left + r.width + 10, y: base, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }));
       }
     }
@@ -259,7 +262,8 @@ export const trail: ShareStyle = {
           const labelY = stacked ? rowTop + rowH / 2 + P.label * .35 : panelTop + pad + P.label * .75;
           parts.push(textElement({ x: right && !stacked ? M + inner - pad : M + pad, y: labelY, text: view.label, size: P.label, fill: theme.muted, weight: 500, anchor: right && !stacked ? "end" : "start" }));
           if (stacked && i > 0) parts.push(`<path d="M${f(M + pad)} ${f(rowTop)}H${f(M + inner - pad)}" stroke="${theme.muted}" stroke-opacity=".4" stroke-width="2"/>`);
-          parts.push(textElement({ x: left, y: base, text: count(view, r.text), size: r.size, fill: i === 0 ? theme.accent : theme.ink, weight: 700, italic: true }));
+          const counted = count(view, r);
+          parts.push(textElement({ x: left, y: base, text: counted.text, size: counted.size, fill: i === 0 ? theme.accent : theme.ink, weight: 700, italic: true }));
           if (r.unit) parts.push(textElement({ x: left + r.width + 10, y: base, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }));
         }
       }
@@ -275,7 +279,8 @@ export const trail: ShareStyle = {
           parts.push(textElement({ x, y: y + P.secH * .38, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
           const r = run(view, vs, col - 36, measure);
           const base = y + P.secH * .78;
-          parts.push(textElement({ x, y: base, text: count(view, r.text), size: r.size, fill: theme.ink, weight: 700, italic: true }));
+          const counted = count(view, r);
+          parts.push(textElement({ x, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
           if (r.unit) parts.push(textElement({ x: x + r.width + 8, y: base, text: r.unit, size: r.unitSize, fill: theme.muted, weight: 500 }));
         }
       }

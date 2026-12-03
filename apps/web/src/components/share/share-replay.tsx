@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { loadShareFonts } from "../../lib/share-card/fonts";
 import type { ShareInput } from "../../lib/share-card/model";
@@ -5,10 +6,10 @@ import { SHARE_SIZES, type ShareOptions } from "../../lib/share-card/options";
 import { drawSharePhoto } from "../../lib/share-card/raster";
 import { loadShareStyle } from "../../lib/share-card/styles";
 import { renderShareSvg } from "../../lib/share-card/svg";
+import { SHARE_VIDEO } from "../../lib/share-card/video-file";
 
 const AUTOPLAY_KEY = "runner-garage.share-autoplay.v1";
-// Share Video timeline: the route draws for 6 s, then the final frame (the PNG) holds for 2 s.
-const DRAW_MS = 6000;
+const DRAW_MS = SHARE_VIDEO.drawSeconds * 1000;
 
 function loadAutoplay(): boolean {
   try {
@@ -18,10 +19,10 @@ function loadAutoplay(): boolean {
   return !matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-interface Props { input: ShareInput; options: ShareOptions; photo: ImageBitmap | null }
+interface Props { input: ShareInput; options: ShareOptions; photo: ImageBitmap | null; controlsHost: HTMLElement | null }
 
 /** Replay of the Share Video over the preview. Frames are inline SVG using the page's loaded Kanit faces, so no per-frame raster is needed. */
-export function ShareReplay({ input, options, photo }: Props) {
+export function ShareReplay({ input, options, photo, controlsHost }: Props) {
   const [autoplay, setAutoplay] = useState(loadAutoplay);
   const [playing, setPlaying] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
@@ -71,9 +72,9 @@ export function ShareReplay({ input, options, photo }: Props) {
       <canvas ref={backdrop} />
       <div ref={layer} />
     </div>
-    <div className="share-replay-controls">
+    {controlsHost ? createPortal(<>
       <button type="button" className="secondary" onClick={() => void play()}>▶ เล่นอีกครั้ง</button>
       <label><input type="checkbox" checked={autoplay} onChange={(event) => toggleAutoplay(event.target.checked)} /> เล่นอัตโนมัติ</label>
-    </div>
+    </>, controlsHost) : null}
   </>;
 }

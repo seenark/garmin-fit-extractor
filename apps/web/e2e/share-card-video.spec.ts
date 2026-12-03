@@ -1,0 +1,51 @@
+import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
+
+const activityArchive = fileURLToPath(new URL("../../api/tests/fixtures/runs/garmin_mixed.zip", import.meta.url));
+
+test.use({ viewport: { width: 390, height: 844 } });
+
+test("the share page downloads an 8 s 1080×1920 H.264 MP4 and explains the transparent background", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await page.goto("/api/v1/auth/test-login?user=alice-video");
+  await expect(page.getByRole("heading", { level: 1, name: "Runner’s Garage" })).toBeVisible();
+  const imported = await context.request.post("/api/v2/runs/imports", {
+    multipart: { files: { name: "activity.zip", mimeType: "application/zip", buffer: await readFile(activityArchive) } },
+  });
+  expect(imported.ok()).toBe(true);
+  const activityId: string = (await imported.json()).items.find((item: { status: string }) => item.status === "imported").activityId;
+  await expect.poll(async () => {
+    const detail = await (await context.request.get(`/api/v2/runs/${activityId}`)).json();
+    return detail.processing.status === "ready" && detail.view !== null;
+  }, { timeout: 45_000 }).toBe(true);
+
+  await page.goto(`/extractions/${activityId}/share`);
+  const note = page.getByText("วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้");
+  await expect(note).toHaveCount(0);
+  await page.getByRole("radio", { name: "โปร่งใส" }).click();
+  await expect(note).toBeVisible();
+  await page.getByRole("radio", { name: "ธีม", exact: true }).click();
+  await expect(note).toHaveCount(0);
+
+  const videoButton = page.getByRole("button", { name: "ดาวน์โหลดวิดีโอ" });
+  await expect(videoButton).toBeEnabled({ timeout: 15_000 });
+  const download = page.waitForEvent("download", { timeout: 150_000 });
+  await videoButton.click();
+  await expect(page.getByRole("button", { name: /กำลังสร้างวิดีโอ/ })).toHaveAttribute("aria-busy", "true");
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("run-card.mp4");
+
+  const input = new Input({ source: new FilePathSource((await file.path())!), formats: ALL_FORMATS });
+  try {
+    expect(Math.abs((await input.computeDuration()) - 8)).toBeLessThanOrEqual(0.05);
+    const track = await input.getPrimaryVideoTrack();
+    expect(track).not.toBeNull();
+    expect(track!.codedWidth).toBe(1080);
+    expect(track!.codedHeight).toBe(1920);
+    expect(track!.codec).toBe("avc");
+  } finally {
+    input.dispose();
+  }
+});

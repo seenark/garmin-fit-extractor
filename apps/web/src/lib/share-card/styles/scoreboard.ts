@@ -4,6 +4,7 @@ import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitText } from "../text";
 import type { ShareStyle } from "./index";
+import { countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 
 const PROFILE: Record<ShareSize, { margin: number; header: number; gap: number; foot: number; label: number; cap: number }> = {
   story: { margin: 56, header: 170, gap: 30, foot: 56, label: 190, cap: 125 },
@@ -30,7 +31,7 @@ const contrast = (a: string, b: string) => {
 };
 const bestOn = (ground: string, options: string[]) => options.reduce((best, c) => (contrast(c, ground) > contrast(best, ground) ? c : best));
 
-interface Glyph { ch: string; accent?: boolean }
+interface Glyph { ch: string; accent?: boolean; show?: string }
 const glyphWidth = (ch: string) => (/[.:/,'\s]/.test(ch) ? .55 : 1);
 /** Width of a tile run in units of one full tile. */
 function units(glyphs: Glyph[]): number {
@@ -42,15 +43,33 @@ const metricGlyphs = (m: MetricView): Glyph[] => [
   ...(m.value !== "—" && m.unit ? [...m.unit.toLocaleUpperCase("en-US")].map((ch) => ({ ch, accent: true })) : []),
 ];
 const plain = (text: string): Glyph[] => [...text].map((ch) => ({ ch }));
+/** Share Video: the number part of `glyphs` counted up to `k`, each tile keeping its final width; digits not yet reached stay blank. */
+function countGlyphs(glyphs: Glyph[], k: number): Glyph[] {
+  if (k >= 1) return glyphs;
+  const final = glyphs.filter((g) => !g.accent).map((g) => g.ch).join("");
+  const shown = countUp(final, k).padStart(final.length, " ");
+  let at = 0;
+  return glyphs.map((g) => (g.accent ? g : { ...g, show: shown[at++] }));
+}
 
 const seconds = (time: string) => time.split(":").reduce((acc, part) => acc * 60 + Number(part), 0);
 const clock = (total: number) => `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`;
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<ShareStyle["render"]>[1]): string {
+function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: Parameters<ShareStyle["render"]>[1]): string {
   const { width, height, theme, backdrop } = model;
   const p = PROFILE[model.size];
   const m = p.margin, inner = width - 2 * m, g = p.gap;
   const parts: string[] = [];
+  // Share Video: blocks flip in one after another during the intro; then the route draws at the run's real pace, numbers count up tile by tile and split rows appear.
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const kOf = (view: MetricView) => view.metric === "distance" ? drawn : q;
+  let from = 0, order = 0;
+  const seal = () => {
+    const svg = parts.splice(from).join("");
+    if (svg) parts.push(enter(progress, order++, svg));
+    from = parts.length;
+  };
   const tileFill = theme.tone === "light" ? theme.ink : theme.surface;
   const tileInk = bestOn(tileFill, [theme.background, theme.ink, theme.surface]);
   const onAccent = bestOn(theme.accent, [theme.background, theme.ink]);
@@ -114,6 +133,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
 
   const defs = `<defs><pattern id="sb-grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="${theme.ink}" stroke-opacity=".07" stroke-width="1.5"/></pattern></defs>`;
   parts.push(defs);
+  from = parts.length;
 
   const tile = (x: number, y: number, w: number, h: number, ch: string, fw: number, accent: boolean) => {
     const fill = accent ? theme.accent : tileFill, ink = accent ? onAccent : tileInk;
@@ -135,7 +155,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     glyphs.forEach((gl, i) => {
       if (i > 0) cx += tileGapF * w + (gl.accent && !glyphs[i - 1]!.accent ? unitGapF * w : 0);
       const tw = glyphWidth(gl.ch) * w;
-      out.push(tile(cx, y, tw, h, gl.ch, w, !!gl.accent));
+      out.push(tile(cx, y, tw, h, gl.show ?? gl.ch, w, !!gl.accent));
       cx += tw;
     });
     return out.join("");
@@ -147,7 +167,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
       const size = Math.max(20, Math.min(36, th * .2));
       const l = fitText(row.label.toLocaleUpperCase("en-US"), { weight: 500, italic: false }, size, labelW - 16, measure, .6);
       return label(x, top + th / 2 + l.size * .36, l.text, l.size)
-        + tileRun(metricGlyphs(row), x + labelW, top, tw, th);
+        + tileRun(countGlyphs(metricGlyphs(row), kOf(row)), x + labelW, top, tw, th);
     }).join("");
   };
 
@@ -164,6 +184,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   parts.push(textElement({ x: m + padX, y: y + hh * .3, text: tag.text, size: tag.size, fill: onAccent, weight: 500 }).replace("<text ", '<text fill-opacity=".72" '));
   parts.push(textElement({ x: m + padX, y: y + hh * .7, text: title.text, size: title.size, fill: onAccent, weight: 700, italic: true }));
   if (model.date) parts.push(textElement({ x: m + inner - padX, y: y + hh / 2 + dateSize * .36, text: model.date, size: dateSize, fill: onAccent, weight: 500, anchor: "end" }));
+  seal();
   y += hh + g + extraGap;
 
   // Hero and secondary rows (+ side route panel).
@@ -174,20 +195,24 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     out.push(textElement({ x: x + cap, y: top + cap * 1.5, text: "ROUTE MAP", size: cap, fill: theme.muted, weight: 500 }));
     const box = { x: x + cap * .6, y: top + cap * 2.1, width: w - cap * 1.2, height: h - cap * 2.7 };
     const sw2 = Math.max(6, Math.min(14, Math.min(box.width, box.height) * .035));
-    out.push(routeElements(route!, box, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sw2));
+    out.push(routeElements(route!, box, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sw2, drawn));
     return out.join("");
   };
   const aH = rowsH(A.length, thA, k), bH = rowsH(B.length, thB, k);
   const upperTop = y;
   if (A.length) parts.push(rowsBlock(A, m, y, wa, thA * k, p.label));
+  seal();
   y += aH + (both ? secGap + extraGap : 0);
   if (B.length) parts.push(rowsBlock(B, m, y, wb, thB * k, p.label * .85));
+  seal();
   if (routeMode === "side-AB") parts.push(routePanel(m + colW + g, upperTop, sideW, aH + bH + (both ? secGap + extraGap : 0)));
   else if (routeMode === "side-B") parts.push(routePanel(m + colW + g, y, sideW, bH));
+  seal();
   y += bH;
   if (routeMode === "band") {
     y += g + extraGap;
     parts.push(routePanel(m, y, inner, routeBand * k));
+    seal();
     y += routeBand * k;
   }
 
@@ -205,17 +230,20 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
         const last = ri === col.length - 1;
         const top = y + splitHead + ri * (th + rg);
         const run = last ? glyphs.map((gl) => ({ ...gl, accent: true })) : glyphs;
-        parts.push(ci === 0 && colUnits.length > 1 ? tileRun(run, cx + cw, top, sw, th, "end") : tileRun(run, cx, top, sw, th));
+        const row = ci === 0 && colUnits.length > 1 ? tileRun(run, cx + cw, top, sw, th, "end") : tileRun(run, cx, top, sw, th);
+        parts.push(fade(splitShown(splits!, drawn, ri), row));
       });
       cx += cw + colGap;
     });
     y += splitHead + rowsH(table.cols[0]!.length, thS, k);
   }
+  seal();
 
   if (model.brandMark) {
     const t = fitText(model.brandMark, { weight: 500, italic: false }, p.foot * .5, inner, measure, .5);
     parts.push(label(width / 2, height - m - p.foot * .2, t.text, t.size, "middle"));
   }
+  seal();
   return svgDocument(model, { measure, fontFaceCss }, parts.join(""));
 }
 

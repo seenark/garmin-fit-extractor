@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { top: number; bar: number; tool: number; home: number; margin: number }
@@ -47,6 +48,10 @@ export const notes: ShareStyle = {
     const paper = backdrop === "theme" ? 1 : .9;
     const route = model.route && model.route.length > 1 ? model.route : null;
     const splits = model.splits && model.splits.length > 0 ? model.splits : null;
+    // Share Video: the note header and blocks rise in one by one, then the pencil route draws, figures count and splits tick off as reached.
+    const progress = ctx.progress ?? 1;
+    const q = drawPhase(progress);
+    const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
     const stats = [...model.hero, ...model.secondary].filter((m) => m.value !== "—");
     const parts: string[] = [];
 
@@ -71,9 +76,10 @@ export const notes: ShareStyle = {
           const vx = x + 36 * s + nameW + 22 * s;
           const v = fitNumber(m.value, bold, fs * 1.05, Math.max(40, x + w - vx - unitW), measure);
           const vw = measure(v.text, { ...bold, size: v.size });
+          const counted = countFit(v.text, m.metric === "distance" ? drawn : q, bold, v.size, measure);
           return `<circle cx="${f(x + 10 * s)}" cy="${f(base - 14 * s)}" r="${f(6.5 * s)}" fill="${theme.ink}"/>`
             + textElement({ x: x + 36 * s, y: base, text: nameFit.text, size: nameFit.size, fill: theme.muted, weight: 500 })
-            + textElement({ x: vx, y: base, text: v.text, size: v.size, fill: theme.ink, weight: 700, italic: true })
+            + textElement({ x: vx, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true })
             + (unit ? textElement({ x: vx + vw + 8 * s, y: base, text: unit, size: fs * .62, fill: theme.muted, weight: 500 }) : "");
         }).join("");
       },
@@ -86,10 +92,10 @@ export const notes: ShareStyle = {
           const timeFit = fitNumber(r.time, bold, fs, w * .4, measure);
           const timeW = measure(timeFit.text, { ...bold, size: timeFit.size });
           const label = fitText(`Reached ${r.label}`, regular, fs, w - 2 * rad - 44 * s - timeW, measure, .6);
-          return `<circle cx="${f(x + rad)}" cy="${f(cy)}" r="${f(rad)}" fill="${theme.accent}"/>`
+          return fade(splitShown(splits!, drawn, i), `<circle cx="${f(x + rad)}" cy="${f(cy)}" r="${f(rad)}" fill="${theme.accent}"/>`
             + `<path d="M${f(x + rad * .5)} ${f(cy + rad * .04)}L${f(x + rad * .86)} ${f(cy + rad * .42)}L${f(x + rad * 1.5)} ${f(cy - rad * .42)}" fill="none" stroke="${onAccent}" stroke-width="${f(4.5 * s)}" stroke-linecap="round" stroke-linejoin="round"/>`
             + textElement({ x: x + 2 * rad + 20 * s, y: cy + fs * .34, text: label.text, size: label.size, fill: theme.ink, weight: 500 })
-            + textElement({ x: x + w, y: cy + fs * .34, text: timeFit.text, size: timeFit.size, fill: theme.muted, weight: 700, italic: true, anchor: "end" });
+            + textElement({ x: x + w, y: cy + fs * .34, text: timeFit.text, size: timeFit.size, fill: theme.muted, weight: 700, italic: true, anchor: "end" }));
         }).join("");
       },
     };
@@ -110,7 +116,7 @@ export const notes: ShareStyle = {
         ["KM", "TIME", "PACE /KM"].forEach((h, c) => { out += cell(c, 0, h, false, theme.muted); });
         rows!.forEach((r, i) => {
           const last = i === rows!.length - 1;
-          [r.km, r.time, r.pace].forEach((v, c) => { out += cell(c, i + 1, v, true, last ? accentInk : theme.ink); });
+          out += fade(splitShown(splits!, drawn, i), [r.km, r.time, r.pace].map((v, c) => cell(c, i + 1, v, true, last ? accentInk : theme.ink)).join(""));
         });
         return out;
       },
@@ -119,7 +125,7 @@ export const notes: ShareStyle = {
       h: (s) => 440 * s,
       draw(x, y, w, s) {
         const box = { x, y: y + 10 * s, width: w, height: 420 * s };
-        const pass = (b: typeof box, sw: number, o: number) => `<g opacity="${o}">${routeElements(route!, b, { line: accentInk, start: accentInk, end: accentInk }, sw)}</g>`;
+        const pass = (b: typeof box, sw: number, o: number) => `<g opacity="${o}">${routeElements(route!, b, { line: accentInk, start: accentInk, end: accentInk }, sw, drawn)}</g>`;
         // Two offset passes read as a pencil going over the same line twice.
         return pass(box, 8 * s, .85) + pass({ ...box, x: box.x + 3 * s, y: box.y + 2 * s }, 3.5 * s, .55);
       },
@@ -175,19 +181,22 @@ export const notes: ShareStyle = {
     parts.push(`<rect x="${f((width - 320) / 2)}" y="${f(height - P.home / 2 - 5)}" width="320" height="10" rx="5" fill="${theme.ink}" fill-opacity=".5"/>`);
 
     // ---- Note header ----
+    const headStart = parts.length;
     let y = bodyTop + 18 * s;
     if (model.date) parts.push(textElement({ x: width / 2, y: y + 28 * s, text: model.date, size: 28 * s, fill: theme.muted, weight: 500, anchor: "middle" }));
     y += 36 * s;
     const title = fitText(model.title, bold, 92 * s, inner, measure, .5);
     parts.push(textElement({ x: M, y: y + 92 * s, text: title.text, size: title.size, fill: theme.ink, weight: 700, italic: true }));
     y += 124 * s + 14 * s;
+    parts.push(enter(progress, 0, parts.splice(headStart).join("")));
 
     // ---- Columns ----
     const two = right.length > 0 && left.length > 0;
     const colW = two ? (inner - colGap) / 2 : inner;
+    let order = 0;
     const place = (bs: Block[], x: number) => {
       let cy2 = y;
-      for (const b of bs) { parts.push(b.draw(x, cy2, colW, s)); cy2 += b.h(s) + gap * s; }
+      for (const b of bs) { order += 1; parts.push(enter(progress, order, b.draw(x, cy2, colW, s))); cy2 += b.h(s) + gap * s; }
     };
     place(left, M);
     place(right, two ? M + colW + colGap : M);

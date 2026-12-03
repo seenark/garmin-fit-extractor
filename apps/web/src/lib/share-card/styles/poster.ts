@@ -3,6 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { MetricView } from "../metrics";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { routeElements } from "./parts/route";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 const f = (value: number) => Math.round(value * 10) / 10;
@@ -43,28 +44,31 @@ const spacing = (ls: number) => `letter-spacing="${f(ls)}"`;
 interface Box { x: number; y: number; w: number; h: number }
 
 /** Tracked label that shrinks (size and tracking together) until it fits. */
-function tracked(spec: Omit<TextSpec, "size"> & { size: number; ls: number; maxWidth: number }, measure: TextMeasure): string {
-  const { ls, maxWidth, ...rest } = spec;
+function tracked(spec: Omit<TextSpec, "size"> & { size: number; ls: number; maxWidth: number; shown?: { text: string; scale: number } }, measure: TextMeasure): string {
+  const { ls, maxWidth, shown, ...rest } = spec;
   const fitted = fitText(rest.text, { weight: rest.weight, italic: rest.italic ?? false }, rest.size, maxWidth - ls * rest.text.length, measure, .6);
   const k = fitted.size / rest.size;
-  return tx({ ...rest, text: fitted.text, size: fitted.size }, spacing(ls * k));
+  // `shown` is a counted stand-in for the text (already shrunk to its own width); the fit follows the final text so nothing resizes while counting.
+  const counting = shown !== undefined && fitted.text === rest.text;
+  return tx({ ...rest, text: counting ? shown.text : fitted.text, size: counting ? fitted.size * shown.scale : fitted.size }, spacing(ls * k));
 }
 const trackedWidth = (text: string, size: number, ls: number, weight: 500 | 700, italic: boolean, measure: TextMeasure) =>
   measure(text, { weight, italic, size }) + ls * text.length;
 
 /** The big integer drawn as three concentric outlines so it reads as running-track lanes. */
-function numeral(text: string, box: Box, model: ShareCardModel, measure: TextMeasure): string {
+function numeral(text: string, box: Box, model: ShareCardModel, measure: TextMeasure, k = 1): string {
   const { accent } = model.theme;
   const ls = .07;
   const stroke = .14;
   const base = measure(text, { weight: 700, italic: true, size: 100 }) + ls * 100 * text.length;
   const bySize = Math.min(box.h / .86, ((box.w - stroke * 100) / base) * 100);
   const s = Math.max(40, bySize);
+  const counted = countFit(text, k, { weight: 700, italic: true }, s, measure);
   const x = box.x + stroke * s / 2;
   const y = box.y + box.h / 2 + s * .36;
   const layers: [string, number][] = [[accent, stroke], [model.theme.background, stroke * .68], [accent, stroke * .34]];
   return layers.map(([color, w]) =>
-    tx({ x, y, text, size: s, fill: "none", weight: 700, italic: true }, `${spacing(ls * s)} stroke="${color}" stroke-width="${f(w * s)}" stroke-linejoin="round"`),
+    tx({ x, y, text: counted.text, size: counted.size, fill: "none", weight: 700, italic: true }, `${spacing(ls * counted.size)} stroke="${color}" stroke-width="${f(w * counted.size)}" stroke-linejoin="round"`),
   ).join("");
 }
 
@@ -76,7 +80,7 @@ function plus(x: number, y: number, size: number, ink: string, mark: string): st
 }
 
 /** Solid accent block: first item big, the rest as ruled rows with an icon and a tracked label. */
-function infoBlock(items: MetricView[], box: Box, model: ShareCardModel, measure: TextMeasure): string {
+function infoBlock(items: MetricView[], box: Box, model: ShareCardModel, measure: TextMeasure, kOf: (view: MetricView) => number): string {
   const { accent, background, ink } = model.theme;
   const fg = onColor(accent, background, ink);
   const P = Math.min(40, box.w * .07);
@@ -98,7 +102,8 @@ function infoBlock(items: MetricView[], box: Box, model: ShareCardModel, measure
   const unitW0 = heroUnit ? measure(heroUnit, { weight: 500, italic: false, size: unitSize(vSize0) }) + 14 : 0;
   const hv = fitNumber(first.value, { weight: 700, italic: true }, vSize0, innerW - unitW0, measure);
   const hvW = measure(hv.text, { weight: 700, italic: true, size: hv.size });
-  parts.push(tx({ x: innerX, y: box.y + P + heroH - 16, text: hv.text, size: hv.size, fill: fg, weight: 700, italic: true }));
+  const heroCount = countFit(hv.text, kOf(first), { weight: 700, italic: true }, hv.size, measure);
+  parts.push(tx({ x: innerX, y: box.y + P + heroH - 16, text: heroCount.text, size: heroCount.size, fill: fg, weight: 700, italic: true }));
   if (heroUnit) parts.push(tx({ x: innerX + hvW + 14, y: box.y + P + heroH - 16, text: heroUnit, size: unitSize(hv.size), fill: fg, weight: 500 }));
 
   for (const [index, item] of others.entries()) {
@@ -114,26 +119,30 @@ function infoBlock(items: MetricView[], box: Box, model: ShareCardModel, measure
     const uW = unit ? measure(unit, { weight: 500, italic: false, size: vSize * .45 }) + 10 : 0;
     const v = fitNumber(item.value, { weight: 700, italic: true }, vSize, Math.max(40, innerW - ic - 18 - lW - 16 - uW), measure);
     const vW = measure(v.text, { weight: 700, italic: true, size: v.size });
-    parts.push(tx({ x: vx, y: mid + vSize * .34, text: v.text, size: v.size, fill: fg, weight: 700, italic: true }));
+    const counted = countFit(v.text, kOf(item), { weight: 700, italic: true }, v.size, measure);
+    parts.push(tx({ x: vx, y: mid + vSize * .34, text: counted.text, size: counted.size, fill: fg, weight: 700, italic: true }));
     if (unit) parts.push(tx({ x: vx + vW + 10, y: mid + vSize * .34, text: unit, size: vSize * .45, fill: fg, weight: 500 }));
     parts.push(tx({ x: innerX + innerW, y: mid + lSize * .35, text: item.label, size: lSize, fill: fg, weight: 500, anchor: "end" }, spacing(lSize * .14)));
   }
   return parts.join("");
 }
 
-function splitsRow(splits: NonNullable<ShareCardModel["splits"]>, box: Box, model: ShareCardModel, measure: TextMeasure): string {
+function splitsRow(splits: NonNullable<ShareCardModel["splits"]>, box: Box, model: ShareCardModel, measure: TextMeasure, drawn = 1): string {
   if (splits.length === 0) return "";
   const { ink, muted, accent } = model.theme;
   const column = box.w / splits.length;
-  const parts = [`<rect x="${f(box.x)}" y="${f(box.y)}" width="${f(box.w)}" height="3" fill="${ink}" fill-opacity=".3"/>`];
+  const parts = [`<rect x="${f(box.x)}" y="${f(box.y)}" width="${f(drawn < 1 ? box.w * drawn : box.w)}" height="3" fill="${ink}" fill-opacity=".3"/>`];
   for (const [index, split] of splits.entries()) {
+    const shown = splitShown(splits, drawn, index);
+    if (!(shown > 0)) continue;
     const left = box.x + index * column;
     const last = index === splits.length - 1;
     const maxWidth = column - 16;
-    parts.push(`<rect x="${f(left)}" y="${f(box.y - 3)}" width="${f(Math.min(56, column * .4))}" height="9" fill="${last ? accent : ink}"/>`);
-    parts.push(tracked({ x: left, y: box.y + 50, text: split.label, size: 26, fill: muted, weight: 500, ls: 4, maxWidth }, measure));
+    const item = [`<rect x="${f(left)}" y="${f(box.y - 3)}" width="${f(Math.min(56, column * .4))}" height="9" fill="${last ? accent : ink}"/>`];
+    item.push(tracked({ x: left, y: box.y + 50, text: split.label, size: 26, fill: muted, weight: 500, ls: 4, maxWidth }, measure));
     const time = fitNumber(split.time, { weight: 700, italic: true }, 48, maxWidth, measure);
-    parts.push(tx({ x: left, y: box.y + 50 + 6 + time.size * .9, text: time.text, size: time.size, fill: last ? accent : ink, weight: 700, italic: true }));
+    item.push(tx({ x: left, y: box.y + 50 + 6 + time.size * .9, text: time.text, size: time.size, fill: last ? accent : ink, weight: 700, italic: true }));
+    parts.push(fade(shown, item.join("")));
   }
   return parts.join("");
 }
@@ -141,7 +150,8 @@ function splitsRow(splits: NonNullable<ShareCardModel["splits"]>, box: Box, mode
 const band = (W: number, yl: number, yr: number, thick: number, fill: string, opacity: number) =>
   `<polygon points="0,${f(yl)} ${W},${f(yr)} ${W},${f(yr + thick)} 0,${f(yl + thick)}" fill="${fill}" fill-opacity="${opacity}"/>`;
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<ShareStyle["render"]>[1]): string {
+function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1]): string {
+  const { measure } = ctx;
   const { width: W, height: H, size, theme, backdrop } = model;
   const { accent, surface, ink, muted, background } = theme;
   const square = size === "square";
@@ -166,6 +176,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const inkSize = Math.min(120, square ? 104 : 120);
 
   const parts: string[] = [];
+  // Share Video: blocks rise in one after another, then the route draws, numbers count and splits are reached.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const kOf = (view: MetricView) => view.metric === "distance" ? drawn : q;
+  const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
   const planeFill = backdrop === "theme" ? 1 : .55;
 
   // geometry first, so the planes can cross the numeral zone
@@ -197,6 +213,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   parts.push(`<polygon points="${W},${H} ${f(W * .72)},${H} ${W},${f(H * .8)}" fill="${accent}" fill-opacity=".1"/>`);
 
   // header: tracked hashtags left, >UNIT + date right
+  const headerAt = parts.length;
   const tag = first && first.value !== "—" && first.unit === "km" && numericInt !== null ? `#${numericInt}K` : `#${(first?.label ?? "RUN").replace(/\s+/g, "")}`;
   const unitMark = first?.unit ? `>${first.unit.toUpperCase()}` : ">GO";
   const markSize = square ? 52 : 64;
@@ -208,33 +225,41 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const dateW = model.date ? trackedWidth(model.date, 28, 4, 500, false, measure) : 0;
   parts.push(tracked({ x: M, y: top + markSize * .85 + sub * 1.7, text: titleTag, size: sub, fill: ink, weight: 500, ls: sub * .18, maxWidth: cw - dateW - 40 }, measure));
   if (model.date) parts.push(tx({ x: W - M, y: top + markSize * .85 + sub * 1.7, text: model.date, size: 28, fill: muted, weight: 500, anchor: "end" }, spacing(4)));
+  seal(0, headerAt);
 
   // numeral + full distance line
-  parts.push(numeral(bigText, numBox, model, measure));
+  const numeralAt = parts.length;
+  parts.push(numeral(bigText, numBox, model, measure, first ? kOf(first) : 1));
   if (heroRows && distanceLine) {
-    parts.push(tracked({ x: A.x, y: labelY, text: distanceLine, size: 52, fill: ink, weight: 700, italic: true, ls: 4, maxWidth: A.w }, measure));
+    const line = countFit(first!.value, kOf(first!), { weight: 700, italic: true }, 52, measure);
+    parts.push(tracked({ x: A.x, y: labelY, text: distanceLine, size: 52, fill: ink, weight: 700, italic: true, ls: 4, maxWidth: A.w, shown: { text: `${line.text}${first!.unit ? ` ${first!.unit.toUpperCase()}` : ""}`, scale: line.size / 52 } }, measure));
   }
+  seal(1, numeralAt);
 
-  parts.push(infoBlock(items, B, model, measure));
+  const infoAt = parts.length;
+  parts.push(infoBlock(items, B, model, measure, kOf));
+  seal(2, infoAt);
 
   const markInk = contrast(ink, accent) >= 2.5 ? accent : background;
+  const routeAt = parts.length;
   if (square) {
     const routeBox = { x: C.x, y: C.y, width: C.w - inkSize - g, height: C.h };
-    if (model.route && model.route.length > 0) parts.push(routeElements(model.route, routeBox, { line: ink, start: accent, end: ink }, 7));
+    if (model.route && model.route.length > 0) parts.push(routeElements(model.route, routeBox, { line: ink, start: accent, end: ink }, 7, drawn));
     parts.push(plus(C.x + C.w - inkSize, C.y + C.h - inkSize, inkSize, ink, markInk));
   } else if (model.route && model.route.length > 0) {
     const routeBox = { x: C.x, y: C.y, width: C.w, height: C.h - inkSize - g };
-    parts.push(routeElements(model.route, routeBox, { line: ink, start: accent, end: ink }, 8));
+    parts.push(routeElements(model.route, routeBox, { line: ink, start: accent, end: ink }, 8, drawn));
     parts.push(plus(C.x + C.w - inkSize, C.y + C.h - inkSize, inkSize, ink, markInk));
   } else {
     parts.push(plus(B.x + B.w - inkSize, B.y - inkSize / 2, inkSize, ink, markInk));
   }
+  seal(3, routeAt);
 
-  if (splitsH && model.splits) parts.push(splitsRow(model.splits, { x: M, y: regionBottom + g, w: cw, h: splitsH }, model, measure));
+  if (splitsH && model.splits) parts.push(enter(progress, 4, splitsRow(model.splits, { x: M, y: regionBottom + g, w: cw, h: splitsH }, model, measure, drawn)));
   if (model.brandMark) {
-    parts.push(tracked({ x: M, y: H - bottom + (size === "story" ? 6 : 0) - 4, text: model.brandMark, size: 24, fill: muted, weight: 500, ls: 2, maxWidth: cw }, measure));
+    parts.push(enter(progress, 4, tracked({ x: M, y: H - bottom + (size === "story" ? 6 : 0) - 4, text: model.brandMark, size: 24, fill: muted, weight: 500, ls: 2, maxWidth: cw }, measure)));
   }
-  return svgDocument(model, { measure, fontFaceCss }, parts.join(""));
+  return svgDocument(model, ctx, parts.join(""));
 }
 
 const route = (model: ShareCardModel) => model.route !== null && model.route.length > 0;

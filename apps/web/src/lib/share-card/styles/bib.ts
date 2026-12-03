@@ -4,6 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { routeElements } from "./parts/route";
 import { fitNumber, fitText, graphemes, type TextMeasure } from "../text";
+import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
 
 const f = (value: number) => Math.round(value * 10) / 10;
@@ -45,7 +46,7 @@ const PROFILE: Record<ShareSize, Profile> = {
 };
 
 /** Label above, bold italic value with a smaller unit after it; everything fits `maxWidth`. */
-function stat(m: MetricView, x: number, y: number, maxWidth: number, cap: number, labelSize: number, model: ShareCardModel, measure: TextMeasure): { svg: string; height: number } {
+function stat(m: MetricView, x: number, y: number, maxWidth: number, cap: number, labelSize: number, model: ShareCardModel, measure: TextMeasure, count: (view: MetricView, text: string, size: number) => { text: string; size: number }): { svg: string; height: number } {
   const { ink, muted } = model.theme;
   const unit = m.value === "—" ? "" : m.unit;
   const label = fitText(m.label.toUpperCase(), { weight: 500, italic: false }, labelSize, maxWidth, (t, o) => measure(t, o) + TRACK * o.size * graphemes(t).length, .6);
@@ -53,7 +54,8 @@ function stat(m: MetricView, x: number, y: number, maxWidth: number, cap: number
   const value = fitNumber(m.value, { weight: 700, italic: true }, cap, maxWidth - reserve, measure);
   const baseline = y + labelSize * 1.15 + 10 + value.size * .74;
   let svg = tx({ x, y: y + labelSize, text: label.text, size: label.size, fill: muted, weight: 500 }, `letter-spacing="${f(label.size * TRACK)}"`);
-  svg += textElement({ x, y: baseline, text: value.text, size: value.size, fill: ink, weight: 700, italic: true });
+  const live = count(m, value.text, value.size);
+  svg += textElement({ x, y: baseline, text: live.text, size: live.size, fill: ink, weight: 700, italic: true });
   if (unit) {
     const us = value.size * .36;
     svg += textElement({ x: x + measure(value.text, { weight: 700, italic: true, size: value.size }) + value.size * .14, y: baseline, text: unit, size: us, fill: muted, weight: 700, italic: true });
@@ -61,7 +63,8 @@ function stat(m: MetricView, x: number, y: number, maxWidth: number, cap: number
   return { svg, height: labelSize * 1.15 + 10 + value.size * .74 };
 }
 
-function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<ShareStyle["render"]>[1]): string {
+function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1]): string {
+  const { measure } = ctx;
   const { width: W, height: H, size, theme } = model;
   const { accent, surface, ink, muted } = theme;
   const P = PROFILE[size];
@@ -82,6 +85,12 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const outline = `M${bx + r} ${by}H${bx + bw - r}A${r} ${r} 0 0 1 ${bx + bw} ${by + r}V${perfY - nr}A${nr} ${nr} 0 0 0 ${bx + bw} ${perfY + nr}V${by + bh - r}A${r} ${r} 0 0 1 ${bx + bw - r} ${by + bh}H${bx + r}A${r} ${r} 0 0 1 ${bx} ${by + bh - r}V${perfY + nr}A${nr} ${nr} 0 0 0 ${bx} ${perfY - nr}V${by + r}A${r} ${r} 0 0 1 ${bx + r} ${by}Z`
     + holes.map(([hx, hy]) => `M${f(hx - P.hole)} ${f(hy)}a${P.hole} ${P.hole} 0 1 0 ${P.hole * 2} 0a${P.hole} ${P.hole} 0 1 0 ${-P.hole * 2} 0Z`).join("");
   const parts: string[] = [];
+  // Share Video: blocks rise in one after another, then the route draws, numbers count and splits are reached.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const count = (view: MetricView, final: string, size: number) => countFit(final, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
   parts.push(`<defs><clipPath id="bib-clip"><path d="${outline}" clip-rule="evenodd"/></clipPath>`
     + `<pattern id="bib-grain" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".8" fill="${ink}" fill-opacity=".07"/><circle cx="5" cy="4.5" r=".6" fill="${ink}" fill-opacity=".05"/></pattern>`
     + `<pattern id="bib-grid" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M44 0H0V44" fill="none" stroke="${ink}" stroke-opacity=".08" stroke-width="2"/></pattern></defs>`);
@@ -97,6 +106,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   for (const [hx, hy] of holes) parts.push(`<circle cx="${f(hx)}" cy="${f(hy)}" r="${P.hole + 9}" fill="none" stroke="${hy < by + P.band ? onColor(accent, ink, surface) : ink}" stroke-opacity=".4" stroke-width="3"/>`);
 
   // band: title + date, centred between the top holes
+  const bandAt = parts.length;
   const onAccent = onColor(accent, ink, surface);
   const bandText = bw - 2 * (P.holeInset + P.hole + 28);
   const title = fitText(model.title.toUpperCase(), { weight: 700, italic: true }, P.title, bandText, measure, .5);
@@ -105,6 +115,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const titleY = by + (P.band - stack) / 2 + title.size * .74;
   parts.push(textElement({ x: bx + bw / 2, y: titleY, text: title.text, size: title.size, fill: onAccent, weight: 700, italic: true, anchor: "middle" }));
   if (model.date) parts.push(tx({ x: bx + bw / 2, y: titleY + dateGap + P.date * .74 + 4, text: model.date, size: P.date, fill: onAccent, weight: 500, anchor: "middle" }, `letter-spacing="${f(P.date * .18)}" fill-opacity=".85"`));
+  seal(0, bandAt);
 
   // body blocks
   const [distance, ...rest] = model.hero;
@@ -128,6 +139,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const flex = hasRoute ? bodyH - 2 * (P.gap + 4) - blockA - stackedTime - (sideBySide ? 0 : 0) - P.gap * (blocks - 1) : 0;
 
   // A: distance numeral
+  const numAt = parts.length;
   const unit = distance && distance.value !== "—" ? distance.unit : "";
   const label = (distance?.label ?? "").toUpperCase();
   parts.push(tx({ x: cx, y: cursor + labelSize, text: label, size: labelSize, fill: muted, weight: 500 }, `letter-spacing="${f(labelSize * TRACK)}"`));
@@ -137,10 +149,13 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   const unitW = unit ? measure(unit.toUpperCase(), { weight: 700, italic: true, size: unitSize * 1.4 }) : 0;
   if (unit && numW + unitW + 24 <= innerW) parts.push(textElement({ x: cx + numW + 24, y: cursor + capH + num.size * .76 - 4, text: unit.toUpperCase(), size: unitSize * 1.4, fill: unitInk, weight: 700, italic: true }));
   else if (unit) parts.push(textElement({ x: cx + innerW, y: cursor + labelSize + 12, text: unit.toUpperCase(), size: unitSize, fill: unitInk, weight: 700, italic: true, anchor: "end" }));
-  parts.push(textElement({ x: cx - num.size * .03, y: cursor + capH + num.size * .76 - 4, text: num.text, size: num.size, fill: ink, weight: 700, italic: true }));
+  const liveNum = distance ? count(distance, num.text, num.size) : num;
+  parts.push(textElement({ x: cx - num.size * .03, y: cursor + capH + num.size * .76 - 4, text: liveNum.text, size: liveNum.size, fill: ink, weight: 700, italic: true }));
+  seal(1, numAt);
   cursor += blockA + (hasRoute || !sideBySide ? pitch : pitch);
 
   // time rows (+ route)
+  const timeAt = parts.length;
   const markInk = contrast(surface, accent) >= 3 ? accent : ink;
   const routeBox = (x: number, y: number, w: number, h: number) => {
     const cap = labelSize * .9;
@@ -161,7 +176,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     svg += tx({ x: lx, y: legendY, text: sta, size: cap, fill: muted, weight: 500 }, `letter-spacing="${f(ls)}"`);
     svg += `<circle cx="${f(lx - dot - 8)}" cy="${f(legendY - cap * .3)}" r="${f(dot)}" fill="${markInk}"/>`;
     const inner = { x: x + 14, y: y + 22 + cap + 10, width: w - 28, height: h - (22 + cap + 10) - (cap + 36) };
-    svg += routeElements(model.route!, { x: inner.x, y: inner.y, width: inner.width, height: Math.max(40, inner.height) }, { line: ink, start: markInk, end: ink }, square ? 7 : 9);
+    svg += routeElements(model.route!, { x: inner.x, y: inner.y, width: inner.width, height: Math.max(40, inner.height) }, { line: ink, start: markInk, end: ink }, square ? 7 : 9, drawn);
     return svg;
   };
   if (sideBySide) {
@@ -169,20 +184,21 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
     const rowTop = hasRoute ? cursor - 0 : cursor;
     let ty = hasRoute ? rowTop + (rowH - timeRows * timeH) / 2 : rowTop;
     for (const m of rest) {
-      const s = stat(m, cx, ty, timeW, timeCap, labelSize, model, measure);
+      const s = stat(m, cx, ty, timeW, timeCap, labelSize, model, measure, count);
       parts.push(s.svg);
       ty += timeH + P.gap * .6;
     }
     if (hasRoute) parts.push(routeBox(cx + timeW + P.gap, rowTop, innerW - timeW - P.gap, rowH));
   } else {
     for (const m of rest) {
-      const s = stat(m, cx, cursor, timeW, timeCap, labelSize, model, measure);
+      const s = stat(m, cx, cursor, timeW, timeCap, labelSize, model, measure, count);
       parts.push(s.svg);
       cursor += timeH + P.gap * .6;
     }
     if (rest.length) cursor += hasRoute ? P.gap * .4 : pitch - P.gap * .6;
     if (hasRoute) parts.push(routeBox(cx, cursor, innerW, flex));
   }
+  seal(2, timeAt);
 
   // perforation
   parts.push(`<line x1="${bx + nr + 12}" y1="${f(perfY)}" x2="${bx + bw - nr - 12}" y2="${f(perfY)}" stroke="${ink}" stroke-opacity=".55" stroke-width="4" stroke-dasharray="16 12" stroke-linecap="round"/>`);
@@ -190,32 +206,43 @@ function render(model: ShareCardModel, { measure, fontFaceCss }: Parameters<Shar
   // stub: splits, then secondary stats
   let sy = perfY + P.stubPad;
   if (splits) {
+    const splitsAt = parts.length;
     const column = innerW / splits.length;
+    const total = parseFloat(splits[splits.length - 1]!.label);
     for (const [i, s] of splits.entries()) {
+      // A split fades in once the run passes its km mark.
+      const mark = total > 0 ? parseFloat(s.label) / total : (i + 1) / splits.length;
+      const shown = drawn >= 1 ? 1 : Math.min(1, Math.max(0, (drawn - mark) / .02));
+      if (!(shown > 0)) continue;
       const x = cx + i * column;
       const last = i === splits.length - 1;
       const lw = column - 20;
-      if (i > 0) parts.push(`<line x1="${f(x - 10)}" y1="${f(sy + 6)}" x2="${f(x - 10)}" y2="${f(sy + P.splits - 8)}" stroke="${ink}" stroke-opacity=".25" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round"/>`);
+      const item: string[] = [];
+      if (i > 0) item.push(`<line x1="${f(x - 10)}" y1="${f(sy + 6)}" x2="${f(x - 10)}" y2="${f(sy + P.splits - 8)}" stroke="${ink}" stroke-opacity=".25" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round"/>`);
       const ls = labelSize * .9;
       const lab = fitText(s.label, { weight: 500, italic: false }, ls, lw, (t, o) => measure(t, o) + TRACK * o.size * graphemes(t).length, .6);
-      parts.push(tx({ x, y: sy + ls, text: lab.text, size: lab.size, fill: last ? markInk : muted, weight: 500 }, `letter-spacing="${f(lab.size * TRACK)}"`));
+      item.push(tx({ x, y: sy + ls, text: lab.text, size: lab.size, fill: last ? markInk : muted, weight: 500 }, `letter-spacing="${f(lab.size * TRACK)}"`));
       const t = fitNumber(s.time, { weight: 700, italic: true }, P.splits * .42, lw, measure);
-      parts.push(textElement({ x, y: sy + ls + 12 + P.splits * .42 * .8 + (P.splits * .42 - t.size) * .5, text: t.text, size: t.size, fill: ink, weight: 700, italic: true }));
+      item.push(textElement({ x, y: sy + ls + 12 + P.splits * .42 * .8 + (P.splits * .42 - t.size) * .5, text: t.text, size: t.size, fill: ink, weight: 700, italic: true }));
+      parts.push(shown >= 1 ? item.join("") : `<g opacity="${shown.toFixed(3)}">${item.join("")}</g>`);
     }
+    seal(3, splitsAt);
     sy += P.splits + P.gap * .9;
   }
   if (secondary.length) {
+    const secondaryAt = parts.length;
     if (splits) parts.push(`<line x1="${cx}" y1="${f(sy - P.gap * .45)}" x2="${cx + innerW}" y2="${f(sy - P.gap * .45)}" stroke="${ink}" stroke-opacity=".25" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round"/>`);
     const col = innerW / secondary.length;
-    for (const [i, m] of secondary.entries()) parts.push(stat(m, cx + i * col, sy, col - 20, P.secondary * .42, labelSize * .9, model, measure).svg);
+    for (const [i, m] of secondary.entries()) parts.push(stat(m, cx + i * col, sy, col - 20, P.secondary * .42, labelSize * .9, model, measure, count).svg);
+    seal(4, secondaryAt);
   }
 
   if (model.brandMark) {
     const b = fitText(model.brandMark, { weight: 500, italic: false }, square ? 22 : 26, bw - 2 * (P.holeInset + P.hole + 28), (t, o) => measure(t, o) + TRACK * o.size * graphemes(t).length, .6);
-    parts.push(tx({ x: bx + bw / 2 + b.size * TRACK / 2, y: by + bh - P.holeInset + b.size * .35, text: b.text, size: b.size, fill: muted, weight: 500, anchor: "middle" }, `letter-spacing="${f(b.size * TRACK)}"`));
+    parts.push(enter(progress, 5, tx({ x: bx + bw / 2 + b.size * TRACK / 2, y: by + bh - P.holeInset + b.size * .35, text: b.text, size: b.size, fill: muted, weight: 500, anchor: "middle" }, `letter-spacing="${f(b.size * TRACK)}"`)));
   }
 
-  return svgDocument(model, { measure, fontFaceCss }, parts.join(""));
+  return svgDocument(model, ctx, parts.join(""));
 }
 
 export const bib: ShareStyle = { id: "bib", name: "Bib", render };

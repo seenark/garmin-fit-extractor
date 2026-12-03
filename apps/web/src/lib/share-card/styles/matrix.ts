@@ -5,6 +5,7 @@ import type { ShareRenderContext } from "./index";
 import { fitRoute } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
+import { countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
 
 const MARGIN = 70;
 const PAD = 28;
@@ -95,11 +96,18 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   const segs = model.splits ? segments(model.splits) : null;
   const unitName = model.splits?.[0]?.label.replace(/^[\d.,\s]+/, "") || "KM";
   const hasRoute = !!model.route && model.route.length > 0;
+  // Share Video: panels light up one after another during the intro; then the route draws at the run's real pace, numbers count up on the dot board and split bars grow.
+  const progress = ctx.progress ?? 1;
+  const q = drawPhase(progress);
+  const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
+  const counted = (view: MetricView) => countUp(view.value, view.metric === "distance" ? drawn : q);
 
   const build = (o: Opts) => {
     const { s, k } = o;
     const defs: string[] = [];
     let ids = 0, sections = 0, boardH0 = 0;
+    let order = 0;
+    const intro = (svg: string) => enter(progress, order++, svg);
     const pad = PAD * s, rowH = 34 * s, rowGap = 14 * s, gapY = SECTION * s * o.gap, gapX = 20 * s;
 
     const t = (spec: TextSpec, tracking = 0) => {
@@ -112,8 +120,9 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       defs.push(`<pattern id="${id}" x="${f(x)}" y="${f(y)}" width="${f(px)}" height="${f(py)}" patternUnits="userSpaceOnUse"><circle cx="${f(px / 2)}" cy="${f(py / 2)}" r="${f(r)}" fill="${theme.ink}" fill-opacity=".13"/></pattern>`);
       return `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="url(#${id})"/>`;
     };
-    const dots = (text: string, ox: number, oy: number, px: number, py: number, r: number, fill: string) => {
-      let cx = 0, out = "";
+    /** `full` is the final text: a counted-up `text` is right-aligned within its width so digits do not shift. */
+    const dots = (text: string, ox: number, oy: number, px: number, py: number, r: number, fill: string, full = text) => {
+      let cx = cols(full) - cols(text), out = "";
       for (const ch of text) {
         const g = glyph(ch);
         if (!g) continue;
@@ -153,7 +162,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       return {
         h,
         svg: panel(x, y, w, h) + label(view.label, bx, y + pad) + unitTag(view, x + w - pad, y + pad, theme.muted)
-          + grid(bx, by, Math.floor(innerW / p + 1e-6) * p, 7 * py, p, py, r) + dots(view.value, bx, by, p, py, r, color),
+          + grid(bx, by, Math.floor(innerW / p + 1e-6) * p, 7 * py, p, py, r) + dots(counted(view), bx, by, p, py, r, color, view.value),
       };
     };
 
@@ -175,7 +184,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
         const cy = flex === null ? y + pad : y + pad + i * (cellH + gapX) + (cellH - content) / 2;
         const by = cy + rowH + rowGap;
         svg += label(view.label, cx, cy) + unitTag(view, cx + cellW, cy, theme.muted)
-          + grid(cx, by, Math.floor(cellW / p + 1e-6) * p, 7 * p, p, p, r) + dots(view.value, cx, by, p, p, r, theme.ink);
+          + grid(cx, by, Math.floor(cellW / p + 1e-6) * p, 7 * p, p, p, r) + dots(counted(view), cx, by, p, p, r, theme.ink, view.value);
       });
       return { h, svg };
     };
@@ -199,12 +208,15 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
         prev = end;
         const norm = slow === fast ? 1 : (slow - seg.pace) / (slow - fast);
         const lit = 1 + Math.round(norm * (SPLIT_ROWS - 1));
+        // Each bar fills while the route covers its own kilometres.
+        const grown = splitGrown(model.splits!, drawn, i);
+        const litNow = drawn >= 1 ? lit : Math.ceil(lit * grown);
         let run = "";
-        for (let c = 0; c < span; c += 1) for (let row = SPLIT_ROWS - lit; row < SPLIT_ROWS; row += 1)
+        for (let c = 0; c < span; c += 1) for (let row = SPLIT_ROWS - litNow; row < SPLIT_ROWS; row += 1)
           run += `<circle cx="${f(bx + (start + c + .5) * q)}" cy="${f(by + (row + .5) * q)}" r="${f(r)}"/>`;
-        svg += `<g fill="${accent}" fill-opacity="${f(.5 + .5 * norm)}">${run}</g>`;
+        if (run) svg += `<g fill="${accent}" fill-opacity="${f(.5 + .5 * norm)}">${run}</g>`;
         const segW = span * q;
-        if (segW < 70 * s) return;
+        if (segW < 70 * s || grown < 1) return;
         const mid = bx + start * q + segW / 2, base = by + fieldH + 10 * s + 26 * s;
         const pace = fitNumber(paceText(seg.pace), { weight: 700, italic: true }, 30 * s, segW - 6, measure);
         svg += t({ x: mid, y: base, text: pace.text, size: pace.size, fill: theme.ink, weight: 700, italic: true, anchor: "middle" })
@@ -235,10 +247,12 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       const all = [...cells.values()], last = all.length - 1;
       const circle = ([c, rw]: [number, number], rad: number, extra = "") =>
         `<circle cx="${f(bx + (c + .5) * g)}" cy="${f(by + (rw + .5) * g)}" r="${f(rad)}"${extra}/>`;
-      const body = all.map((cell, i) => (i === 0 || i === last ? "" : circle(cell, r, ` fill-opacity="${f(.4 + .6 * (i / Math.max(1, last)))}"`))).join("");
+      const shownN = drawn >= 1 ? all.length : Math.floor(drawn * all.length);
+      const body = all.map((cell, i) => (i === 0 || i === last || i >= shownN ? "" : circle(cell, r, ` fill-opacity="${f(.4 + .6 * (i / Math.max(1, last)))}"`))).join("");
+      // The start dot lights first; the end dot only once the whole route is drawn.
       const ends = all.length > 1
-        ? circle(all[0]!, r * 1.45, ` fill="${theme.ink}"`) + circle(all[last]!, r * 1.45, ` fill="${accent2}"`)
-        : circle(all[0]!, r * 1.45, ` fill="${accent2}"`);
+        ? (shownN > 0 ? circle(all[0]!, r * 1.45, ` fill="${theme.ink}"`) : "") + (shownN >= all.length ? circle(all[last]!, r * 1.45, ` fill="${accent2}"`) : "")
+        : (shownN >= 1 ? circle(all[0]!, r * 1.45, ` fill="${accent2}"`) : "");
       return {
         h,
         svg: panel(x, y, w, h) + label("Route", bx, y + pad) + grid(bx, by, nCols * g, boxH, g, g, r)
@@ -248,7 +262,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
 
     let y = top + o.dy;
     const parts: string[] = [];
-    const add = (part: { h: number; svg: string }, gap = gapY) => { parts.push(part.svg); y += part.h + gap; sections += 1; };
+    const add = (part: { h: number; svg: string }, gap = gapY) => { parts.push(intro(part.svg)); y += part.h + gap; sections += 1; };
     add(header(y));
 
     const [distance, time] = model.hero;
@@ -266,14 +280,14 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       for (const [view, color] of [[distance, accent], [time, theme.ink]] as const) {
         if (!view) continue;
         const part = hero(view, MARGIN, bandY + bandH, leftW, color);
-        left.push(part.svg);
+        left.push(intro(part.svg));
         bandH += part.h + gapX;
       }
       bandH = Math.max(0, bandH - gapX);
       parts.push(...left);
       const rx = MARGIN + leftW + gapX, rw = inner - leftW - gapX;
-      if (hasRoute) parts.push(routePanel(rx, bandY, rw, bandH).svg);
-      else if (model.secondary.length) parts.push(secondary(rx, bandY, rw, bandH).svg);
+      if (hasRoute) parts.push(intro(routePanel(rx, bandY, rw, bandH).svg));
+      else if (model.secondary.length) parts.push(intro(secondary(rx, bandY, rw, bandH).svg));
       y += bandH + gapY; sections += 1;
       if (hasRoute && model.secondary.length) add(secondary(MARGIN, y, inner, null));
       if (segs) add(splitsPanel(MARGIN, y, inner));
