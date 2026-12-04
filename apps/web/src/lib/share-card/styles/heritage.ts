@@ -4,7 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitRoute, routeElements } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; pad: number; ts: number; numMax: number; row: number; cols: number; stroke: number; gap: number }
@@ -66,9 +66,9 @@ export const heritage: ShareStyle = {
     const titleSize0 = ts * 1.6;
     const headH = (specText || model.brandMark ? sp * 1.3 : 0) + titleSize0 * 1.15 + 16;
 
-    const strip = (value: string) => /^[\d.,]+$/.test(value) ? value.replace(/[.,]/g, "").replace(/^0+(?=\d)/, "") : null;
-    const stripped = dist ? strip(dist.value) : null;
-    const numText = stripped ?? dist?.value ?? "—";
+    // The big numeral is the distance itself with its decimal point; dropping it read 21.49 km as 2,149.
+    const numeric = dist ? /^[\d.,]+$/.test(dist.value) : false;
+    const numText = dist?.value ?? "—";
     const unit = dist && dist.value !== "—" && dist.unit ? dist.unit.toUpperCase() : "";
     const unitSize0 = (s: number) => s * .17;
     const unitW = (s: number) => unit ? measure(unit, { ...regular, size: unitSize0(s) }) + 14 : 0;
@@ -117,13 +117,12 @@ export const heritage: ShareStyle = {
     y += 8 + gap;
 
     // ---- Model number ----
-    const captionAt = (share: number) => stripped && dist ? `${dist.label} ${countUp(dist.value, share)}${unit ? ` ${unit}` : ""}` : dist?.label ?? "";
-    const caption = captionAt(1);
+    const caption = dist?.label ?? "";
     const numAt = parts.length;
-    if (caption) parts.push(textElement({ x: L, y: y + sp, text: fitText(captionAt(drawn), regular, sp, inner, measure, .6).text, size: sp, fill: theme.muted, weight: 500 }));
+    if (caption) parts.push(textElement({ x: L, y: y + sp, text: fitText(caption, regular, sp, inner, measure, .6).text, size: sp, fill: theme.muted, weight: 500 }));
     const base = y + sp * 1.5 + ns * .74;
     const numW = measure(numText, { ...bold, size: ns });
-    const num = countFit(numText, dist && stripped ? drawn : 1, bold, ns, measure);
+    const num = countFit(numText, numeric ? drawn : 1, bold, ns, measure);
     parts.push(textElement({ x: L, y: base, text: num.text, size: num.size, fill: theme.ink, weight: 700, italic: true }));
     if (unit) parts.push(textElement({ x: L + numW + 14, y: base, text: unit, size: unitSize0(ns), fill: theme.accent === theme.surface ? theme.ink : theme.accent, weight: 500 }));
     parts.push(`<rect x="${L}" y="${f(base + 14)}" width="${f(Math.min(numW, inner * .4))}" height="9" rx="4.5" fill="${theme.accent}"/>`);

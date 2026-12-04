@@ -4,6 +4,7 @@
 
 - Share Video: while the route draws, the part already run dims, the latest stretch stays bright, and a marker shows where the runner is now, so out-and-back and repeated laps stay readable. The final frame is unchanged.
 - New paper-cut app icon for the home screen, PWA and browser tab (the tab and the header logo use the runner crop). Light theme colour now matches the icon blue. `scripts/make-icons.py` regenerates every size from `docs/brand/app-icon-source.png`.
+- Heritage: the big distance numeral keeps its decimal point (21.49, not 2149).
 
 ## Unreleased — Share Video
 
