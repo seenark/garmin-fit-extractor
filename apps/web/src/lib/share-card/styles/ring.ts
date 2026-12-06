@@ -2,7 +2,7 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import type { MetricView } from "../metrics";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
@@ -157,7 +157,7 @@ export const ring: ShareStyle = {
         const box = ri * 1.45;
         const routeBox = { x: cx - box / 2, y: cy - box / 2, width: box, height: box };
         parts.push(routeMap(model.route, routeBox, D * .012, mapLayer(model)));
-        parts.push(`<g opacity=".2">${routeElements(model.route, routeBox, { line: theme.ink, start: theme.accent, end: theme.accent }, D * .012, drawn)}</g>`);
+        parts.push(`<g opacity=".2">${routeElements(model.route, mapRouteBox(routeBox, mapLayer(model)), { line: theme.ink, start: theme.accent, end: theme.accent }, D * .012, drawn)}</g>`);
       }
 
       // Inner disc: label, big hero value, unit.

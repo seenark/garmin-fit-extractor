@@ -2,7 +2,7 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -126,9 +126,10 @@ export const notes: ShareStyle = {
       h: (s) => 440 * s,
       draw(x, y, w, s) {
         const box = { x, y: y + 10 * s, width: w, height: 420 * s };
+        const rb = mapRouteBox(box, mapLayer(model));
         const pass = (b: typeof box, sw: number, o: number) => `<g opacity="${o}">${routeElements(route!, b, { line: accentInk, start: accentInk, end: accentInk }, sw, drawn)}</g>`;
         // Two offset passes read as a pencil going over the same line twice.
-        return routeMap(route!, box, 8 * s, mapLayer(model)) + pass(box, 8 * s, .85) + pass({ ...box, x: box.x + 3 * s, y: box.y + 2 * s }, 3.5 * s, .55);
+        return routeMap(route!, box, 8 * s, mapLayer(model)) + pass(rb, 8 * s, .85) + pass({ ...rb, x: rb.x + 3 * s, y: rb.y + 2 * s }, 3.5 * s, .55);
       },
     };
 

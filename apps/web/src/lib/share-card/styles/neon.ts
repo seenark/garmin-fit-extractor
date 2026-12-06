@@ -4,7 +4,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { countFit, distanceAt, drawPhase, enter, splitGrown } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
@@ -157,7 +157,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     if (sideRoute) {
       const rx = MARGIN + IW - sideW;
       const sideBox = { x: rx + 14, y: y + 14, width: sideW - 28, height: h - 28 }, sideStroke = Math.max(6, h * .035);
-      body += glassTile(rx, y, sideW, h) + routeMap(route!, sideBox, sideStroke, mapLayer(model)) + routeElements(route!, sideBox, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sideStroke, drawn);
+      body += glassTile(rx, y, sideW, h) + routeMap(route!, sideBox, sideStroke, mapLayer(model)) + routeElements(route!, mapRouteBox(sideBox, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sideStroke, drawn);
     }
     seal(1, timerAt);
   }
@@ -167,7 +167,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const stageAt = body.length;
     const { y, h } = at.stage!;
     const stageBox = { x: MARGIN + 30, y: y + 30, width: IW - 60, height: h - 60 };
-    body += glassTile(MARGIN, y, IW, h) + routeMap(route!, stageBox, 12, mapLayer(model)) + routeElements(route!, stageBox, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12, drawn);
+    body += glassTile(MARGIN, y, IW, h) + routeMap(route!, stageBox, 12, mapLayer(model)) + routeElements(route!, mapRouteBox(stageBox, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12, drawn);
     seal(2, stageAt);
   }
 

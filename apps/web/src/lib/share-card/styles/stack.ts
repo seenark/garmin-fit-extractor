@@ -2,7 +2,7 @@ import { svgDocument, textElement, type TextSpec } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { fitRoute, routeElements, routeMap } from "./parts/route";
+import { fitRoute, mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter, partialStroke, routeHead, splitGrown, splitShown, tailStroke } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
@@ -169,15 +169,16 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const pad = 44;
     const stroke = Math.max(8, 12 * s);
     const box = { x: pad, y: pad, width: w - 2 * pad, height: h - 2 * pad };
-    const roads = routeMap(model.route!, box, stroke, mapLayer(model));
-    const line = routeElements(model.route!, box, { line: theme.ink, start: theme.muted, end: theme.accent, rim: theme.surface }, stroke);
+    const layer = mapLayer(model), fit = mapRouteBox(box, layer);
+    const roads = routeMap(model.route!, box, stroke, layer);
+    const line = routeElements(model.route!, fit, { line: theme.ink, start: theme.muted, end: theme.accent, rim: theme.surface }, stroke);
     // Round caps on a near-zero dash turn the line into a dotted trail.
     const dotted = line.replace("<path ", `<path stroke-dasharray="0.01 ${f(stroke * 2.4)}" `);
     const d = drawn < 1 ? /<path [^>]*? d="([^"]+)"/.exec(dotted)?.[1] : undefined;
     if (!d) return roads + dotted;
     // Masks drawing on with the run uncover the dotted trail as it passes: dimmed along what is run, bright over its newest stretch. The end dot stays hidden until the whole line is drawn.
     const reveal = (id: string, dash: string) => `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${f(w)}" height="${f(h)}"><path d="${d}" fill="none" stroke="#fff" stroke-width="${f(stroke * 2.4)}" stroke-linecap="round" stroke-linejoin="round"${dash}/></mask>`;
-    const head = routeHead(fitRoute(model.route!, box, stroke * 2), drawn, stroke, theme.accent, theme.surface);
+    const head = routeHead(fitRoute(model.route!, fit, stroke * 2), drawn, stroke, theme.accent, theme.surface);
     return `${roads}<defs>${reveal("st-trail", partialStroke(drawn))}${drawn > 0 ? reveal("st-tail", tailStroke(drawn)) : ""}</defs><g mask="url(#st-trail)" opacity=".35">${dotted}</g>${drawn > 0 ? `<g mask="url(#st-tail)">${dotted}</g>` : ""}${head}`;
   }
 

@@ -2,7 +2,7 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
 import type { ShareStyle } from "./index";
@@ -145,7 +145,7 @@ function render(model: ShareCardModel, share: ShareRenderContext): string {
       + (model.map ? `<g clip-path="url(#${id})">` : `<g clip-path="url(#${id})"><path d="${grid}" stroke="${ink}" stroke-opacity=".09" stroke-width="2" fill="none"/>`
       + `<path d="M${x - 10} ${f(y + h * .72)}L${f(x + w * .45)} ${f(y + h * .3)}L${x + w + 10} ${f(y + h * .5)}" stroke="${ink}" stroke-opacity=".08" stroke-width="12" stroke-linecap="round" fill="none"/>`) + `</g>`
       + routeMap(model.route!, { x: x + 14, y: y + 14, width: w - 28, height: h - 28 }, 7, mapLayer(model))
-      + routeElements(model.route!, { x: x + 14, y: y + 14, width: w - 28, height: h - 28 }, { line: link, start: ink, end: link, rim: paper }, 7, drawn)
+      + routeElements(model.route!, mapRouteBox({ x: x + 14, y: y + 14, width: w - 28, height: h - 28 }, mapLayer(model)), { line: link, start: ink, end: link, rim: paper }, 7, drawn)
       + `<rect x="${x}" y="${y}" width="${w}" height="${f(h)}" rx="22" fill="none" stroke="${dim}" stroke-opacity=".3" stroke-width="2"/>`;
   };
   const chartTile = (x: number, y: number, w: number, h: number) => {

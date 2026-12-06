@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { fitRoute, routeElements, routeMap } from "./parts/route";
+import { fitRoute, mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
 import type { ShareStyle } from "./index";
@@ -231,7 +231,7 @@ export const chat: ShareStyle = {
                 + `<path d="${grid.join("")}" stroke="${theme.muted}" stroke-opacity=".14" stroke-width="2"/>`
                 + `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="38" fill="none" stroke="${theme.muted}" stroke-opacity=".4" stroke-width="2"/>`
                 + routeMap(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: h - 2 * pd }, Math.max(9, h / 36), mapLayer(model))
-                + routeElements(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: h - 2 * pd }, { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, Math.max(9, h / 36), drawn);
+                + routeElements(route, mapRouteBox({ x: x + pd, y: y + pd, width: w - 2 * pd, height: h - 2 * pd }, mapLayer(model)), { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, Math.max(9, h / 36), drawn);
             },
           };
         },

@@ -4,7 +4,7 @@ import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 
 type Theme = ShareCardModel["theme"];
@@ -240,7 +240,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     return panel(x, top, w, h, .16, 7, theme.accent2, translucent ? .85 : 1, [["#000000", .1], ["#000000", .18], [theme.surface, .55]])
       + cloud
       + routeMap(route, box, 12 * Math.max(s, .6), mapLayer(model))
-      + `<g filter="url(#paper-line-shadow)">${routeElements(route, box, { line: "#ffffff", start: "#ffffff", end: theme.accent }, 12 * Math.max(s, .6), drawn)}</g>`;
+      + `<g filter="url(#paper-line-shadow)">${routeElements(route, mapRouteBox(box, mapLayer(model)), { line: "#ffffff", start: "#ffffff", end: theme.accent }, 12 * Math.max(s, .6), drawn)}</g>`;
   }
 }
 

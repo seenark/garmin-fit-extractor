@@ -3,7 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
-import { fitRoute, routeMap } from "./parts/route";
+import { fitRoute, mapRouteBox, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
 import { countUp, DIM, distanceAt, drawPhase, enter, splitGrown, TAIL } from "../video";
@@ -232,7 +232,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       const nCols = Math.max(1, Math.round(innerW / (16 * s))), g = innerW / nCols, r = g * .4;
       const nRows = Math.max(1, Math.floor((h - 2 * pad - rowH - rowGap) / g));
       const boxH = nRows * g;
-      const pts = fitRoute(model.route!, { x: bx, y: by, width: innerW, height: boxH }, g);
+      const pts = fitRoute(model.route!, mapRouteBox({ x: bx, y: by, width: innerW, height: boxH }, mapLayer(model)), g);
       // Cells in travel order: an out-and-back run revisits cells, so the head retraces them instead of jumping to the next unseen one.
       const seq: [number, number][] = [];
       const put = (px: number, py: number) => {

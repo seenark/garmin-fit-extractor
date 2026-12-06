@@ -3,7 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { MetricView } from "../metrics";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
@@ -245,11 +245,11 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
   const routeAt = parts.length;
   if (square) {
     const routeBox = { x: C.x, y: C.y, width: C.w - inkSize - g, height: C.h };
-    if (model.route && model.route.length > 0) parts.push(routeMap(model.route, routeBox, 7, mapLayer(model)), routeElements(model.route, routeBox, { line: ink, start: accent, end: ink }, 7, drawn));
+    if (model.route && model.route.length > 0) parts.push(routeMap(model.route, routeBox, 7, mapLayer(model)), routeElements(model.route, mapRouteBox(routeBox, mapLayer(model)), { line: ink, start: accent, end: ink }, 7, drawn));
     parts.push(plus(C.x + C.w - inkSize, C.y + C.h - inkSize, inkSize, ink, markInk));
   } else if (model.route && model.route.length > 0) {
     const routeBox = { x: C.x, y: C.y, width: C.w, height: C.h - inkSize - g };
-    parts.push(routeMap(model.route, routeBox, 8, mapLayer(model)), routeElements(model.route, routeBox, { line: ink, start: accent, end: ink }, 8, drawn));
+    parts.push(routeMap(model.route, routeBox, 8, mapLayer(model)), routeElements(model.route, mapRouteBox(routeBox, mapLayer(model)), { line: ink, start: accent, end: ink }, 8, drawn));
     parts.push(plus(C.x + C.w - inkSize, C.y + C.h - inkSize, inkSize, ink, markInk));
   } else {
     parts.push(plus(B.x + B.w - inkSize, B.y - inkSize / 2, inkSize, ink, markInk));

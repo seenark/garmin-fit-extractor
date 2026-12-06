@@ -3,7 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { MetricView } from "../metrics";
 import { fitNumber, fitText } from "../text";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
@@ -139,7 +139,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
     if (routeH > 0) {
       const box = { x: lx, y: y0, width: cw, height: routeH }, sw = Math.max(6, routeH * .045);
       parts.push(routeMap(model.route!, box, sw, mapLayer(model)));
-      parts.push(routeElements(model.route!, box, { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, sw, drawn));
+      parts.push(routeElements(model.route!, mapRouteBox(box, mapLayer(model)), { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, sw, drawn));
     }
     const rowsTop = y1 - rowsH;
     for (const [i, s] of lines.entries()) {

@@ -2,7 +2,7 @@ import { escapeXml, svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
@@ -219,7 +219,7 @@ export const medal: ShareStyle = {
           const routeAt = parts.length;
           parts.push(panel(x0, y, b, b));
           parts.push(routeMap(model.route, { x: x0, y, width: b, height: b }, b * .045, mapLayer(model)));
-          parts.push(routeElements(model.route, { x: x0, y, width: b, height: b }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, b * .045, drawn));
+          parts.push(routeElements(model.route, mapRouteBox({ x: x0, y, width: b, height: b }, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent2 }, b * .045, drawn));
           seal(1, routeAt);
         }
       }
@@ -276,7 +276,7 @@ export const medal: ShareStyle = {
         const routeAt = parts.length;
         parts.push(panel(colX, y, colW, routeH));
         parts.push(routeMap(model.route, { x: colX, y, width: colW, height: routeH }, 7, mapLayer(model)));
-        parts.push(routeElements(model.route, { x: colX, y, width: colW, height: routeH }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, 7, drawn));
+        parts.push(routeElements(model.route, mapRouteBox({ x: colX, y, width: colW, height: routeH }, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent2 }, 7, drawn));
         seal(1, routeAt);
         y += routeH + g;
       }

@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -147,7 +147,7 @@ export const course: ShareStyle = {
       if (route) {
         const map = mapLayer(model);
         out.push(routeMap(route, rb, Math.max(8, h / 38), map && { ...map, ink: light, muted: light }));
-        out.push(routeElements(route, rb, { line: contrast(theme.accent, tile) >= 3 ? theme.accent : light, start: light, end: contrast(theme.accent2, tile) >= 3 ? theme.accent2 : light, rim: tile }, Math.max(8, h / 38), drawn));
+        out.push(routeElements(route, mapRouteBox(rb, map && { ...map, ink: light, muted: light }), { line: contrast(theme.accent, tile) >= 3 ? theme.accent : light, start: light, end: contrast(theme.accent2, tile) >= 3 ? theme.accent2 : light, rim: tile }, Math.max(8, h / 38), drawn));
       }
       const pr = Math.min(h * .13, 64), pcx = x + w / 2, pcy = rb.y + rb.height / 2;
       out.push(`<circle cx="${f(pcx)}" cy="${f(pcy)}" r="${f(pr)}" fill="${light}" fill-opacity=".88"/>${triangle(pcx, pcy, pr * 1.05, tile)}`);

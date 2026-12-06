@@ -6,7 +6,7 @@ import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 
 type Point = [number, number];
@@ -239,7 +239,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const cx = tx + tw / 2, cy = ty + th / 2;
     const pad = Math.min(tw, th) * .12;
     const routeBox = { x: tx + pad, y: ty + pad, width: tw - 2 * pad, height: th - 2 * pad };
-    const route = routeElements(model.route!, routeBox, { line: theme.ink, start: theme.accent, end: theme.accent, rim: theme.background }, 14, drawn);
+    const route = routeElements(model.route!, mapRouteBox(routeBox, mapLayer(model)), { line: theme.ink, start: theme.accent, end: theme.accent, rim: theme.background }, 14, drawn);
     const roads = routeMap(model.route!, routeBox, 14, mapLayer(model));
     const arc = arcs
       ? `<path d="M${f(tx - 12)} ${f(ty + th * .5)}Q${f(tx - 12)} ${f(ty - 12)} ${f(tx + tw * .5)} ${f(ty - 12)}M${f(tx + tw + 12)} ${f(ty + th * .5)}Q${f(tx + tw + 12)} ${f(ty + th + 12)} ${f(tx + tw * .5)} ${f(ty + th + 12)}" fill="none" stroke="${theme.accent}" stroke-opacity=".85" stroke-width="9" stroke-linecap="round"/>`

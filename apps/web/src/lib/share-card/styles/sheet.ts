@@ -3,7 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import type { MetricView } from "../metrics";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
@@ -104,7 +104,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     if (model.route && model.route.length > 1) {
       const box = { x: m, y: titleBottom + p.gap, width: inner, height: Math.max(0, groundBottom - titleBottom - p.gap * 2) };
       parts.push(routeMap(model.route, box, 30, mapLayer(model)));
-      parts.push(`<g opacity=".16">${routeElements(model.route, box, { line: theme.accent, start: theme.accent, end: theme.accent }, 30, drawn, false)}</g>`);
+      parts.push(`<g opacity=".16">${routeElements(model.route, mapRouteBox(box, mapLayer(model)), { line: theme.accent, start: theme.accent, end: theme.accent }, 30, drawn, false)}</g>`);
     }
   }
 
@@ -161,9 +161,9 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   if (model.route && model.route.length > 1) {
     const rb = { x: bx + badge * .12, y: by + badge * .12, width: badge * .76, height: badge * .76 };
     // The theme backdrop already carries the card's one map; on photo and transparent backgrounds the badge is the only route.
-    const map = backdrop === "theme" ? undefined : mapLayer(model);
-    parts.push(routeMap(model.route, rb, 4.5, map && { ...map, ink: onAccent, muted: onAccent }));
-    parts.push(routeElements(model.route, rb, { line: onAccent, start: onAccent, end: onAccent }, 4.5, drawn));
+    const map = backdrop === "theme" ? undefined : mapLayer(model), layer = map && { ...map, ink: onAccent, muted: onAccent };
+    parts.push(routeMap(model.route, rb, 4.5, layer));
+    parts.push(routeElements(model.route, mapRouteBox(rb, layer), { line: onAccent, start: onAccent, end: onAccent }, 4.5, drawn));
   } else {
     parts.push(icon("arrow", bx + badge * .25, by + badge * .25, badge * .5, onAccent));
   }

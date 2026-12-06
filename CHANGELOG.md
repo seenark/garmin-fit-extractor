@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Room around the route on Map Context
+
+- Share card: with Map Context on, the route is drawn a little smaller inside its frame (12% of the frame's shorter side on every side), so the streets around the start, the finish and the turns show instead of the line running edge to edge. With the map off the card is unchanged.
+
 ## Unreleased — Map Context on every style with a route
 
 - Share card: Map Context now works on Sheet, Ring, Medal, Receipt, Matrix, Trail, Postcard, Listing, Course and Campaign too, inside each style's own route frame and in an ink that reads on that frame. Every style with a route supports it; only Checklist, which draws no route, keeps the switch off.

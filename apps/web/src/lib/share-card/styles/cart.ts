@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, partialStroke, splitMark, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -148,7 +148,7 @@ export const cart: ShareStyle = {
             out.push(`<rect x="${f(tx)}" y="${f(ty)}" width="${f(S)}" height="${f(S)}" rx="16" fill="${tint}" stroke="${theme.muted}" stroke-opacity=".3" stroke-width="2"/>`);
             const rbox = { x: tx + 14, y: ty + 14, width: S - 28, height: S - 28 }, rsw = Math.max(7, S / 28);
             out.push(route
-              ? routeMap(route, rbox, rsw, mapLayer(model)) + routeElements(route, rbox, { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, rsw, drawn)
+              ? routeMap(route, rbox, rsw, mapLayer(model)) + routeElements(route, mapRouteBox(rbox, mapLayer(model)), { line: accentInk, start: theme.muted, end: theme.accent2, rim: theme.surface }, rsw, drawn)
               : `<circle cx="${f(tx + S / 2)}" cy="${f(ty + S / 2)}" r="${f(S * .34)}" fill="${theme.accent}"/>${runner(tx + S / 2, ty + S / 2, S * .6, onAccent)}`);
             const ix = tx + S + 24, iw = x + inner - PAD - ix;
             const t = fitText(model.title, regular, 38, iw, measure, .55);

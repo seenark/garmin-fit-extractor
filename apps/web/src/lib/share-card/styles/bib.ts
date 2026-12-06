@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, graphemes, type TextMeasure } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
@@ -179,7 +179,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
     const inner = { x: x + 14, y: y + 22 + cap + 10, width: w - 28, height: h - (22 + cap + 10) - (cap + 36) };
     const box = { x: inner.x, y: inner.y, width: inner.width, height: Math.max(40, inner.height) }, sw = square ? 7 : 9;
     svg += routeMap(model.route!, box, sw, mapLayer(model));
-    svg += routeElements(model.route!, box, { line: ink, start: markInk, end: ink }, sw, drawn);
+    svg += routeElements(model.route!, mapRouteBox(box, mapLayer(model)), { line: ink, start: markInk, end: ink }, sw, drawn);
     return svg;
   };
   if (sideBySide) {

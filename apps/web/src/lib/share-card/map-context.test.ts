@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { baseInput, ctx, options } from "./fixtures";
 import type { ShareInput } from "./model";
+import { MAP_ROUTE_PADDING } from "./styles/parts/route";
 import { MAP_UNIT_EXTENT, mapCamera, type MapContextImage } from "./map-context";
 import { SHARE_SIZES, parseShareOptions, type MapLevel, type ShareSize } from "./options";
 import { SHARE_STYLE_MAP_CONTEXT } from "./styles";
@@ -62,6 +63,26 @@ describe("Map Context on Glass", () => {
       expect(Math.abs(iy! + (v - y0) / (y1 - y0) * ih! - cy!)).toBeLessThan(.6);
       // The raster is square in the unit plane, so it stays square on the card.
       expect(iw! / ih!).toBeCloseTo(1, 2);
+    }
+  });
+
+  test("with the map on the route keeps its padding inside the box; with it off the fit is untouched", () => {
+    const coords = (svg: string) => {
+      const n = /<g data-share-route=""><path d="([^"]+)"/.exec(svg)![1]!.match(/-?[\d.]+/g)!.map(Number);
+      const xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1);
+      return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    };
+    for (const size of sizes) {
+      const onSvg = render(withMap, { ...on, size });
+      const [, bx, by, bw, bh] = /<clipPath id="map-box"><rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"/.exec(onSvg)!.map(Number) as number[];
+      const pad = MAP_ROUTE_PADDING * Math.min(bw!, bh!);
+      const fitted = coords(onSvg), plain = coords(render(withMap, { size }));
+      expect(fitted.minX).toBeGreaterThanOrEqual(bx! + pad);
+      expect(fitted.maxX).toBeLessThanOrEqual(bx! + bw! - pad);
+      expect(fitted.minY).toBeGreaterThanOrEqual(by! + pad);
+      expect(fitted.maxY).toBeLessThanOrEqual(by! + bh! - pad);
+      expect(plain).toEqual(coords(render(run, { size })));
+      expect(plain.maxX - plain.minX).toBeGreaterThan(fitted.maxX - fitted.minX);
     }
   });
 

@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
@@ -245,7 +245,7 @@ export const bubble: ShareStyle = {
                 + `<path d="${mapPath}" fill="${base}"/><path d="${roads}" stroke="${theme.surface}" stroke-width="${f(Math.max(8, ts * .22))}" stroke-linecap="round" fill="none"/>`
                 + `<ellipse cx="${f(x + w * .16)}" cy="${f(y + mh * .82)}" rx="${f(w * .1)}" ry="${f(mh * .13)}" fill="${theme.accent2}" fill-opacity=".16"/>`
                 + routeMap(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: mh - 2 * pd }, Math.max(8, Math.min(ts * .3, mh / 26)), mapLayer(model))
-                + routeElements(route, { x: x + pd, y: y + pd, width: w - 2 * pd, height: mh - 2 * pd }, { line, start: theme.ink, end: theme.accent2, rim: base }, Math.max(8, Math.min(ts * .3, mh / 26)), drawn)
+                + routeElements(route, mapRouteBox({ x: x + pd, y: y + pd, width: w - 2 * pd, height: mh - 2 * pd }, mapLayer(model)), { line, start: theme.ink, end: theme.accent2, rim: base }, Math.max(8, Math.min(ts * .3, mh / 26)), drawn)
                 + textElement({ x: x + ts * .7, y: y + mh + ts * 1.25, text: tf.text, size: tf.size, fill: theme.ink, weight: 700, italic: true })
                 + (sf ? textElement({ x: x + ts * .7, y: y + mh + ts * 2.35, text: sf.text === sub2 ? liveSub : sf.text, size: sf.size, fill: theme.muted, weight: 500 }) : "")
                 + (last ? delivered(x + w, y + ch + 4) : "");

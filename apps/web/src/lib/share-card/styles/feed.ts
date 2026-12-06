@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
@@ -171,8 +171,9 @@ export const feed: ShareStyle = {
       const pad = Math.min(mapH * .12, 70), sw = Math.max(9, mapH / 40);
       const box = { x: pad, y: y + pad, width: width - 2 * pad, height: mapH - 2 * pad };
       out.push(routeMap(route, box, sw, mapLayer(model)));
-      out.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 10, drawn, false));
-      out.push(routeElements(route, box, { line: rc, start: theme.muted, end: theme.accent2, rim: theme.surface }, sw, drawn));
+      const rb = mapRouteBox(box, mapLayer(model));
+      out.push(routeElements(route, rb, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 10, drawn, false));
+      out.push(routeElements(route, rb, { line: rc, start: theme.muted, end: theme.accent2, rim: theme.surface }, sw, drawn));
     } else if (lead && lead.value !== "—") {
       const r = run(lead, mapH * .42, width * .7, measure);
       const w = r.width + r.unitW, x = (width - w) / 2;

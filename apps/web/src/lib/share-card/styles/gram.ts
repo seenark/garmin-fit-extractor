@@ -2,7 +2,7 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter, fade, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -126,7 +126,7 @@ export const gram: ShareStyle = {
           const sw = Math.max(8, Math.min(w, h) * .03);
           const lab = fitText((dist ? `${dist.value}${dist.unit ? ` ${dist.unit}` : ""}` : "Route").toUpperCase(), regular, ls, w - 2 * tp, measure, .6);
           const box = { x: x + tp, y: y + tp + ls * 1.6, width: w - 2 * tp, height: h - 2 * tp - ls * 1.6 };
-          return routeMap(route, box, sw, mapLayer(model)) + routeElements(route, box, { line: accentInk, start: theme.accent2, end: accentInk, rim: theme.surface }, sw, drawn)
+          return routeMap(route, box, sw, mapLayer(model)) + routeElements(route, mapRouteBox(box, mapLayer(model)), { line: accentInk, start: theme.accent2, end: accentInk, rim: theme.surface }, sw, drawn)
             + text(x + tp, y + tp + lab.size * .8, lab.text, lab.size, muted);
         },
       };

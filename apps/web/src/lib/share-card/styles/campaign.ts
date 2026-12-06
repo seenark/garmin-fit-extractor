@@ -2,7 +2,7 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter, partialStroke, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -179,7 +179,7 @@ export const campaign: ShareStyle = {
     if (route) {
       const at = parts.length;
       const box = { x: M, y: regionTop, width: inner, height: avail }, sw = model.size === "story" ? 7 : 6;
-      parts.push(routeMap(route, box, sw, mapLayer(model)) + routeElements(route, { x: M, y: regionTop, width: inner, height: avail }, { line: theme.ink, start: theme.ink, end: theme.accent, rim: theme.background }, model.size === "story" ? 7 : 6, drawn)
+      parts.push(routeMap(route, box, sw, mapLayer(model)) + routeElements(route, mapRouteBox(box, mapLayer(model)), { line: theme.ink, start: theme.ink, end: theme.accent, rim: theme.background }, model.size === "story" ? 7 : 6, drawn)
         .replace('<g data-share-route="">', '<g data-share-route="" opacity=".6">'));
       reveal(at, 1);
     }

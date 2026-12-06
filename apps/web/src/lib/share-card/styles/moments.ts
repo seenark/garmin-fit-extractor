@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -192,7 +192,7 @@ export const moments: ShareStyle = {
         const box = { x, y: ty, width: t, height: t };
         const line = contrast(accentInk, tile.fill) >= 2 ? accentInk : theme.ink;
         parts.push(routeMap(route, box, Math.max(5, t * .035), mapLayer(model)));
-        parts.push(routeElements(route, box, { line, start: theme.ink, end: line }, Math.max(5, t * .035), drawn));
+        parts.push(routeElements(route, mapRouteBox(box, mapLayer(model)), { line, start: theme.ink, end: line }, Math.max(5, t * .035), drawn));
       } else if (tile.view) parts.push(metricTile(tile.view, t, x, ty, tile, measure, tile.view.metric === "distance" ? drawn : q));
       rise(2 + i);
     }

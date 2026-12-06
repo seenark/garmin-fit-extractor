@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { fitRoute, routeElements, routeMap } from "./parts/route";
+import { fitRoute, mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -152,9 +152,10 @@ export const heritage: ShareStyle = {
         const rx0 = L + (leftN ? colW + 10 : 0), rx1 = R - (rightN ? colW + 10 : 0);
         const figH = sp * 1.5;
         const box = { x: rx0, y: dTop, width: rx1 - rx0, height: Math.max(40, dH - figH) };
-        const fitted = fitRoute(route, box, P.stroke * 2);
+        const rb = mapRouteBox(box, mapLayer(model));
+        const fitted = fitRoute(route, rb, P.stroke * 2);
         parts.push(routeMap(route, box, P.stroke, mapLayer(model)));
-        parts.push(routeElements(route, box, { line: theme.ink, start: theme.accent2, end: theme.accent, rim: theme.surface }, P.stroke, drawn));
+        parts.push(routeElements(route, rb, { line: theme.ink, start: theme.accent2, end: theme.accent, rim: theme.surface }, P.stroke, drawn));
         parts.push(textElement({ x: L + inner / 2, y: dTop + dH - sp * .2, text: "FIG. 1 · ROUTE", size: sp * .9, fill: theme.muted, weight: 500, anchor: "middle" }));
         const place = (idxs: number[], side: "L" | "R") => {
           idxs.forEach((ei, k) => {

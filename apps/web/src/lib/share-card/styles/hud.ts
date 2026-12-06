@@ -4,7 +4,7 @@ import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, distanceAt, drawPhase, enter, fade, partialStroke, splitShown } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 
 const MARGIN = 64;
 const GAP = 28;
@@ -149,7 +149,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       const routeBox = { x: tx + pad, y: y + pad, width: tw - 2 * pad, height: th - 2 * pad };
       const sw = 10 * Math.max(k, .6);
       base.push(routeMap(model.route, routeBox, sw, mapLayer(model))); // base sits under the glow filter, so the map is not smeared
-      glow.push(routeElements(model.route, routeBox, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw, drawn));
+      glow.push(routeElements(model.route, mapRouteBox(routeBox, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw, drawn));
       reveal(at, 1 + model.hero.length);
     }
     y += 2 * heroH + heroGap + step;

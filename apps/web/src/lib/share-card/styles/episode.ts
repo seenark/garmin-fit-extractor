@@ -2,7 +2,7 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -127,10 +127,11 @@ export const episode: ShareStyle = {
     if (route && heroH > 0) {
       const box = { x: M, y: topEnd + 8, width: inner, height: Math.max(0, heroH - 8 + P.title * .08) };
       parts.push(routeMap(route, box, P.stroke, mapLayer(model)));
+      const rb = mapRouteBox(box, mapLayer(model));
       const halo = solid ? theme.accent : theme.surface;
       const hs = P.stroke * 2.4, grow = 2 * (hs - P.stroke);
-      parts.push(`<g opacity="${solid ? .28 : .6}">${routeElements(route, { x: box.x - grow, y: box.y - grow, width: box.width + 2 * grow, height: box.height + 2 * grow }, { line: halo, start: "none", end: "none" }, hs, drawn, false)}</g>`);
-      parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: solid ? theme.background : theme.surface }, P.stroke, drawn));
+      parts.push(`<g opacity="${solid ? .28 : .6}">${routeElements(route, { x: rb.x - grow, y: rb.y - grow, width: rb.width + 2 * grow, height: rb.height + 2 * grow }, { line: halo, start: "none", end: "none" }, hs, drawn, false)}</g>`);
+      parts.push(routeElements(route, rb, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: solid ? theme.background : theme.surface }, P.stroke, drawn));
     } else if (lead && heroH > 0) {
       const big = fitNumber(lead.value, bold, Math.min(heroH * .62, 520), inner, measure);
       const c = countFit(big.text, kOf(lead), bold, big.size, measure);

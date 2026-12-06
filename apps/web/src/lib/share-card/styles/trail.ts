@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { fitRoute, routeMap } from "./parts/route";
+import { fitRoute, mapRouteBox, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { alongPolyline, countFit, distanceAt, fade, routeHead, routeStroke, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -134,7 +134,7 @@ export const trail: ShareStyle = {
     if (route) {
       const rx = P.room * 1.1, ry = P.room * .6;
       const box = { x: M + rx, y: regionTop + ry, width: inner - 2 * rx, height: regionH - 2 * ry };
-      const pts = fitRoute(route, box, 0);
+      const pts = fitRoute(route, mapRouteBox(box, mapLayer(model)), 0);
       const d = smoothPath(pts);
       const sw = Math.max(12, width / 80);
       parts.push(routeMap(route, box, 0, mapLayer(model), 0));

@@ -3,7 +3,7 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { countFit, distanceAt, drawPhase, enter, fade } from "../video";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
@@ -155,7 +155,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
       body += `<rect x="${f(tx)}" y="${f(y)}" width="${f(tile)}" height="${f(tile)}" rx="${f(rx)}" fill="${theme.surface}" stroke="${theme.ink}" stroke-opacity=".12" stroke-width="2"/>`;
       const box = { x: tx + 20 * s, y: y + 20 * s, width: tile - 40 * s, height: tile - 40 * s };
       body += routeMap(model.route!, box, 9 * s, mapLayer(model));
-      body += routeElements(model.route!, box, { line: theme.accent, start: theme.ink, end: theme.accent2, rim: theme.surface }, 9 * s, drawn);
+      body += routeElements(model.route!, mapRouteBox(box, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent2, rim: theme.surface }, 9 * s, drawn);
     }
     seal(0, at);
     y += startH + gap;
