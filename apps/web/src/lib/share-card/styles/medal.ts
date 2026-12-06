@@ -2,10 +2,10 @@ import { escapeXml, svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 const MARGIN = 72;
@@ -124,7 +124,7 @@ function medalGraphic(model: ShareCardModel, measure: TextMeasure, cx: number, c
   const distance = coinDistance(model);
   if (distance && distance.value !== "—") {
     const spelled = (value: string) => `${value} ${distance.unit}`.trim().toLocaleUpperCase("en-US");
-    parts.push(arcText("md-arc-b", spelled(distance.value), R * .115, rb * 1.7, 0, spelled(countUp(distance.value, drawn))));
+    parts.push(arcText("md-arc-b", spelled(distance.value), R * .115, rb * 1.7, 0, spelled(countUp(distance.value, momentK(model, distance.metric, drawn)))));
   }
   if (model.date) parts.push(arcText("md-arc-t", model.date, R * .1, rt * 1.7, 0));
 
@@ -187,7 +187,7 @@ export const medal: ShareStyle = {
       const value = fitNumber(view.value, { weight: 700, italic: true }, valueSize, maxW - unitW, measure);
       const valueW = measure(value.text, { weight: 700, italic: true, size: value.size });
       const x = anchorEnd ? anchorEnd - valueW - unitW : left - (valueW + unitW) / 2;
-      const counted = countFit(value.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+      const counted = countFit(value.text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, value.size, measure);
       let out = textElement({ x, y: baseline, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true });
       if (showUnit) out += textElement({ x: x + valueW + 8, y: baseline, text: view.unit, size: unitSize, fill: theme.muted, weight: 500 });
       return out;
@@ -219,7 +219,7 @@ export const medal: ShareStyle = {
           const routeAt = parts.length;
           parts.push(panel(x0, y, b, b));
           parts.push(routeMap(model.route, { x: x0, y, width: b, height: b }, b * .045, mapLayer(model)));
-          parts.push(routeElements(model.route, { x: x0, y, width: b, height: b }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, b * .045, drawn));
+          parts.push(routeElements(model.route, mapRouteBox({ x: x0, y, width: b, height: b }, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent2 }, b * .045, drawn));
           seal(1, routeAt);
         }
       }
@@ -276,7 +276,7 @@ export const medal: ShareStyle = {
         const routeAt = parts.length;
         parts.push(panel(colX, y, colW, routeH));
         parts.push(routeMap(model.route, { x: colX, y, width: colW, height: routeH }, 7, mapLayer(model)));
-        parts.push(routeElements(model.route, { x: colX, y, width: colW, height: routeH }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, 7, drawn));
+        parts.push(routeElements(model.route, mapRouteBox({ x: colX, y, width: colW, height: routeH }, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent2 }, 7, drawn));
         seal(1, routeAt);
         y += routeH + g;
       }

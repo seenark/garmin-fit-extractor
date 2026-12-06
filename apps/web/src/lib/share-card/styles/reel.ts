@@ -3,9 +3,9 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; top: number; tab: number; rail: number; unit: number; cap: number; bot: number; prog: number; gap: number; lab: number; splitFs: number }
@@ -81,7 +81,7 @@ export const reel: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
-    const kOf = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const kOf = (m: MetricView) => momentK(model, m.metric, drawn);
     let block = 0;
     const flush = (order: number) => { parts.push(enter(progress, order, parts.splice(block).join(""))); block = parts.length; };
     const panel = (x: number, y: number, w: number, h: number, r: number) =>
@@ -129,7 +129,7 @@ export const reel: ShareStyle = {
     }
     const title = fitText(model.title, regular, cs * 1.05, innerW, measure, .6);
     rows.push({ h: cs * 1.5, draw: (y) => textElement({ x: M + pad, y: y + cs * 1.05, text: title.text, size: title.size, fill: theme.ink, weight: 500 }) });
-    const saidOf = (counted: boolean) => dist && dist.value !== "—" ? `${counted ? countUp(dist.value, drawn) : dist.value}${dist.unit ? ` ${dist.unit}` : ""}${timer ? ` in ${counted ? countUp(timer.value, q) : timer.value}` : ""}` : "";
+    const saidOf = (counted: boolean) => dist && dist.value !== "—" ? `${counted ? countUp(dist.value, momentK(model, dist.metric, drawn)) : dist.value}${dist.unit ? ` ${dist.unit}` : ""}${timer ? ` in ${counted ? countUp(timer.value, momentK(model, timer.metric, drawn)) : timer.value}` : ""}` : "";
     const said = saidOf(false);
     if (said) {
       const fit = fitText(said, regular, cs * .95, innerW, measure, .6);
@@ -223,7 +223,7 @@ export const reel: ShareStyle = {
         parts.push(panel(zx, y, innerWd, distH, P.lab * .6));
         parts.push(textElement({ x: zx + zp, y: y + zp + lab * 1.05, text: dist.label, size: lab, fill: sub, weight: 500 }));
         const base0 = y + zp + lab * 1.5 + r.size * .86;
-        const counted = countFit(r.text, drawn, bold, r.size, measure);
+        const counted = countFit(r.text, momentK(model, dist.metric, drawn), bold, r.size, measure);
         parts.push(textElement({ x: zx + zp, y: base0, text: counted.text, size: counted.size, fill: themed ? accentInk : theme.ink, weight: 700, italic: true }));
         if (r.unit) parts.push(textElement({ x: zx + zp + r.width + 12, y: base0, text: r.unit, size: r.unitSize, fill: sub, weight: 500 }));
         y += distH + gap;
@@ -233,8 +233,9 @@ export const reel: ShareStyle = {
         const box = { x: zx, y, width: zw, height: routeH };
         const sw = Math.min(Math.max(10, routeH / 34), 24);
         parts.push(routeMap(route, box, sw, mapLayer(model)));
-        if (!themed) parts.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 12, drawn, false));
-        parts.push(routeElements(route, box, { line: accentInk === theme.accent ? theme.accent : theme.ink, start: theme.ink, end: theme.accent2, rim: base }, sw, drawn));
+        const rb = mapRouteBox(box, mapLayer(model));
+        if (!themed) parts.push(routeElements(route, rb, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 12, drawn, false));
+        parts.push(routeElements(route, rb, { line: accentInk === theme.accent ? theme.accent : theme.ink, start: theme.ink, end: theme.accent2, rim: base }, sw, drawn));
         y += routeH + gap;
       }
       block = parts.length;

@@ -2,10 +2,10 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import type { MetricView } from "../metrics";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 const MARGIN = 72;
@@ -71,7 +71,7 @@ export const ring: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-    const counted = (view: MetricView, text: string, size: number) => countFit(text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+    const counted = (view: MetricView, text: string, size: number) => countFit(text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, size, measure);
     const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
     parts.push(`<defs><linearGradient id="rg-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`);
 
@@ -157,7 +157,7 @@ export const ring: ShareStyle = {
         const box = ri * 1.45;
         const routeBox = { x: cx - box / 2, y: cy - box / 2, width: box, height: box };
         parts.push(routeMap(model.route, routeBox, D * .012, mapLayer(model)));
-        parts.push(`<g opacity=".2">${routeElements(model.route, routeBox, { line: theme.ink, start: theme.accent, end: theme.accent }, D * .012, drawn)}</g>`);
+        parts.push(`<g opacity=".2">${routeElements(model.route, mapRouteBox(routeBox, mapLayer(model)), { line: theme.ink, start: theme.accent, end: theme.accent }, D * .012, drawn)}</g>`);
       }
 
       // Inner disc: label, big hero value, unit.

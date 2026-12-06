@@ -1,4 +1,5 @@
-import type { ShareCardModel } from "./model";
+import type { Knots, ShareCardModel } from "./model";
+import type { ShareMetric } from "./metrics";
 import type { ShareFont, TextMeasure } from "./text";
 
 const seconds = (time: string) => time.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
@@ -19,7 +20,7 @@ export function distanceAt(splits: NonNullable<ShareCardModel["splits"]>, progre
 
 /** `text` counted up to fraction `k` of its value, in the same format (clock or decimal). Other text is returned as is. */
 export function countUp(text: string, k: number): string {
-  if (k >= 1) return text;
+  if (k === 1) return text;
   if (/^\d+(:\d{2})+$/.test(text)) {
     const parts = text.split(":");
     let s = Math.floor(seconds(text) * k);
@@ -32,6 +33,32 @@ export function countUp(text: string, k: number): string {
     return (parseFloat(text.replaceAll(",", "")) * k).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: text.includes(",") });
   }
   return text;
+}
+
+const interpolate = (knots: Knots, x: number): number => {
+  const next = knots.findIndex(([kx]) => kx >= x);
+  if (next <= 0) return knots[Math.max(next, 0)]![1];
+  const [x0, y0] = knots[next - 1]!, [x1, y1] = knots[next]!;
+  return x1 > x0 ? y0 + (x - x0) / (x1 - x0) * (y1 - y0) : y1;
+};
+
+/**
+ * Share Video: ratio of what `metric` shows when `drawn` of the distance is covered to what the still shows; exactly 1 once whole.
+ * Distance and timer are the totals so far, pace is the average so far; heart rate, power and cadence are the time-weighted averages so far
+ * (never before `minFrac`, so the first seconds are not noise) and elevation gain is the climb so far. Averages without series data stay final.
+ */
+export function momentK(model: ShareCardModel, metric: ShareMetric, drawn: number): number {
+  if (drawn >= 1) return 1;
+  const { time, avg, gain, minFrac } = model.moment;
+  const here = Math.max(drawn, 0), settled = Math.max(here, minFrac);
+  const elapsed = (x: number) => time ? interpolate(time, x) : x;
+  switch (metric) {
+    case "distance": return here;
+    case "timer": return elapsed(here);
+    case "pace": return elapsed(settled) / settled;
+    case "elevationGain": return gain ? interpolate(gain, here) : 1;
+    default: { const curve = avg[metric]; return curve ? interpolate(curve, settled) : 1; }
+  }
 }
 
 /** Dash attributes that show the first `drawn` fraction of a path; empty once it is whole. */
@@ -81,8 +108,8 @@ export function routeHead(points: readonly (readonly [number, number])[], drawn:
 
 /** `final` counted up to fraction `k`, sized so it is never wider than `final` at `size` (digit widths differ, e.g. "0:00:00" vs "2:20:46"). Layout stays the final value's. */
 export function countFit(final: string, k: number, font: Omit<ShareFont, "size">, size: number, measure: TextMeasure): { text: string; size: number } {
+  if (k === 1) return { text: final, size };
   const text = countUp(final, k);
-  if (text === final) return { text, size };
   const width = measure(text, { ...font, size }), room = measure(final, { ...font, size });
   return { text, size: width > room ? size * room / width : size };
 }

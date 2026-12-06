@@ -2,9 +2,9 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { fitRoute, routeElements, routeMap } from "./parts/route";
+import { fitRoute, mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitText } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -72,7 +72,7 @@ export const directions: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const live = (m: MetricView) => momentK(model, m.metric, drawn);
     const { width: W, height: H, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const M = P.margin, inner = W - 2 * M;
@@ -173,11 +173,12 @@ export const directions: ShareStyle = {
     if (route) {
       const sw = P.sw, o = 7, pinH = sw * 5;
       const box = { x: M + sw * 2, y: mapTop + 20 + pinH, width: inner - sw * 4, height: Math.max(60, sheetTop - 28 - (mapTop + 20 + pinH)) };
-      const fitted = fitRoute(route, box, sw * 2);
+      const rb = mapRouteBox(box, mapLayer(model));
+      const fitted = fitRoute(route, rb, sw * 2);
       const a = fitted[0]!, b = fitted[fitted.length - 1]!;
       parts.push(routeMap(route, box, sw, mapLayer(model)));
-      parts.push(routeElements(route, { x: box.x - 4 * o, y: box.y - 4 * o, width: box.width + 8 * o, height: box.height + 8 * o }, { line: casing, start: casing, end: casing }, sw + 2 * o, drawn, false));
-      parts.push(routeElements(route, box, { line: theme.accent, start: theme.accent, end: theme.accent2 }, sw, drawn));
+      parts.push(routeElements(route, { x: rb.x - 4 * o, y: rb.y - 4 * o, width: rb.width + 8 * o, height: rb.height + 8 * o }, { line: casing, start: casing, end: casing }, sw + 2 * o, drawn, false));
+      parts.push(routeElements(route, rb, { line: theme.accent, start: theme.accent, end: theme.accent2 }, sw, drawn));
       parts.push(`<circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * 1.5)}" fill="${theme.surface}" stroke="${casing}" stroke-width="${f(sw * .55)}"/><circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * .55)}" fill="${theme.accent}"/>`);
       if (drawn >= 1) parts.push(pin(b[0], b[1], pinH, theme.accent2, theme.surface, mix(theme.accent2, theme.tone === "dark" ? "#ffffff" : "#000000", .45)));
     }

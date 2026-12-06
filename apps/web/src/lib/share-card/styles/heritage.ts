@@ -3,9 +3,9 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { fitRoute, routeElements, routeMap } from "./parts/route";
+import { fitRoute, mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; pad: number; ts: number; numMax: number; row: number; cols: number; stroke: number; gap: number }
@@ -123,7 +123,7 @@ export const heritage: ShareStyle = {
     if (caption) parts.push(textElement({ x: L, y: y + sp, text: fitText(caption, regular, sp, inner, measure, .6).text, size: sp, fill: theme.muted, weight: 500 }));
     const base = y + sp * 1.5 + ns * .74;
     const numW = measure(numText, { ...bold, size: ns });
-    const num = countFit(numText, numeric ? drawn : 1, bold, ns, measure);
+    const num = countFit(numText, numeric ? momentK(model, dist!.metric, drawn) : 1, bold, ns, measure);
     parts.push(textElement({ x: L, y: base, text: num.text, size: num.size, fill: theme.ink, weight: 700, italic: true }));
     if (unit) parts.push(textElement({ x: L + numW + 14, y: base, text: unit, size: unitSize0(ns), fill: theme.accent === theme.surface ? theme.ink : theme.accent, weight: 500 }));
     parts.push(`<rect x="${L}" y="${f(base + 14)}" width="${f(Math.min(numW, inner * .4))}" height="9" rx="4.5" fill="${theme.accent}"/>`);
@@ -140,7 +140,7 @@ export const heritage: ShareStyle = {
         const label = fitText(`${e.label}${e.unit && e.value !== "—" ? ` · ${e.unit}` : ""}`.toUpperCase(), regular, lab, textW, measure, .6);
         const val = fitNumber(e.value, bold, vsz, textW, measure);
         const ly0 = ly + lab * .35;
-        const counted = countFit(val.text, e.metric === "distance" ? drawn : q, bold, val.size, measure);
+        const counted = countFit(val.text, momentK(model, e.metric, drawn), bold, val.size, measure);
         return `<circle cx="${f(cx)}" cy="${f(ly)}" r="${f(r)}" fill="${theme.accent}"/>`
           + textElement({ x: cx, y: ly + r * .4, text: String(n), size: r * 1.1, fill: onAccent, weight: 700, italic: true, anchor: "middle" })
           + textElement({ x: tx, y: ly0, text: label.text, size: label.size, fill: theme.muted, weight: 500, anchor })
@@ -152,9 +152,10 @@ export const heritage: ShareStyle = {
         const rx0 = L + (leftN ? colW + 10 : 0), rx1 = R - (rightN ? colW + 10 : 0);
         const figH = sp * 1.5;
         const box = { x: rx0, y: dTop, width: rx1 - rx0, height: Math.max(40, dH - figH) };
-        const fitted = fitRoute(route, box, P.stroke * 2);
+        const rb = mapRouteBox(box, mapLayer(model));
+        const fitted = fitRoute(route, rb, P.stroke * 2);
         parts.push(routeMap(route, box, P.stroke, mapLayer(model)));
-        parts.push(routeElements(route, box, { line: theme.ink, start: theme.accent2, end: theme.accent, rim: theme.surface }, P.stroke, drawn));
+        parts.push(routeElements(route, rb, { line: theme.ink, start: theme.accent2, end: theme.accent, rim: theme.surface }, P.stroke, drawn));
         parts.push(textElement({ x: L + inner / 2, y: dTop + dH - sp * .2, text: "FIG. 1 · ROUTE", size: sp * .9, fill: theme.muted, weight: 500, anchor: "middle" }));
         const place = (idxs: number[], side: "L" | "R") => {
           idxs.forEach((ei, k) => {

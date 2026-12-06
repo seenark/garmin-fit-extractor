@@ -2,9 +2,9 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, partialStroke, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, partialStroke, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { margin: number; meta: number; value: number; split: number; gap: number }
@@ -125,7 +125,7 @@ export const campaign: ShareStyle = {
         const unitSize = P.value * .36;
         const num = fitNumber(m.value, bold, P.value, cw - 14 - (unit ? measure(unit, { ...regular, size: unitSize }) : 0), measure);
         const nx = x;
-        const live = countFit(num.text, m.metric === "distance" ? drawn : q, bold, num.size, measure);
+        const live = countFit(num.text, momentK(model, m.metric, drawn), bold, num.size, measure);
         infoParts.push(textElement({ x: nx, y: top + ms * .9 + num.size * 1.05 + 8, text: live.text, size: live.size, fill: theme.ink, weight: 700, italic: true }));
         if (unit) infoParts.push(textElement({ x: nx + measure(num.text, { ...bold, size: num.size }) + 4, y: top + ms * .9 + num.size * 1.05 + 8, text: unit, size: unitSize, fill: sub, weight: 500 }));
       }
@@ -147,7 +147,7 @@ export const campaign: ShareStyle = {
       const text = m.value === "—" ? "—" : `${m.value} ${m.unit}`.trim().toUpperCase();
       return { text, accent: false, draw: (size) => {
         if (m.value === "—") return { text, size };
-        const live = countFit(m.value, m.metric === "distance" ? drawn : q, bold, size, measure);
+        const live = countFit(m.value, momentK(model, m.metric, drawn), bold, size, measure);
         return { text: `${live.text} ${m.unit}`.trim().toUpperCase(), size: live.size };
       } };
     });
@@ -179,7 +179,7 @@ export const campaign: ShareStyle = {
     if (route) {
       const at = parts.length;
       const box = { x: M, y: regionTop, width: inner, height: avail }, sw = model.size === "story" ? 7 : 6;
-      parts.push(routeMap(route, box, sw, mapLayer(model)) + routeElements(route, { x: M, y: regionTop, width: inner, height: avail }, { line: theme.ink, start: theme.ink, end: theme.accent, rim: theme.background }, model.size === "story" ? 7 : 6, drawn)
+      parts.push(routeMap(route, box, sw, mapLayer(model)) + routeElements(route, mapRouteBox(box, mapLayer(model)), { line: theme.ink, start: theme.ink, end: theme.accent, rim: theme.background }, model.size === "story" ? 7 : 6, drawn)
         .replace('<g data-share-route="">', '<g data-share-route="" opacity=".6">'));
       reveal(at, 1);
     }

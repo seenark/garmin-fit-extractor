@@ -3,9 +3,9 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, graphemes, type TextMeasure } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 const f = (value: number) => Math.round(value * 10) / 10;
@@ -90,7 +90,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (view: MetricView, final: string, size: number) => countFit(final, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const count = (view: MetricView, final: string, size: number) => countFit(final, momentK(model, view.metric, drawn), { weight: 700, italic: true }, size, measure);
   const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
   parts.push(`<defs><clipPath id="bib-clip"><path d="${outline}" clip-rule="evenodd"/></clipPath>`
     + `<pattern id="bib-grain" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".8" fill="${ink}" fill-opacity=".07"/><circle cx="5" cy="4.5" r=".6" fill="${ink}" fill-opacity=".05"/></pattern>`
@@ -179,7 +179,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
     const inner = { x: x + 14, y: y + 22 + cap + 10, width: w - 28, height: h - (22 + cap + 10) - (cap + 36) };
     const box = { x: inner.x, y: inner.y, width: inner.width, height: Math.max(40, inner.height) }, sw = square ? 7 : 9;
     svg += routeMap(model.route!, box, sw, mapLayer(model));
-    svg += routeElements(model.route!, box, { line: ink, start: markInk, end: ink }, sw, drawn);
+    svg += routeElements(model.route!, mapRouteBox(box, mapLayer(model)), { line: ink, start: markInk, end: ink }, sw, drawn);
     return svg;
   };
   if (sideBySide) {

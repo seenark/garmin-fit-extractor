@@ -3,8 +3,8 @@ import type { ShareCardModel } from "../model";
 import type { MetricView } from "../metrics";
 import { fitNumber, fitText } from "../text";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 const f = (value: number) => Math.round(value * 10) / 10;
@@ -70,7 +70,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const kOf = (view: MetricView) => view.metric === "distance" ? drawn : q;
+  const kOf = (view: MetricView) => momentK(model, view.metric, drawn);
   const count = (view: MetricView, final: string, size: number) => countFit(final, kOf(view), { weight: 700, italic: true }, size, measure);
   let from = 0;
   const seal = (order: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); from = parts.length; };
@@ -139,7 +139,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
     if (routeH > 0) {
       const box = { x: lx, y: y0, width: cw, height: routeH }, sw = Math.max(6, routeH * .045);
       parts.push(routeMap(model.route!, box, sw, mapLayer(model)));
-      parts.push(routeElements(model.route!, box, { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, sw, drawn));
+      parts.push(routeElements(model.route!, mapRouteBox(box, mapLayer(model)), { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, sw, drawn));
     }
     const rowsTop = y1 - rowsH;
     for (const [i, s] of lines.entries()) {

@@ -74,6 +74,8 @@ test("countUp keeps each value's format", () => {
   expect(countUp("1,234", .5)).toBe("617");
   expect(countUp("—", .5)).toBe("—");
   expect(countUp("10.26", 1)).toBe("10.26");
+  expect(countUp("6:00", 1.5)).toBe("9:00");
+  expect(countUp("100", 1.2)).toBe("120");
 });
 
 test("a partly drawn route shows a head marker; the still card shows none", () => {

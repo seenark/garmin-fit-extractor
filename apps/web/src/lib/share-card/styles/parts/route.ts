@@ -52,12 +52,22 @@ export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteC
   return `<g data-share-route="">${line}${dot(first, colors.start)}${drawn < 1 ? marker : dot(last, colors.end)}</g>`;
 }
 
+/** Share of the frame's short side left as map around a route drawn over Map Context. */
+export const MAP_ROUTE_PADDING = .12;
+
+/** The box a route is fitted in when drawn over `map`: `box` itself without a map, else `box` inset on every side so some map shows around the run. */
+export function mapRouteBox(box: RouteBox, map: MapLayer | undefined): RouteBox {
+  if (!map) return box;
+  const pad = MAP_ROUTE_PADDING * Math.min(box.width, box.height);
+  return { x: box.x + pad, y: box.y + pad, width: box.width - 2 * pad, height: box.height - 2 * pad };
+}
+
 /**
  * Map Context for a route drawn by `routeElements` with the same `box` and `strokeWidth`: the roads and buildings under its line, placed by the same
  * fit so the line sits on its roads. Draw it before the route, in a layer without shadow filters. Empty without a map layer or a route extent.
  */
 export function routeMap(points: RoutePoints, box: RouteBox, strokeWidth: number, map: MapLayer | undefined, inset = strokeWidth * 2): string {
   if (!map || points.length === 0) return "";
-  const transform = routeTransform(points, box, inset);
+  const transform = routeTransform(points, mapRouteBox(box, map), inset);
   return transform.scale > 0 ? mapElements(map, box, transform) : "";
 }

@@ -1,10 +1,10 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 
 type Theme = ShareCardModel["theme"];
@@ -185,7 +185,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     parts.push(paper(MARGIN, top, heroW, heroH, .13, index));
     const label = fitText(hero.label, { weight: 500, italic: false }, 30 * s, heroW - 2 * pad, measure, .6);
     parts.push(textElement({ x: MARGIN + pad, y: top + 50 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
-    parts.push(...value(MARGIN + pad, top + heroH * .87 - 26 * s, hero.value, hero.unit, heroH * .55, heroW - 2 * pad, hero.metric === "distance" ? drawn : q));
+    parts.push(...value(MARGIN + pad, top + heroH * .87 - 26 * s, hero.value, hero.unit, heroH * .55, heroW - 2 * pad, momentK(model, hero.metric, drawn)));
     reveal(at, 1 + index);
   }
   if (besideRoute) {
@@ -211,7 +211,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       parts.push(paper(x, y, w, h, .12, index + 3));
       const label = fitText(item.label, { weight: 500, italic: false }, 26 * s, w - 2 * 28 * s, measure, .6);
       parts.push(textElement({ x: x + 28 * s, y: y + 46 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
-      parts.push(...value(x + 28 * s, y + h * .88 - 24 * s, item.value, item.unit, h * .4, w - 2 * 28 * s, item.metric === "distance" ? drawn : q));
+      parts.push(...value(x + 28 * s, y + h * .88 - 24 * s, item.value, item.unit, h * .4, w - 2 * 28 * s, momentK(model, item.metric, drawn)));
       reveal(at, 2 + model.hero.length + Math.min(index, 1));
     }
     y += h + gap;
@@ -240,7 +240,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     return panel(x, top, w, h, .16, 7, theme.accent2, translucent ? .85 : 1, [["#000000", .1], ["#000000", .18], [theme.surface, .55]])
       + cloud
       + routeMap(route, box, 12 * Math.max(s, .6), mapLayer(model))
-      + `<g filter="url(#paper-line-shadow)">${routeElements(route, box, { line: "#ffffff", start: "#ffffff", end: theme.accent }, 12 * Math.max(s, .6), drawn)}</g>`;
+      + `<g filter="url(#paper-line-shadow)">${routeElements(route, mapRouteBox(box, mapLayer(model)), { line: "#ffffff", start: "#ffffff", end: theme.accent }, 12 * Math.max(s, .6), drawn)}</g>`;
   }
 }
 

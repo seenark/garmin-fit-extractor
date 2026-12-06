@@ -4,8 +4,8 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
-import { countFit, distanceAt, drawPhase, enter, splitGrown } from "../video";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
+import { countFit, distanceAt, drawPhase, enter, splitGrown, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
 const MARGIN = 64;
@@ -110,7 +110,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const fitted = fitNumber(view.value, { weight: 700, italic: true }, size, Math.max(10, maxW - unitW), measure);
     const valueW = w(fitted.text, fitted.size, 700, true);
     const left = anchor === "start" ? x : x - valueW - unitW;
-    const counted = countFit(fitted.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, fitted.size, measure);
+    const counted = countFit(fitted.text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, fitted.size, measure);
     let out = textOf(left, baseline, counted.text, counted.size, color, { weight: 700, italic: true });
     if (unit) out += textOf(left + valueW + unitGap, baseline, unit, Math.min(unitSize, fitted.size * .4), theme.muted);
     return out;
@@ -157,7 +157,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     if (sideRoute) {
       const rx = MARGIN + IW - sideW;
       const sideBox = { x: rx + 14, y: y + 14, width: sideW - 28, height: h - 28 }, sideStroke = Math.max(6, h * .035);
-      body += glassTile(rx, y, sideW, h) + routeMap(route!, sideBox, sideStroke, mapLayer(model)) + routeElements(route!, sideBox, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sideStroke, drawn);
+      body += glassTile(rx, y, sideW, h) + routeMap(route!, sideBox, sideStroke, mapLayer(model)) + routeElements(route!, mapRouteBox(sideBox, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sideStroke, drawn);
     }
     seal(1, timerAt);
   }
@@ -167,7 +167,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const stageAt = body.length;
     const { y, h } = at.stage!;
     const stageBox = { x: MARGIN + 30, y: y + 30, width: IW - 60, height: h - 60 };
-    body += glassTile(MARGIN, y, IW, h) + routeMap(route!, stageBox, 12, mapLayer(model)) + routeElements(route!, stageBox, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12, drawn);
+    body += glassTile(MARGIN, y, IW, h) + routeMap(route!, stageBox, 12, mapLayer(model)) + routeElements(route!, mapRouteBox(stageBox, mapLayer(model)), { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12, drawn);
     seal(2, stageAt);
   }
 

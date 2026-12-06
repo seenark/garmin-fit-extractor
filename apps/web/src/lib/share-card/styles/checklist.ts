@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -136,7 +136,7 @@ export const checklist: ShareStyle = {
       const uW = unit ? measure(unit, { ...regular, size: uS }) + 8 : 0;
       const num = fitNumber(m.value, bold, tileH * .44, w - 2 * pad - d - 16 - uW, measure);
       const baseY = ty + pad + d / 2 + num.size * .36;
-      const live = countFit(num.text, m.metric === "distance" ? drawn : q, bold, num.size, measure);
+      const live = countFit(num.text, momentK(model, m.metric, drawn), bold, num.size, measure);
       parts.push(textElement({ x: x + w - pad - uW, y: baseY, text: live.text, size: live.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
       if (unit) parts.push(textElement({ x: x + w - pad - uW + 8, y: baseY, text: unit, size: uS, fill: theme.muted, weight: 500 }));
       const lab = fitText(m.label, regular, tileH * .17, w - 2 * pad, measure, .6);
@@ -198,14 +198,14 @@ export const checklist: ShareStyle = {
           const b1 = mid - (fFs + sub) * .5 + fFs * .85;
           const lab = fitText(label, bold, fFs, hx + hw - P.pad * .55 - tx, measure, .5);
           parts.push(textElement({ x: tx, y: b1, text: lab.text, size: lab.size, fill: on, weight: 700, italic: true }));
-          const liveTime = countFit(timer.value, q, regular, sub, measure);
+          const liveTime = countFit(timer.value, momentK(model, "timer", drawn), regular, sub, measure);
           parts.push(textElement({ x: tx, y: b1 + sub * 1.25, text: liveTime.text, size: liveTime.size, fill: on, weight: 500 }));
         } else {
           const t = timer ? timer.value : "";
           const tw = t ? measure(t, { ...bold, size: fFs }) + fFs * .5 : 0;
           const lab = fitText(label, bold, fFs, hx + hw - P.pad * .55 - tx - tw, measure, .5);
           parts.push(textElement({ x: tx, y: mid + fFs * .34, text: lab.text, size: lab.size, fill: on, weight: 700, italic: true }));
-          const liveT = countFit(t, q, bold, fFs, measure);
+          const liveT = countFit(t, momentK(model, "timer", drawn), bold, fFs, measure);
           if (t) parts.push(textElement({ x: hx + hw - P.pad * .55, y: mid + fFs * .34, text: liveT.text, size: liveT.size, fill: on, weight: 700, italic: true, anchor: "end" }));
         }
         parts.push(fade(finishShown, parts.splice(finishStart).join("")));

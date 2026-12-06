@@ -1,11 +1,11 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits, SPLITS_HEIGHT } from "./parts/splits";
 
 const ROUTE_HEIGHT = 320;
@@ -55,7 +55,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const at = parts.length;
     parts.push(textElement({ x: MARGIN, y: y + 27 * s, text: hero.label, size: 34 * s, fill: theme.muted, weight: 500 }));
     y += 44 * s;
-    parts.push(...value(MARGIN, y + (compact ? 120 : 152) * s, hero.value, hero.unit, heroSize * s, 56 * s, heroWidth, hero.metric === "distance" ? drawn : q));
+    parts.push(...value(MARGIN, y + (compact ? 120 : 152) * s, hero.value, hero.unit, heroSize * s, 56 * s, heroWidth, momentK(model, hero.metric, drawn)));
     y += (heroSize + (index < model.hero.length - 1 ? heroGap : 0)) * s;
     reveal(at, 1 + index);
   }
@@ -82,7 +82,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       const x = MARGIN + index * (column + COLUMN_GAP);
       const label = fitText(item.label, { weight: 500, italic: false }, 28 * s, column, measure, .7);
       parts.push(textElement({ x, y: y + 22 * s, text: label.text, size: label.size, fill: theme.muted, weight: 500 }));
-      parts.push(...value(x, y + 36 * s + 62 * s, item.value, item.unit, 76 * s, 30 * s, column, item.metric === "distance" ? drawn : q));
+      parts.push(...value(x, y + 36 * s + 62 * s, item.value, item.unit, 76 * s, 30 * s, column, momentK(model, item.metric, drawn)));
       reveal(at, 2 + model.hero.length + Math.min(index, 1));
     }
     y += (36 + 76) * s;
@@ -108,7 +108,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
     const drawnWidth = spanX > 0 && spanY > 0 ? Math.min(boxWidth, (boxHeight - 4 * stroke) * (spanX / spanY) + 4 * stroke) : boxWidth;
     const box = { x: x - .9 * stroke, y: top, width: drawnWidth, height: boxHeight };
-    return routeMap(points, box, stroke, mapLayer(model)) + routeElements(points, box, { line: theme.accent, start: theme.muted, end: theme.ink }, stroke, drawn);
+    return routeMap(points, box, stroke, mapLayer(model)) + routeElements(points, mapRouteBox(box, mapLayer(model)), { line: theme.accent, start: theme.muted, end: theme.ink }, stroke, drawn);
   }
 
   /** A bold value with its accent-coloured unit beside it; a missing value ("—") draws no unit. */

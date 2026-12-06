@@ -3,9 +3,9 @@ import type { MetricView, ShareMetric } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { u: number; margin: number; top: number; maxFrac: number }
@@ -67,7 +67,7 @@ export const guide: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const live = (m: MetricView) => momentK(model, m.metric, drawn);
     const { width: W, height: H, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const { u, margin: M } = P;
@@ -154,8 +154,9 @@ export const guide: ShareStyle = {
       const by = P.top + 30 * u, bh = Math.max(120, sTop - 40 * u - by);
       const box = { x: bx, y: by, width: bw, height: bh };
       parts.push(routeMap(route, box, sw1, mapLayer(model)));
-      parts.push(routeElements(route, { x: box.x - d, y: box.y - d, width: box.width + 2 * d, height: box.height + 2 * d }, { line: theme.surface, start: theme.surface, end: theme.surface }, sw2, drawn, false));
-      parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw1, drawn));
+      const rb = mapRouteBox(box, mapLayer(model));
+      parts.push(routeElements(route, { x: rb.x - d, y: rb.y - d, width: rb.width + 2 * d, height: rb.height + 2 * d }, { line: theme.surface, start: theme.surface, end: theme.surface }, sw2, drawn, false));
+      parts.push(routeElements(route, rb, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw1, drawn));
     }
 
     from = parts.length;

@@ -3,10 +3,10 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import type { ShareStyle } from "./index";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 
 const PROFILE: Record<ShareSize, { cardW: number; top: number; bottom: number; gap: number; backH: number; pad: number; tall: boolean }> = {
   story: { cardW: 940, top: 110, bottom: 110, gap: 54, backH: 640, pad: 54, tall: true },
@@ -145,8 +145,9 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
     if (route && route.length > 1) {
       const sw = Math.max(8, Math.min(innerW, routeH) * .035);
       const map = mapLayer(model), routeBox = { x: innerX, y: innerY, width: innerW, height: routeH };
-      stamp.push(routeMap(route, routeBox, sw, map && { ...map, ink: onAccent, muted: onAccent }));
-      stamp.push(routeElements(route, { x: innerX, y: innerY, width: innerW, height: routeH }, { line: onAccent, start: onAccent, end: onAccent, rim: theme.accent }, sw, drawn));
+      const layer = map && { ...map, ink: onAccent, muted: onAccent };
+      stamp.push(routeMap(route, routeBox, sw, layer));
+      stamp.push(routeElements(route, mapRouteBox(routeBox, layer), { line: onAccent, start: onAccent, end: onAccent, rim: theme.accent }, sw, drawn));
     } else {
       const cx = stampX + stampW / 2, cy = innerY + routeH / 2;
       for (let ring = 1; ring <= 6; ring += 1) stamp.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(Math.min(innerW, routeH) / 12 * ring)}" fill="none" stroke="${onAccent}" stroke-opacity=".5" stroke-width="3"/>`);
@@ -180,7 +181,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
     ];
     if (value && main) {
       const hasUnit = main.value !== "—" && main.unit;
-      const counted = countFit(value.text, main.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+      const counted = countFit(value.text, momentK(model, main.metric, drawn), { weight: 700, italic: true }, value.size, measure);
       mark.push(t(pcx, pcy + (hasUnit ? value.size * .22 : value.size * .35), counted.text, counted.size, theme.ink, 700, "middle"));
       if (hasUnit) mark.push(t(pcx, pcy + inner * .72, main.unit, r * .2, theme.muted, 500, "middle"));
     }
@@ -215,7 +216,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
         out.push(rule(ax1, ax2, y + 10));
         out.push(t(ax1, y - 2, label.text, label.size, theme.muted));
         if (hasUnit) out.push(t(ax2, y - 2, row.unit, unitSize, theme.muted, 500, "end"));
-        const counted = countFit(value.text, row.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+        const counted = countFit(value.text, momentK(model, row.metric, drawn), { weight: 700, italic: true }, value.size, measure);
         out.push(t(ax2 - unitW, y - 2, counted.text, counted.size, theme.ink, 700, "end"));
       });
     }

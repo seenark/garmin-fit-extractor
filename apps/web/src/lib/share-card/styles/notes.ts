@@ -2,9 +2,9 @@ import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { top: number; bar: number; tool: number; home: number; margin: number }
@@ -77,7 +77,7 @@ export const notes: ShareStyle = {
           const vx = x + 36 * s + nameW + 22 * s;
           const v = fitNumber(m.value, bold, fs * 1.05, Math.max(40, x + w - vx - unitW), measure);
           const vw = measure(v.text, { ...bold, size: v.size });
-          const counted = countFit(v.text, m.metric === "distance" ? drawn : q, bold, v.size, measure);
+          const counted = countFit(v.text, momentK(model, m.metric, drawn), bold, v.size, measure);
           return `<circle cx="${f(x + 10 * s)}" cy="${f(base - 14 * s)}" r="${f(6.5 * s)}" fill="${theme.ink}"/>`
             + textElement({ x: x + 36 * s, y: base, text: nameFit.text, size: nameFit.size, fill: theme.muted, weight: 500 })
             + textElement({ x: vx, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true })
@@ -126,9 +126,10 @@ export const notes: ShareStyle = {
       h: (s) => 440 * s,
       draw(x, y, w, s) {
         const box = { x, y: y + 10 * s, width: w, height: 420 * s };
+        const rb = mapRouteBox(box, mapLayer(model));
         const pass = (b: typeof box, sw: number, o: number) => `<g opacity="${o}">${routeElements(route!, b, { line: accentInk, start: accentInk, end: accentInk }, sw, drawn)}</g>`;
         // Two offset passes read as a pencil going over the same line twice.
-        return routeMap(route!, box, 8 * s, mapLayer(model)) + pass(box, 8 * s, .85) + pass({ ...box, x: box.x + 3 * s, y: box.y + 2 * s }, 3.5 * s, .55);
+        return routeMap(route!, box, 8 * s, mapLayer(model)) + pass(rb, 8 * s, .85) + pass({ ...rb, x: rb.x + 3 * s, y: rb.y + 2 * s }, 3.5 * s, .55);
       },
     };
 

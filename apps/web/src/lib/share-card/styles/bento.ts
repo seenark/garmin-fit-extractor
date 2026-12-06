@@ -5,9 +5,9 @@ import type { ShareSize } from "../options";
 import { formatSplitTime } from "../splits";
 import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter as enterAt, splitGrown } from "../video";
+import { countFit, distanceAt, drawPhase, enter as enterAt, splitGrown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 /** Natural heights are scaled by one factor so the tile stack fills the canvas. */
@@ -75,7 +75,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (view: MetricView, final: string, size: number) => countFit(final, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const count = (view: MetricView, final: string, size: number) => countFit(final, momentK(model, view.metric, drawn), { weight: 700, italic: true }, size, measure);
   const onAccent = contrast(theme.accent, theme.background) >= contrast(theme.accent, theme.ink) ? theme.background : theme.ink;
   const onAccent2 = contrast(theme.accent2, theme.background) >= contrast(theme.accent2, theme.ink) ? theme.background : theme.ink;
 
@@ -193,7 +193,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     body.push(tileRect(x, top, w, h, theme.surface), streets);
     const pad = Math.min(w, h) * .14;
     const routeBox = { x: x + pad, y: top + pad, width: w - 2 * pad, height: h - 2 * pad };
-    body.push(routeMap(model.route!, routeBox, 12, mapLayer(model)), routeElements(model.route!, routeBox, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.surface }, 12, drawn));
+    body.push(routeMap(model.route!, routeBox, 12, mapLayer(model)), routeElements(model.route!, mapRouteBox(routeBox, mapLayer(model)), { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.surface }, 12, drawn));
   }
 
   /** One vertical bar per split segment: height from its pace (faster = taller), pace above, km mark below. */

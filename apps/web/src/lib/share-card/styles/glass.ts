@@ -3,10 +3,10 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { mapLayer } from "./parts/map";
-import { routeElements, routeMap } from "./parts/route";
+import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 
 type Point = [number, number];
@@ -227,7 +227,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const unitWidth = showUnit ? measure(view.unit, { weight: 500, italic: false, size: unitSize }) + 14 : 0;
     const value = fitNumber(view.value, { weight: 700, italic: true }, valueSize, maxWidth - unitWidth, measure);
     const baseline = top + h * valueAt;
-    const counted = countFit(value.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+    const counted = countFit(value.text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, value.size, measure);
     values.push(textElement({ x, y: baseline, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
     if (showUnit) values.push(textElement({ x: x + measure(value.text, { weight: 700, italic: true, size: value.size }) + 14, y: baseline, text: view.unit, size: unitSize, fill: theme.muted, weight: 500 }));
   }
@@ -239,7 +239,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const cx = tx + tw / 2, cy = ty + th / 2;
     const pad = Math.min(tw, th) * .12;
     const routeBox = { x: tx + pad, y: ty + pad, width: tw - 2 * pad, height: th - 2 * pad };
-    const route = routeElements(model.route!, routeBox, { line: theme.ink, start: theme.accent, end: theme.accent, rim: theme.background }, 14, drawn);
+    const route = routeElements(model.route!, mapRouteBox(routeBox, mapLayer(model)), { line: theme.ink, start: theme.accent, end: theme.accent, rim: theme.background }, 14, drawn);
     const roads = routeMap(model.route!, routeBox, 14, mapLayer(model));
     const arc = arcs
       ? `<path d="M${f(tx - 12)} ${f(ty + th * .5)}Q${f(tx - 12)} ${f(ty - 12)} ${f(tx + tw * .5)} ${f(ty - 12)}M${f(tx + tw + 12)} ${f(ty + th * .5)}Q${f(tx + tw + 12)} ${f(ty + th + 12)} ${f(tx + tw * .5)} ${f(ty + th + 12)}" fill="none" stroke="${theme.accent}" stroke-opacity=".85" stroke-width="9" stroke-linecap="round"/>`
