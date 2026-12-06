@@ -8,7 +8,7 @@ import { downloadMp4, renderShareVideo, shareVideoSupport } from "../../lib/shar
 
 interface Props { input: ShareInput; options: ShareOptions; photo: ImageBitmap | null; disabled?: boolean; onNote: (text: string | null, alert: boolean) => void }
 
-/** Secondary action that renders the Share Video client-side and downloads it. Its notes surface through `onNote`, so the action bar stays one row high. */
+/** "บันทึกวิดีโอ" menu item: renders the Share Video client-side and downloads it. Always mounted (the menu only hides it), so notes and a running render survive a closed menu; notes surface through `onNote`. */
 export function ShareVideoButton({ input, options, photo, disabled = false, onNote }: Props) {
   const { width, height } = SHARE_SIZES[options.size];
   const [codec, setCodec] = useState<string | null | undefined>(undefined);
@@ -54,6 +54,7 @@ export function ShareVideoButton({ input, options, photo, disabled = false, onNo
   const rendering = progress !== null;
   const unsupported = codec === null;
   const note = failed ? { text: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true }
+    : rendering ? { text: `กำลังสร้างวิดีโอ ${Math.floor(progress * 100)}%`, alert: false }
     : unsupported ? { text: "เบราว์เซอร์นี้สร้างวิดีโอไม่ได้", alert: false }
     : options.background === "transparent" ? { text: "วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้", alert: false }
     : null;
@@ -62,6 +63,5 @@ export function ShareVideoButton({ input, options, photo, disabled = false, onNo
   useEffect(() => { onNote(noteText, noteAlert); }, [noteText, noteAlert, onNote]);
   useEffect(() => () => onNote(null, false), [onNote]);
 
-  const label = rendering ? `${Math.floor(progress * 100)}%` : "วิดีโอ";
-  return <button type="button" className="secondary" disabled={disabled || rendering || codec === undefined || unsupported} aria-busy={rendering} aria-label={rendering ? `กำลังสร้างวิดีโอ ${label}` : "ดาวน์โหลดวิดีโอ"} onClick={() => void start()}>{label}</button>;
+  return <button type="button" role="menuitem" className="quiet" disabled={disabled || rendering || codec === undefined || unsupported} aria-busy={rendering} title={unsupported ? noteText ?? undefined : undefined} onClick={() => void start()}>บันทึกวิดีโอ</button>;
 }

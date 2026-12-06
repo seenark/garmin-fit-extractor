@@ -129,6 +129,8 @@ function sceneFor(pathname: string, user: ShellUser): SceneKind | null {
   return null;
 }
 
+const SHARE_PATH = /^\/extractions\/[^/]+\/share$/;
+
 // Scene, header and page frame. Shared by the app and its error screens. Theme and sign-out live in Settings.
 function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sceneless?: boolean; children: ReactNode }) {
   const { busy, signOut } = useSignOut();
@@ -142,6 +144,9 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
   // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
   const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
+
+  // The Share editor is a full-screen tool surface with its own back link: no header, tabs or banners behind it, so nothing hidden is focusable.
+  if (SHARE_PATH.test(pathname)) return <main aria-busy={navigating}>{children}</main>;
 
   return (
     <>

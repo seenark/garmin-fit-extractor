@@ -37,6 +37,7 @@ test("a picked style or theme glides to the middle of its strip, with both neigh
     expect(item.x).toBeLessThan(box.x + box.width);
   }
 
+  await page.getByRole("tab", { name: "ธีม" }).click();
   const themes = page.getByRole("radiogroup", { name: "ธีมสี" });
   const volt = themes.getByRole("radio", { name: "Volt" });
   await volt.scrollIntoViewIfNeeded();

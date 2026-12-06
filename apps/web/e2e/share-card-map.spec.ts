@@ -34,7 +34,7 @@ async function open(page: Page, frame: MapFrameResponse | (() => MapFrameRespons
   await page.route("**/map/tiles.pmtiles", (route) => { seen.tiles += 1; return serveTiles(route, tiles); });
   await page.goto(`/extractions/${id}/share`);
   await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" })).toBeVisible();
-  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
+  await page.getByRole("tab", { name: "แผนที่" }).click();
   return seen;
 }
 
@@ -50,10 +50,11 @@ async function previewPng(page: Page): Promise<Buffer> {
 }
 
 async function downloadPng(page: Page): Promise<Buffer> {
-  const button = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
-  await expect(button).toBeEnabled();
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  const item = page.getByRole("menuitem", { name: "บันทึกภาพ PNG" });
+  await expect(item).toBeEnabled();
   const download = page.waitForEvent("download");
-  await button.click();
+  await item.click();
   return readFile((await (await download).path())!);
 }
 
@@ -78,7 +79,7 @@ function differingPixels(page: Page, a: Buffer, b: Buffer): Promise<number> {
   }, [a.toString("base64"), b.toString("base64")]);
 }
 
-test("Map Context draws the map behind the route and sliders only redraw the card", async ({ page }) => {
+test("Map Context draws the map behind the route and dials only redraw the card", async ({ page }) => {
   const seen = await open(page, available);
   const preview = page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" });
   const toggle = page.getByRole("switch", { name: "แสดงแผนที่ด้านหลังเส้นทาง" });
@@ -88,8 +89,8 @@ test("Map Context draws the map behind the route and sliders only redraw the car
   const plain = await previewPng(page);
 
   await toggle.check();
-  await expect(page.getByRole("slider", { name: "ความจาง" })).toHaveValue("3");
-  await expect(page.getByRole("slider", { name: "ความกลม" })).toHaveValue("3");
+  await expect(page.getByRole("slider", { name: "ความจาง" })).toHaveAttribute("aria-valuenow", "50");
+  await expect(page.getByRole("slider", { name: "ความกลม" })).toHaveAttribute("aria-valuenow", "50");
   // The map is made once, then the card is drawn again with it.
   await expect.poll(async () => differingPixels(page, plain, await previewPng(page)), { timeout: 60_000, intervals: [2000] }).toBeGreaterThan(500);
   await expect(toggle).toBeChecked();
@@ -97,19 +98,17 @@ test("Map Context draws the map behind the route and sliders only redraw the car
   expect(seen.tiles).toBeGreaterThan(0);
 
   // The saved file is that same card, at full size.
-  await page.getByRole("button", { name: "เสร็จ" }).click();
   const saved = await downloadPng(page);
   expect([saved.readUInt32BE(16), saved.readUInt32BE(20)]).toEqual([1080, 1920]);
   expect(await differingPixels(page, plain, saved)).toBeGreaterThan(500);
-  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
 
-  // Sliders redraw the SVG card; MapLibre and the API are not asked again.
+  // Dials redraw the SVG card; MapLibre and the API are not asked again.
   const tilesAfterRender = seen.tiles;
   const withMap = await preview.getAttribute("src");
-  await page.getByRole("slider", { name: "ความจาง" }).fill("5");
+  await page.getByRole("slider", { name: "ความจาง" }).press("End");
   await expect(preview).not.toHaveAttribute("src", withMap!);
   const soft = await preview.getAttribute("src");
-  await page.getByRole("slider", { name: "ความกลม" }).fill("1");
+  await page.getByRole("slider", { name: "ความกลม" }).press("Home");
   await expect(preview).not.toHaveAttribute("src", soft!);
   expect(seen.frames).toBe(1);
   expect(seen.tiles).toBe(tilesAfterRender);
@@ -117,10 +116,10 @@ test("Map Context draws the map behind the route and sliders only redraw the car
   // The choice is remembered, and the map is drawn again for a returning visit.
   await page.reload();
   await expect(preview).toBeVisible();
-  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
+  await page.getByRole("tab", { name: "แผนที่" }).click();
   await expect(toggle).toBeChecked({ timeout: 45_000 });
-  await expect(page.getByRole("slider", { name: "ความจาง" })).toHaveValue("5");
-  await expect(page.getByRole("slider", { name: "ความกลม" })).toHaveValue("1");
+  await expect(page.getByRole("slider", { name: "ความจาง" })).toHaveAttribute("aria-valuenow", "100");
+  await expect(page.getByRole("slider", { name: "ความกลม" })).toHaveAttribute("aria-valuenow", "0");
 });
 
 test("a run outside Thailand leaves the switch off with the reason", async ({ page }) => {
@@ -150,10 +149,10 @@ test("tiles that are not ready say so, and switching on again retries", async ({
 
 test("a style without Map Context disables the switch with the reason", async ({ page }) => {
   await open(page, available);
-  await page.getByRole("button", { name: "เสร็จ" }).click();
+  await page.getByRole("tab", { name: "สไตล์" }).click();
   await page.getByRole("radiogroup", { name: "กลุ่มสไตล์" }).getByRole("radio", { name: "สไตล์แอป" }).click();
   await page.getByRole("radiogroup", { name: "สไตล์ภาพ" }).getByRole("radio", { name: "Checklist", exact: true }).click();
-  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
+  await page.getByRole("tab", { name: "แผนที่" }).click();
   await expect(page.getByRole("switch", { name: "แสดงแผนที่ด้านหลังเส้นทาง" })).toBeDisabled();
   await expect(page.getByText("สไตล์นี้ยังไม่รองรับแผนที่")).toBeVisible();
 });

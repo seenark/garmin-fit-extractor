@@ -3,7 +3,7 @@ import { baseInput, ctx, options } from "./fixtures";
 import type { ShareInput } from "./model";
 import { MAP_ROUTE_PADDING } from "./styles/parts/route";
 import { MAP_UNIT_EXTENT, mapCamera, type MapContextImage } from "./map-context";
-import { SHARE_SIZES, parseShareOptions, type MapLevel, type ShareSize } from "./options";
+import { SHARE_SIZES, parseShareOptions, type ShareSize } from "./options";
 import { SHARE_STYLE_MAP_CONTEXT } from "./styles";
 import { renderShareSvg } from "./svg";
 
@@ -13,7 +13,7 @@ const run: ShareInput = { ...baseInput, routeShape: { points } };
 const withMap: ShareInput = { ...run, mapImage };
 const on = { style: "glass" as const, mapContext: true };
 const render = (input: ShareInput, patch = {}) => renderShareSvg(input, options({ style: "glass", ...patch }), ctx);
-const levels: MapLevel[] = [1, 2, 3, 4, 5];
+const levels = [0, .25, .5, .75, 1];
 const sizes = Object.keys(SHARE_SIZES) as ShareSize[];
 
 const num = (svg: string, pattern: RegExp) => Number(pattern.exec(svg)![1]);
@@ -28,7 +28,7 @@ describe("Map Context on Glass", () => {
     const baseline = render(run);
     expect(baseline).not.toContain("data-share-map");
     expect(render(withMap)).toBe(baseline);
-    expect(render(withMap, { mapContext: false, mapFade: 5, mapRoundness: 1 })).toBe(baseline);
+    expect(render(withMap, { mapContext: false, mapFade: 1, mapRoundness: 0 })).toBe(baseline);
     // Switched on but the map is not ready yet.
     expect(render(run, { mapContext: true })).toBe(baseline);
   });
@@ -95,11 +95,17 @@ describe("Map Context on Glass", () => {
       }
       const shapes = levels.map((mapRoundness) => fade(render(withMap, { ...on, size, mapRoundness })));
       for (let i = 1; i < shapes.length; i++) expect(shapes[i]!.rx / (shapes[i]!.width / 2)).toBeGreaterThan(shapes[i - 1]!.rx / (shapes[i - 1]!.width / 2));
-      // Level 5 is the ellipse that fits the box; level 1 keeps a small corner.
+      // 1 is the ellipse that fits the box; 0 keeps a small corner.
       expect(shapes[4]!.rx).toBeCloseTo(shapes[4]!.width / 2, 0);
       expect(shapes[4]!.ry).toBeCloseTo(shapes[4]!.height / 2, 0);
       expect(shapes[0]!.rx).toBeLessThan(shapes[0]!.width / 4);
     }
+  });
+
+  test("amounts between the old levels land between their masks", () => {
+    const [a, b, c] = [.25, .375, .5].map((mapFade) => fade(render(withMap, { ...on, mapFade })));
+    expect(b!.x).toBeGreaterThan(a!.x);
+    expect(b!.x).toBeLessThan(c!.x);
   });
 
   test("a style without Map Context ignores the switch", () => {
@@ -119,13 +125,13 @@ describe("Map Context on Glass", () => {
 describe("Map Context options", () => {
   test("old stored options without the new fields get the defaults", () => {
     const parsed = parseShareOptions({ style: "glass", theme: "nope", showRoute: false });
-    expect(parsed).toMatchObject({ mapContext: false, mapFade: 3, mapRoundness: 3, showRoute: false });
+    expect(parsed).toMatchObject({ mapContext: false, mapFade: .5, mapRoundness: .5, showRoute: false });
   });
 
   test("each map field validates alone", () => {
-    expect(parseShareOptions({ mapContext: true, mapFade: 5, mapRoundness: 1 })).toMatchObject({ mapContext: true, mapFade: 5, mapRoundness: 1 });
-    expect(parseShareOptions({ mapContext: "yes", mapFade: 9, mapRoundness: 2.5 })).toMatchObject({ mapContext: false, mapFade: 3, mapRoundness: 3 });
-    expect(parseShareOptions({ mapContext: true, mapFade: 0, mapRoundness: 4 })).toMatchObject({ mapContext: true, mapFade: 3, mapRoundness: 4 });
+    expect(parseShareOptions({ mapContext: true, mapFade: .8, mapRoundness: 0 })).toMatchObject({ mapContext: true, mapFade: .8, mapRoundness: 0 });
+    expect(parseShareOptions({ mapContext: "yes", mapFade: 9, mapRoundness: .2 })).toMatchObject({ mapContext: false, mapFade: .5, mapRoundness: .2 });
+    expect(parseShareOptions({ mapContext: true, mapFade: -1, mapRoundness: .4 })).toMatchObject({ mapContext: true, mapFade: .5, mapRoundness: .4 });
   });
 });
 

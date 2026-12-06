@@ -1,6 +1,6 @@
 import { metricView, type MetricSource, type MetricView } from "./metrics";
 import type { MapContextImage } from "./map-context";
-import { SHARE_SIZES, type MapLevel, type ShareBackground, type ShareOptions, type ShareSize } from "./options";
+import { SHARE_SIZES, type ShareBackground, type ShareOptions, type ShareSize } from "./options";
 import { SHARE_STYLE_MAP_CONTEXT } from "./styles";
 import { COLOR_THEMES, type ColorTheme } from "./themes";
 import { computeSplits } from "./splits";
@@ -121,7 +121,7 @@ export interface ShareCardModel {
   /** Per-moment curves for the Share Video's counting numbers; built once here. */
   moment: Moment;
   /** Set only when Map Context is on, the style supports it, there is a route and the map image is ready. */
-  map: { image: MapContextImage; fade: MapLevel; roundness: MapLevel } | null;
+  map: { image: MapContextImage; fade: number; roundness: number } | null;
 }
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];

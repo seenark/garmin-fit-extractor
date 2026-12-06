@@ -36,20 +36,20 @@ test("share screen does not shift while it loads, switches style and changes siz
   await expect(page.locator(".share-style img").first()).toBeVisible({ timeout: 60_000 });
 
   const stage = page.locator(".share-stage");
-  const controls = page.getByRole("radiogroup", { name: "ธีมสี" });
-  // Distance from the stage to the strip does not depend on how far the screen is scrolled.
-  const gap = async () => ((await controls.boundingBox())?.y ?? 0) - ((await stage.boundingBox())?.y ?? 0);
+  const tools = page.getByRole("tablist", { name: "เครื่องมือ" });
+  // The preview and the tool bar keep their boxes whichever tool is open.
   const before = await stage.boundingBox();
-  const gapBefore = await gap();
+  const toolsBefore = await tools.boundingBox();
 
   await page.getByRole("radio", { name: "Paper", exact: true }).click();
-  await expect(page.locator(".share-stage")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
-  expect(await gap()).toBe(gapBefore);
-  expect((await stage.boundingBox())?.height).toBe(before?.height);
+  await expect(stage).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+  expect(await stage.boundingBox()).toEqual(before);
 
+  await page.getByRole("tab", { name: "ขนาด" }).click();
   await page.getByRole("radio", { name: "4:5" }).click();
-  await expect(page.locator(".share-stage")).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
-  expect(await gap()).toBe(gapBefore);
+  await expect(stage).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+  expect(await stage.boundingBox()).toEqual(before);
+  expect(await tools.boundingBox()).toEqual(toolsBefore);
 
   const cls = await settledCls(page);
   expect(cls, JSON.stringify(await layoutShiftSources(page))).toBeLessThanOrEqual(BUDGET);

@@ -21,32 +21,29 @@ interface SheetProps {
   size?: "full";
   /** Extra header content under the title row (a segmented control, a subtitle). Not part of the drag handle. */
   header?: ReactNode;
-  /** "share": leaves the page behind visible and usable, so it neither dims nor inerts it. */
-  variant?: "share";
 }
 
 interface Drag { id: number; startY: number; lastY: number; lastT: number; velocity: number; dy: number }
 
 /** The one sheet: bottom sheet on phones, centred panel on wide screens. Labelled dialog in a portal, background inert, focus trapped and returned to the opener, dragged down, tapped outside or Escape to close. */
-export function Sheet({ title, onClose, children, testId, closeButton = true, closeLabel = "ปิด", size, header, variant }: SheetProps) {
+export function Sheet({ title, onClose, children, testId, closeButton = true, closeLabel = "ปิด", size, header }: SheetProps) {
   const titleId = useId();
   const backdrop = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLElement>(null);
   const drag = useRef<Drag | null>(null);
   // Close on the click, not the press: closing on the press hands the following mousedown's focus to whatever lay under the backdrop.
   const pressedBackdrop = useRef(false);
-  const modal = variant !== "share";
 
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.current?.focus();
-    const inerted = modal ? [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== backdrop.current && !el.inert) : [];
+    const inerted = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== backdrop.current && !el.inert);
     for (const el of inerted) el.inert = true;
     return () => {
       for (const el of inerted) el.inert = false;
       if (opener?.isConnected) opener.focus();
     };
-  }, [modal]);
+  }, []);
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === "Escape") { event.stopPropagation(); onClose(); return; }
@@ -86,8 +83,8 @@ export function Sheet({ title, onClose, children, testId, closeButton = true, cl
   }
 
   return createPortal(
-    <div ref={backdrop} className={variant ? "dialog-backdrop sheet-backdrop share-sheet-backdrop" : "dialog-backdrop sheet-backdrop"} onKeyDown={onKeyDown} onPointerDown={event => { pressedBackdrop.current = event.target === event.currentTarget; }} onClick={event => { if (pressedBackdrop.current && event.target === event.currentTarget) onClose(); }}>
-      <section ref={dialog} tabIndex={-1} className={variant ? "card dialog-card sheet share-sheet" : "card dialog-card sheet"} data-size={size} role="dialog" aria-modal={modal} aria-labelledby={titleId} data-testid={testId}>
+    <div ref={backdrop} className="dialog-backdrop sheet-backdrop" onKeyDown={onKeyDown} onPointerDown={event => { pressedBackdrop.current = event.target === event.currentTarget; }} onClick={event => { if (pressedBackdrop.current && event.target === event.currentTarget) onClose(); }}>
+      <section ref={dialog} tabIndex={-1} className="card dialog-card sheet" data-size={size} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testId}>
         <div className="sheet-grip" onPointerDown={dragDown} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}>
           <div className="sheet-grabber" aria-hidden="true" />
           <header className="sheet-head">
