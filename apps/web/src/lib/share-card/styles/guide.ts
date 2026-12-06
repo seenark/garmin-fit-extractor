@@ -2,7 +2,8 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView, ShareMetric } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
@@ -129,7 +130,7 @@ export const guide: ShareStyle = {
         }
       }
       parts.push(`<rect width="${W}" height="${H}" fill="${road}"/>`);
-      parts.push(`<g transform="rotate(-14 ${W / 2} ${H * .35})">${blocks.join("")}<path d="M${-W * .3} ${H * .55}C${W * .2} ${H * .2} ${W * .7} ${H * .6} ${W * 1.3} ${H * .15}" fill="none" stroke="${road}" stroke-width="${f(44 * u)}" stroke-linecap="round"/></g>`);
+      if (!model.map) parts.push(`<g transform="rotate(-14 ${W / 2} ${H * .35})">${blocks.join("")}<path d="M${-W * .3} ${H * .55}C${W * .2} ${H * .2} ${W * .7} ${H * .6} ${W * 1.3} ${H * .15}" fill="none" stroke="${road}" stroke-width="${f(44 * u)}" stroke-linecap="round"/></g>`);
     }
 
     let from = parts.length;
@@ -152,6 +153,7 @@ export const guide: ShareStyle = {
       const bx = M + 40 * u, bw = W - 2 * bx - 90 * u;
       const by = P.top + 30 * u, bh = Math.max(120, sTop - 40 * u - by);
       const box = { x: bx, y: by, width: bw, height: bh };
+      parts.push(routeMap(route, box, sw1, mapLayer(model)));
       parts.push(routeElements(route, { x: box.x - d, y: box.y - d, width: box.width + 2 * d, height: box.height + 2 * d }, { line: theme.surface, start: theme.surface, end: theme.surface }, sw2, drawn, false));
       parts.push(routeElements(route, box, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw1, drawn));
     }

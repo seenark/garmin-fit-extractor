@@ -300,31 +300,6 @@ fn parse_id(id: &str) -> Result<String, ApiError> {
         .to_string())
 }
 
-async fn audit_row(
-    tx: &mut sqlx::PgConnection,
-    admin: &str,
-    user: (&str, &str),
-    from: &str,
-    to: &str,
-    now: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO admin_audit_log
-            (id, admin_username, user_id, user_email, from_status, to_status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(Uuid::now_v7().to_string())
-    .bind(admin)
-    .bind(user.0)
-    .bind(user.1)
-    .bind(from)
-    .bind(to)
-    .bind(now)
-    .execute(tx)
-    .await?;
-    Ok(())
-}
-
 /// `from` -> `to` plus its audit row, atomically. Leaving Approved for Suspended revokes every
 /// session and OAuth token in the same transaction; the user's data stays.
 async fn decide(
@@ -373,7 +348,7 @@ async fn decide(
                 .map_err(unavailable)?;
         }
     }
-    audit_row(
+    db::audit_row(
         &mut tx,
         &session.username,
         (&user.id, &user.email),
@@ -393,44 +368,19 @@ struct DeleteBody {
     confirm_email: String,
 }
 
-/// Removes the user row; every owned row goes with it through ON DELETE CASCADE (a test
-/// enumerates the schema so a new table without it fails). Audit rows have no FK and survive.
 async fn delete_user(
     State(state): State<AppState>,
     session: AdminSession,
     Path(id): Path<String>,
     Json(body): Json<DeleteBody>,
 ) -> Result<StatusCode, ApiError> {
-    let unavailable = |_| ApiError::service_unavailable();
-    let id = parse_id(&id)?;
-    let mut tx = state.db.begin().await.map_err(unavailable)?;
-    let (email, status) = sqlx::query_as::<_, (String, String)>(
-        "SELECT email, status FROM users WHERE id = $1 FOR UPDATE",
-    )
-    .bind(&id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(unavailable)?
-    .ok_or_else(ApiError::user_not_found)?;
-    if !email.eq_ignore_ascii_case(&body.confirm_email) {
-        return Err(ApiError::confirm_email_mismatch());
-    }
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-    audit_row(
-        &mut tx,
+    db::delete_user_account(
+        &state.db,
+        &parse_id(&id)?,
+        &body.confirm_email,
         &session.username,
-        (&id, &email),
-        &status,
-        "Deleted",
-        &db::timestamp_now(),
     )
-    .await
-    .map_err(unavailable)?;
-    tx.commit().await.map_err(unavailable)?;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

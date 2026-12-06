@@ -32,7 +32,7 @@ export function ConfirmDeleteDialog({
     setConfirmation("");
   }, [confirmationPhrase, title]);
 
-  const canConfirm = !confirmationPhrase || confirmation === confirmationPhrase;
+  const canConfirm = !confirmationPhrase || confirmation.trim().toLowerCase() === confirmationPhrase.trim().toLowerCase();
 
   // In the body, like Sheet, so it stays usable when it opens over a sheet that made the app inert.
   return createPortal(

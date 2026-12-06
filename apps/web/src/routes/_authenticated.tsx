@@ -3,6 +3,7 @@ import { BackfillSheet } from "../components/backfill-sheet";
 import { RunSelectionProvider } from "../components/run-selection";
 
 import type { UserStatus } from "../lib/api-types";
+import { ConsentScreen } from "../components/consent-screen";
 import { Scene } from "../components/scene";
 import { SignInScreen } from "../components/sign-in-screen";
 import { Route as RootRoute } from "./__root";
@@ -35,6 +36,10 @@ function AuthenticatedLayout() {
 
   if (user && user.status !== "Approved") {
     return <AccountStatusScreen status={user.status} />;
+  }
+
+  if (user?.privacyConsentRequired) {
+    return <ConsentScreen email={user.email} />;
   }
 
   return user ? <RunSelectionProvider key={user.id}><Outlet /><BackfillSheet /></RunSelectionProvider> : <Outlet />;

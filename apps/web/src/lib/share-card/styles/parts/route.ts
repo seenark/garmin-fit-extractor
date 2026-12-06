@@ -1,4 +1,5 @@
 import { routeHead, routeStroke } from "../../video";
+import { mapElements, type MapLayer, type RouteTransform } from "./map";
 
 export interface RouteBox { x: number; y: number; width: number; height: number }
 export interface RouteColors { line: string; start: string; end: string; /** Optional outline drawn around both dots. */ rim?: string }
@@ -6,8 +7,8 @@ export type RoutePoints = readonly (readonly [number, number])[];
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
-/** Fits the points' bounding box into `box`, uniformly scaled and centred, so the route keeps its shape. A route with no extent collapses to the box centre. */
-export function fitRoute(points: RoutePoints, box: RouteBox, inset = 0): [number, number][] {
+/** The uniform scale and offset that fit the points' bounding box into `box` (inset on every side), centred. A route with no extent has scale 0 and collapses to the box centre. */
+export function routeTransform(points: RoutePoints, box: RouteBox, inset = 0): RouteTransform {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of points) {
     if (x < minX) minX = x;
@@ -18,8 +19,12 @@ export function fitRoute(points: RoutePoints, box: RouteBox, inset = 0): [number
   const spanX = maxX - minX, spanY = maxY - minY;
   const innerWidth = Math.max(0, box.width - 2 * inset), innerHeight = Math.max(0, box.height - 2 * inset);
   const scale = Math.max(spanX, spanY) > 0 ? Math.min(spanX > 0 ? innerWidth / spanX : Infinity, spanY > 0 ? innerHeight / spanY : Infinity) : 0;
-  const offsetX = box.x + box.width / 2 - ((minX + maxX) / 2) * scale;
-  const offsetY = box.y + box.height / 2 - ((minY + maxY) / 2) * scale;
+  return { scale, offsetX: box.x + box.width / 2 - ((minX + maxX) / 2) * scale, offsetY: box.y + box.height / 2 - ((minY + maxY) / 2) * scale };
+}
+
+/** Fits the points' bounding box into `box`, uniformly scaled and centred, so the route keeps its shape. A route with no extent collapses to the box centre. */
+export function fitRoute(points: RoutePoints, box: RouteBox, inset = 0): [number, number][] {
+  const { scale, offsetX, offsetY } = routeTransform(points, box, inset);
   return points.map(([x, y]) => [x * scale + offsetX, y * scale + offsetY]);
 }
 
@@ -45,4 +50,14 @@ export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteC
     : "";
   const marker = head ? routeHead(fitted, drawn, strokeWidth, colors.end === "none" ? colors.line : colors.end, colors.rim) : "";
   return `<g data-share-route="">${line}${dot(first, colors.start)}${drawn < 1 ? marker : dot(last, colors.end)}</g>`;
+}
+
+/**
+ * Map Context for a route drawn by `routeElements` with the same `box` and `strokeWidth`: the roads and buildings under its line, placed by the same
+ * fit so the line sits on its roads. Draw it before the route, in a layer without shadow filters. Empty without a map layer or a route extent.
+ */
+export function routeMap(points: RoutePoints, box: RouteBox, strokeWidth: number, map: MapLayer | undefined): string {
+  if (!map || points.length === 0) return "";
+  const transform = routeTransform(points, box, strokeWidth * 2);
+  return transform.scale > 0 ? mapElements(map, box, transform) : "";
 }

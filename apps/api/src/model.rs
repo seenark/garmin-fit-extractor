@@ -28,6 +28,10 @@ pub struct UserProfile {
     pub email: String,
     pub display_name: Option<String>,
     pub status: UserStatus,
+    /// The policy version the user accepted; None until they do.
+    pub privacy_version: Option<String>,
+    /// Derived: `privacy_version != PRIVACY_VERSION`.
+    pub privacy_consent_required: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

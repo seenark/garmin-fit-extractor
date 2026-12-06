@@ -74,6 +74,16 @@ export const SHARE_STYLE_NAMES: Record<ShareStyleId, string> = {
   course: "Course",
 };
 
+/** Styles whose route area can show Map Context. Known without loading a renderer, so the switch can say why it is off. */
+const MAP_CONTEXT_STYLES: readonly ShareStyleId[] = [
+  "glass", "hud", "paper", "minimal", "bento", "poster", "neon", "stack", "bib", "scoreboard", "cover", "timeline", "swiss",
+  "playing", "post", "chat", "feed", "bubble", "moments", "directions", "guide", "notes", "gram", "episode", "reel", "cart",
+  "drop", "retro", "heritage",
+];
+export const SHARE_STYLE_MAP_CONTEXT = Object.fromEntries(
+  (Object.keys(SHARE_STYLE_NAMES) as ShareStyleId[]).map((id) => [id, MAP_CONTEXT_STYLES.includes(id)]),
+) as Record<ShareStyleId, boolean>;
+
 const LOADERS: Record<ShareStyleId, () => Promise<ShareStyle>> = {
   glass: () => import("./glass").then((m) => m.glass),
   hud: () => import("./hud").then((m) => m.hud),

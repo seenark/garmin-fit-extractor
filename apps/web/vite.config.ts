@@ -15,7 +15,9 @@ function precache(): Plugin {
     apply: "build",
     configResolved: config => { outDir = join(config.root, config.build.outDir); },
     async writeBundle(_, bundle) {
-      const files = [...Object.keys(bundle).filter(name => !name.endsWith(".map")).map(name => `/${name}`),
+      // The map renderer is fetched when Map Context is first switched on; tiles never work offline, so it stays out of the shell.
+      const isMapChunk = (name: string) => { const item = bundle[name]; return item?.type === "chunk" && item.moduleIds.some(id => /node_modules\/(maplibre-gl|pmtiles)\//.test(id)); };
+      const files = [...Object.keys(bundle).filter(name => !name.endsWith(".map") && !isMapChunk(name)).map(name => `/${name}`),
         "/favicon.png", "/favicon-32.png", "/icon-192.png", "/icon-512.png", "/maskable-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"].sort();
       const build = createHash("sha256").update(files.join()).digest("hex").slice(0, 12);
       const path = join(outDir, "sw.js");
@@ -32,6 +34,7 @@ export default defineConfig({
     proxy: {
       "/api": apiProxyTarget,
       "/healthz": apiProxyTarget,
+      "/map": apiProxyTarget,
     },
   },
 });

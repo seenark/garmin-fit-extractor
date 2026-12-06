@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { getCurrentUser } from "./api";
+import { getCurrentUser, googleLoginUrl } from "./api";
+import { PRIVACY_VERSION } from "./privacy";
 
 const originalFetch = globalThis.fetch;
 
@@ -23,5 +24,10 @@ describe("API client", () => {
       code: "INVALID_VIEW",
       message: "view must be normalized or raw.",
     });
+  });
+
+  test("the login URL always carries the Privacy Policy version, and the OAuth continue token when given", () => {
+    expect(googleLoginUrl()).toBe(`/api/v1/auth/login?consent=${PRIVACY_VERSION}`);
+    expect(googleLoginUrl("a b")).toBe(`/api/v1/auth/login?consent=${PRIVACY_VERSION}&continue=a+b`);
   });
 });

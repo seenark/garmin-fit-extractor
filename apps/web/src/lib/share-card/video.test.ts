@@ -87,3 +87,17 @@ test("a partly drawn route shows a head marker; the still card shows none", () =
     expect(renderShareSvg(run, chosen, { ...ctx, progress: .6 })).toContain("data-route-head");
   }
 });
+
+test("Map Context stays put while the route draws and the last frame is the still card", () => {
+  const mapped = { ...run, mapImage: { href: "data:image/png;base64,AAAA", unit: { x0: -.75, y0: -.75, x1: 1.75, y1: 1.75 } } };
+  const chosen = options({ style: "glass", mapContext: true });
+  const final = renderShareSvg(mapped, chosen, ctx);
+  const map = (svg: string) => /<g data-share-map="">[\s\S]*?<\/text><\/g>/.exec(svg)?.[0];
+  expect(map(final)).toBeDefined();
+  expect(renderShareSvg(mapped, chosen, { ...ctx, progress: 1 })).toBe(final);
+  for (const progress of [.1, .3, .5, .9]) {
+    const frame = renderShareSvg(mapped, chosen, { ...ctx, progress });
+    expect(map(frame)).toBe(map(final));
+    expect(frame).not.toBe(final);
+  }
+});

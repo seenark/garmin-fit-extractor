@@ -1,5 +1,7 @@
 import { metricView, type MetricSource, type MetricView } from "./metrics";
-import { SHARE_SIZES, type ShareBackground, type ShareOptions, type ShareSize } from "./options";
+import type { MapContextImage } from "./map-context";
+import { SHARE_SIZES, type MapLevel, type ShareBackground, type ShareOptions, type ShareSize } from "./options";
+import { SHARE_STYLE_MAP_CONTEXT } from "./styles";
 import { COLOR_THEMES, type ColorTheme } from "./themes";
 import { computeSplits } from "./splits";
 import type { RunDetail } from "../runs-types";
@@ -14,6 +16,8 @@ export interface ShareInput extends MetricSource {
   localDate: string | null;
   routeShape: RunDetail["routeShape"];
   matchedWorkout: RunDetail["matchedWorkout"];
+  /** Rendered Map Context for this revision's route, once the share screen has made it. Not part of the pinned run data. */
+  mapImage?: MapContextImage | null;
 }
 
 function deepFreeze<T>(value: T): Readonly<T> {
@@ -43,6 +47,8 @@ export interface ShareCardModel {
   splits: { label: string; time: string }[] | null;
   route: readonly (readonly [number, number])[] | null;
   brandMark: string | null;
+  /** Set only when Map Context is on, the style supports it, there is a route and the map image is ready. */
+  map: { image: MapContextImage; fade: MapLevel; roundness: MapLevel } | null;
 }
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -77,5 +83,8 @@ export function buildShareCardModel(input: ShareInput, options: ShareOptions): S
     splits: options.showSplits ? computeSplits(input.summary, input.series) : null,
     route: options.showRoute ? input.routeShape?.points ?? null : null,
     brandMark: options.showBrandMark ? BRAND_MARK : null,
+    map: options.mapContext && SHARE_STYLE_MAP_CONTEXT[options.style] && input.mapImage && input.routeShape && options.showRoute
+      ? { image: input.mapImage, fade: options.mapFade, roundness: options.mapRoundness }
+      : null,
   };
 }

@@ -1,5 +1,5 @@
 use crate::{
-    app::AppState,
+    app::{AppState, MapTiles},
     auth::AuthenticatedUser,
     error::ApiError,
     runs::{
@@ -8,7 +8,7 @@ use crate::{
     },
 };
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Multipart, Path, State},
     http::{StatusCode, Uri},
     response::Response,
@@ -36,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v2/runs/{id}", get(detail).delete(delete))
         .route("/api/v2/runs/{id}/reprocess", post(reprocess))
         .route("/api/v2/runs/{id}/evidence", get(evidence))
+        .route("/api/v2/runs/{id}/map-frame", get(map_frame))
         .route("/api/v2", axum::routing::any(api_not_found))
         .route("/api/v2/{*path}", axum::routing::any(api_not_found))
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
@@ -306,6 +307,50 @@ async fn detail(
         value["routeShape"] = route_shape;
     }
     Ok(Json(value))
+}
+
+/// Owner-only geographic frame of the Route Shape unit square, for drawing Map Context. It is
+/// computed per request and deliberately not part of detail, share, MCP or export payloads.
+async fn map_frame(
+    State(state): State<AppState>,
+    Extension(MapTiles(tiles)): Extension<MapTiles>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(activity): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let activity = id(&activity)?;
+    let manifest: Option<String> = sqlx::query_scalar(
+        "SELECT current_manifest_id FROM runs_activities WHERE owner_id=$1 AND id=$2",
+    )
+    .bind(user_id.to_string())
+    .bind(activity.to_string())
+    .fetch_optional(&state.db)
+    .await
+    .map_err(database)?
+    .ok_or_else(ApiError::not_found)?;
+    let unavailable = |reason: &str| Json(json!({"status":"unavailable","reason":reason}));
+    let Some(manifest) = manifest else {
+        return Ok(unavailable("no_gps"));
+    };
+    let bytes = load_document(&state.db, user_id, activity, &manifest, true).await?;
+    let frame = tokio::task::spawn_blocking(move || {
+        let points = route_shape::positions(&bytes).ok()?;
+        let (_, frame) = route_shape::outline(&points)?;
+        Some((route_shape::within_coverage(&points), frame))
+    })
+    .await
+    .map_err(|_| ApiError::database_error())?;
+    let Some((covered, frame)) = frame else {
+        return Ok(unavailable("no_gps"));
+    };
+    if !covered {
+        return Ok(unavailable("outside_coverage"));
+    }
+    if !tiles.is_some_and(|path| path.is_file()) {
+        return Ok(unavailable("tiles_unavailable"));
+    }
+    Ok(Json(
+        json!({"status":"available","frame":frame,"tilesUrl":"/map/tiles.pmtiles"}),
+    ))
 }
 
 /// The Share Card outline from the pinned decoded archive. It is a side projection: when the

@@ -4,7 +4,8 @@ import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { formatSplitTime } from "../splits";
 import type { ShareRenderContext } from "./index";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter as enterAt, splitGrown } from "../video";
 import type { ShareStyle } from "./index";
@@ -191,7 +192,8 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       + `</g>`;
     body.push(tileRect(x, top, w, h, theme.surface), streets);
     const pad = Math.min(w, h) * .14;
-    body.push(routeElements(model.route!, { x: x + pad, y: top + pad, width: w - 2 * pad, height: h - 2 * pad }, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.surface }, 12, drawn));
+    const routeBox = { x: x + pad, y: top + pad, width: w - 2 * pad, height: h - 2 * pad };
+    body.push(routeMap(model.route!, routeBox, 12, mapLayer(model)), routeElements(model.route!, routeBox, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.surface }, 12, drawn));
   }
 
   /** One vertical bar per split segment: height from its pace (faster = taller), pace above, km mark below. */

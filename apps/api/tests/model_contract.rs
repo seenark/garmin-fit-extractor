@@ -81,6 +81,8 @@ fn current_user_serializes_with_camel_case_profile_fields() {
             email: "alice@example.test".into(),
             display_name: Some("Alice".into()),
             status: UserStatus::Approved,
+            privacy_version: None,
+            privacy_consent_required: true,
         }),
     };
 
@@ -91,7 +93,9 @@ fn current_user_serializes_with_camel_case_profile_fields() {
                 "id": "00000000-0000-0000-0000-000000000001",
                 "email": "alice@example.test",
                 "displayName": "Alice",
-                "status": "Approved"
+                "status": "Approved",
+                "privacyVersion": null,
+                "privacyConsentRequired": true
             }
         })
     );

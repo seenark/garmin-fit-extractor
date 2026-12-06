@@ -1,7 +1,8 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -125,6 +126,7 @@ export const episode: ShareStyle = {
     parts.push(`<ellipse cx="${f(width * .88)}" cy="${f(topEnd + heroH * .12)}" rx="${f(width * .5)}" ry="${f(Math.max(heroH, 300) * .4)}" fill="url(#epi-glow2)"/>`);
     if (route && heroH > 0) {
       const box = { x: M, y: topEnd + 8, width: inner, height: Math.max(0, heroH - 8 + P.title * .08) };
+      parts.push(routeMap(route, box, P.stroke, mapLayer(model)));
       const halo = solid ? theme.accent : theme.surface;
       const hs = P.stroke * 2.4, grow = 2 * (hs - P.stroke);
       parts.push(`<g opacity="${solid ? .28 : .6}">${routeElements(route, { x: box.x - grow, y: box.y - grow, width: box.width + 2 * grow, height: box.height + 2 * grow }, { line: halo, start: "none", end: "none" }, hs, drawn, false)}</g>`);

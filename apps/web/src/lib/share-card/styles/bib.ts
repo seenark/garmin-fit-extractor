@@ -2,7 +2,8 @@ import { svgDocument, textElement, type TextSpec } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, graphemes, type TextMeasure } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
@@ -176,7 +177,9 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
     svg += tx({ x: lx, y: legendY, text: sta, size: cap, fill: muted, weight: 500 }, `letter-spacing="${f(ls)}"`);
     svg += `<circle cx="${f(lx - dot - 8)}" cy="${f(legendY - cap * .3)}" r="${f(dot)}" fill="${markInk}"/>`;
     const inner = { x: x + 14, y: y + 22 + cap + 10, width: w - 28, height: h - (22 + cap + 10) - (cap + 36) };
-    svg += routeElements(model.route!, { x: inner.x, y: inner.y, width: inner.width, height: Math.max(40, inner.height) }, { line: ink, start: markInk, end: ink }, square ? 7 : 9, drawn);
+    const box = { x: inner.x, y: inner.y, width: inner.width, height: Math.max(40, inner.height) }, sw = square ? 7 : 9;
+    svg += routeMap(model.route!, box, sw, mapLayer(model));
+    svg += routeElements(model.route!, box, { line: ink, start: markInk, end: ink }, sw, drawn);
     return svg;
   };
   if (sideBySide) {

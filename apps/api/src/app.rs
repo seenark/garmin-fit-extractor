@@ -24,7 +24,26 @@ pub struct AppState {
     pub app_origin: Option<String>,
 }
 
+/// Path of the Protomaps `.pmtiles` file (`GARMIN_FIT_MAP_TILES`). `None` or a missing file turns
+/// Map Context off; it never stops the API from starting.
+#[derive(Clone)]
+pub struct MapTiles(pub Option<PathBuf>);
+
 pub fn router(state: AppState, static_dir: PathBuf) -> Router {
+    router_with_map_tiles(state, static_dir, None)
+}
+
+pub fn router_with_map_tiles(
+    state: AppState,
+    static_dir: PathBuf,
+    map_tiles: Option<PathBuf>,
+) -> Router {
+    // ServeFile answers Range requests, which PMTiles needs; a missing file is a plain 404.
+    let tiles = SetResponseHeader::overriding(
+        ServeFile::new(map_tiles.clone().unwrap_or_default()),
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
     let static_files = SetResponseHeader::overriding(
         ServeDir::new(static_dir.clone()).fallback(ServeFile::new(static_dir.join("index.html"))),
         header::CACHE_CONTROL,
@@ -44,7 +63,11 @@ pub fn router(state: AppState, static_dir: PathBuf) -> Router {
         .nest_service("/assets", hashed_assets(static_dir.join("assets")))
         .route("/healthz", get(health))
         .fallback_service(static_files)
+        .layer(axum::Extension(MapTiles(map_tiles)))
         .layer(CompressionLayer::new().gzip(true).br(true))
+        // Added after the compression layer on purpose: the archive is ~850 MB and read by byte range,
+        // so it must be served raw instead of being compressed per request.
+        .route_service("/map/tiles.pmtiles", tiles)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

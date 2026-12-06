@@ -86,3 +86,40 @@ Tunnel ถูกจัดการจากระยะไกล (Cloudflare das
 - ล็อกอิน admin ผิดนับตาม IP ใน `CF-Connecting-IP` เมื่อ peer อยู่ใน `GARMIN_FIT_TRUSTED_PROXIES` ค่าเริ่มต้น (เว้นว่าง) คือ loopback + ช่วง private ซึ่งครอบคลุม gateway ของ `intranet` (`192.168.16.1`) ถ้าต้องการเข้มกว่านี้ ตั้งเช่น `GARMIN_FIT_TRUSTED_PROXIES=192.168.16.1/32,127.0.0.1/32`
 - ตั้ง `GARMIN_FIT_APP_ORIGIN=https://runner-garage.codesook.dev` เพื่อให้ cookie admin เป็น `__Host-` และ POST ของ admin ผ่านการตรวจ origin
 - หลัง deploy ตรวจ log/ตาราง `admin_login_attempts` ว่า IP ที่ถูกนับเป็น IP จริงของ client ไม่ใช่ `192.168.16.1`
+
+## แผนที่ (Map Context)
+
+Map Context วาดถนนและอาคารจางๆ ไว้หลัง Route Shape บน Share Card โดยใช้ไฟล์ PMTiles ของประเทศไทยที่ host เอง (ข้อมูล OpenStreetMap ผ่าน Protomaps) ไม่เรียกบริการแผนที่ภายนอกตอนผู้ใช้เปิดหน้า
+
+### สร้างไฟล์บนเครื่องผู้ดูแล (Mac)
+
+```bash
+scripts/build-map-tiles.sh            # ได้ map-data/thailand.pmtiles
+```
+
+สคริปต์ติดตั้ง `pmtiles` (go-pmtiles) เองถ้ายังไม่มี หา build รายวันล่าสุดของ Protomaps (`https://build.protomaps.com/YYYYMMDD.pmtiles`) แล้วตัดเฉพาะประเทศไทย (bbox `97.3,5.6,105.7,20.5`, zoom สูงสุด 15) เขียนลงไฟล์ชั่วคราวก่อนย้ายเข้าที่ จึงรันซ้ำได้และไม่ทิ้งไฟล์เสียครึ่งๆ กลางๆ
+ขนาดที่วัดจริง: 846 MiB (887,472,646 ไบต์ จาก build 20261206) ใช้เวลาตั้งแต่ราว 1 นาทีถึง 32 นาทีตามความเร็วเน็ต
+
+### ส่งขึ้น server
+
+```bash
+ssh local-ubuntu-server 'mkdir -p /home/codesook/garmin-fit-extractor-repo/map-data'
+rsync -avP map-data/thailand.pmtiles \
+  local-ubuntu-server:/home/codesook/garmin-fit-extractor-repo/map-data/thailand.pmtiles
+```
+
+rsync เขียนไฟล์ชั่วคราวแล้วค่อย rename ทับ (อย่าใส่ `--inplace`) ระหว่างส่งผู้ใช้จึงยังได้ไฟล์เดิมที่สมบูรณ์ API เปิดไฟล์ใหม่ทุก request จึงเห็นไฟล์ใหม่ทันทีโดยไม่ต้อง restart
+
+compose mount `./map-data` เป็น `/app/map` แบบอ่านอย่างเดียว (เปลี่ยนที่ได้ด้วย `GARMIN_FIT_MAP_DIR`) และตั้ง `GARMIN_FIT_MAP_TILES=/app/map/thailand.pmtiles` ให้อัตโนมัติ ครั้งแรกต้องรัน `docker compose up -d` หนึ่งครั้งเพื่อให้ volume ถูก mount (`scripts/deploy.sh` ทำให้อยู่แล้ว)
+
+### อัปเดตรายเดือน
+
+รัน `scripts/build-map-tiles.sh` ใหม่ แล้ว rsync ขึ้น server ตามเดิม (ไฟล์เดิมถูกแทนที่) ข้อมูลถนนและอาคารเปลี่ยนช้า เดือนละครั้งพอ
+
+### ถ้าไม่มีไฟล์
+
+แอปเริ่มทำงานได้ตามปกติ Map Context ในหน้า Share Card แสดง "แผนที่ยังไม่พร้อม" ส่วนอื่นของแอปใช้งานได้ครบ ไม่ต้องแก้อะไรนอกจากวางไฟล์
+
+### เครดิต
+
+ข้อมูลแผนที่ © ผู้ร่วมจัดทำ OpenStreetMap ใช้ภายใต้ ODbL และต้องแสดงเครดิต "© OpenStreetMap" บน Share Card ที่เปิด Map Context

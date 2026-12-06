@@ -10,3 +10,9 @@
 .auth-shell .auth-card[data-testid="account-status"] h1 { margin-top: 0; }
 .auth-shell .auth-actions button, .auth-shell .auth-actions .button { border-radius: 999px; }
 [data-account-status] .auth-card { margin-inline: auto; }
+.consent-check { align-items: flex-start; display: flex; gap: var(--space-sm); margin-block: var(--space-md); }
+.consent-check input { flex: none; height: 1.25rem; margin-top: 0.2rem; width: 1.25rem; }
+.consent-check a { text-decoration: underline; }
+.policy h2 { font-size: var(--text-xl); margin-top: var(--space-lg); }
+.policy p, .policy li { line-height: 1.8; }
+.policy ul { padding-left: 1.25rem; }

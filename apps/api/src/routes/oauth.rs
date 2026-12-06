@@ -631,6 +631,8 @@ async fn valid_session_user(
         Some(user) if user.status != UserStatus::Approved => {
             Err(OAuthProtocolError("access_denied"))
         }
+        // Needs the policy checkbox: send them through the web sign-in again, which records it.
+        Some(user) if user.privacy_consent_required => Ok(None),
         user => Ok(user.map(|user| user.id)),
     }
 }
@@ -639,7 +641,7 @@ fn login_redirect(token: &str) -> Response {
     let query = form_urlencoded::Serializer::new(String::new())
         .append_pair("continue", token)
         .finish();
-    Redirect::to(&format!("/api/v1/auth/login?{query}")).into_response()
+    Redirect::to(&format!("/sign-in?{query}")).into_response()
 }
 
 fn callback_redirect(base: &str, pairs: &[(&str, &str)]) -> Result<Redirect, OAuthProtocolError> {

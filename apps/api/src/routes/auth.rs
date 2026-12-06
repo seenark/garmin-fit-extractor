@@ -1,9 +1,9 @@
 use axum::{
     Router,
     extract::{Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json, Redirect, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use axum_extra::extract::{
     CookieJar,
@@ -19,10 +19,10 @@ use uuid::Uuid;
 
 use crate::{
     app::AppState,
-    auth::{SESSION_COOKIE, SESSION_TTL_SECONDS, hash_token, session_user},
+    auth::{PRIVACY_VERSION, SESSION_COOKIE, SESSION_TTL_SECONDS, hash_token, session_user},
     db,
     error::ApiError,
-    model::{CurrentUserResponse, UserStatus},
+    model::{CurrentUserResponse, UserProfile, UserStatus},
 };
 use url::form_urlencoded;
 
@@ -37,18 +37,31 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/auth/callback", get(callback))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/privacy/accept", post(accept_privacy))
+        .route("/api/v1/auth/account", delete(delete_account))
         .route("/api/v1/auth/test-login", get(test_login))
 }
 #[derive(Debug, Deserialize)]
 struct LoginQuery {
     #[serde(rename = "continue")]
     continue_token: Option<String>,
+    /// The Privacy Policy version the user ticked; a successful callback records it.
+    consent: Option<String>,
 }
 
 async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Result<(CookieJar, Redirect), ApiError> {
+    // A link from another site must not record consent the user never gave here. Browsers always send
+    // Sec-Fetch-Site; non-browser clients and old browsers omit it and stay allowed.
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|site| matches!(site.as_bytes(), b"cross-site" | b"same-site"));
+    if cross_site || query.consent.as_deref() != Some(PRIVACY_VERSION) {
+        return Err(ApiError::privacy_version_invalid());
+    }
     let client = state.auth.oidc_client().await?;
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (authorization_url, csrf_state, nonce) = client
@@ -269,18 +282,26 @@ async fn callback_inner(
     let proposed_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO users
-            (id, google_subject, email, display_name, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+            (id, google_subject, email, display_name, created_at, updated_at,
+             privacy_version, privacy_accepted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (google_subject) DO UPDATE SET
             email = excluded.email,
             display_name = COALESCE(excluded.display_name, users.display_name),
-            updated_at = excluded.updated_at",
+            updated_at = excluded.updated_at,
+            privacy_accepted_at = CASE
+                WHEN users.privacy_version = excluded.privacy_version THEN users.privacy_accepted_at
+                ELSE excluded.privacy_accepted_at END,
+            privacy_version = excluded.privacy_version",
     )
     .bind(proposed_id.to_string())
     .bind(google_subject)
     .bind(email)
     .bind(display_name)
     .bind(&now)
+    .bind(&now)
+    // login only starts with this exact version, so reaching the callback means it was accepted
+    .bind(PRIVACY_VERSION)
     .bind(&now)
     .execute(&state.db)
     .await
@@ -424,10 +445,69 @@ async fn logout(
     Ok((jar.add(expired), StatusCode::NO_CONTENT))
 }
 
+/// Cookie session for the self-service routes, which stay open while consent is required.
+async fn session_profile(state: &AppState, jar: &CookieJar) -> Result<UserProfile, ApiError> {
+    let token = jar
+        .get(SESSION_COOKIE)
+        .ok_or_else(ApiError::auth_required)?;
+    session_user(&state.db, token.value())
+        .await?
+        .ok_or_else(ApiError::auth_required)
+}
+
+#[derive(Debug, Deserialize)]
+struct AcceptBody {
+    version: String,
+}
+
+async fn accept_privacy(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(body): Json<AcceptBody>,
+) -> Result<Json<CurrentUserResponse>, ApiError> {
+    let user = session_profile(&state, &jar).await?;
+    if body.version != PRIVACY_VERSION {
+        return Err(ApiError::privacy_version_invalid());
+    }
+    let now = timestamp_now();
+    sqlx::query(
+        "UPDATE users SET privacy_version = $2, privacy_accepted_at = $3, updated_at = $3
+         WHERE id = $1",
+    )
+    .bind(user.id.to_string())
+    .bind(PRIVACY_VERSION)
+    .bind(&now)
+    .execute(&state.db)
+    .await
+    .map_err(|_| ApiError::service_unavailable())?;
+    let user = session_profile(&state, &jar).await?;
+    Ok(Json(CurrentUserResponse { user: Some(user) }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteAccountBody {
+    confirm_email: String,
+}
+
+async fn delete_account(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(body): Json<DeleteAccountBody>,
+) -> Result<(CookieJar, StatusCode), ApiError> {
+    let user = session_profile(&state, &jar).await?;
+    db::delete_user_account(&state.db, &user.id.to_string(), &body.confirm_email, "self").await?;
+    let mut expired = session_cookie(String::new(), &state);
+    expired.set_max_age(Duration::seconds(0));
+    Ok((jar.add(expired), StatusCode::NO_CONTENT))
+}
+
 #[derive(Debug, Deserialize)]
 struct TestLoginQuery {
     user: Option<String>,
     status: Option<String>,
+    /// `none` creates the user without Privacy Consent, for gate tests.
+    consent: Option<String>,
 }
 
 async fn test_login(
@@ -444,18 +524,22 @@ async fn test_login(
         None => UserStatus::Approved,
         Some(value) => UserStatus::parse(value).ok_or_else(ApiError::invalid_view)?,
     };
+    let consent = (query.consent.as_deref() != Some("none")).then_some(PRIVACY_VERSION);
     let user_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, slug.as_bytes());
     let now = timestamp_now();
     let google_subject = format!("test:{slug}");
     sqlx::query(
         "INSERT INTO users
-            (id, google_subject, email, display_name, status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+            (id, google_subject, email, display_name, status, created_at, updated_at,
+             privacy_version, privacy_accepted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (google_subject) DO UPDATE SET
             email = excluded.email,
             display_name = excluded.display_name,
             status = excluded.status,
-            updated_at = excluded.updated_at",
+            updated_at = excluded.updated_at,
+            privacy_version = excluded.privacy_version,
+            privacy_accepted_at = excluded.privacy_accepted_at",
     )
     .bind(user_id.to_string())
     .bind(google_subject)
@@ -464,6 +548,8 @@ async fn test_login(
     .bind(format!("{status:?}"))
     .bind(&now)
     .bind(&now)
+    .bind(consent)
+    .bind(consent.map(|_| &now))
     .execute(&state.db)
     .await
     .map_err(|_| ApiError::service_unavailable())?;

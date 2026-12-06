@@ -2,7 +2,8 @@ import { svgDocument, textElement, type TextSpec } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { MetricView } from "../metrics";
 import { fitNumber, fitText } from "../text";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
 
@@ -136,7 +137,9 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
     const rowsH = rowH * lines.length;
     parts.push(panel(lx, y0, routeH), panel(lx, y1 - rowsH, rowsH));
     if (routeH > 0) {
-      parts.push(routeElements(model.route!, { x: lx, y: y0, width: cw, height: routeH }, { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, Math.max(6, routeH * .045), drawn));
+      const box = { x: lx, y: y0, width: cw, height: routeH }, sw = Math.max(6, routeH * .045);
+      parts.push(routeMap(model.route!, box, sw, mapLayer(model)));
+      parts.push(routeElements(model.route!, box, { line: ink, start: muted, end: theme.accent, rim: solid ? theme.background : theme.surface }, sw, drawn));
     }
     const rowsTop = y1 - rowsH;
     for (const [i, s] of lines.entries()) {

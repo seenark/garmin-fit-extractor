@@ -1,4 +1,4 @@
-import { startGoogleLogin } from "../lib/api";
+import { useRouter } from "@tanstack/react-router";
 import { HandoffMock, PlanMock, RunDetailMock, SyncMock, ThresholdMock } from "./landing/mocks";
 import "../landing.css";
 
@@ -13,9 +13,11 @@ const FEATURES = [
 const TONES = ["", "pink", "green", "peach", "pink"] as const;
 const STEPS = ["เข้าสู่ระบบ", "เชื่อม Garmin", "ดูข้อมูล"];
 
+// Leads to the sign-in screen, where the Privacy Policy checkbox gates Google login.
 function Cta({ id }: { id: string }) {
+  const router = useRouter();
   return (
-    <button type="button" className="lp-cta" data-testid={id} onClick={startGoogleLogin}>
+    <button type="button" className="lp-cta" data-testid={id} onClick={() => void router.navigate({ to: "/sign-in", search: {} })}>
       Continue with Google
     </button>
   );
