@@ -86,11 +86,13 @@ for (const surface of [
     test("cooldown returns to ready when its time passes, without a reload", async ({ page }) => {
       const start = Date.parse("2026-12-03T10:00:00.000Z");
       await page.clock.install({ time: start });
+      // Freeze the clock: on a slow runner, real time flowing during goto would push past the 5-minute cooldown early.
+      await page.clock.pauseAt(start + 1_000);
       await mock(page, { latest: { job: job("succeeded"), lastSuccessSyncAt: new Date(start - 60_000).toISOString(), nextIncrementalAt: new Date(start + 300_000).toISOString() } });
       await page.goto(surface.path);
       const button = page.getByTestId(surface.button);
       await expect(button).toContainText("ดึงย้อนหลัง");
-      await page.clock.fastForward(299_000);
+      await page.clock.fastForward(298_000);
       await expect(button).toContainText("ดึงย้อนหลัง");
       await page.clock.fastForward(2_000);
       await expect(button).toContainText("ซิงก์ Garmin");
