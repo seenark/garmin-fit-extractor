@@ -4,7 +4,7 @@ import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 /** Post card drawn in a fixed 640-unit-wide design space, then scaled as one group to the canvas. */
@@ -95,7 +95,7 @@ function render(model: ShareCardModel, share: ShareRenderContext): string {
     pushWords("—");
     heroOk.forEach((m, i) => {
       if (i) pushWords(heroOk.length === 2 ? "in" : "·");
-      const k = m.metric === "distance" ? drawn : q;
+      const k = momentK(model, m.metric, drawn);
       const valueWords = m.value.split(/\s+/).filter(Boolean).length;
       m.value.split(/\s+/).filter(Boolean).forEach((w) => words.push(valueWords === 1 ? { text: w, k } : { text: w }));
       pushWords(m.unit);
@@ -184,7 +184,7 @@ function render(model: ShareCardModel, share: ShareRenderContext): string {
     const uw = unit ? measure(unit, { weight: 500, italic: false, size: us }) + 8 : 0;
     const v = fitNumber(m.value, { weight: 700, italic: true }, vs, colW - uw, measure);
     const k = v.size / vs, base = y + (big ? 90 : 62);
-    const counted = countFit(v.text, m.metric === "distance" ? drawn : q, { weight: 700, italic: true }, v.size, measure);
+    const counted = countFit(v.text, momentK(model, m.metric, drawn), { weight: 700, italic: true }, v.size, measure);
     const lab = fit(m.label.toUpperCase(), 500, big ? 22 : 19, colW);
     return T({ x, y: y + (big ? 24 : 18), text: lab.text, size: lab.size, fill: dim, weight: 500 })
       + T({ x, y: base, text: counted.text, size: counted.size, fill: ink, weight: 700, italic: true })

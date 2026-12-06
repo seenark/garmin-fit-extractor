@@ -4,7 +4,7 @@ import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 /** "Now playing" screen: art tile, scrubber with split notches, transport row, stats and a lyrics-style split card. */
@@ -136,7 +136,7 @@ function render(model: ShareCardModel, share: ShareRenderContext): string {
     }
     if (dist) {
       const big = model.route && model.route.length > 0 ? s * .25 : s * .36;
-      out += valueUnit(ax + pad, model.route && model.route.length > 0 ? ay + s - pad - s * .02 : ay + s / 2 + big * .36, dist.value, dist.unit, big, inner, artInk, dist.metric === "distance" ? drawn : q);
+      out += valueUnit(ax + pad, model.route && model.route.length > 0 ? ay + s - pad - s * .02 : ay + s / 2 + big * .36, dist.value, dist.unit, big, inner, artInk, momentK(model, dist.metric, drawn));
     }
     return out + "</g>";
   };
@@ -167,7 +167,7 @@ function render(model: ShareCardModel, share: ShareRenderContext): string {
     out += `<circle cx="${f(at)}" cy="${f(bar)}" r="${knobR}" fill="${ink}"/>`;
     out += T({ x: sx, y: sy + 64, text: "0:00", size: 26, fill: dim, weight: 500 });
     if (time) {
-      const counted = countFit(time, q, { weight: 500, italic: false }, 26, measure);
+      const counted = countFit(time, momentK(model, model.hero[1]!.metric, drawn), { weight: 500, italic: false }, 26, measure);
       out += T({ x: sx + w, y: sy + 64, text: counted.text, size: counted.size, fill: dim, weight: 500, anchor: "end" });
     }
     return out;
@@ -191,7 +191,7 @@ function render(model: ShareCardModel, share: ShareRenderContext): string {
       const cx = sx + i * (cell + g), label = fitted(m.label.toUpperCase(), 500, 20, cell - 36, 2);
       return `<rect x="${f(cx)}" y="${f(sy)}" width="${f(cell)}" height="${STRIP}" rx="24" fill="${ink}" fill-opacity=".07"/>`
         + T({ x: cx + 20, y: sy + 33, text: label.text, size: label.size, fill: dim, weight: 500 }, 2)
-        + valueUnit(cx + 20, sy + 80, m.value, m.unit, 42, cell - 40, ink, m.metric === "distance" ? drawn : q);
+        + valueUnit(cx + 20, sy + 80, m.value, m.unit, 42, cell - 40, ink, momentK(model, m.metric, drawn));
     }).join("");
   };
 

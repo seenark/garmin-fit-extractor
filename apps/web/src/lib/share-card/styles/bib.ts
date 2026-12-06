@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, graphemes, type TextMeasure } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 const f = (value: number) => Math.round(value * 10) / 10;
@@ -90,7 +90,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (view: MetricView, final: string, size: number) => countFit(final, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const count = (view: MetricView, final: string, size: number) => countFit(final, momentK(model, view.metric, drawn), { weight: 700, italic: true }, size, measure);
   const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
   parts.push(`<defs><clipPath id="bib-clip"><path d="${outline}" clip-rule="evenodd"/></clipPath>`
     + `<pattern id="bib-grain" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".8" fill="${ink}" fill-opacity=".07"/><circle cx="5" cy="4.5" r=".6" fill="${ink}" fill-opacity=".05"/></pattern>`

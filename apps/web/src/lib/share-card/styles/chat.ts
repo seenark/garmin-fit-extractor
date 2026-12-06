@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { fitRoute, mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, splitGrown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -165,7 +165,7 @@ export const chat: ShareStyle = {
 
     const phrase = (m: MetricView, live = false) => {
       const prefix = m.metric === "timer" ? "เวลา" : m.metric === "pace" ? "เพซ" : m.metric === "heartRate" ? "ชีพจร" : m.metric === "elevationGain" ? "ไต่" : m.label.toLocaleLowerCase("en-US");
-      const value = live ? countUp(m.value, m.metric === "distance" ? drawn : q) : m.value;
+      const value = live ? countUp(m.value, momentK(model, m.metric, drawn)) : m.value;
       return `${prefix} ${value}${m.unit !== "" && m.value !== "—" ? ` ${m.unit}` : ""}`;
     };
     /** Packs every chosen metric into bubbles that fit on one line at full size. */
@@ -202,7 +202,7 @@ export const chat: ShareStyle = {
             min: P.stMin, max: P.stMax,
             draw(y, h) {
               const w = Math.min(inner - stampW(stamp) - 24, h * 1.9), x = width - M - w, pd = h * .09, cx = x + w / 2, mid = y + h / 2;
-              const r = run(dist, h * .54, w - 2 * pd, measure), live = countFit(r.text, drawn, { weight: 700, italic: true }, r.size, measure);
+              const r = run(dist, h * .54, w - 2 * pd, measure), live = countFit(r.text, momentK(model, dist.metric, drawn), { weight: 700, italic: true }, r.size, measure);
               const label = Math.min(ts * .8, h * .14), d = h * .24;
               const base = y + h - pd - h * .05;
               return drawStamp(stamp, x, y + h)

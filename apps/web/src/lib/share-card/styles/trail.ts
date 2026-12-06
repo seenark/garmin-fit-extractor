@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { fitRoute, mapRouteBox, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { alongPolyline, countFit, distanceAt, fade, routeHead, routeStroke, splitGrown, splitShown } from "../video";
+import { alongPolyline, countFit, distanceAt, fade, routeHead, routeStroke, splitGrown, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -88,10 +88,10 @@ export const trail: ShareStyle = {
     const splits = model.splits && model.splits.length > 0 ? model.splits : null;
     const bare = !route && !splits;
     const hero = model.hero.slice(0, 2);
-    // Share Video: the route draws at the run's real pace; distance counts with the line, other numbers with time.
+    // Share Video: the route draws at the run's real pace; distance counts with the line, every number as of that moment.
     const progress = ctx.progress ?? 1;
     const drawn = progress < 1 && splits ? distanceAt(splits, progress) : progress;
-    const count = (view: MetricView, r: Run) => countFit(r.text, view.metric === "distance" ? drawn : progress, { weight: 700, italic: true }, r.size, measure);
+    const count = (view: MetricView, r: Run) => countFit(r.text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, r.size, measure);
     const parts: string[] = [];
     parts.push(`<defs><linearGradient id="tr-grad" gradientUnits="userSpaceOnUse" x1="${M}" y1="0" x2="${width - M}" y2="0"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient></defs>`);
 

@@ -6,7 +6,7 @@ import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
 const PROFILE: Record<ShareSize, { margin: number; row: number; pill: number; brand: number; gap: number; top: number; title: number; splits: number; bottom: number }> = {
@@ -59,7 +59,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (view: MetricView, text: string, size: number) => countFit(text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const count = (view: MetricView, text: string, size: number) => countFit(text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, size, measure);
   const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
   const onAccent = bestOn(theme.accent, [theme.background, theme.ink]);
   const onInk = bestOn(theme.ink, [theme.background, theme.surface]);

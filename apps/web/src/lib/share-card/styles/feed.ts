@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -73,7 +73,7 @@ export const feed: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const live = (m: MetricView) => momentK(model, m.metric, drawn);
     const { width, height, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const M = P.margin, ts = P.text, inner = width - 2 * M;
@@ -149,7 +149,7 @@ export const feed: ShareStyle = {
     // ---- Body text ----
     if (body) {
       const b = fitText(body, regular, ts * 1.05, inner, measure, .6);
-      const liveBody = `วิ่ง${dist ? ` ${countUp(dist.value, drawn)}${dist.unit ? ` ${dist.unit}` : ""}` : ""}${timer ? ` ใน ${countUp(timer.value, q)}` : ""}`;
+      const liveBody = `วิ่ง${dist ? ` ${countUp(dist.value, momentK(model, dist.metric, drawn))}${dist.unit ? ` ${dist.unit}` : ""}` : ""}${timer ? ` ใน ${countUp(timer.value, momentK(model, timer.metric, drawn))}` : ""}`;
       out.push(textElement({ x: M, y: y + ts * .75, text: b.text === body ? liveBody : b.text, size: b.size, fill: theme.ink, weight: 500 }));
       y += bodyH;
       rise(1);

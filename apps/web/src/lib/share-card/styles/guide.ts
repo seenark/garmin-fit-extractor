@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { u: number; margin: number; top: number; maxFrac: number }
@@ -67,7 +67,7 @@ export const guide: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const live = (m: MetricView) => momentK(model, m.metric, drawn);
     const { width: W, height: H, theme, backdrop } = model;
     const P = PROFILE[model.size];
     const { u, margin: M } = P;

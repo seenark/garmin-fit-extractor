@@ -5,7 +5,7 @@ import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitText } from "../text";
 import type { ShareStyle } from "./index";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 
 const MARGIN = 60;
 const X0 = 160;
@@ -49,7 +49,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
   // Share Video: each block rises in during the intro, then the route draws at the run's real pace while numbers count and split rows appear.
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (m: MetricView, value: string, size: number) => countFit(value, m.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const count = (m: MetricView, value: string, size: number) => countFit(value, momentK(model, m.metric, drawn), { weight: 700, italic: true }, size, measure);
   let from = 0, order = 0;
   const seal = () => { parts.push(enter(progress, order++, parts.splice(from).join(""))); from = parts.length; };
 

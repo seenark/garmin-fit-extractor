@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; pill: number; title: number; row: number; cellL: number; cellT: number; maxRows: number; pad: number; minZone: number }
@@ -114,7 +114,7 @@ export const retro: ShareStyle = {
         const base = by + bH * .78;
         const lbl = fitText(dist.label, regular, bH * .13, bw * .7, measure, .6);
         parts.push(textElement({ x: bx + bw / 2, y: by + bH * .27, text: lbl.text, size: lbl.size, fill: theme.muted, weight: 500, anchor: "middle" }));
-        const share = dist.metric === "distance" ? drawn : q;
+        const share = momentK(model, dist.metric, drawn);
         const counted = countFit(probe.text, share, bold, probe.size, measure);
         parts.push(textElement({ x: left + 5, y: base + 5, text: counted.text, size: counted.size, fill: theme.accent2, weight: 700, italic: true }));
         parts.push(textElement({ x: left, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
@@ -163,7 +163,7 @@ export const retro: ShareStyle = {
       parts.push(textElement({ x: lx, y: base, text: v.label, size: lSize, fill: theme.ink, weight: 500 }));
       const leadL = lx + lW + 16, leadR = rx - uW - vW - 16;
       if (leadR > leadL) parts.push(`<path d="M${f(leadL)} ${f(base - 4)}H${f(leadR)}" stroke="${theme.muted}" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 13"/>`);
-      const counted = countFit(val.text, v.metric === "distance" ? drawn : q, bold, val.size, measure);
+      const counted = countFit(val.text, momentK(model, v.metric, drawn), bold, val.size, measure);
       parts.push(textElement({ x: rx - uW, y: base, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
       if (unit) parts.push(textElement({ x: rx, y: base, text: unit, size: vSize * .44, fill: theme.muted, weight: 500, anchor: "end" }));
       reveal(at, 4);

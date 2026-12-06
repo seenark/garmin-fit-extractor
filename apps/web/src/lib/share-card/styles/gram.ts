@@ -1,10 +1,11 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
+import type { ShareMetric } from "../metrics";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, fade, splitGrown, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitGrown, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -84,7 +85,7 @@ export const gram: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
-    const kOf = (m: { metric: string }) => m.metric === "distance" ? drawn : q;
+    const kOf = (m: { metric: ShareMetric }) => momentK(model, m.metric, drawn);
 
     // ---- Split segments (real, derived from cumulative times) ----
     let segs: Seg[] = [];

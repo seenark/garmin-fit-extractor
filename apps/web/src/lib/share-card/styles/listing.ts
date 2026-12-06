@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitGrown, splitShown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitGrown, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -79,7 +79,7 @@ export const listing: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
-    const kOf = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const kOf = (m: MetricView) => momentK(model, m.metric, drawn);
     const panel = (y: number, h: number) => photo ? `<rect x="${M}" y="${f(y)}" width="${W}" height="${f(h)}" rx="${f(P.pad + 14)}" fill="${theme.surface}" fill-opacity=".9"/>` : "";
 
     const defs = `<defs><linearGradient id="lst-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${theme.accent}"/><stop offset="1" stop-color="${theme.accent2}"/></linearGradient><linearGradient id="lst-g2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${theme.accent2}"/><stop offset="1" stop-color="${theme.accent}"/></linearGradient></defs>`;
@@ -107,7 +107,7 @@ export const listing: ShareStyle = {
           const vw = measure(v.text, { ...bold, size: v.size });
           const pw = P.pill * .45 * 2 + vw + unitW;
           out.push(`<rect x="${f(tx)}" y="${f(py)}" width="${f(pw)}" height="${P.pill}" rx="${P.pill / 2}" fill="${pillFill}"/>`);
-          const c = countFit(v.text, drawn, bold, v.size, measure);
+          const c = countFit(v.text, momentK(model, dist.metric, drawn), bold, v.size, measure);
           out.push(textElement({ x: tx + P.pill * .45, y: py + P.pill / 2 + v.size * .34, text: c.text, size: c.size, fill: pillInk, weight: 700, italic: true }));
           out.push(textElement({ x: tx + P.pill * .45 + vw + 8, y: py + P.pill / 2 + v.size * .34, text: dist.unit, size: unitSize, fill: pillInk, weight: 500 }));
         }
@@ -169,7 +169,7 @@ export const listing: ShareStyle = {
         out.push(routeElements(route, mapRouteBox(box, map && { ...map, ink: onGrad, muted: onGrad }), { line: onGrad, start: onGrad, end: onGrad }, P.sv * .14, drawn));
         if (dist) {
           const v = fitNumber(`${dist.value} ${dist.unit}`.trim(), bold, P.sv * .8, cw - 2 * cp, measure);
-          const c = v.text.startsWith(dist.value) ? countFit(dist.value, drawn, bold, v.size, measure) : { text: "", size: v.size };
+          const c = v.text.startsWith(dist.value) ? countFit(dist.value, momentK(model, dist.metric, drawn), bold, v.size, measure) : { text: "", size: v.size };
           out.push(textElement({ x: x + cp, y: y + cardH - cp - v.size * .1, text: v.text.startsWith(dist.value) ? c.text + v.text.slice(dist.value.length) : v.text, size: c.size, fill: onGrad, weight: 700, italic: true }));
         }
         return out.join("");

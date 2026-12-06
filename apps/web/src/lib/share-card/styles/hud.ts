@@ -1,7 +1,7 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, distanceAt, drawPhase, enter, fade, partialStroke, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, partialStroke, splitShown, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
@@ -134,7 +134,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       const barY = py + heroH - 14 * k;
       glow.push(`<path d="M${n(MARGIN + 40 * k)} ${n(barY)}H${n(MARGIN + heroW * .45)}" stroke="${theme.accent}" stroke-width="${n(4 * k)}" stroke-dasharray="${n(26 * k)} ${n(12 * k)}"/>`);
       const size = Math.min(model.route ? 160 : 240, heroH * .55);
-      value(MARGIN + PAD, py + 56 * k + (heroH - 56 * k - 28 * k) / 2 + size * .36, hero.value, hero.unit, size, Math.max(24, size * .28), heroW - 2 * PAD, hero.metric === "distance" ? drawn : q);
+      value(MARGIN + PAD, py + 56 * k + (heroH - 56 * k - 28 * k) / 2 + size * .36, hero.value, hero.unit, size, Math.max(24, size * .28), heroW - 2 * PAD, momentK(model, hero.metric, drawn));
       reveal(at, 1 + index);
     }
     if (model.route) {
@@ -165,7 +165,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       panel(x, y, w, h, 22 * k);
       labelWithBar(item.label, x + 28 * k, y + 50 * k, 26 * k, w - 56 * k);
       glow.push(`<path d="M${n(x + 28 * k)} ${n(y + h - 12 * k)}h${n(w * .3)}" stroke="${theme.accent}" stroke-width="${n(4 * k)}" stroke-dasharray="${n(20 * k)} ${n(10 * k)}"/>`);
-      value(x + 28 * k, y + h - 44 * k, item.value, item.unit, 74 * k, 30 * k, w - 56 * k, item.metric === "distance" ? drawn : q);
+      value(x + 28 * k, y + h - 44 * k, item.value, item.unit, 74 * k, 30 * k, w - 56 * k, momentK(model, item.metric, drawn));
       reveal(at, 2 + model.hero.length + Math.min(index, 1));
     }
     y += h + step;

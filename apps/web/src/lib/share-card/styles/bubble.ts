@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { top: number; av: number; input: number; home: number; margin: number; text: number; gap: number }
@@ -64,7 +64,7 @@ export const bubble: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-    const live = (m: MetricView) => m.metric === "distance" ? drawn : q;
+    const live = (m: MetricView) => momentK(model, m.metric, drawn);
     const count = (m: MetricView, final: string, size: number) => countFit(final, live(m), { weight: 700, italic: true }, size, measure);
     const { width, height, theme, backdrop } = model;
     const P = PROFILE[model.size];
@@ -238,7 +238,7 @@ export const bubble: ShareStyle = {
               const mapPath = `M${f(x)} ${f(y + mh)}V${f(y + cr)}A${f(cr)} ${f(cr)} 0 0 1 ${f(x + cr)} ${f(y)}H${f(x + w - cr)}A${f(cr)} ${f(cr)} 0 0 1 ${f(x + w)} ${f(y + cr)}V${f(y + mh)}Z`;
               const roads = `M${f(x)} ${f(y + mh * .3)}L${f(x + w)} ${f(y + mh * .58)}M${f(x)} ${f(y + mh * .78)}L${f(x + w)} ${f(y + mh * .66)}M${f(x + w * .3)} ${f(y)}V${f(y + mh)}M${f(x + w * .72)} ${f(y)}L${f(x + w * .62)} ${f(y + mh)}`;
               const pd = Math.min(mh * .12, ts * .9), sub2 = [dist && dist.value !== "—" ? `${dist.value} ${dist.unit}`.trim() : "", timer ? timer.value : ""].filter(Boolean).join("  ·  ");
-              const liveSub = [dist && dist.value !== "—" ? `${countUp(dist.value, drawn)} ${dist.unit}`.trim() : "", timer ? countUp(timer.value, q) : ""].filter(Boolean).join("  ·  ");
+              const liveSub = [dist && dist.value !== "—" ? `${countUp(dist.value, momentK(model, dist.metric, drawn))} ${dist.unit}`.trim() : "", timer ? countUp(timer.value, momentK(model, timer.metric, drawn)) : ""].filter(Boolean).join("  ·  ");
               const tf = fitText(model.title, { weight: 700, italic: true }, ts * .9, w - 2 * ts * .7, measure, .6);
               const sf = sub2 ? fitText(sub2, regular, ts * .68, w - 2 * ts * .7, measure, .6) : null;
               return shape(x, y, w, ch, "out", incoming, tail, cr)

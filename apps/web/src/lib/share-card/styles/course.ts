@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { m: number; gap: number; T: number; S: number; B: number; rowMin: number; rowMax: number; vMax: number; vFloor: number; cert: number; pad: number }
@@ -108,9 +108,9 @@ export const course: ShareStyle = {
     const clock0 = ctx.progress ?? 1;
     const q = drawPhase(clock0);
     const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
-    const kOf = (m: MetricView) => m.metric === "distance" ? drawn : q;
-    const distLive = dist ? `${countUp(dist.value, drawn)} ${dist.unit}`.trim() : "";
-    const timeLive = timer ? countUp(timer.value, q) : "";
+    const kOf = (m: MetricView) => momentK(model, m.metric, drawn);
+    const distLive = dist ? `${countUp(dist.value, momentK(model, dist.metric, drawn))} ${dist.unit}`.trim() : "";
+    const timeLive = timer ? countUp(timer.value, momentK(model, timer.metric, drawn)) : "";
     const distText = dist ? `${dist.value} ${dist.unit}`.trim() : "";
     const shown = (m: MetricView) => (m.value === "—" ? m.value : `${m.value} ${m.unit}`.trim());
     const spoken = (label: string) => label.split(" ").map((w, i) => (i ? (w.length <= 2 ? w : w.toLowerCase()) : w.charAt(0) + w.slice(1).toLowerCase())).join(" ");

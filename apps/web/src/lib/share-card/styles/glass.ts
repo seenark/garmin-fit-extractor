@@ -3,7 +3,7 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter } from "../video";
+import { countFit, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
@@ -227,7 +227,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const unitWidth = showUnit ? measure(view.unit, { weight: 500, italic: false, size: unitSize }) + 14 : 0;
     const value = fitNumber(view.value, { weight: 700, italic: true }, valueSize, maxWidth - unitWidth, measure);
     const baseline = top + h * valueAt;
-    const counted = countFit(value.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+    const counted = countFit(value.text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, value.size, measure);
     values.push(textElement({ x, y: baseline, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true }));
     if (showUnit) values.push(textElement({ x: x + measure(value.text, { weight: 700, italic: true, size: value.size }) + 14, y: baseline, text: view.unit, size: unitSize, fill: theme.muted, weight: 500 }));
   }

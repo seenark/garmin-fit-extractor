@@ -5,7 +5,7 @@ import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitText } from "../text";
 import type { ShareStyle } from "./index";
-import { countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 
 const PROFILE: Record<ShareSize, { margin: number; header: number; gap: number; foot: number; label: number; cap: number }> = {
   story: { margin: 56, header: 170, gap: 30, foot: 56, label: 190, cap: 125 },
@@ -64,7 +64,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: P
   // Share Video: blocks flip in one after another during the intro; then the route draws at the run's real pace, numbers count up tile by tile and split rows appear.
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const kOf = (view: MetricView) => view.metric === "distance" ? drawn : q;
+  const kOf = (view: MetricView) => momentK(model, view.metric, drawn);
   let from = 0, order = 0;
   const seal = () => {
     const svg = parts.splice(from).join("");

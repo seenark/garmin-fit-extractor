@@ -4,7 +4,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { fitRoute, mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, partialStroke, routeHead, splitGrown, splitShown, tailStroke } from "../video";
+import { countFit, distanceAt, drawPhase, enter, partialStroke, routeHead, splitGrown, splitShown, tailStroke, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
 const MARGIN = 70;
@@ -62,7 +62,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (view: MetricView, text: string, size: number) => countFit(text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const count = (view: MetricView, text: string, size: number) => countFit(text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, size, measure);
 
   const text = (spec: TextSpec, tracking = 0) => {
     const element = textElement(spec);

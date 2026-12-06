@@ -4,7 +4,7 @@ import type { MetricView } from "../metrics";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 const f = (value: number) => Math.round(value * 10) / 10;
@@ -181,7 +181,7 @@ function render(model: ShareCardModel, ctx: Parameters<ShareStyle["render"]>[1])
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const kOf = (view: MetricView) => view.metric === "distance" ? drawn : q;
+  const kOf = (view: MetricView) => momentK(model, view.metric, drawn);
   const seal = (order: number, from: number) => { parts.push(enter(progress, order, parts.splice(from).join(""))); };
   const planeFill = backdrop === "theme" ? 1 : .55;
 

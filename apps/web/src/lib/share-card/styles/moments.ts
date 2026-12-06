@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { margin: number; text: number; av: number; cover: number; gap: number }
@@ -178,7 +178,7 @@ export const moments: ShareStyle = {
     y += titleH;
     if (said) {
       const s = fitText(said, regular, ts * .85, colW, measure, .6);
-      parts.push(textElement({ x: x0, y: y + ts * .85 * .9, text: s.text === said ? `Ran ${countUp(dist!.value, drawn)}${dist!.unit ? ` ${dist!.unit}` : ""}${time ? ` in ${countUp(time.value, q)}` : ""}` : s.text, size: s.size, fill: theme.muted, weight: 500 }));
+      parts.push(textElement({ x: x0, y: y + ts * .85 * .9, text: s.text === said ? `Ran ${countUp(dist!.value, momentK(model, dist!.metric, drawn))}${dist!.unit ? ` ${dist!.unit}` : ""}${time ? ` in ${countUp(time.value, momentK(model, time.metric, drawn))}` : ""}` : s.text, size: s.size, fill: theme.muted, weight: 500 }));
       y += saidH;
     }
     y += gg * 2;
@@ -193,7 +193,7 @@ export const moments: ShareStyle = {
         const line = contrast(accentInk, tile.fill) >= 2 ? accentInk : theme.ink;
         parts.push(routeMap(route, box, Math.max(5, t * .035), mapLayer(model)));
         parts.push(routeElements(route, mapRouteBox(box, mapLayer(model)), { line, start: theme.ink, end: line }, Math.max(5, t * .035), drawn));
-      } else if (tile.view) parts.push(metricTile(tile.view, t, x, ty, tile, measure, tile.view.metric === "distance" ? drawn : q));
+      } else if (tile.view) parts.push(metricTile(tile.view, t, x, ty, tile, measure, momentK(model, tile.view.metric, drawn)));
       rise(2 + i);
     }
     y += gridH + gg;

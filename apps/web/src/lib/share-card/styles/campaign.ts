@@ -4,7 +4,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, partialStroke, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, partialStroke, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { margin: number; meta: number; value: number; split: number; gap: number }
@@ -125,7 +125,7 @@ export const campaign: ShareStyle = {
         const unitSize = P.value * .36;
         const num = fitNumber(m.value, bold, P.value, cw - 14 - (unit ? measure(unit, { ...regular, size: unitSize }) : 0), measure);
         const nx = x;
-        const live = countFit(num.text, m.metric === "distance" ? drawn : q, bold, num.size, measure);
+        const live = countFit(num.text, momentK(model, m.metric, drawn), bold, num.size, measure);
         infoParts.push(textElement({ x: nx, y: top + ms * .9 + num.size * 1.05 + 8, text: live.text, size: live.size, fill: theme.ink, weight: 700, italic: true }));
         if (unit) infoParts.push(textElement({ x: nx + measure(num.text, { ...bold, size: num.size }) + 4, y: top + ms * .9 + num.size * 1.05 + 8, text: unit, size: unitSize, fill: sub, weight: 500 }));
       }
@@ -147,7 +147,7 @@ export const campaign: ShareStyle = {
       const text = m.value === "—" ? "—" : `${m.value} ${m.unit}`.trim().toUpperCase();
       return { text, accent: false, draw: (size) => {
         if (m.value === "—") return { text, size };
-        const live = countFit(m.value, m.metric === "distance" ? drawn : q, bold, size, measure);
+        const live = countFit(m.value, momentK(model, m.metric, drawn), bold, size, measure);
         return { text: `${live.text} ${m.unit}`.trim().toUpperCase(), size: live.size };
       } };
     });

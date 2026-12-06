@@ -6,7 +6,7 @@ import { mapLayer } from "./parts/map";
 import { fitRoute, mapRouteBox, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
-import { countUp, DIM, distanceAt, drawPhase, enter, splitGrown, TAIL } from "../video";
+import { countUp, DIM, distanceAt, drawPhase, enter, splitGrown, TAIL, momentK } from "../video";
 
 const MARGIN = 70;
 const PAD = 28;
@@ -101,7 +101,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const counted = (view: MetricView) => countUp(view.value, view.metric === "distance" ? drawn : q);
+  const counted = (view: MetricView) => countUp(view.value, momentK(model, view.metric, drawn));
 
   const build = (o: Opts) => {
     const { s, k } = o;

@@ -1,10 +1,11 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
+import type { ShareMetric } from "../metrics";
 import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile {
@@ -84,7 +85,7 @@ export const episode: ShareStyle = {
     const progress = ctx.progress ?? 1;
     const q = drawPhase(progress);
     const drawn = q < 1 && splits ? distanceAt(splits, q) : q;
-    const kOf = (m: { metric: string }) => m.metric === "distance" ? drawn : q;
+    const kOf = (m: { metric: ShareMetric }) => momentK(model, m.metric, drawn);
     const finishShown = q >= 1 ? 1 : Math.min(1, Math.max(0, (q - .92) / .08));
     const WORDS: Record<string, string> = { distance: "Distance", timer: "Time", pace: "Pace", heartRate: "Heart rate", power: "Power", elevationGain: "Elevation", cadence: "Cadence" };
     const pill = (x: number, y: number, w: number, h: number) => solid ? "" : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${f(h / 2)}" fill="${theme.surface}" fill-opacity=".85"/>`;
@@ -98,7 +99,7 @@ export const episode: ShareStyle = {
     const metaOf = (counted: boolean) => [
       year,
       lead ? (lead.value === "—" ? "—" : `${counted ? countUp(lead.value, kOf(lead)) : lead.value} ${lead.unit}`.trim()) : null,
-      Number.isFinite(tSec) && lead?.metric !== "timer" ? span(counted ? tSec * q : tSec, false) : null,
+      Number.isFinite(tSec) && lead?.metric !== "timer" ? span(counted ? tSec * momentK(model, "timer", drawn) : tSec, false) : null,
     ].filter((p): p is string => !!p).join(" · ");
     const metaText = metaOf(false);
     const synParts = dist && timer ? `${dist.value} ${dist.unit} in ${timer.value}`.replace(/\s+/g, " ") + (pace ? `, holding ${pace.value} ${pace.unit} on average.` : ".") : null;

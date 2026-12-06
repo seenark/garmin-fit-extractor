@@ -5,7 +5,7 @@ import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
-import { countFit, distanceAt, drawPhase, enter, splitGrown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, splitGrown, momentK } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
 const MARGIN = 64;
@@ -110,7 +110,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const fitted = fitNumber(view.value, { weight: 700, italic: true }, size, Math.max(10, maxW - unitW), measure);
     const valueW = w(fitted.text, fitted.size, 700, true);
     const left = anchor === "start" ? x : x - valueW - unitW;
-    const counted = countFit(fitted.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, fitted.size, measure);
+    const counted = countFit(fitted.text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, fitted.size, measure);
     let out = textOf(left, baseline, counted.text, counted.size, color, { weight: 700, italic: true });
     if (unit) out += textOf(left + valueW + unitGap, baseline, unit, Math.min(unitSize, fitted.size * .4), theme.muted);
     return out;

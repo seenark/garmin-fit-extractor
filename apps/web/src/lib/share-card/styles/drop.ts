@@ -4,7 +4,7 @@ import type { ShareSize } from "../options";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 interface Profile { top: number; bottom: number; margin: number; head: number; tag: number; label: number; row: number; cta: number; chip: number; gap: number; sw: number; tileMin: number }
@@ -107,7 +107,7 @@ export const drop: ShareStyle = {
         const ty = y + P.head * .74 + P.tag * 1.3;
         parts.push(`<rect x="${M}" y="${f(ty - P.tag * .62)}" width="${f(P.tag * .62)}" height="${f(P.tag * .62)}" fill="${theme.accent}"/>`);
         const tg = fitText(tagline.toUpperCase(), regular, P.tag, inner - P.tag, measure, .6);
-        parts.push(textElement({ x: M + P.tag * .62 + 14, y: ty, text: tg.text === tagline.toUpperCase() ? taglineAt(drawn, q).toUpperCase() : tg.text, size: tg.size, fill: theme.ink, weight: 500 }));
+        parts.push(textElement({ x: M + P.tag * .62 + 14, y: ty, text: tg.text === tagline.toUpperCase() ? taglineAt(momentK(model, "distance", drawn), momentK(model, "pace", drawn)).toUpperCase() : tg.text, size: tg.size, fill: theme.ink, weight: 500 }));
       }
       reveal(at, 1);
       y += headH + G;
@@ -123,7 +123,7 @@ export const drop: ShareStyle = {
       const code = codeAt(1, 1);
       const cs = P.tag * .85;
       const cf = fitText(code, regular, cs, inner - 2 * pad, measure, .6);
-      parts.push(textElement({ x: M + pad, y: y + pad + cs * .8, text: cf.text === code ? codeAt(drawn, q) : cf.text, size: cf.size, fill: theme.muted, weight: 500 }));
+      parts.push(textElement({ x: M + pad, y: y + pad + cs * .8, text: cf.text === code ? codeAt(momentK(model, "distance", drawn), momentK(model, pace ? "pace" : "timer", drawn)) : cf.text, size: cf.size, fill: theme.muted, weight: 500 }));
       const codeH = pad + cs * 1.3;
       if (route) {
         const priceH = distV ? Math.min(tileH * .26, P.head * .8) : 0;
@@ -134,7 +134,7 @@ export const drop: ShareStyle = {
           const ps = priceH * .72, uW = dist!.unit ? measure(dist!.unit, { ...regular, size: ps * .36 }) + 12 : 0;
           const v = fitNumber(distV.value, bold, ps, inner - 2 * pad - uW, measure);
           const base = y + tileH - pad;
-          const c = countFit(v.text, drawn, bold, v.size, measure);
+          const c = countFit(v.text, momentK(model, "distance", drawn), bold, v.size, measure);
           parts.push(textElement({ x: M + pad, y: base, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true }));
           parts.push(textElement({ x: M + pad + measure(v.text, { ...bold, size: v.size }) + 12, y: base, text: dist!.unit, size: v.size * .36, fill: theme.muted, weight: 500 }));
           parts.push(textElement({ x: M + inner - pad, y: base, text: dist!.label, size: cs * .8, fill: theme.muted, weight: 500, anchor: "end" }));
@@ -144,7 +144,7 @@ export const drop: ShareStyle = {
         const v = fitNumber(distV.value, bold, ps, inner - 2 * pad - uW, measure);
         const vw = measure(v.text, { ...bold, size: v.size });
         const x0 = M + (inner - vw - uW) / 2, base = y + tileH / 2 + v.size * .35;
-        const c = countFit(v.text, drawn, bold, v.size, measure);
+        const c = countFit(v.text, momentK(model, "distance", drawn), bold, v.size, measure);
         parts.push(textElement({ x: x0, y: base, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true }));
         if (dist!.unit) parts.push(textElement({ x: x0 + vw + 14, y: base, text: dist!.unit, size: v.size * .3, fill: theme.muted, weight: 500 }));
       }
@@ -207,7 +207,7 @@ export const drop: ShareStyle = {
         const lw = measure(r.label, { ...regular, size: s });
         const v = fitNumber(r.value, bold, s * 1.15, vr - uW - M - lw - 24, measure);
         if (r.unit) parts.push(textElement({ x: vr, y: cy + s * .36, text: r.unit, size: s * .8, fill: theme.muted, weight: 500, anchor: "end" }));
-        const c = countFit(v.text, r.metric === "distance" ? drawn : q, bold, v.size, measure);
+        const c = countFit(v.text, momentK(model, r.metric, drawn), bold, v.size, measure);
         parts.push(textElement({ x: vr - uW, y: cy + v.size * .32, text: c.text, size: c.size, fill: theme.ink, weight: 700, italic: true, anchor: "end" }));
         ry += P.row;
       }
@@ -226,7 +226,7 @@ export const drop: ShareStyle = {
       const ls = h * .15;
       parts.push(textElement({ x: M + pad, y: y + pad + ls * .6, text: (timV ? tim! : dist!).label, size: ls, fill: theme.background, weight: 500 }));
       const v = fitNumber(cta.value, bold, h * .52, inner - 2 * pad - ar * 3.6, measure);
-      const c = countFit(v.text, timV ? q : drawn, bold, v.size, measure);
+      const c = countFit(v.text, momentK(model, timV ? "timer" : "distance", drawn), bold, v.size, measure);
       parts.push(textElement({ x: M + pad, y: y + h - pad * .8, text: c.text, size: c.size, fill: theme.background, weight: 700, italic: true }));
       if (!timV && dist!.unit) parts.push(textElement({ x: M + pad + measure(v.text, { ...bold, size: v.size }) + 12, y: y + h - pad * .8, text: dist!.unit, size: v.size * .34, fill: theme.background, weight: 500 }));
       reveal(at, 5);

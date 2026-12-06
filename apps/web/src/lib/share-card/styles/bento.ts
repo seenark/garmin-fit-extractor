@@ -7,7 +7,7 @@ import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter as enterAt, splitGrown } from "../video";
+import { countFit, distanceAt, drawPhase, enter as enterAt, splitGrown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 /** Natural heights are scaled by one factor so the tile stack fills the canvas. */
@@ -75,7 +75,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   const progress = ctx.progress ?? 1;
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const count = (view: MetricView, final: string, size: number) => countFit(final, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, size, measure);
+  const count = (view: MetricView, final: string, size: number) => countFit(final, momentK(model, view.metric, drawn), { weight: 700, italic: true }, size, measure);
   const onAccent = contrast(theme.accent, theme.background) >= contrast(theme.accent, theme.ink) ? theme.background : theme.ink;
   const onAccent2 = contrast(theme.accent2, theme.background) >= contrast(theme.accent2, theme.ink) ? theme.background : theme.ink;
 

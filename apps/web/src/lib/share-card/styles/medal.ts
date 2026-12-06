@@ -5,7 +5,7 @@ import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 import { fitNumber, fitText, type TextMeasure } from "../text";
-import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
+import { countFit, countUp, distanceAt, drawPhase, enter, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 const MARGIN = 72;
@@ -124,7 +124,7 @@ function medalGraphic(model: ShareCardModel, measure: TextMeasure, cx: number, c
   const distance = coinDistance(model);
   if (distance && distance.value !== "—") {
     const spelled = (value: string) => `${value} ${distance.unit}`.trim().toLocaleUpperCase("en-US");
-    parts.push(arcText("md-arc-b", spelled(distance.value), R * .115, rb * 1.7, 0, spelled(countUp(distance.value, drawn))));
+    parts.push(arcText("md-arc-b", spelled(distance.value), R * .115, rb * 1.7, 0, spelled(countUp(distance.value, momentK(model, distance.metric, drawn)))));
   }
   if (model.date) parts.push(arcText("md-arc-t", model.date, R * .1, rt * 1.7, 0));
 
@@ -187,7 +187,7 @@ export const medal: ShareStyle = {
       const value = fitNumber(view.value, { weight: 700, italic: true }, valueSize, maxW - unitW, measure);
       const valueW = measure(value.text, { weight: 700, italic: true, size: value.size });
       const x = anchorEnd ? anchorEnd - valueW - unitW : left - (valueW + unitW) / 2;
-      const counted = countFit(value.text, view.metric === "distance" ? drawn : q, { weight: 700, italic: true }, value.size, measure);
+      const counted = countFit(value.text, momentK(model, view.metric, drawn), { weight: 700, italic: true }, value.size, measure);
       let out = textElement({ x, y: baseline, text: counted.text, size: counted.size, fill: theme.ink, weight: 700, italic: true });
       if (showUnit) out += textElement({ x: x + valueW + 8, y: baseline, text: view.unit, size: unitSize, fill: theme.muted, weight: 500 });
       return out;

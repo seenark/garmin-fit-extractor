@@ -4,7 +4,7 @@ import type { ShareSize } from "../options";
 import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
-import { countFit, distanceAt, drawPhase, enter, fade } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, momentK } from "../video";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
 
@@ -104,7 +104,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
   // Share Video: start, strip and finish rise in during the intro; then the spine grows with the distance, each row appears as it is reached, and numbers count.
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const kOf = (view: Pick<MetricView, "metric">) => view.metric === "distance" ? drawn : q;
+  const kOf = (view: Pick<MetricView, "metric">) => momentK(model, view.metric, drawn);
 
   const text = (spec: TextSpec, tracking = 0) => {
     const element = textElement(spec);

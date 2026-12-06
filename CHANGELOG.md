@@ -3,6 +3,7 @@
 ## Unreleased — Room around the route on Map Context
 
 - Share card: with Map Context on, the route is drawn a little smaller inside its frame (12% of the frame's shorter side on every side), so the streets around the start, the finish and the turns show instead of the line running edge to edge. With the map off the card is unchanged.
+- Share Video: every number now reads the run at the moment the route has reached: distance and time so far, average pace, heart rate, cadence and power so far, and elevation gained so far. They no longer count up from zero, and the last frame still equals the still card.
 
 ## Unreleased — Map Context on every style with a route
 

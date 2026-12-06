@@ -1,11 +1,12 @@
 import { svgDocument, textElement, type TextSpec } from "../draw";
 import type { ShareCardModel } from "../model";
+import type { ShareMetric } from "../metrics";
 import type { ShareRenderContext } from "./index";
 import { mapLayer } from "./parts/map";
 import { mapRouteBox, routeElements, routeMap } from "./parts/route";
 import { formatSplitTime } from "../splits";
 import { fitNumber, fitText } from "../text";
-import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
+import { countFit, distanceAt, drawPhase, enter, fade, splitShown, momentK } from "../video";
 import type { ShareStyle } from "./index";
 
 /** Receipt drawn in a fixed 640-unit-wide design space, then scaled as one group to the canvas. */
@@ -54,7 +55,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
   // Share Video: sections print in one after another during the intro; then line items print as the route reaches them, the stamp draws and numbers count.
   const q = drawPhase(progress);
   const drawn = q < 1 && model.splits ? distanceAt(model.splits, q) : q;
-  const kOf = (metric: { metric: string }) => metric.metric === "distance" ? drawn : q;
+  const kOf = (metric: { metric: ShareMetric }) => momentK(model, metric.metric, drawn);
 
   /** Letter-spaced text stands in for a monospace face. */
   const T = (spec: TextSpec, ls = 0) => ls ? textElement(spec).replace("<text ", `<text letter-spacing="${ls}" `) : textElement(spec);
