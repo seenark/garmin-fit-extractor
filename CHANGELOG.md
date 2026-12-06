@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Map Context on every style with a route
+
+- Share card: Map Context now works on Sheet, Ring, Medal, Receipt, Matrix, Trail, Postcard, Listing, Course and Campaign too, inside each style's own route frame and in an ink that reads on that frame. Every style with a route supports it; only Checklist, which draws no route, keeps the switch off.
+
 ## Unreleased — Map Context, Privacy Policy and account deletion
 
 - Share card: "แสดงแผนที่ด้านหลังเส้นทาง" draws the streets and buildings around the run, without any names, under the route inside the route's own frame. The map is tinted from the colour theme and fades toward the frame edge. "ความจาง" and "ความกลม" each have 5 steps. It is off by default, the choice is remembered, and the map appears in the PNG, the video and Replay with "© OpenStreetMap" on the card. Supported by 29 styles. Not supported: Sheet, Ring, Medal, Receipt, Matrix, Trail, Postcard, Listing, Checklist, Course and Campaign, where the route has no frame or the map would fight the design. Runs without GPS or outside Thailand say why the switch is off. ADR 0013.

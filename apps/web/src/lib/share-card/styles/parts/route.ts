@@ -56,8 +56,8 @@ export function routeElements(points: RoutePoints, box: RouteBox, colors: RouteC
  * Map Context for a route drawn by `routeElements` with the same `box` and `strokeWidth`: the roads and buildings under its line, placed by the same
  * fit so the line sits on its roads. Draw it before the route, in a layer without shadow filters. Empty without a map layer or a route extent.
  */
-export function routeMap(points: RoutePoints, box: RouteBox, strokeWidth: number, map: MapLayer | undefined): string {
+export function routeMap(points: RoutePoints, box: RouteBox, strokeWidth: number, map: MapLayer | undefined, inset = strokeWidth * 2): string {
   if (!map || points.length === 0) return "";
-  const transform = routeTransform(points, box, strokeWidth * 2);
+  const transform = routeTransform(points, box, inset);
   return transform.scale > 0 ? mapElements(map, box, transform) : "";
 }

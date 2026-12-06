@@ -17,10 +17,12 @@ const numbers = (svg: string, pattern: RegExp) => pattern.exec(svg)!.slice(1).ma
 describe.each(styles.filter(([, supported]) => supported))("Map Context on %s", (style) => {
   test.each(sizes)("draws the map, its attribution and the fade inside the route box under the line on %s", (size) => {
     const svg = render(style, size, true);
-    expect(svg).toContain("data-share-map");
+    // One map per card: its mask and clip ids are fixed, so a second copy would break both.
+    expect(svg.split("data-share-map").length - 1).toBe(1);
     expect(svg).toContain(`<image href="${mapImage.href}"`);
     expect(svg).toContain("© OpenStreetMap");
-    expect(svg.indexOf("data-share-route", svg.indexOf("data-share-map"))).toBeGreaterThan(-1);
+    // Styles that draw the route with routeElements must layer the map under it; Matrix and Trail draw their own route marks.
+    if (svg.includes("data-share-route")) expect(svg.indexOf("data-share-route", svg.indexOf("data-share-map"))).toBeGreaterThan(-1);
     const [bx, by, bw, bh] = numbers(svg, /<clipPath id="map-box"><rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"/);
     const { width, height } = SHARE_SIZES[size];
     expect(bx).toBeGreaterThanOrEqual(0);

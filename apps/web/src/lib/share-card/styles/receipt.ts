@@ -1,7 +1,8 @@
 import { svgDocument, textElement, type TextSpec } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareRenderContext } from "./index";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { formatSplitTime } from "../splits";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
@@ -178,6 +179,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
         + `<rect x="${f(x)}" y="${f(y)}" width="${w}" height="${f(h)}" rx="14" fill="none" stroke="${stamp}" stroke-width="5"/>`
         + `<rect x="${f(x + 10)}" y="${f(y + 10)}" width="${w - 20}" height="${f(h - 20)}" rx="8" fill="none" stroke="${stamp}" stroke-width="2"/>`
         + T({ x: cx, y: y + 42, text: "PAID IN FULL", size: 24, fill: stamp, weight: 700, italic: true, anchor: "middle" }, 4)
+        + routeMap(points, { x: x + 24, y: y + 56, width: w - 48, height: h - 76 }, 7, mapLayer(model))
         + routeElements(points, { x: x + 24, y: y + 56, width: w - 48, height: h - 76 }, { line: stamp, start: ink, end: stamp, rim: paper }, 7, drawn)
         + `</g>`;
     } } });

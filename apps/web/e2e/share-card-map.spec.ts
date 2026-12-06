@@ -151,8 +151,8 @@ test("tiles that are not ready say so, and switching on again retries", async ({
 test("a style without Map Context disables the switch with the reason", async ({ page }) => {
   await open(page, available);
   await page.getByRole("button", { name: "เสร็จ" }).click();
-  await page.getByRole("radiogroup", { name: "กลุ่มสไตล์" }).getByRole("radio", { name: "ดีไซน์" }).click();
-  await page.getByRole("radiogroup", { name: "สไตล์ภาพ" }).getByRole("radio", { name: "Matrix", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "กลุ่มสไตล์" }).getByRole("radio", { name: "สไตล์แอป" }).click();
+  await page.getByRole("radiogroup", { name: "สไตล์ภาพ" }).getByRole("radio", { name: "Checklist", exact: true }).click();
   await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
   await expect(page.getByRole("switch", { name: "แสดงแผนที่ด้านหลังเส้นทาง" })).toBeDisabled();
   await expect(page.getByText("สไตล์นี้ยังไม่รองรับแผนที่")).toBeVisible();

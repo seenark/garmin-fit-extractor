@@ -2,7 +2,8 @@ import { svgDocument, textElement, type TextSpec } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import type { ShareRenderContext } from "./index";
-import { fitRoute } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { fitRoute, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import type { ShareStyle } from "./index";
 import { countUp, DIM, distanceAt, drawPhase, enter, splitGrown, TAIL } from "../video";
@@ -265,7 +266,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
         : (shownN >= 1 ? circle(seq[0]!, r * 1.45, ` fill="${accent2}"`) : "");
       return {
         h,
-        svg: panel(x, y, w, h) + label("Route", bx, y + pad) + grid(bx, by, nCols * g, boxH, g, g, r)
+        svg: panel(x, y, w, h) + label("Route", bx, y + pad) + routeMap(model.route!, { x: bx, y: by, width: innerW, height: boxH }, 0, mapLayer(model), g) + grid(bx, by, nCols * g, boxH, g, g, r)
           + `<g fill="${accent}">${body}</g>${ends}${head}`,
       };
     };
