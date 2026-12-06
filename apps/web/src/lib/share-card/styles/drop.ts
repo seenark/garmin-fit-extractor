@@ -1,7 +1,8 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -127,7 +128,8 @@ export const drop: ShareStyle = {
       if (route) {
         const priceH = distV ? Math.min(tileH * .26, P.head * .8) : 0;
         const box = { x: M + pad, y: y + codeH, width: inner - 2 * pad, height: tileH - codeH - priceH - pad * .4 };
-        parts.push(routeElements(route, box, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.ink }, Math.max(8, Math.min(14, box.height / 24)), drawn));
+        const sw = Math.max(8, Math.min(14, box.height / 24));
+        parts.push(routeMap(route, box, sw, mapLayer(model)), routeElements(route, box, { line: theme.ink, start: theme.accent, end: theme.accent2, rim: theme.ink }, sw, drawn));
         if (distV) {
           const ps = priceH * .72, uW = dist!.unit ? measure(dist!.unit, { ...regular, size: ps * .36 }) + 12 : 0;
           const v = fitNumber(distV.value, bold, ps, inner - 2 * pad - uW, measure);

@@ -1,7 +1,8 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { Chevron } from "../components/chevron";
 import { STATUS_LABEL } from "../components/garmin-connection";
 import { useGarminConnection } from "../components/garmin-sync";
+import { DeleteAccountDialog } from "../components/delete-account-dialog";
 import { Scene } from "../components/scene";
 import { Sheet } from "../components/sheet";
 import { AiGuide } from "../components/ai-guide";
@@ -131,6 +132,7 @@ function GarminSection() {
 function AccountSection() {
   const { user } = RootRoute.useLoaderData();
   const { busy, signOut } = useSignOut();
+  const [deleting, setDeleting] = useState(false);
   return <section aria-labelledby="account-title">
     <h2 className="section-label" id="account-title">บัญชี</h2>
     <div className="card card-list">
@@ -140,7 +142,10 @@ function AccountSection() {
           {user?.displayName ? <span className="list-row-sub">{user.email}</span> : null}
         </span>
       </div>
+      <Link to="/privacy" className="list-row" data-testid="settings-privacy"><span className="list-row-main"><span className="list-row-title">นโยบายความเป็นส่วนตัว</span></span><Chevron /></Link>
       <button type="button" className="list-row settings-signout" disabled={busy} aria-busy={busy} onClick={() => void signOut()}>ออกจากระบบ</button>
+      <button type="button" className="list-row settings-signout" data-testid="settings-delete-account" onClick={() => setDeleting(true)}>ลบบัญชี</button>
     </div>
+    {deleting && user ? <DeleteAccountDialog email={user.email} onCancel={() => setDeleting(false)} /> : null}
   </section>;
 }

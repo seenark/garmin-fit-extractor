@@ -70,6 +70,33 @@ pub fn positions(decoded_archive: &[u8]) -> Result<Vec<(f64, f64)>, serde_json::
 /// valid coordinate range are skipped. `None` when fewer than two usable points remain or they
 /// all coincide (nothing to draw).
 pub fn shape(points: &[(f64, f64)]) -> Option<RouteShape> {
+    outline(points).map(|(shape, _)| shape)
+}
+
+/// Thailand, the area the self-hosted map tiles cover (west, south, east, north in degrees).
+/// The tile build script uses the same box.
+pub const COVERAGE: [f64; 4] = [97.3, 5.6, 105.7, 20.5];
+
+/// True when every valid point lies inside [`COVERAGE`].
+pub fn within_coverage(points: &[(f64, f64)]) -> bool {
+    points.iter().all(|&(lat, lon)| {
+        (COVERAGE[0]..=COVERAGE[2]).contains(&lon) && (COVERAGE[1]..=COVERAGE[3]).contains(&lat)
+    })
+}
+
+/// The geographic extent of the Route Shape unit square [0,1]², margins included: the inverse of
+/// the normalisation in [`shape`]. A shape point (u, v) is at lon = west + u·(east−west),
+/// lat = north − v·(north−south). It is owner-only data and never part of a shared payload.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Frame {
+    pub north: f64,
+    pub south: f64,
+    pub west: f64,
+    pub east: f64,
+}
+
+/// [`shape`] plus the [`Frame`] it was normalised against.
+pub fn outline(points: &[(f64, f64)]) -> Option<(RouteShape, Frame)> {
     let valid: Vec<(f64, f64)> = points
         .iter()
         .copied()
@@ -130,12 +157,23 @@ pub fn shape(points: &[(f64, f64)]) -> Option<RouteShape> {
     anchors.sort_unstable();
     anchors.dedup();
     let round = |v: f64| (v * 10_000.0).round() / 10_000.0;
-    Some(RouteShape {
+    let west = (min[0] - margin[0] * largest) / scale;
+    let north = margin[1] * largest - min[1];
+    let shape = RouteShape {
         points: simplify(&unit, &anchors)
             .into_iter()
             .map(|i| [round(unit[i][0]), round(unit[i][1])])
             .collect(),
-    })
+    };
+    Some((
+        shape,
+        Frame {
+            north,
+            south: north - largest,
+            west,
+            east: west + largest / scale,
+        },
+    ))
 }
 
 /// A chord (first, last) whose farthest interior point is `split`, `distance` away from it.
@@ -308,5 +346,32 @@ mod tests {
         let found = positions(archive.to_string().as_bytes()).unwrap();
         assert_eq!(found.len(), 1);
         assert!((found[0].0 - 12.5).abs() < 1e-6 && (found[0].1 + 98.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn frame_inverts_the_normalisation() {
+        // A wide, off-centre route in Bangkok: unit margins on the y axis are non-zero.
+        let route = [
+            (13.70, 100.50),
+            (13.72, 100.53),
+            (13.71, 100.58),
+            (13.73, 100.60),
+        ];
+        let (shape, frame) = outline(&route).unwrap();
+        assert_eq!(shape.points.len(), route.len());
+        let round = |v: f64| (v * 10_000.0).round() / 10_000.0;
+        for (&(lat, lon), point) in route.iter().zip(&shape.points) {
+            let u = (lon - frame.west) / (frame.east - frame.west);
+            let v = (frame.north - lat) / (frame.north - frame.south);
+            assert!((round(u) - point[0]).abs() < 1e-6, "{u} {point:?}");
+            assert!((round(v) - point[1]).abs() < 1e-6, "{v} {point:?}");
+        }
+    }
+
+    #[test]
+    fn coverage_is_the_thailand_box() {
+        assert!(within_coverage(&[(13.7, 100.5), (18.8, 98.9)]));
+        assert!(!within_coverage(&[(13.7, 100.5), (1.35, 103.8)]));
+        assert!(!within_coverage(&[(13.7, 100.5), (f64::NAN, 100.0)]));
     }
 }

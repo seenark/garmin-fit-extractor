@@ -60,6 +60,9 @@
 .share-toggle input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-accent); }
 .share-crop label { display: grid; gap: var(--space-2xs); }
 .share-crop input[type="range"] { width: 100%; accent-color: var(--color-accent); }
+.share-map-levels { display: grid; gap: var(--space-2xs); padding-block: var(--space-2xs); }
+.share-map-level { display: grid; gap: var(--space-2xs); }
+.share-map-level input[type="range"] { width: 100%; min-height: 2.75rem; accent-color: var(--color-accent); }
 .share-hint { margin: 0 0 var(--space-sm); color: var(--color-muted, inherit); font-size: .875rem; }
 
 @media (min-width: 48rem) {

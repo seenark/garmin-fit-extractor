@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Map Context, Privacy Policy and account deletion
+
+- Share card: "แสดงแผนที่ด้านหลังเส้นทาง" draws the streets and buildings around the run, without any names, under the route inside the route's own frame. The map is tinted from the colour theme and fades toward the frame edge. "ความจาง" and "ความกลม" each have 5 steps. It is off by default, the choice is remembered, and the map appears in the PNG, the video and Replay with "© OpenStreetMap" on the card. Supported by 29 styles. Not supported: Sheet, Ring, Medal, Receipt, Matrix, Trail, Postcard, Listing, Checklist, Course and Campaign, where the route has no frame or the map would fight the design. Runs without GPS or outside Thailand say why the switch is off. ADR 0013.
+- Map tiles are self-hosted: `scripts/build-map-tiles.sh` builds `map-data/thailand.pmtiles` (Protomaps/OSM, 846 MiB), compose mounts it, and the API serves it same-origin at `/map/tiles.pmtiles` with Range support. Locations never leave the server. `GET /api/v2/runs/{id}/map-frame` gives the owner the route's map frame; public, MCP and export payloads still carry no coordinates.
+- Privacy Policy in Thai at `/privacy`, readable without signing in. Signing in requires ticking acceptance first, and the server refuses a login without it. Each user's accepted version and time are stored (migration `0029`). Existing users, and everyone after a policy change, see an accept screen before using the app; until then the API answers `PRIVACY_CONSENT_REQUIRED` and MCP tokens are refused.
+- Settings → "ลบบัญชี" deletes the account and all its data after typing the email, then signs out. A deletion record (email and time) is kept, the same as when the admin deletes a user.
+
 ## Unreleased — Route head and new app icon
 
 - Share Video: while the route draws, the part already run dims, the latest stretch stays bright, and a marker shows where the runner is now, so out-and-back and repeated laps stay readable. The final frame is unchanged.

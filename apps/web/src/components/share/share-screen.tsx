@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_TITLE, pinShareInput } from "../../lib/share-card/model";
 import type { ShareOptions } from "../../lib/share-card/options";
+import { SHARE_STYLE_MAP_CONTEXT } from "../../lib/share-card/styles";
 import { downloadPng } from "../../lib/share-card/raster";
 import { loadShareOptions, saveShareOptions } from "../../lib/share-card/storage";
 import type { RunDetail, RunOrder } from "../../lib/runs-types";
@@ -11,6 +12,7 @@ import { CustomizeDrawer } from "./customize-drawer";
 import { StyleStrip } from "./style-strip";
 import { SizeChips } from "./size-chips";
 import { ThemeChips } from "./theme-chips";
+import { useMapContext } from "./use-map-context";
 import { useSharePng } from "./use-share-png";
 import { ShareReplay } from "./share-replay";
 import { ShareVideoButton } from "./share-video-button";
@@ -29,12 +31,18 @@ export function ShareScreen({ detail, back }: Props) {
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState("");
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const { png, rendering, error } = useSharePng(pinned, options, attempt, photo);
+  // Map Context is drawn once per run revision; its image joins the pinned input, so sliders and styles only re-render the SVG.
+  const wantsMap = options.mapContext && options.showRoute && SHARE_STYLE_MAP_CONTEXT[options.style] && pinned.routeShape !== null;
+  const map = useMapContext(detail.id, pinned.revisionId, wantsMap);
+  const input = useMemo(() => map.image ? { ...pinned, mapImage: map.image } : pinned, [pinned, map.image]);
+  const { png, rendering, error } = useSharePng(input, options, attempt, photo);
   const [controlsHost, setControlsHost] = useState<HTMLElement | null>(null);
   const [videoNote, setVideoNote] = useState<{ text: string; alert: boolean } | null>(null);
   const onVideoNote = useCallback((text: string | null, alert: boolean) => setVideoNote(text === null ? null : { text, alert }), []);
 
   useEffect(() => saveShareOptions(options), [options]);
+  // A map that cannot be made leaves the switch off.
+  useEffect(() => { if (map.problem) setOptions((current) => current.mapContext ? { ...current, mapContext: false } : current); }, [map.problem]);
   useEffect(() => () => photo?.close(), [photo]);
   const change = (patch: Partial<ShareOptions>) => { setStatus(""); setOptions((current) => ({ ...current, ...patch })); };
 
@@ -58,7 +66,7 @@ export function ShareScreen({ detail, back }: Props) {
       <div className="card share-stage" aria-busy={rendering}>
         {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" /> : null}
         {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
-        {png ? <ShareReplay key={options.style} input={pinned} options={options} photo={photo} controlsHost={controlsHost} /> : null}
+        {png ? <ShareReplay key={options.style} input={input} options={options} photo={photo} controlsHost={controlsHost} /> : null}
       </div>
       <div className="share-replay-controls" ref={setControlsHost} />
       <div className="share-controls">
@@ -76,9 +84,9 @@ export function ShareScreen({ detail, back }: Props) {
       <div className="share-actions">
         <button type="button" className="secondary" disabled={rendering} onClick={() => setDrawerOpen(true)}>ปรับแต่ง</button>
         <button type="button" disabled={rendering || !png || Boolean(error)} aria-busy={rendering} onClick={download}>{rendering ? "กำลังสร้าง PNG…" : "ดาวน์โหลด PNG"}</button>
-        <ShareVideoButton input={pinned} options={options} photo={photo} disabled={rendering} onNote={onVideoNote} />
+        <ShareVideoButton input={input} options={options} photo={photo} disabled={rendering} onNote={onVideoNote} />
       </div>
     </div>
-    {drawerOpen ? <CustomizeDrawer options={options} hasPhoto={photo !== null} defaultTitle={pinned.matchedWorkout?.title.trim() || DEFAULT_TITLE} source={pinned} hasRoute={pinned.routeShape !== null} disabled={rendering} onChange={change} onClose={() => setDrawerOpen(false)} /> : null}
+    {drawerOpen ? <CustomizeDrawer options={options} hasPhoto={photo !== null} defaultTitle={pinned.matchedWorkout?.title.trim() || DEFAULT_TITLE} source={pinned} hasRoute={pinned.routeShape !== null} map={map} disabled={rendering} onChange={change} onClose={() => setDrawerOpen(false)} /> : null}
   </div>;
 }

@@ -1,7 +1,7 @@
 use std::{error::Error, sync::Arc};
 
 use garmin_fit_extractor_api::{
-    app::{AppState, router},
+    app::{AppState, router_with_map_tiles},
     auth::AuthState,
     config::Config,
     db,
@@ -40,13 +40,14 @@ async fn async_main() -> Result<(), Box<dyn Error>> {
     // Connect info gives the admin login lockout the peer address (see routes/admin.rs).
     axum::serve(
         listener,
-        router(
+        router_with_map_tiles(
             AppState {
                 db,
                 auth,
                 app_origin: config.app_origin,
             },
             config.static_dir,
+            config.map_tiles,
         )
         .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )

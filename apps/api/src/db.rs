@@ -536,10 +536,11 @@ pub async fn find_access_token(
          FROM oauth_access_tokens
          WHERE token_hash = $1
            AND expires_at > $2
-           AND user_id IN (SELECT id FROM users WHERE status = 'Approved')",
+           AND user_id IN (SELECT id FROM users WHERE status = 'Approved' AND privacy_version = $3)",
     )
     .bind(hash_token(token))
     .bind(timestamp_now())
+    .bind(crate::auth::PRIVACY_VERSION)
     .fetch_optional(pool)
     .await?
     .map(|(client_id, user_id, scope, resource)| {
@@ -703,4 +704,71 @@ async fn insert_token_pair_in_transaction(
 
 fn parse_uuid(value: &str, label: &str) -> Result<Uuid, sqlx::Error> {
     Uuid::parse_str(value).map_err(|_| protocol_error(&format!("stored {label} is invalid")))
+}
+
+/// One row of `admin_audit_log`. `admin` is the admin username, or "self" for a user's own action.
+pub async fn audit_row(
+    tx: &mut sqlx::PgConnection,
+    admin: &str,
+    user: (&str, &str),
+    from: &str,
+    to: &str,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO admin_audit_log
+            (id, admin_username, user_id, user_email, from_status, to_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(admin)
+    .bind(user.0)
+    .bind(user.1)
+    .bind(from)
+    .bind(to)
+    .bind(now)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Removes the user row after the typed email matches; every owned row goes with it through
+/// ON DELETE CASCADE (a test enumerates the schema so a new table without it fails). The audit
+/// row has no FK and keeps the email as proof of deletion. Shared by admin and self-delete.
+pub async fn delete_user_account(
+    pool: &PgPool,
+    id: &str,
+    confirm_email: &str,
+    actor: &str,
+) -> Result<(), crate::error::ApiError> {
+    use crate::error::ApiError;
+    let unavailable = |_| ApiError::service_unavailable();
+    let mut tx = pool.begin().await.map_err(unavailable)?;
+    let (email, status) = sqlx::query_as::<_, (String, String)>(
+        "SELECT email, status FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(unavailable)?
+    .ok_or_else(ApiError::user_not_found)?;
+    if !email.eq_ignore_ascii_case(confirm_email) {
+        return Err(ApiError::confirm_email_mismatch());
+    }
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    audit_row(
+        &mut tx,
+        actor,
+        (id, &email),
+        &status,
+        "Deleted",
+        &timestamp_now(),
+    )
+    .await
+    .map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)
 }

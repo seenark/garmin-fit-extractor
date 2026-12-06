@@ -3,7 +3,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use garmin_fit_extractor_api::{
-    app::{AppState, router},
+    app::{AppState, router_with_map_tiles},
     auth::{AuthState, hash_token},
     db,
     model::Analysis,
@@ -15,6 +15,10 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn app() -> (axum::Router, PgPool, Uuid, String) {
+    app_with_map_tiles(None).await
+}
+
+async fn app_with_map_tiles(map_tiles: Option<PathBuf>) -> (axum::Router, PgPool, Uuid, String) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
     let expected =
         std::env::var("PGDATA").expect("disposable PGDATA for database identity verification");
@@ -48,13 +52,14 @@ async fn app() -> (axum::Router, PgPool, Uuid, String) {
     .unwrap();
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
         .bind(hash_token(&token)).bind(owner.to_string()).bind(db::created_at_now()).execute(&pool).await.unwrap();
-    let app = router(
+    let app = router_with_map_tiles(
         AppState {
             db: pool.clone(),
             auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
+        map_tiles,
     );
     (app, pool, owner, token)
 }
@@ -477,4 +482,128 @@ async fn detail_route_shape_outlines_the_gps_trace_without_any_coordinates() {
         .execute(&pool)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn map_frame_is_owner_only_and_reports_why_it_is_unavailable() {
+    let tiles = std::env::temp_dir().join(format!("map-frame-{}.pmtiles", Uuid::new_v4()));
+    std::fs::write(&tiles, b"0123456789").unwrap();
+    let (tiled, pool, owner, token) = app_with_map_tiles(Some(tiles.clone())).await;
+    let route = [
+        (13.70, 100.50),
+        (13.72, 100.53),
+        (13.71, 100.58),
+        (13.73, 100.60),
+    ];
+    let with_gps = seed_run_with_route(&pool, owner, 0, &route).await;
+    let singapore = seed_run_with_route(&pool, owner, 0, &[(1.30, 103.80), (1.35, 103.85)]).await;
+    let without_gps = seed_run(&pool, owner, 0).await;
+    let get = |id: Uuid| format!("/api/v2/runs/{id}/map-frame");
+
+    let (status, body) = send(&tiled, "GET", &get(with_gps), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "available");
+    assert_eq!(body["tilesUrl"], "/map/tiles.pmtiles");
+    // The frame inverts the Route Shape: each input point lands on its detail routeShape point.
+    let frame = |key: &str| body["frame"][key].as_f64().unwrap();
+    let (_, detail) = send(
+        &tiled,
+        "GET",
+        &format!("/api/v2/runs/{with_gps}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    let shape = detail["routeShape"]["points"].as_array().unwrap();
+    assert_eq!(shape.len(), route.len());
+    for ((lat, lon), point) in route.iter().zip(shape) {
+        let u = (lon - frame("west")) / (frame("east") - frame("west"));
+        let v = (frame("north") - lat) / (frame("north") - frame("south"));
+        assert!((u - point[0].as_f64().unwrap()).abs() < 1e-4, "{u} {point}");
+        assert!((v - point[1].as_f64().unwrap()).abs() < 1e-4, "{v} {point}");
+    }
+    // No frame or tile reference rides along with the run detail.
+    let leaked = detail.to_string();
+    assert!(
+        !leaked.contains("tilesUrl") && !leaked.contains("\"north\""),
+        "{leaked}"
+    );
+
+    let (status, body) = send(&tiled, "GET", &get(without_gps), Some(&token), None).await;
+    assert_eq!(
+        (status, &body["status"], &body["reason"]),
+        (StatusCode::OK, &json!("unavailable"), &json!("no_gps"))
+    );
+    let (_, body) = send(&tiled, "GET", &get(singapore), Some(&token), None).await;
+    assert_eq!(
+        body,
+        json!({"status":"unavailable","reason":"outside_coverage"})
+    );
+
+    // Another runner gets the same 404 as the run detail.
+    let other = Uuid::new_v4();
+    let other_token = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$2,$3,$4,$4,'Approved')")
+        .bind(other.to_string()).bind(format!("runs-http:{other}")).bind(format!("{other}@example.test")).bind(db::created_at_now()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
+        .bind(hash_token(&other_token)).bind(other.to_string()).bind(db::created_at_now()).execute(&pool).await.unwrap();
+    let (status, _) = send(&tiled, "GET", &get(with_gps), Some(&other_token), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = send(&tiled, "GET", &get(with_gps), None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // The tile file is public and answers byte ranges; once it is gone the map is unavailable.
+    let ranged = tiled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/map/tiles.pmtiles")
+                .header(header::RANGE, "bytes=2-4")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ranged.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        ranged.headers()[header::CACHE_CONTROL],
+        "public, max-age=86400"
+    );
+    assert_eq!(
+        &to_bytes(ranged.into_body(), 1024).await.unwrap()[..],
+        b"234"
+    );
+    std::fs::remove_file(&tiles).unwrap();
+    let (_, body) = send(&tiled, "GET", &get(with_gps), Some(&token), None).await;
+    assert_eq!(
+        body,
+        json!({"status":"unavailable","reason":"tiles_unavailable"})
+    );
+    let missing = tiled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/map/tiles.pmtiles")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    // Without GARMIN_FIT_MAP_TILES the API still serves, and says the map is not ready.
+    let (plain, plain_pool, plain_owner, plain_token) = app().await;
+    let run = seed_run_with_route(&plain_pool, plain_owner, 0, &route).await;
+    let (_, body) = send(&plain, "GET", &get(run), Some(&plain_token), None).await;
+    assert_eq!(
+        body,
+        json!({"status":"unavailable","reason":"tiles_unavailable"})
+    );
+    for (pool, id) in [(&pool, owner), (&plain_pool, plain_owner), (&pool, other)] {
+        sqlx::query("DELETE FROM users WHERE id=$1")
+            .bind(id.to_string())
+            .execute(pool)
+            .await
+            .unwrap();
+    }
 }

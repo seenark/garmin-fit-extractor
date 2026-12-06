@@ -29,10 +29,8 @@ test("visitor landing: CTAs, five features, three steps, no authenticated API ca
   expect(failed).toEqual([]);
   expect(apiCalls.filter(p => p !== "/api/v1/auth/me")).toEqual([]);
 
-  await page.route("**/api/v1/auth/login", route => route.fulfill({ status: 200, body: "" }));
-  const login = page.waitForRequest("**/api/v1/auth/login");
   await page.getByTestId("landing-cta-bottom").click();
-  await login;
+  await expect(page).toHaveURL(/\/sign-in/);
 });
 
 for (const theme of themes) {

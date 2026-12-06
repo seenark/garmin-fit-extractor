@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { loadShareFonts } from "../../lib/share-card/fonts";
 import type { ShareInput } from "../../lib/share-card/model";
 import { SHARE_SIZES, type ShareOptions } from "../../lib/share-card/options";
@@ -21,8 +21,27 @@ function loadAutoplay(): boolean {
 
 interface Props { input: ShareInput; options: ShareOptions; photo: ImageBitmap | null; controlsHost: HTMLElement | null }
 
+/** Object URL of `blob` for as long as the blob stays the same; revoked when it changes or on unmount. */
+function useObjectUrl(blob: Blob | undefined): string | null {
+  const [made, setMade] = useState<{ blob: Blob; url: string } | null>(null);
+  useEffect(() => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    setMade({ blob, url });
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+  return made && made.blob === blob ? made.url : null;
+}
+
 /** Replay of the Share Video over the preview. Frames are inline SVG using the page's loaded Kanit faces, so no per-frame raster is needed. */
-export function ShareReplay({ input, options, photo, controlsHost }: Props) {
+export function ShareReplay({ input: shareInput, options, photo, controlsHost }: Props) {
+  const map = shareInput.mapImage;
+  const mapUrl = useObjectUrl(map?.blob);
+  // Frames are rebuilt every animation frame, so the map travels as a short object URL. Null while that URL is still being made.
+  const input = useMemo(() => {
+    if (!map?.blob) return shareInput;
+    return mapUrl ? { ...shareInput, mapImage: { ...map, href: mapUrl } } : null;
+  }, [shareInput, map, mapUrl]);
   const [autoplay, setAutoplay] = useState(loadAutoplay);
   const [playing, setPlaying] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
@@ -32,6 +51,7 @@ export function ShareReplay({ input, options, photo, controlsHost }: Props) {
   const pending = useRef(autoplay);
 
   async function play() {
+    if (!input) return;
     const current = ++token.current;
     const [ctx] = await Promise.all([loadShareFonts(), loadShareStyle(options.style)]);
     if (current !== token.current || !layer.current || !backdrop.current) return;

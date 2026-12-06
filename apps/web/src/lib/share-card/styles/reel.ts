@@ -2,7 +2,8 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -231,6 +232,7 @@ export const reel: ShareStyle = {
       if (route && routeH > 40) {
         const box = { x: zx, y, width: zw, height: routeH };
         const sw = Math.min(Math.max(10, routeH / 34), 24);
+        parts.push(routeMap(route, box, sw, mapLayer(model)));
         if (!themed) parts.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 12, drawn, false));
         parts.push(routeElements(route, box, { line: accentInk === theme.accent ? theme.accent : theme.ink, start: theme.ink, end: theme.accent2, rim: base }, sw, drawn));
         y += routeH + gap;

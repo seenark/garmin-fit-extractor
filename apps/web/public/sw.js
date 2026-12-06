@@ -47,7 +47,8 @@ self.addEventListener("fetch", event => {
     if (isCachedApi(url.pathname)) event.respondWith(fromApi(event, url.pathname));
     return;
   }
-  if (url.pathname === "/sw.js") return;
+  // Map tiles are big, public and read by byte range: never answered from the shell cache.
+  if (url.pathname === "/sw.js" || url.pathname.startsWith("/map/")) return;
   event.respondWith(request.mode === "navigate" ? fromNavigation(event) : fromShell(event, url.pathname));
 });
 

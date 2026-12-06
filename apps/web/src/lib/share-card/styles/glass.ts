@@ -5,7 +5,8 @@ import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { drawSplits } from "./parts/splits";
 
 type Point = [number, number];
@@ -237,13 +238,15 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const [tx, ty, tw, th] = [x + inset, top + inset, w - 2 * inset, h - 2 * inset];
     const cx = tx + tw / 2, cy = ty + th / 2;
     const pad = Math.min(tw, th) * .12;
-    const route = routeElements(model.route!, { x: tx + pad, y: ty + pad, width: tw - 2 * pad, height: th - 2 * pad }, { line: theme.ink, start: theme.accent, end: theme.accent, rim: theme.background }, 14, drawn);
+    const routeBox = { x: tx + pad, y: ty + pad, width: tw - 2 * pad, height: th - 2 * pad };
+    const route = routeElements(model.route!, routeBox, { line: theme.ink, start: theme.accent, end: theme.accent, rim: theme.background }, 14, drawn);
+    const roads = routeMap(model.route!, routeBox, 14, mapLayer(model));
     const arc = arcs
       ? `<path d="M${f(tx - 12)} ${f(ty + th * .5)}Q${f(tx - 12)} ${f(ty - 12)} ${f(tx + tw * .5)} ${f(ty - 12)}M${f(tx + tw + 12)} ${f(ty + th * .5)}Q${f(tx + tw + 12)} ${f(ty + th + 12)} ${f(tx + tw * .5)} ${f(ty + th + 12)}" fill="none" stroke="${theme.accent}" stroke-opacity=".85" stroke-width="9" stroke-linecap="round"/>`
       : "";
     const turn = `transform="rotate(${angle} ${f(cx)} ${f(cy)})"`;
     panels.push(`<g ${turn}>${panel(rect(tx, ty, tw, th), 48)}</g>`);
-    decor.push(`<g ${turn}>${arc}</g>`);
+    decor.push(`<g ${turn}>${roads}${arc}</g>`);
     values.push(`<g ${turn}>${route}</g>`);
   }
 }

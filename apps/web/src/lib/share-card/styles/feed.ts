@@ -2,7 +2,8 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter } from "../video";
 import type { ShareStyle } from "./index";
@@ -161,14 +162,15 @@ export const feed: ShareStyle = {
     for (const t of [.1, .3, .52, .7, .9]) roads.push(`M${f(width * t)} ${-mapH * .2}L${f(width * (t - .08))} ${f(mapH * 1.2)}`);
     out.push(`<defs><clipPath id="${clip}"><rect width="${width}" height="${f(mapH)}"/></clipPath></defs>`);
     out.push(`<g clip-path="url(#${clip})" transform="translate(0 ${f(y)})"><rect width="${width}" height="${f(mapH)}" fill="${tile}"/>`
-      + `<path d="M${f(width * .55)} ${f(mapH * .04)}L${f(width * .92)} ${f(mapH * .1)}L${f(width * .86)} ${f(mapH * .42)}L${f(width * .5)} ${f(mapH * .34)}Z" fill="${theme.accent2}" fill-opacity=".2"/>`
-      + `<path d="M${f(width * .02)} ${f(mapH * .62)}L${f(width * .34)} ${f(mapH * .56)}L${f(width * .3)} ${f(mapH * .94)}L${f(width * .04)} ${f(mapH * .98)}Z" fill="${theme.accent}" fill-opacity=".16"/>`
-      + `<path d="${roads.join("")}" stroke="${theme.surface}" stroke-width="${f(Math.max(10, mapH / 40))}" stroke-linecap="round" fill="none"/>`
+      + (model.map ? "" : `<path d="M${f(width * .55)} ${f(mapH * .04)}L${f(width * .92)} ${f(mapH * .1)}L${f(width * .86)} ${f(mapH * .42)}L${f(width * .5)} ${f(mapH * .34)}Z" fill="${theme.accent2}" fill-opacity=".2"/>`
+        + `<path d="M${f(width * .02)} ${f(mapH * .62)}L${f(width * .34)} ${f(mapH * .56)}L${f(width * .3)} ${f(mapH * .94)}L${f(width * .04)} ${f(mapH * .98)}Z" fill="${theme.accent}" fill-opacity=".16"/>`
+        + `<path d="${roads.join("")}" stroke="${theme.surface}" stroke-width="${f(Math.max(10, mapH / 40))}" stroke-linecap="round" fill="none"/>`)
       + `</g>`);
     const rc = contrast(theme.accent, tile) >= 2.2 ? theme.accent : theme.ink;
     if (route) {
       const pad = Math.min(mapH * .12, 70), sw = Math.max(9, mapH / 40);
       const box = { x: pad, y: y + pad, width: width - 2 * pad, height: mapH - 2 * pad };
+      out.push(routeMap(route, box, sw, mapLayer(model)));
       out.push(routeElements(route, box, { line: theme.surface, start: theme.surface, end: theme.surface }, sw + 10, drawn, false));
       out.push(routeElements(route, box, { line: rc, start: theme.muted, end: theme.accent2, rim: theme.surface }, sw, drawn));
     } else if (lead && lead.value !== "—") {

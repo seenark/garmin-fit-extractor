@@ -2,7 +2,8 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -128,6 +129,7 @@ export const retro: ShareStyle = {
         const box = { x: rx0, y: cy - rh / 2, width: rw, height: rh };
         parts.push(`<rect x="${f(rx0 + 10)}" y="${f(box.y + 10)}" width="${f(rw)}" height="${f(rh)}" rx="40" fill="${theme.ink}"/>`
           + `<rect x="${f(rx0)}" y="${f(box.y)}" width="${f(rw)}" height="${f(rh)}" rx="40" fill="${theme.surface}" stroke="${theme.ink}" stroke-width="6"/>`
+          + routeMap(route, box, 12, mapLayer(model))
           + routeElements(route, box, { line: theme.ink, start: theme.accent2, end: theme.accent, rim: theme.surface }, 12, drawn));
         reveal(routeAt, 2);
       }

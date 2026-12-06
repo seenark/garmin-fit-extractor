@@ -1,7 +1,8 @@
 import { svgDocument, textElement, type TextSpec } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareRenderContext } from "./index";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitText } from "../text";
 import type { ShareStyle } from "./index";
 import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
@@ -177,7 +178,9 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
       const ry = y + LABEL_ROW + (lowerH - LABEL_ROW - routeSide) / 2;
       parts.push(text({ x: rx, y: y + 44, text: "FIG. 1", size: 22, fill: muted, weight: 500 }, 3));
       parts.push(`<rect x="${f(rx)}" y="${f(ry)}" width="${f(routeSide)}" height="${f(routeSide)}" fill="none" stroke="${theme.ink}" stroke-opacity=".3" stroke-width="1.5"/>`);
-      parts.push(routeElements(route, { x: rx + 14, y: ry + 14, width: routeSide - 28, height: routeSide - 28 }, { line: theme.ink, start: theme.ink, end: accentInk }, 7, drawn));
+      const box = { x: rx + 14, y: ry + 14, width: routeSide - 28, height: routeSide - 28 };
+      parts.push(routeMap(route, box, 7, mapLayer(model)));
+      parts.push(routeElements(route, box, { line: theme.ink, start: theme.ink, end: accentInk }, 7, drawn));
       seal();
     }
     y += lowerH;

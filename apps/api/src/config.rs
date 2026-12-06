@@ -56,6 +56,7 @@ pub struct Config {
     pub app_origin: Option<String>,
     pub google: Option<GoogleConfig>,
     pub garmin: GarminConfig,
+    pub map_tiles: Option<PathBuf>,
 }
 
 #[derive(Debug, Error)]
@@ -148,6 +149,7 @@ impl Config {
             admin,
             bind,
             database_url,
+            map_tiles: nonempty_env("GARMIN_FIT_MAP_TILES").map(PathBuf::from),
             static_dir,
             google,
             app_origin,

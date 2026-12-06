@@ -29,6 +29,8 @@ type GoogleClient = CoreClient<
     EndpointMaybeSet,
 >;
 
+/// Bump with the web's PRIVACY_VERSION (apps/web/src/lib/privacy.ts) and the policy text; every user must then re-accept.
+pub const PRIVACY_VERSION: &str = "2026-12-06";
 pub const SESSION_COOKIE: &str = "garmin_fit_session";
 pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 
@@ -129,6 +131,9 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         if user.status != UserStatus::Approved {
             return Err(ApiError::account_not_approved(user.status));
         }
+        if user.privacy_consent_required {
+            return Err(ApiError::privacy_consent_required());
+        }
         Ok(Self {
             user_id: user.id,
             email: user.email,
@@ -148,8 +153,8 @@ pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<UserProfi
     .await
     .map_err(|_| ApiError::service_unavailable())?;
 
-    let row = sqlx::query_as::<_, (String, String, Option<String>, String)>(
-        "SELECT u.id, u.email, u.display_name, u.status
+    let row = sqlx::query_as::<_, (String, String, Option<String>, String, Option<String>)>(
+        "SELECT u.id, u.email, u.display_name, u.status, u.privacy_version
          FROM sessions AS s
          JOIN users AS u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -161,12 +166,14 @@ pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<UserProfi
     .await
     .map_err(|_| ApiError::service_unavailable())?;
 
-    row.map(|(id, email, display_name, status)| {
+    row.map(|(id, email, display_name, status, privacy_version)| {
         Ok(UserProfile {
             id: Uuid::parse_str(&id).map_err(|_| ApiError::service_unavailable())?,
             email,
             display_name,
             status: UserStatus::parse(&status).ok_or_else(ApiError::service_unavailable)?,
+            privacy_consent_required: privacy_version.as_deref() != Some(PRIVACY_VERSION),
+            privacy_version,
         })
     })
     .transpose()

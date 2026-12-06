@@ -1,11 +1,12 @@
 import {
   Link,
   Outlet,
+  useRouter,
   createRootRoute,
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { ApiError, getCurrentUser, startGoogleLogin } from "../lib/api";
+import { ApiError, getCurrentUser } from "../lib/api";
 import "../paper.css";
 import { GarminKeyBanner } from "../components/garmin-connection";
 import { GarminSheet } from "../components/garmin-sheet";
@@ -70,7 +71,7 @@ function RootError({ error }: { error: unknown }) {
   );
 }
 
-type ShellUser = { status: UserStatus } | null;
+type ShellUser = { status: UserStatus; privacyConsentRequired: boolean } | null;
 
 const icon = (d: string) => (
   <svg className="nav-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -116,10 +117,10 @@ function useNavigationPending(): boolean {
 }
 
 // Which paper-cut scene a route wears. Tool surfaces (share), signed-out screens other than the landing page and accounts
-// that are not Approved have none: the sign-in and account status screens bring their own large scene.
+// that are not Approved or still owe Privacy consent have none: the sign-in, account status and consent screens bring their own large scene.
 function sceneFor(pathname: string, user: ShellUser): SceneKind | null {
   if (pathname === "/" && !user) return "landing";
-  if (!user || user.status !== "Approved") return null;
+  if (!user || user.status !== "Approved" || user.privacyConsentRequired) return null;
   if (pathname === "/") return "home";
   if (pathname === "/history") return "runs";
   if (pathname === "/calendar") return "plan";
@@ -131,11 +132,13 @@ function sceneFor(pathname: string, user: ShellUser): SceneKind | null {
 // Scene, header and page frame. Shared by the app and its error screens. Theme and sign-out live in Settings.
 function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sceneless?: boolean; children: ReactNode }) {
   const { busy, signOut } = useSignOut();
+  const router = useRouter();
   const pathname = useRouterState({ select: s => s.location.pathname });
   const isHome = pathname === "/";
   const navigating = useNavigationPending();
   const scene = sceneless ? null : sceneFor(pathname, user);
-  const approved = user?.status === "Approved";
+  // Until the Privacy Policy is accepted the API refuses every data call, so the account gets no tabs, only sign out.
+  const approved = user?.status === "Approved" && !user.privacyConsentRequired;
   // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
   const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -188,7 +191,7 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
             <button
               className="button secondary"
               type="button"
-              onClick={startGoogleLogin}
+              onClick={() => void router.navigate({ to: "/sign-in", search: {} })}
             >
               เข้าสู่ระบบ
             </button>
@@ -200,9 +203,9 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
         <main className="page" aria-busy={navigating}>
           <div className="banner-stack">
             <OfflineBanner />
-            {user ? <GarminKeyBanner /> : null}
+            {approved ? <GarminKeyBanner /> : null}
           </div>
-          {user ? <GarminSheet /> : null}
+          {approved ? <GarminSheet /> : null}
           {children}
         </main>
       </div>

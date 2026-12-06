@@ -45,7 +45,10 @@ services:
       GARMIN_FIT_TRUSTED_PROXIES: ${GARMIN_FIT_TRUSTED_PROXIES:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      GARMIN_FIT_MAP_TILES: ${GARMIN_FIT_MAP_TILES:-/app/map/thailand.pmtiles}
       RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ${GARMIN_FIT_MAP_DIR:-./map-data}:/app/map:ro
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,7 +1,8 @@
 import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareSize } from "../options";
-import { fitRoute, routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { fitRoute, routeElements, routeMap } from "./parts/route";
 import { fitText } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -100,9 +101,11 @@ export const directions: ShareStyle = {
       for (let v = o + 150; v < ext; v += 300) min.push(`M${v} ${o}V${ext}`);
       for (let v = o + 190; v < ext; v += 150) min.push(`M${o} ${v}H${ext}`);
       parts.push(`<rect width="${W}" height="${H}" fill="${land}"/>`);
-      parts.push(`<path d="M${-W * .1} ${H * .3}C${W * .3} ${H * .2} ${W * .55} ${H * .46} ${W * 1.1} ${H * .32}" fill="none" stroke="${water}" stroke-width="${f(W * .09)}" stroke-linecap="round"/><ellipse cx="${f(W * .86)}" cy="${f(H * .12)}" rx="${f(W * .14)}" ry="${f(H * .045)}" fill="${water}"/>`);
-      parts.push(`<g transform="rotate(-14 ${W / 2} ${H / 2})" fill="none" stroke="${road}" stroke-linecap="round"><path d="${min.join("")}" stroke-width="10"/><path d="${maj.join("")}" stroke-width="26"/><path d="M${o} ${H * .7}L${ext} ${H * .2}" stroke-width="30"/></g>`);
-      parts.push(`<rect x="${f(W * .06)}" y="${f(H * .36)}" width="${f(W * .3)}" height="${f(H * .1)}" rx="46" fill="${park}"/><ellipse cx="${f(W * .72)}" cy="${f(H * .2)}" rx="${f(W * .16)}" ry="${f(H * .05)}" fill="${park}"/><rect x="${f(W * .62)}" y="${f(H * .38)}" width="${f(W * .26)}" height="${f(H * .08)}" rx="40" fill="${park}"/>`);
+      if (!model.map) {
+        parts.push(`<path d="M${-W * .1} ${H * .3}C${W * .3} ${H * .2} ${W * .55} ${H * .46} ${W * 1.1} ${H * .32}" fill="none" stroke="${water}" stroke-width="${f(W * .09)}" stroke-linecap="round"/><ellipse cx="${f(W * .86)}" cy="${f(H * .12)}" rx="${f(W * .14)}" ry="${f(H * .045)}" fill="${water}"/>`);
+        parts.push(`<g transform="rotate(-14 ${W / 2} ${H / 2})" fill="none" stroke="${road}" stroke-linecap="round"><path d="${min.join("")}" stroke-width="10"/><path d="${maj.join("")}" stroke-width="26"/><path d="M${o} ${H * .7}L${ext} ${H * .2}" stroke-width="30"/></g>`);
+        parts.push(`<rect x="${f(W * .06)}" y="${f(H * .36)}" width="${f(W * .3)}" height="${f(H * .1)}" rx="46" fill="${park}"/><ellipse cx="${f(W * .72)}" cy="${f(H * .2)}" rx="${f(W * .16)}" ry="${f(H * .05)}" fill="${park}"/><rect x="${f(W * .62)}" y="${f(H * .38)}" width="${f(W * .26)}" height="${f(H * .08)}" rx="40" fill="${park}"/>`);
+      }
     }
 
     let from = parts.length;
@@ -172,6 +175,7 @@ export const directions: ShareStyle = {
       const box = { x: M + sw * 2, y: mapTop + 20 + pinH, width: inner - sw * 4, height: Math.max(60, sheetTop - 28 - (mapTop + 20 + pinH)) };
       const fitted = fitRoute(route, box, sw * 2);
       const a = fitted[0]!, b = fitted[fitted.length - 1]!;
+      parts.push(routeMap(route, box, sw, mapLayer(model)));
       parts.push(routeElements(route, { x: box.x - 4 * o, y: box.y - 4 * o, width: box.width + 8 * o, height: box.height + 8 * o }, { line: casing, start: casing, end: casing }, sw + 2 * o, drawn, false));
       parts.push(routeElements(route, box, { line: theme.accent, start: theme.accent, end: theme.accent2 }, sw, drawn));
       parts.push(`<circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * 1.5)}" fill="${theme.surface}" stroke="${casing}" stroke-width="${f(sw * .55)}"/><circle cx="${f(a[0])}" cy="${f(a[1])}" r="${f(sw * .55)}" fill="${theme.accent}"/>`);

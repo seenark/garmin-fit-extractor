@@ -3,7 +3,8 @@ import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import { fitNumber, fitText } from "../text";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { countFit, distanceAt, drawPhase, enter, splitGrown } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
@@ -155,7 +156,8 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     body += valueUnit(big, MARGIN, y + h - h * .03, h * .92, textW, bigColor);
     if (sideRoute) {
       const rx = MARGIN + IW - sideW;
-      body += glassTile(rx, y, sideW, h) + routeElements(route!, { x: rx + 14, y: y + 14, width: sideW - 28, height: h - 28 }, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, Math.max(6, h * .035), drawn);
+      const sideBox = { x: rx + 14, y: y + 14, width: sideW - 28, height: h - 28 }, sideStroke = Math.max(6, h * .035);
+      body += glassTile(rx, y, sideW, h) + routeMap(route!, sideBox, sideStroke, mapLayer(model)) + routeElements(route!, sideBox, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sideStroke, drawn);
     }
     seal(1, timerAt);
   }
@@ -164,7 +166,8 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   if (stageOn) {
     const stageAt = body.length;
     const { y, h } = at.stage!;
-    body += glassTile(MARGIN, y, IW, h) + routeElements(route!, { x: MARGIN + 30, y: y + 30, width: IW - 60, height: h - 60 }, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12, drawn);
+    const stageBox = { x: MARGIN + 30, y: y + 30, width: IW - 60, height: h - 60 };
+    body += glassTile(MARGIN, y, IW, h) + routeMap(route!, stageBox, 12, mapLayer(model)) + routeElements(route!, stageBox, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, 12, drawn);
     seal(2, stageAt);
   }
 

@@ -1,7 +1,8 @@
 import { svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitText } from "../text";
 import type { ShareStyle } from "./index";
 import { countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
@@ -195,6 +196,7 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: P
     out.push(textElement({ x: x + cap, y: top + cap * 1.5, text: "ROUTE MAP", size: cap, fill: theme.muted, weight: 500 }));
     const box = { x: x + cap * .6, y: top + cap * 2.1, width: w - cap * 1.2, height: h - cap * 2.7 };
     const sw2 = Math.max(6, Math.min(14, Math.min(box.width, box.height) * .035));
+    out.push(routeMap(route!, box, sw2, mapLayer(model)));
     out.push(routeElements(route!, box, { line: theme.accent, start: theme.ink, end: theme.accent, rim: theme.surface }, sw2, drawn));
     return out.join("");
   };

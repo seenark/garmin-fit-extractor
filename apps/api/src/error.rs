@@ -305,6 +305,22 @@ impl ApiError {
             "confirmEmail must equal the user's email.",
         )
     }
+    /// 403 from the shared user extractor while the account has not accepted the current policy.
+    pub const fn privacy_consent_required() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "PRIVACY_CONSENT_REQUIRED",
+            "Accept the current Privacy Policy to continue.",
+        )
+    }
+    /// 400 when a login or accept request does not name the current policy version.
+    pub const fn privacy_version_invalid() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "PRIVACY_CONSENT_REQUIRED",
+            "Send the current Privacy Policy version as consent.",
+        )
+    }
 }
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {

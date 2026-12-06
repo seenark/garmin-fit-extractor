@@ -3,7 +3,8 @@ import type { ShareCardModel } from "../model";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, distanceAt, drawPhase, enter, fade, partialStroke, splitShown } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 
 const MARGIN = 64;
 const GAP = 28;
@@ -145,7 +146,10 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
         glow.push(`<path d="M${n(cx + dx * arm)} ${n(cy)}H${n(cx)}V${n(cy + dy * arm)}" fill="none" stroke="${theme.accent}" stroke-width="${n(5 * k)}" stroke-linecap="square"/>`);
       }
       const pad = 44 * k;
-      glow.push(routeElements(model.route, { x: tx + pad, y: y + pad, width: tw - 2 * pad, height: th - 2 * pad }, { line: theme.accent, start: theme.ink, end: theme.accent2 }, 10 * Math.max(k, .6), drawn));
+      const routeBox = { x: tx + pad, y: y + pad, width: tw - 2 * pad, height: th - 2 * pad };
+      const sw = 10 * Math.max(k, .6);
+      base.push(routeMap(model.route, routeBox, sw, mapLayer(model))); // base sits under the glow filter, so the map is not smeared
+      glow.push(routeElements(model.route, routeBox, { line: theme.accent, start: theme.ink, end: theme.accent2 }, sw, drawn));
       reveal(at, 1 + model.hero.length);
     }
     y += 2 * heroH + heroGap + step;

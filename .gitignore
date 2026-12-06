@@ -26,3 +26,4 @@ migration-artifacts/
 sample-sources/
 backups/
 apps/web/.e2e-dist-*/
+map-data/

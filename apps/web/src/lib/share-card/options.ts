@@ -42,6 +42,8 @@ export type ShareStyleId =
   | "reel"
   | "cart"
   | "course";
+/** 1..5 step of a Map Context slider. */
+export type MapLevel = 1 | 2 | 3 | 4 | 5;
 export type ShareSize = "story" | "portrait" | "square";
 export type ShareBackground = "theme" | "photo" | "transparent";
 
@@ -67,12 +69,19 @@ export interface ShareOptions {
   background: ShareBackground;
   cropX: number;
   cropY: number;
+  /** Faint roads and buildings behind the Route Shape. Needs a style that supports it and a run inside map coverage. */
+  mapContext: boolean;
+  /** How far the map melts away towards the edge of the route box: 1 crisp .. 5 very soft. */
+  mapFade: MapLevel;
+  /** Shape of the visible map: 1 rounded rectangle .. 5 ellipse. */
+  mapRoundness: MapLevel;
 }
 
 const defaults: ShareOptions = {
   style: "glass", theme: DEFAULT_COLOR_THEME_ID, size: "story", title: null,
   hero: ["distance", "timer"], secondary: ["pace", "heartRate", "elevationGain"],
   showSplits: true, showRoute: true, showBrandMark: true, background: "theme", cropX: .5, cropY: .5,
+  mapContext: false, mapFade: 3, mapRoundness: 3,
 };
 export const DEFAULT_SHARE_OPTIONS: Readonly<ShareOptions> = Object.freeze(defaults);
 
@@ -91,6 +100,9 @@ const fields = {
   background: z.enum(["theme", "photo", "transparent"]),
   cropX: z.number().min(0).max(1),
   cropY: z.number().min(0).max(1),
+  mapContext: z.boolean(),
+  mapFade: z.number().int().min(1).max(5),
+  mapRoundness: z.number().int().min(1).max(5),
 } satisfies Record<keyof ShareOptions, z.ZodType>;
 
 export function parseShareOptions(value: unknown): ShareOptions {

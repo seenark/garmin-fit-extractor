@@ -4,7 +4,8 @@ import { fitNumber, fitText } from "../text";
 import { countFit, distanceAt, drawPhase, enter } from "../video";
 import type { ShareRenderContext, ShareStyle } from "./index";
 
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { drawSplits, SPLITS_HEIGHT } from "./parts/splits";
 
 const ROUTE_HEIGHT = 320;
@@ -106,7 +107,8 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
     const xs = points.map(([px]) => px), ys = points.map(([, py]) => py);
     const spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
     const drawnWidth = spanX > 0 && spanY > 0 ? Math.min(boxWidth, (boxHeight - 4 * stroke) * (spanX / spanY) + 4 * stroke) : boxWidth;
-    return routeElements(points, { x: x - .9 * stroke, y: top, width: drawnWidth, height: boxHeight }, { line: theme.accent, start: theme.muted, end: theme.ink }, stroke, drawn);
+    const box = { x: x - .9 * stroke, y: top, width: drawnWidth, height: boxHeight };
+    return routeMap(points, box, stroke, mapLayer(model)) + routeElements(points, box, { line: theme.accent, start: theme.muted, end: theme.ink }, stroke, drawn);
   }
 
   /** A bold value with its accent-coloured unit beside it; a missing value ("—") draws no unit. */

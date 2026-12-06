@@ -26,6 +26,7 @@ test -x "$API_BIN"
 /usr/bin/env -i PATH="$PATH" HOME="$HOME" \
   GARMIN_FIT_BIND="127.0.0.1:$VERIFY_API_PORT" DATABASE_URL="$VERIFY_DATABASE_URL" \
   GARMIN_FIT_STATIC_DIR="$WEB_OUT" GARMIN_FIT_TEST_AUTH=true RUNS_DECODER_EXECUTABLE="$API_BIN" \
+  GARMIN_FIT_MAP_TILES="${GARMIN_FIT_MAP_TILES:-}" \
   ADMIN_USERNAME=e2e-admin \
   ADMIN_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$GcOFWYSWZF9hx4ydD49W4A$6caQTJoa4e71gliCEx7BstI7D3V5ZU8xlGnz9MNkn1k' \
   RUST_LOG=info /usr/bin/perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); exit 0 if fork; open STDIN,"</dev/null"; open STDOUT,">",shift; open STDERR,">&STDOUT"; exec @ARGV' "$VERIFY_DIR/api.log" "$API_BIN"

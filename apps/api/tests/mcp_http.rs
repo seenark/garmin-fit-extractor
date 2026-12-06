@@ -733,7 +733,11 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     );
     for output in [&lean, &full] {
         let text = output.to_string();
-        assert!(!text.contains("routeShape") && !text.contains("matchedWorkout"));
+        assert!(
+            !text.contains("routeShape")
+                && !text.contains("matchedWorkout")
+                && !text.contains("tilesUrl")
+        );
     }
     let denied = call(&app, b, "get_activity", json!({"activityId":activity})).await;
     assert_eq!(denied["isError"], true);
