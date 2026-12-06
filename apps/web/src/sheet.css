@@ -21,8 +21,6 @@
 .sheet-body { display: grid; gap: var(--space-md); align-content: start; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-xs) var(--space-md) max(var(--space-lg), env(safe-area-inset-bottom, 0px)); }
 .sheet-body > * { min-width: 0; }
 .dialog-card.sheet p { margin: 0; }
-.dialog-card.sheet.share-sheet .sheet-body { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
-.dialog-card.sheet.share-sheet .sheet-grip { cursor: default; }
 @keyframes sheet-rise { from { transform: translateY(100%); } }
 @keyframes sheet-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

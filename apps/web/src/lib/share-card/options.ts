@@ -42,8 +42,6 @@ export type ShareStyleId =
   | "reel"
   | "cart"
   | "course";
-/** 1..5 step of a Map Context slider. */
-export type MapLevel = 1 | 2 | 3 | 4 | 5;
 export type ShareSize = "story" | "portrait" | "square";
 export type ShareBackground = "theme" | "photo" | "transparent";
 
@@ -71,21 +69,22 @@ export interface ShareOptions {
   cropY: number;
   /** Faint roads and buildings behind the Route Shape. Needs a style that supports it and a run inside map coverage. */
   mapContext: boolean;
-  /** How far the map melts away towards the edge of the route box: 1 crisp .. 5 very soft. */
-  mapFade: MapLevel;
-  /** Shape of the visible map: 1 rounded rectangle .. 5 ellipse. */
-  mapRoundness: MapLevel;
+  /** How far the map melts away towards the edge of the route box: 0 crisp .. 1 very soft. */
+  mapFade: number;
+  /** Shape of the visible map: 0 rounded rectangle .. 1 ellipse. */
+  mapRoundness: number;
 }
 
 const defaults: ShareOptions = {
   style: "glass", theme: DEFAULT_COLOR_THEME_ID, size: "story", title: null,
   hero: ["distance", "timer"], secondary: ["pace", "heartRate", "elevationGain"],
   showSplits: true, showRoute: true, showBrandMark: true, background: "theme", cropX: .5, cropY: .5,
-  mapContext: false, mapFade: 3, mapRoundness: 3,
+  mapContext: false, mapFade: .5, mapRoundness: .5,
 };
 export const DEFAULT_SHARE_OPTIONS: Readonly<ShareOptions> = Object.freeze(defaults);
 
 const metric = z.enum(SHARE_METRIC_IDS as [ShareMetric, ...ShareMetric[]]);
+const mapAmount = z.number().min(0).max(1);
 // Each field validates alone so one bad stored value never resets the rest.
 const fields = {
   style: z.string().refine((id): id is ShareStyleId => Object.hasOwn(SHARE_STYLE_NAMES, id)),
@@ -101,8 +100,8 @@ const fields = {
   cropX: z.number().min(0).max(1),
   cropY: z.number().min(0).max(1),
   mapContext: z.boolean(),
-  mapFade: z.number().int().min(1).max(5),
-  mapRoundness: z.number().int().min(1).max(5),
+  mapFade: mapAmount,
+  mapRoundness: mapAmount,
 } satisfies Record<keyof ShareOptions, z.ZodType>;
 
 export function parseShareOptions(value: unknown): ShareOptions {

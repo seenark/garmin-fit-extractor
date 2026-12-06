@@ -49,6 +49,13 @@ describe("stored options", () => {
     expect(loadShareOptions()).toEqual({ ...chosen, title: null });
   });
 
+  test("v1 map levels 1..5 load as 0..1, and a v2 value of 1 stays the maximum", () => {
+    store.set("runner-garage.share-options.v1", JSON.stringify({ style: "hud", mapContext: true, mapFade: 3, mapRoundness: 1 }));
+    expect(loadShareOptions()).toMatchObject({ style: "hud", mapContext: true, mapFade: .5, mapRoundness: 0 });
+    store.set(SHARE_OPTIONS_KEY, JSON.stringify({ mapFade: 1, mapRoundness: .3 }));
+    expect(loadShareOptions()).toMatchObject({ mapFade: 1, mapRoundness: .3 });
+  });
+
   test("garbage and old shapes fall back to defaults field by field", () => {
     expect(parseShareOptions("junk")).toEqual(DEFAULT_SHARE_OPTIONS);
     expect(parseShareOptions(null)).toEqual(DEFAULT_SHARE_OPTIONS);

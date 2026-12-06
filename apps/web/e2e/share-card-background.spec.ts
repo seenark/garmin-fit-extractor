@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { RunDetail } from "../src/lib/runs-types";
+import { saveAsPng } from "./share-save";
 
 const id = "77777777-7777-4777-8777-777777777777";
 const preview = (page: Page) => page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" });
@@ -21,11 +22,7 @@ async function open(page: Page) {
 }
 
 async function download(page: Page): Promise<Buffer> {
-  const button = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
-  await expect(button).toBeEnabled();
-  const pending = page.waitForEvent("download");
-  await button.click();
-  return readFile((await (await pending).path())!);
+  return readFile((await (await saveAsPng(page)).path())!);
 }
 
 /** A small landscape JPEG from the browser's own encoder, with an EXIF APP1 segment (orientation 6) spliced in after SOI. */
@@ -56,6 +53,7 @@ test.describe("share card background on a phone", () => {
 
   test("transparent leaves real alpha in the downloaded PNG", async ({ page }) => {
     await open(page);
+    await page.getByRole("tab", { name: "พื้นหลัง" }).click();
     const before = await preview(page).getAttribute("src");
     await page.getByRole("radio", { name: "โปร่งใส" }).click();
     await expect(preview(page)).not.toHaveAttribute("src", before!);
@@ -75,6 +73,7 @@ test.describe("share card background on a phone", () => {
 
   test("a photo with EXIF orientation is redrawn without EXIF, and a corrupt file keeps the previous photo", async ({ page }) => {
     await open(page);
+    await page.getByRole("tab", { name: "พื้นหลัง" }).click();
     await page.getByRole("radio", { name: "ภาพถ่าย" }).click();
     const input = page.getByLabel("ไฟล์ภาพถ่าย");
     const themed = await preview(page).getAttribute("src");
@@ -84,11 +83,8 @@ test.describe("share card background on a phone", () => {
     await expect(page.getByRole("alert").filter({ hasText: "ภาพ" })).toHaveCount(0);
     const withPhoto = await preview(page).getAttribute("src");
 
-    await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "ปรับแต่ง" });
-    await dialog.getByRole("slider", { name: "ตำแหน่งภาพแนวนอน" }).fill("10");
+    await page.getByRole("slider", { name: "ตำแหน่งภาพแนวนอน" }).fill("10");
     await expect(preview(page)).not.toHaveAttribute("src", withPhoto!);
-    await dialog.getByRole("button", { name: "เสร็จ" }).click();
     const cropped = await preview(page).getAttribute("src");
 
     await input.setInputFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 1, 2, 3]) });
@@ -102,14 +98,16 @@ test.describe("share card background on a phone", () => {
 
   test("the background mode is remembered but the photo is not", async ({ page }) => {
     await open(page);
+    await page.getByRole("tab", { name: "พื้นหลัง" }).click();
     await page.getByRole("radio", { name: "โปร่งใส" }).click();
     await page.reload();
+    await page.getByRole("tab", { name: "พื้นหลัง" }).click();
     await expect(page.getByRole("radio", { name: "โปร่งใส" })).toBeChecked();
     await page.getByRole("radio", { name: "ภาพถ่าย" }).click();
     await page.getByLabel("ไฟล์ภาพถ่าย").setInputFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: await jpegWithExifOrientation(page) });
     await page.reload();
+    await page.getByRole("tab", { name: "พื้นหลัง" }).click();
     await expect(page.getByRole("radio", { name: "ภาพถ่าย" })).toBeChecked();
-    await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
     await expect(page.getByRole("slider")).toHaveCount(0);
   });
 });

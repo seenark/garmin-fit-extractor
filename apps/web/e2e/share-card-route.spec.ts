@@ -16,11 +16,11 @@ async function open(page: Page, id: string, routeShape: RunDetail["routeShape"])
   await page.route("**/api/v2/runs/" + id, (route) => route.fulfill({ json: run }));
   await page.goto(`/extractions/${id}/share`);
   await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" })).toBeVisible();
-  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
+  await page.getByRole("tab", { name: "แสดง" }).click();
 }
 
 test("route shape is on by default and toggling it off changes the card", async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem("runner-garage.share-options.v1"));
+  await page.addInitScript(() => localStorage.removeItem("runner-garage.share-options.v2"));
   await open(page, "77777777-7777-4777-8777-777777777777", { points: [[0, .3], [.4, 0], [1, .5], [.7, 1]] });
   const toggle = page.getByRole("checkbox", { name: "แสดงรูปทรงเส้นทาง" });
   await expect(toggle).toBeChecked();

@@ -24,16 +24,18 @@ test("the share page downloads an 8 s 1080×1920 H.264 MP4 and explains the tran
   await page.goto(`/extractions/${activityId}/share`);
   const note = page.getByText("วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้");
   await expect(note).toHaveCount(0);
+  await page.getByRole("tab", { name: "พื้นหลัง" }).click();
   await page.getByRole("radio", { name: "โปร่งใส" }).click();
   await expect(note).toBeVisible();
   await page.getByRole("radio", { name: "ธีม", exact: true }).click();
   await expect(note).toHaveCount(0);
 
-  const videoButton = page.getByRole("button", { name: "ดาวน์โหลดวิดีโอ" });
-  await expect(videoButton).toBeEnabled({ timeout: 15_000 });
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  const videoItem = page.getByRole("menuitem", { name: "บันทึกวิดีโอ" });
+  await expect(videoItem).toBeEnabled({ timeout: 15_000 });
   const download = page.waitForEvent("download", { timeout: 150_000 });
-  await videoButton.click();
-  await expect(page.getByRole("button", { name: /กำลังสร้างวิดีโอ/ })).toHaveAttribute("aria-busy", "true");
+  await videoItem.click();
+  await expect(page.getByText(/กำลังสร้างวิดีโอ/)).toBeVisible();
   const file = await download;
   expect(file.suggestedFilename()).toBe("run-card.mp4");
 

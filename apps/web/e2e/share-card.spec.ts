@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { RunDetail } from "../src/lib/runs-types";
+import { saveAsPng } from "./share-save";
 
 const activityArchive = fileURLToPath(new URL("../../api/tests/fixtures/runs/garmin_mixed.zip", import.meta.url));
 const phone = { width: 390, height: 844 };
@@ -39,19 +40,15 @@ test.describe("share page on a phone", () => {
     await expect(page).toHaveURL(new RegExp(`/extractions/${activityId}/share`));
     expect(await previewSize(page)).toEqual({ width: 1080, height: 1920 });
     await expect(page.getByRole("radio", { name: "Glass" })).toBeChecked();
+    await page.getByRole("tab", { name: "ธีม" }).click();
     await expect(page.getByRole("radio", { name: /Garage Blue/ })).toBeChecked();
 
     const before = await page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" }).getAttribute("src");
-    await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
-    await page.getByRole("dialog", { name: "ปรับแต่ง" }).getByRole("checkbox", { name: /Runner/ }).uncheck();
+    await page.getByRole("tab", { name: "แสดง" }).click();
+    await page.getByRole("checkbox", { name: /Runner/ }).uncheck();
     await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" })).not.toHaveAttribute("src", before!);
-    await page.getByRole("dialog", { name: "ปรับแต่ง" }).getByRole("button", { name: "เสร็จ" }).click();
 
-    const downloadButton = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
-    await expect(downloadButton).toBeEnabled();
-    const download = page.waitForEvent("download");
-    await downloadButton.click();
-    const file = await download;
+    const file = await saveAsPng(page);
     expect(file.suggestedFilename()).toBe("run-card.png");
     const bytes = await readFile((await file.path())!);
     expect(Array.from(bytes.subarray(0, 8))).toEqual(PNG_SIGNATURE);
@@ -96,6 +93,6 @@ test.describe("share page on a phone", () => {
     } }));
     await page.goto(`/extractions/${id}/share`);
     await expect(page.getByText("สร้างภาพได้เมื่อประมวลผลกิจกรรมนี้เสร็จ")).toBeVisible();
-    await expect(page.getByRole("button", { name: "ดาวน์โหลด PNG" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "บันทึก", exact: true })).toHaveCount(0);
   });
 });

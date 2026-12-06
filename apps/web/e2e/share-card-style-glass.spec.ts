@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { RunDetail } from "../src/lib/runs-types";
+import { saveAsPng } from "./share-save";
 
 const id = "99999999-9999-4999-8999-999999999999";
 const run: RunDetail = {
@@ -23,14 +24,11 @@ test("Glass downloads a PNG at every size", async ({ page }) => {
   await expect(page.getByRole("radiogroup", { name: "สไตล์ภาพ" }).getByRole("radio", { name: "Glass", exact: true })).toBeChecked();
 
   for (const [label, width, height] of [[/9:16 Story/, 1080, 1920], [/4:5/, 1080, 1350], [/1:1/, 1080, 1080]] as const) {
+    await page.getByRole("tab", { name: "ขนาด" }).click();
     await page.getByRole("radiogroup", { name: "ขนาดภาพ" }).getByRole("radio", { name: label }).click();
     const preview = page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" });
     await expect.poll(() => preview.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([width, height]);
-    const downloadButton = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
-    await expect(downloadButton).toBeEnabled();
-    const download = page.waitForEvent("download");
-    await downloadButton.click();
-    const bytes = await readFile((await (await download).path())!);
+    const bytes = await readFile((await (await saveAsPng(page)).path())!);
     expect(bytes.readUInt32BE(16)).toBe(width);
     expect(bytes.readUInt32BE(20)).toBe(height);
   }

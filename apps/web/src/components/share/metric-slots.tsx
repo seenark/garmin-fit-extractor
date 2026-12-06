@@ -13,18 +13,17 @@ interface Props {
   source: MetricSource;
   hero: ShareOptions["hero"];
   secondary: ShareOptions["secondary"];
-  disabled: boolean;
   onChange: (patch: Pick<ShareOptions, "hero"> | Pick<ShareOptions, "secondary">) => void;
 }
 
 /** Drawer section "ตัวเลขบนภาพ": which metric fills each hero and secondary slot. */
-export function MetricSlots({ source, hero, secondary, disabled, onChange }: Props) {
+export function MetricSlots({ source, hero, secondary, onChange }: Props) {
   const options = SHARE_METRIC_IDS.map((metric) => <option key={metric} value={metric}>
     {NAMES[metric]}{hasMetricValue(metric, source) ? "" : " · ไม่มีข้อมูล"}
   </option>);
   return <section className="share-section" aria-labelledby="share-metrics-heading" data-testid="share-metric-slots">
     <h3 id="share-metrics-heading">ตัวเลขบนภาพ</h3>
-    <fieldset className="share-slots" disabled={disabled}>
+    <fieldset className="share-slots">
     {hero.map((value, index) => <label key={`hero-${index}`}>
       {HERO_LABELS[index]}
       <select value={value} onChange={(event) => onChange({ hero: hero.map((current, at) => at === index ? event.currentTarget.value as ShareMetric : current) as ShareOptions["hero"] })}>{options}</select>

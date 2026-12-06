@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { RunDetail } from "../src/lib/runs-types";
+import { saveAsPng } from "./share-save";
 
 const id = "77777777-7777-4777-8777-777777777777";
 const run: RunDetail = {
@@ -18,6 +19,7 @@ test("size and Brand Mark choice survive a reload and the PNG has the chosen siz
   await page.route(`**/api/v2/runs/${id}`, (route) => route.fulfill({ json: run }));
   await page.goto(`/extractions/${id}/share`);
 
+  await page.getByRole("tab", { name: "ขนาด" }).click();
   const group = page.getByRole("radiogroup", { name: "ขนาดภาพ" });
   await expect(group.getByRole("radio", { name: /9:16 Story/ })).toBeChecked();
   await group.getByRole("radio", { name: /1:1/ }).click();
@@ -25,21 +27,16 @@ test("size and Brand Mark choice survive a reload and the PNG has the chosen siz
   const preview = page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" });
   await expect.poll(() => preview.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([1080, 1080]);
 
-  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "ปรับแต่ง" });
-  await dialog.getByRole("checkbox", { name: /Runner/ }).uncheck();
-  await dialog.getByRole("button", { name: "เสร็จ" }).click();
+  await page.getByRole("tab", { name: "แสดง" }).click();
+  await page.getByRole("checkbox", { name: /Runner/ }).uncheck();
 
-  const downloadButton = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
-  await expect(downloadButton).toBeEnabled();
-  const download = page.waitForEvent("download");
-  await downloadButton.click();
-  const bytes = await readFile((await (await download).path())!);
+  const bytes = await readFile((await (await saveAsPng(page)).path())!);
   expect(bytes.readUInt32BE(16)).toBe(1080);
   expect(bytes.readUInt32BE(20)).toBe(1080);
 
   await page.reload();
+  await page.getByRole("tab", { name: "ขนาด" }).click();
   await expect(page.getByRole("radiogroup", { name: "ขนาดภาพ" }).getByRole("radio", { name: /1:1/ })).toBeChecked();
-  await page.getByRole("button", { name: "ปรับแต่ง", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "ปรับแต่ง" }).getByRole("checkbox", { name: /Runner/ })).not.toBeChecked();
+  await page.getByRole("tab", { name: "แสดง" }).click();
+  await expect(page.getByRole("checkbox", { name: /Runner/ })).not.toBeChecked();
 });

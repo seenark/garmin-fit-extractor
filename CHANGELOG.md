@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Photos-style share editor
+
+- Share screen is now a full-height editor in the style of iOS Photos. The card preview takes most of the screen; one scrolling tool bar at the bottom (สไตล์, ธีม, พื้นหลัง, ขนาด, ตัวเลข, ชื่อ, แผนที่, แสดง) shows only the chosen tool's controls above it. "บันทึก" (top right) saves the PNG or the video; "▶" plays the Replay. Replay no longer plays by itself, and "เล่นอัตโนมัติ" is gone.
+- Map Context fade and roundness are continuous dials (0–100) like the Photos adjust ruler: drag, arrow keys, double-tap to reset. Saved 1–5 levels carry over (3 → 50).
+
 ## Unreleased — Room around the route on Map Context
 
 - Share card: with Map Context on, the route is drawn a little smaller inside its frame (12% of the frame's shorter side on every side), so the streets around the start, the finish and the turns show instead of the line running edge to edge. With the map off the card is unchanged.

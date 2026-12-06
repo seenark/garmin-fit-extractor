@@ -1,21 +1,25 @@
 import { textElement } from "../../draw";
 import type { ShareCardModel } from "../../model";
 import type { MapContextImage } from "../../map-context";
-import type { MapLevel } from "../../options";
 import type { RouteBox } from "./route";
 
 /** Map Context for one route: the raster plus the theme colours it is drawn in. */
-export interface MapLayer { image: MapContextImage; fade: MapLevel; roundness: MapLevel; ink: string; muted: string }
+export interface MapLayer { image: MapContextImage; fade: number; roundness: number; ink: string; muted: string }
 export interface RouteTransform { scale: number; offsetX: number; offsetY: number }
 
 /** The map layer to hand to `routeElements`, or undefined when Map Context is off for this card. Every style that supports Map Context calls this once. */
 export const mapLayer = (model: ShareCardModel): MapLayer | undefined =>
   model.map ? { ...model.map, ink: model.theme.ink, muted: model.theme.muted } : undefined;
 
-// Per level 1..5, as fractions of the route box's shorter side / of the half-size of the visible shape.
+// Anchors at amount 0, .25, .5, .75, 1 (the old levels 1..5); in between the value is interpolated linearly. As fractions of the route box's shorter side / of the half-size of the visible shape.
 const FADE_INSET = [.02, .06, .1, .14, .18] as const;
 const FADE_BLUR = [.004, .02, .04, .06, .09] as const;
 const ROUNDNESS = [.15, .35, .55, .8, 1] as const;
+/** Piecewise-linear through `anchors`, spread evenly over t = 0..1. */
+const lerp = (anchors: readonly number[], t: number) => {
+  const x = Math.min(1, Math.max(0, t)) * (anchors.length - 1), i = Math.min(Math.floor(x), anchors.length - 2);
+  return anchors[i]! + (anchors[i + 1]! - anchors[i]!) * (x - i);
+};
 const OPACITY = .5;
 export const OSM_ATTRIBUTION = "© OpenStreetMap";
 
@@ -29,7 +33,7 @@ const round = (value: number) => Math.round(value * 10) / 10;
 export function mapElements(layer: MapLayer, box: RouteBox, { scale, offsetX, offsetY }: RouteTransform): string {
   const { href, unit } = layer.image;
   const side = Math.min(box.width, box.height);
-  const inset = FADE_INSET[layer.fade - 1]! * side, blur = FADE_BLUR[layer.fade - 1]! * side, roundness = ROUNDNESS[layer.roundness - 1]!;
+  const inset = lerp(FADE_INSET, layer.fade) * side, blur = lerp(FADE_BLUR, layer.fade) * side, roundness = lerp(ROUNDNESS, layer.roundness);
   const [fw, fh] = [box.width - 2 * inset, box.height - 2 * inset];
   const region = `x="${round(box.x)}" y="${round(box.y)}" width="${round(box.width)}" height="${round(box.height)}"`;
   const reach = round(blur * 3);

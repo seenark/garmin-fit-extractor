@@ -7,28 +7,45 @@
 .share-back { align-items: center; color: var(--color-accent); display: inline-flex; font-size: 1.0625rem; font-weight: var(--font-weight-medium); gap: var(--space-2xs); min-height: 2.75rem; min-width: 2.75rem; text-decoration: none; }
 .share-back:active { opacity: 0.55; }
 .share-notice { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); justify-content: space-between; margin: 0; padding: var(--space-xs) var(--space-md); }
-.share-main { display: grid; gap: var(--space-xs); min-width: 0; }
-.share-main > .card, .share-main .card { margin-bottom: 0; }
 
-/* The image sits on a paper mat. Its height is fixed so a new style, theme or size never moves the controls below. */
-.share-stage { background: var(--color-paper-2); block-size: 16.5rem; overflow: hidden; position: relative; }
+/* Editor: a full-viewport screen over the app shell (tab bar included). Top bar, preview, status, then one tool panel above the tool bar. */
+.share-editor { position: fixed; inset: 0; z-index: calc(var(--z-sticky) + 30); display: flex; flex-direction: column; gap: var(--space-xs); box-sizing: border-box; min-width: 0; padding: env(safe-area-inset-top, 0px) var(--space-sm) 0; background: var(--color-paper); }
+.share-editor .card { margin: 0; }
+.share-topbar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 2.75rem; }
+.share-topbar .share-back { justify-self: start; }
+.share-editor button.share-play, .share-editor button.share-save-trigger { min-height: 2.75rem; margin: 0; border-radius: 999px; font-weight: var(--font-weight-semibold); }
+.share-play { min-width: 2.75rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--color-accent-strong); }
+.share-save { justify-self: end; position: relative; }
+.share-save-trigger { color: var(--color-accent); padding-inline: var(--space-sm); }
+.share-menu { position: absolute; inset-block-start: calc(100% + var(--space-3xs)); inset-inline-end: 0; z-index: 1; display: grid; min-width: 12rem; padding: var(--space-2xs); background: var(--color-paper); border: var(--rule-thin) solid var(--color-ink-2); border-radius: 0.875rem; box-shadow: 0 3px 0 var(--art-pink), 0 6px 0 var(--art-mauve); }
+.share-menu[hidden] { display: none; }
+.share-menu button { justify-content: flex-start; min-height: 2.75rem; margin: 0; text-align: start; }
+
+/* The preview takes every pixel the chrome leaves. The card is fitted into it (object-fit), so a new style, theme or size never moves anything. */
+.share-stage { flex: 1 1 0; min-height: 0; background: var(--color-paper-2); overflow: hidden; position: relative; }
 .share-stage[aria-busy="true"] .share-preview { opacity: .6; }
 .share-stage > p { margin: 0; padding: var(--space-md); text-align: center; }
 .share-preview { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; filter: drop-shadow(0 .1875rem 0 var(--shadow-ink-20)); transition: opacity var(--dur-short) var(--ease-out); }
 /* Replay covers the PNG with the same frame box; the stage colour hides a transparent card underneath. */
-.share-replay { position: absolute; inset: 0; background: var(--color-paper-2); }
-.share-replay[hidden] { display: none; }
-.share-replay > canvas, .share-replay > div { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; }
+.share-replay, .share-live { position: absolute; inset: 0; background: var(--color-paper-2); }
+.share-replay[hidden], .share-live[hidden] { display: none; }
+.share-replay > canvas, .share-replay > div, .share-live > canvas, .share-live > div { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; }
 /* Size the SVG box to the card itself: its overflow (contours) would otherwise show past the card edge. */
-.share-replay > div { container-type: size; display: grid; place-items: center; }
-.share-replay svg { display: block; width: min(100cqw, 100cqh * var(--share-ratio)); height: auto; aspect-ratio: var(--share-ratio); overflow: hidden; }
-/* Below the stage, never over the card. Height is reserved so a style switch never moves the strips. */
-.share-replay-controls { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-sm); min-height: 2.25rem; font-size: var(--text-sm); }
-.share-replay-controls button { min-height: 2.25rem; margin: 0; border-radius: 999px; padding-inline: var(--space-sm); }
-.share-replay-controls label { display: inline-flex; align-items: center; gap: var(--space-3xs); margin: 0; }
+.share-replay > div, .share-live > div { container-type: size; display: grid; place-items: center; }
+.share-live svg { filter: drop-shadow(0 .1875rem 0 var(--shadow-ink-20)); }
+.share-replay svg, .share-live svg { display: block; width: min(100cqw, 100cqh * var(--share-ratio)); height: auto; aspect-ratio: var(--share-ratio); overflow: hidden; }
 
-.share-controls { min-width: 0; }
-.share-fieldset { display: grid; gap: var(--space-xs); margin: 0; min-width: 0; padding: var(--space-xs) var(--space-sm); }
+.share-status { flex: none; margin: 0; min-height: 1.25em; font-size: var(--text-sm); color: var(--color-ink-2); text-align: center; }
+.share-status button { min-height: 2.75rem; }
+
+/* Tool dock: a fixed-height panel (so switching tools never resizes the preview) above a one-line scrolling tool bar. */
+.share-dock { flex: none; display: grid; gap: var(--space-2xs); width: 100%; max-width: 40rem; margin-inline: auto; min-width: 0; }
+.share-panel { block-size: 11.5rem; box-sizing: border-box; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--space-xs); align-content: start; min-width: 0; padding: var(--space-3xs); }
+.share-panel > * { min-width: 0; }
+.share-tools { display: flex; overflow-x: auto; scrollbar-width: none; border-top: var(--rule-thin) solid var(--color-rule); padding-block-end: env(safe-area-inset-bottom, 0px); }
+.share-tools::-webkit-scrollbar { display: none; }
+.share-editor button.share-tool { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 4.5rem; min-height: 3.5rem; margin: 0; padding: var(--space-2xs); border-radius: var(--radius-md, .5rem); font-size: 0.75rem; font-weight: var(--font-weight-medium); }
+.share-editor button.share-tool[aria-selected="true"] { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
 
 /* Chips: iOS segmented pills on a paper-2 track. The checked one lifts onto a paper layer. */
 .share-strip { display: flex; gap: var(--space-2xs); overflow-x: auto; padding: var(--space-3xs); background: var(--color-paper-2); border-radius: 999px; scrollbar-width: none; }
@@ -49,60 +66,31 @@
 .share-thumb { display: block; position: relative; width: 100%; height: 4.5rem; background: var(--color-paper-2); border-radius: .25rem; overflow: hidden; }
 .share-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 
-/* Action bar: sticks above the tab bar on a phone, to the viewport bottom on a wide screen. */
-.share-actionbar { background: color-mix(in oklab, var(--color-paper) 92%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border-radius: 0.875rem 0.875rem 0 0; border-top: var(--rule-thin) solid var(--color-rule); bottom: var(--tab-height); display: grid; gap: var(--space-2xs); margin-inline: calc(var(--space-md) * -1); padding: var(--space-xs) var(--space-md); position: sticky; z-index: calc(var(--z-sticky) - 20); }
-.share-status { margin: 0; min-height: 1.25em; font-size: var(--text-sm); color: var(--color-ink-2); }
-.share-status button { min-height: 2.75rem; }
-.share-actions { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-sm); }
-.share-actions button { border-radius: 999px; }
-
+/* Panel controls: sections lose their cards; switches keep the iOS look. */
+.share-panel .share-section { display: grid; gap: var(--space-xs); background: none; box-shadow: none; padding: 0; min-width: 0; }
+.share-panel .share-section h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--font-weight-semibold); color: var(--color-muted); }
+.share-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.share-section-head .quiet { min-height: 2.75rem; padding-inline: var(--space-sm); }
+.share-panel .share-section > input[type="text"] { background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); color: var(--color-ink); font-family: var(--font-body); min-height: 2.75rem; padding: var(--space-xs) var(--space-sm); text-transform: none; width: 100%; min-width: 0; box-sizing: border-box; }
+.share-presets { flex-wrap: wrap; overflow: visible; border-radius: 1.375rem; }
+.share-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); border: 0; margin: 0; padding: 0; min-width: 0; }
+.share-slots label { display: grid; gap: var(--space-2xs); min-width: 0; font-size: var(--text-sm); color: var(--color-ink-2); }
+.share-slots select { min-width: 0; width: 100%; font-size: 1rem; color: var(--color-ink); }
 .share-toggle { display: flex; align-items: center; gap: var(--space-sm); min-height: 2.75rem; }
 .share-toggle input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-accent); }
 .share-crop label { display: grid; gap: var(--space-2xs); }
 .share-crop input[type="range"] { width: 100%; accent-color: var(--color-accent); }
 .share-map-levels { display: grid; gap: var(--space-2xs); padding-block: var(--space-2xs); }
-.share-map-level { display: grid; gap: var(--space-2xs); }
-.share-map-level input[type="range"] { width: 100%; min-height: 2.75rem; accent-color: var(--color-accent); }
 .share-hint { margin: 0 0 var(--space-sm); color: var(--color-muted, inherit); font-size: .875rem; }
-
-@media (min-width: 48rem) {
-  .share-actionbar { bottom: 0; margin-inline: 0; border-radius: 0.875rem 0.875rem 0 0; }
-}
-@media (min-width: 56rem) {
-  .share-main { grid-template-columns: minmax(0, 1fr) 26rem; align-items: start; }
-  .share-stage { block-size: min(44rem, calc(100dvh - 21rem)); inset-block-start: var(--space-sm); position: sticky; }
-  .share-style:not(.quiet):not(.secondary):not(.danger) { width: 5.5rem; }
-  .share-thumb { height: 7rem; }
-}
-
-/* Customize drawer: paper bottom sheet on phones (the preview stays visible above it), docked side panel on wide screens. Edge, radius and background come from the shared Sheet. */
-.sheet-backdrop.share-sheet-backdrop { background: transparent; pointer-events: none; align-items: end; justify-items: stretch; overflow: hidden; padding: 0; }
-.dialog-card.sheet.share-sheet { pointer-events: auto; max-width: none; max-height: 60dvh; }
-.share-sheet .sheet-head { flex: none; border-bottom: var(--rule-thin) solid var(--color-rule); }
-.share-sheet .sheet-head h2 { font-size: var(--text-lg); }
-.share-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--space-md); align-content: start; padding: var(--space-md); padding-bottom: max(var(--space-lg), env(safe-area-inset-bottom)); background: var(--color-paper-2); }
-.share-sheet-body > * { min-width: 0; }
-.share-section { display: grid; gap: var(--space-sm); min-width: 0; background: var(--color-paper); border-radius: 0.875rem; box-shadow: 0 0 0 1px var(--color-rule), 0 3px 0 var(--art-lav); padding: var(--space-sm) var(--space-md); }
-.share-section h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--font-weight-semibold); color: var(--color-muted); letter-spacing: 0.02em; }
-.share-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
-.share-section-head .quiet { min-height: 2.75rem; padding-inline: var(--space-sm); }
-.share-sheet .share-section > input[type="text"] { background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); color: var(--color-ink); font-family: var(--font-body); min-height: 2.75rem; padding: var(--space-xs) var(--space-sm); text-transform: none; width: 100%; min-width: 0; box-sizing: border-box; }
-.share-presets { flex-wrap: wrap; overflow: visible; border-radius: 1.375rem; }
-.share-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); border: 0; margin: 0; padding: 0; min-width: 0; }
-.share-slots label { display: grid; gap: var(--space-2xs); min-width: 0; font-size: var(--text-sm); color: var(--color-ink-2); }
-.share-slots select { min-width: 0; width: 100%; font-size: 1rem; color: var(--color-ink); }
-.share-sheet .share-toggle { justify-content: space-between; gap: var(--space-md); padding: var(--space-2xs) 0; cursor: pointer; }
-.share-sheet .share-toggle + .share-toggle, .share-sheet .share-toggle-group + .share-toggle, .share-sheet .share-toggle-group + .share-toggle-group { border-top: var(--rule-thin) solid var(--color-rule); }
-.share-sheet .share-toggle input { appearance: none; flex: none; position: relative; width: 2.75rem; height: 1.625rem; margin: 0; border-radius: 999px; background: var(--color-rule-strong); cursor: pointer; transition: background-color var(--dur-short) var(--ease-out); }
-.share-sheet .share-toggle input::after { content: ""; position: absolute; inset-block-start: .1875rem; inset-inline-start: .1875rem; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--color-paper); transition: transform var(--dur-short) var(--ease-out); }
-.share-sheet .share-toggle input:checked { background: var(--color-accent); }
-.share-sheet .share-toggle input:checked::after { transform: translateX(1.125rem); background: var(--color-accent-ink); }
-.share-sheet .share-toggle input:disabled { opacity: .5; cursor: not-allowed; }
-.share-sheet .share-toggle input:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; }
-.share-sheet .share-toggle-group { display: grid; }
-.share-sheet .share-hint { margin: var(--space-2xs) 0 0; }
+.share-panel .share-toggle { justify-content: space-between; gap: var(--space-md); padding: var(--space-2xs) 0; cursor: pointer; }
+.share-panel .share-toggle + .share-toggle, .share-panel .share-toggle-group + .share-toggle, .share-panel .share-toggle-group + .share-toggle-group { border-top: var(--rule-thin) solid var(--color-rule); }
+.share-panel .share-toggle input { appearance: none; flex: none; position: relative; width: 2.75rem; height: 1.625rem; margin: 0; border-radius: 999px; background: var(--color-rule-strong); cursor: pointer; transition: background-color var(--dur-short) var(--ease-out); }
+.share-panel .share-toggle input::after { content: ""; position: absolute; inset-block-start: .1875rem; inset-inline-start: .1875rem; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--color-paper); transition: transform var(--dur-short) var(--ease-out); }
+.share-panel .share-toggle input:checked { background: var(--color-accent); }
+.share-panel .share-toggle input:checked::after { transform: translateX(1.125rem); background: var(--color-accent-ink); }
+.share-panel .share-toggle input:disabled { opacity: .5; cursor: not-allowed; }
+.share-panel .share-toggle input:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 3px; }
+.share-panel .share-toggle-group { display: grid; }
+.share-panel .share-hint { margin: var(--space-2xs) 0 0; }
 .share-crop input[type="range"] { min-height: 2.75rem; }
-@media (min-width: 56rem) {
-  .sheet-backdrop.share-sheet-backdrop { align-items: stretch; justify-items: end; padding: 0; }
-  .dialog-card.sheet.share-sheet { width: 26rem; max-height: none; border-radius: 0; box-shadow: -0.1875rem 0 0 var(--sheet-edge-1), -0.375rem 0 0 var(--sheet-edge-2); animation-name: sheet-fade; }
-}
+@media (min-width: 56rem) { .share-style:not(.quiet):not(.secondary):not(.danger) { width: 5.5rem; } }

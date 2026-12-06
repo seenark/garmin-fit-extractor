@@ -12,25 +12,24 @@ const run: RunDetail = {
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-test("on a phone the action bar, preview, styles and themes fit without scrolling and each style shows a thumbnail", async ({ page }) => {
+test("on a phone the editor fits the screen: preview, panel and tool bar are all in view, and each style shows a thumbnail", async ({ page }) => {
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
   await page.route(`**/api/v2/runs/${id}`, (route) => route.fulfill({ json: run }));
   await page.goto(`/extractions/${id}/share`);
 
-  const download = page.getByRole("button", { name: "ดาวน์โหลด PNG", exact: true });
-  await expect(download).toBeEnabled();
-  // The page scrolls, so "fits" means clear of the sticky action bar, not just inside the window.
-  const inViewport = (locator: ReturnType<typeof page.locator>) => locator.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const bar = document.querySelector(".share-actionbar")!.getBoundingClientRect();
-    return box.top >= 0 && box.height > 0 && box.bottom <= (element.closest(".share-actionbar") ? window.innerHeight : bar.top);
-  });
-  expect(await inViewport(download)).toBe(true);
-  expect(await inViewport(page.getByRole("button", { name: "ปรับแต่ง", exact: true }))).toBe(true);
-  expect(await inViewport(page.getByRole("radiogroup", { name: "สไตล์ภาพ" }))).toBe(true);
-  expect(await inViewport(page.getByRole("radiogroup", { name: "ธีมสี" }))).toBe(true);
+  await expect(page.getByRole("button", { name: "บันทึก", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "เล่น", exact: true })).toBeVisible();
+  // The editor never scrolls: everything sits inside the window.
+  expect(await page.evaluate(() => document.querySelector(".share-editor")!.getBoundingClientRect().height)).toBe(844);
+  const inWindow = async (locator: ReturnType<typeof page.locator>) => {
+    const box = (await locator.boundingBox())!;
+    return box.y >= 0 && box.y + box.height <= 844;
+  };
+  expect(await inWindow(page.getByRole("tablist", { name: "เครื่องมือ" }))).toBe(true);
+  expect(await inWindow(page.getByRole("tabpanel"))).toBe(true);
+  expect(await inWindow(page.getByRole("radiogroup", { name: "สไตล์ภาพ" }))).toBe(true);
   const preview = await page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" }).boundingBox();
-  expect(preview!.height).toBeGreaterThan(250);
+  expect(preview!.height).toBeGreaterThan(400);
 
   const styles = page.getByRole("radiogroup", { name: "สไตล์ภาพ" }).getByRole("radio");
   const count = await styles.count();
