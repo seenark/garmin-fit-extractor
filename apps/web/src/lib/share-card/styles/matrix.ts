@@ -232,11 +232,12 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       const nRows = Math.max(1, Math.floor((h - 2 * pad - rowH - rowGap) / g));
       const boxH = nRows * g;
       const pts = fitRoute(model.route!, { x: bx, y: by, width: innerW, height: boxH }, g);
-      const cells = new Map<number, [number, number]>();
+      // Cells in travel order: an out-and-back run revisits cells, so the head retraces them instead of jumping to the next unseen one.
+      const seq: [number, number][] = [];
       const put = (px: number, py: number) => {
         const c = Math.min(nCols - 1, Math.max(0, Math.floor((px - bx) / g))), rw = Math.min(nRows - 1, Math.max(0, Math.floor((py - by) / g)));
-        const key = rw * nCols + c;
-        if (!cells.has(key)) cells.set(key, [c, rw]);
+        const prev = seq[seq.length - 1];
+        if (!prev || prev[0] !== c || prev[1] !== rw) seq.push([c, rw]);
       };
       put(pts[0]![0], pts[0]![1]);
       for (let i = 1; i < pts.length; i += 1) {
@@ -244,20 +245,24 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
         const steps = Math.max(1, Math.ceil(Math.hypot(bx2 - ax, by2 - ay) / (g / 3)));
         for (let j = 1; j <= steps; j += 1) put(ax + ((bx2 - ax) * j) / steps, ay + ((by2 - ay) * j) / steps);
       }
-      const all = [...cells.values()], last = all.length - 1;
+      const last = seq.length - 1;
       const circle = ([c, rw]: [number, number], rad: number, extra = "") =>
         `<circle cx="${f(bx + (c + .5) * g)}" cy="${f(by + (rw + .5) * g)}" r="${f(rad)}"${extra}/>`;
-      const shownN = drawn >= 1 ? all.length : Math.floor(drawn * all.length);
+      const shownN = drawn >= 1 ? seq.length : Math.floor(drawn * seq.length);
       // While drawing, the cells run so far dim and the newest 8% stay bright; a head marks the current cell.
-      const tailFrom = drawn >= 1 ? 0 : shownN - Math.max(1, Math.ceil(TAIL * all.length));
-      const body = all.map((cell, i) => (i === 0 || i === last || i >= shownN ? "" : circle(cell, r, ` fill-opacity="${f((.4 + .6 * (i / Math.max(1, last))) * (i < tailFrom ? DIM : 1))}"`))).join("");
+      const tailFrom = drawn >= 1 ? 0 : shownN - Math.max(1, Math.ceil(TAIL * seq.length));
+      const key = ([c, rw]: [number, number]) => rw * nCols + c;
+      const newest = new Map<number, number>();
+      for (let i = 0; i < shownN; i += 1) newest.set(key(seq[i]!), i);
+      const endKeys = new Set([key(seq[0]!), key(seq[last]!)]);
+      const body = [...newest].map(([k2, i]) => (endKeys.has(k2) ? "" : circle(seq[i]!, r, ` fill-opacity="${f((.4 + .6 * (i / Math.max(1, last))) * (i < tailFrom ? DIM : 1))}"`))).join("");
       const head = drawn < 1 && shownN > 0
-        ? `<g data-route-head="" fill="${accent2}">${circle(all[shownN - 1]!, r * 2.3, ` fill-opacity=".3"`)}${circle(all[shownN - 1]!, r * 1.45)}</g>`
+        ? `<g data-route-head="" fill="${accent2}">${circle(seq[shownN - 1]!, r * 2.3, ` fill-opacity=".3"`)}${circle(seq[shownN - 1]!, r * 1.45)}</g>`
         : "";
       // The start dot lights first; the end dot only once the whole route is drawn.
-      const ends = all.length > 1
-        ? (shownN > 0 ? circle(all[0]!, r * 1.45, ` fill="${theme.ink}"`) : "") + (shownN >= all.length ? circle(all[last]!, r * 1.45, ` fill="${accent2}"`) : "")
-        : (shownN >= 1 ? circle(all[0]!, r * 1.45, ` fill="${accent2}"`) : "");
+      const ends = seq.length > 1
+        ? (shownN > 0 ? circle(seq[0]!, r * 1.45, ` fill="${theme.ink}"`) : "") + (shownN >= seq.length ? circle(seq[last]!, r * 1.45, ` fill="${accent2}"`) : "")
+        : (shownN >= 1 ? circle(seq[0]!, r * 1.45, ` fill="${accent2}"`) : "");
       return {
         h,
         svg: panel(x, y, w, h) + label("Route", bx, y + pad) + grid(bx, by, nCols * g, boxH, g, g, r)
