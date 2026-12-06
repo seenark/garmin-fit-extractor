@@ -2,7 +2,8 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -144,6 +145,8 @@ export const course: ShareStyle = {
       for (let g = 1; g < 4; g++) grid.push(`M${f(x)} ${f(y + h * g / 4)}H${f(x + w)}`);
       out.push(`<path d="${grid.join("")}" stroke="${light}" stroke-opacity=".07" stroke-width="2"/>`);
       if (route) {
+        const map = mapLayer(model);
+        out.push(routeMap(route, rb, Math.max(8, h / 38), map && { ...map, ink: light, muted: light }));
         out.push(routeElements(route, rb, { line: contrast(theme.accent, tile) >= 3 ? theme.accent : light, start: light, end: contrast(theme.accent2, tile) >= 3 ? theme.accent2 : light, rim: tile }, Math.max(8, h / 38), drawn));
       }
       const pr = Math.min(h * .13, 64), pcx = x + w / 2, pcy = rb.y + rb.height / 2;

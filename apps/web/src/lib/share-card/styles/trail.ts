@@ -2,7 +2,8 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { fitRoute } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { fitRoute, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import { alongPolyline, countFit, distanceAt, fade, routeHead, routeStroke, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -136,6 +137,7 @@ export const trail: ShareStyle = {
       const pts = fitRoute(route, box, 0);
       const d = smoothPath(pts);
       const sw = Math.max(12, width / 80);
+      parts.push(routeMap(route, box, 0, mapLayer(model), 0));
       const stroke = (attrs: string) => parts.push(routeStroke(d, `fill="none" ${attrs} stroke-linecap="round" stroke-linejoin="round"`, drawn));
       stroke(`stroke="${theme.accent}" stroke-opacity=".14" stroke-width="${f(sw * 4.2)}"`);
       stroke(`stroke="${theme.accent}" stroke-opacity=".28" stroke-width="${f(sw * 2.4)}"`);

@@ -2,7 +2,8 @@ import { escapeXml, svgDocument, textElement } from "../draw";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
 import type { ShareRenderContext } from "./index";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText, type TextMeasure } from "../text";
 import type { ShareStyle } from "./index";
 import { countFit, distanceAt, drawPhase, enter, fade, splitShown } from "../video";
@@ -143,6 +144,8 @@ function render(model: ShareCardModel, { measure, fontFaceCss, progress = 1 }: S
     const routeH = stampH - 2 * (inset + 14) - capSize * 1.8;
     if (route && route.length > 1) {
       const sw = Math.max(8, Math.min(innerW, routeH) * .035);
+      const map = mapLayer(model), routeBox = { x: innerX, y: innerY, width: innerW, height: routeH };
+      stamp.push(routeMap(route, routeBox, sw, map && { ...map, ink: onAccent, muted: onAccent }));
       stamp.push(routeElements(route, { x: innerX, y: innerY, width: innerW, height: routeH }, { line: onAccent, start: onAccent, end: onAccent, rim: theme.accent }, sw, drawn));
     } else {
       const cx = stampX + stampW / 2, cy = innerY + routeH / 2;

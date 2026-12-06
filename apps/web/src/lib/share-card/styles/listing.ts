@@ -2,7 +2,8 @@ import { svgDocument, textElement } from "../draw";
 import type { MetricView } from "../metrics";
 import type { ShareCardModel } from "../model";
 import type { ShareSize } from "../options";
-import { routeElements } from "./parts/route";
+import { mapLayer } from "./parts/map";
+import { routeElements, routeMap } from "./parts/route";
 import { fitNumber, fitText } from "../text";
 import { countFit, countUp, distanceAt, drawPhase, enter, fade, splitGrown, splitShown } from "../video";
 import type { ShareStyle } from "./index";
@@ -163,6 +164,8 @@ export const listing: ShareStyle = {
       cards.push((x, y) => {
         const out = [`<rect x="${f(x)}" y="${f(y)}" width="${f(cw)}" height="${f(cardH)}" rx="${f(cp)}" fill="url(#lst-g)"/>`];
         const labelH = dist ? P.sv * 1.3 : 0;
+        const box = { x: x + cp, y: y + cp, width: cw - 2 * cp, height: cardH - 2 * cp - labelH }, map = mapLayer(model);
+        out.push(routeMap(route, box, P.sv * .14, map && { ...map, ink: onGrad, muted: onGrad }));
         out.push(routeElements(route, { x: x + cp, y: y + cp, width: cw - 2 * cp, height: cardH - 2 * cp - labelH }, { line: onGrad, start: onGrad, end: onGrad }, P.sv * .14, drawn));
         if (dist) {
           const v = fitNumber(`${dist.value} ${dist.unit}`.trim(), bold, P.sv * .8, cw - 2 * cp, measure);

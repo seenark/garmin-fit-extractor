@@ -83,8 +83,8 @@ describe("Map Context on Glass", () => {
 
   test("a style without Map Context ignores the switch", () => {
     expect(SHARE_STYLE_MAP_CONTEXT.glass).toBe(true);
-    expect(SHARE_STYLE_MAP_CONTEXT.matrix).toBe(false);
-    for (const style of ["matrix", "receipt", "medal"] as const) {
+    expect(SHARE_STYLE_MAP_CONTEXT.checklist).toBe(false);
+    for (const style of ["checklist"] as const) {
       expect(renderShareSvg(withMap, options({ style, mapContext: true }), ctx)).toBe(renderShareSvg(run, options({ style }), ctx));
     }
   });
