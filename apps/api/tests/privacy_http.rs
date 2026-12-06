@@ -112,6 +112,42 @@ async fn login_needs_the_current_policy_version_before_any_google_redirect() {
 }
 
 #[tokio::test]
+async fn login_refuses_consent_carried_by_a_cross_site_link() {
+    let (app, _) = app().await;
+    let path = format!("/api/v1/auth/login?consent={VERSION}");
+    for site in ["cross-site", "same-site"] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get(&path)
+                    .header("sec-fetch-site", site)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{site}");
+        assert!(response.headers().get(header::LOCATION).is_none(), "{site}");
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"]["code"], "PRIVACY_CONSENT_REQUIRED", "{site}");
+    }
+    for site in ["same-origin", "none"] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get(&path)
+                    .header("sec-fetch-site", site)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{site}");
+    }
+}
+
+#[tokio::test]
 async fn user_without_consent_is_blocked_until_they_accept_the_current_version() {
     let (app, pool) = app().await;
     for stale in [None, Some("2000-01-01")] {

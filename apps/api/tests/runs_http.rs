@@ -487,7 +487,7 @@ async fn detail_route_shape_outlines_the_gps_trace_without_any_coordinates() {
 #[tokio::test]
 async fn map_frame_is_owner_only_and_reports_why_it_is_unavailable() {
     let tiles = std::env::temp_dir().join(format!("map-frame-{}.pmtiles", Uuid::new_v4()));
-    std::fs::write(&tiles, b"0123456789").unwrap();
+    std::fs::write(&tiles, b"0123456789".repeat(10)).unwrap();
     let (tiled, pool, owner, token) = app_with_map_tiles(Some(tiles.clone())).await;
     let route = [
         (13.70, 100.50),
@@ -573,6 +573,21 @@ async fn map_frame_is_owner_only_and_reports_why_it_is_unavailable() {
         &to_bytes(ranged.into_body(), 1024).await.unwrap()[..],
         b"234"
     );
+    // A plain GET is never compressed on the fly (that would also drop range support).
+    let plain = tiled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/map/tiles.pmtiles")
+                .header(header::ACCEPT_ENCODING, "gzip, br")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plain.status(), StatusCode::OK);
+    assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
+    assert_eq!(plain.headers()[header::ACCEPT_RANGES], "bytes");
     std::fs::remove_file(&tiles).unwrap();
     let (_, body) = send(&tiled, "GET", &get(with_gps), Some(&token), None).await;
     assert_eq!(

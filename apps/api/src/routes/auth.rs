@@ -1,7 +1,7 @@
 use axum::{
     Router,
     extract::{Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json, Redirect, Response},
     routing::{delete, get, post},
 };
@@ -51,9 +51,15 @@ struct LoginQuery {
 
 async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Result<(CookieJar, Redirect), ApiError> {
-    if query.consent.as_deref() != Some(PRIVACY_VERSION) {
+    // A link from another site must not record consent the user never gave here. Browsers always send
+    // Sec-Fetch-Site; non-browser clients and old browsers omit it and stay allowed.
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|site| matches!(site.as_bytes(), b"cross-site" | b"same-site"));
+    if cross_site || query.consent.as_deref() != Some(PRIVACY_VERSION) {
         return Err(ApiError::privacy_version_invalid());
     }
     let client = state.auth.oidc_client().await?;

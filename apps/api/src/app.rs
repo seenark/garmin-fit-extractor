@@ -61,11 +61,13 @@ pub fn router_with_map_tiles(
         .nest_service("/admin/assets", hashed_assets(admin_dir.join("assets")))
         .nest_service("/admin", admin_files)
         .nest_service("/assets", hashed_assets(static_dir.join("assets")))
-        .route_service("/map/tiles.pmtiles", tiles)
         .route("/healthz", get(health))
         .fallback_service(static_files)
         .layer(axum::Extension(MapTiles(map_tiles)))
         .layer(CompressionLayer::new().gzip(true).br(true))
+        // Added after the compression layer on purpose: the archive is ~850 MB and read by byte range,
+        // so it must be served raw instead of being compressed per request.
+        .route_service("/map/tiles.pmtiles", tiles)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
