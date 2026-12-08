@@ -296,6 +296,9 @@ pub async fn start_sync(
     )?;
     let last: Option<String> = connection.get("last_success_sync_at");
     let today = Utc::now().date_naive();
+    // Garmin filters on the activity's local date, which runs up to one day ahead of UTC
+    // (a Thai morning run is still yesterday in UTC), so syncs may reach one day past today.
+    let latest_local_day = today + Days::new(1);
     let (from, to) = match kind {
         Kind::Incremental => {
             // One day of overlap: Garmin filters on local dates; receipts absorb the repeats.
@@ -306,12 +309,12 @@ pub async fn start_sync(
                 let last = NaiveDate::parse_from_str(last.get(..10)?, "%Y-%m-%d").ok()?;
                 last.checked_sub_days(Days::new(1))
             });
-            (from, to.unwrap_or(today))
+            (from, to.unwrap_or(latest_local_day))
         }
         Kind::Backfill => (from, to.unwrap_or(today)),
     };
     let from = from.ok_or(SyncError::Invalid("A date range is required."))?;
-    if from > to || to > today + Days::new(1) || (to - from).num_days() > MAX_RANGE_DAYS {
+    if from > to || to > latest_local_day || (to - from).num_days() > MAX_RANGE_DAYS {
         return Err(SyncError::Invalid("The date range is not valid."));
     }
 

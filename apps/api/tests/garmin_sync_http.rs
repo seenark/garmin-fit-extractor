@@ -295,12 +295,11 @@ async fn first_sync_imports_runs_skips_cycling_and_second_sync_adds_nothing() {
     .await;
     let (app, pool, who) = app(&base).await;
 
-    // First incremental sync has no cursor: it covers the last 30 days, today included.
     let (status, job) = sync(&app, &who, json!({"kind":"incremental"})).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(
         (&job["from"], &job["to"]),
-        (&json!(day(-29)), &json!(day(0)))
+        (&json!(day(-29)), &json!(day(1)))
     );
     let (job, raw) = finished(&app, &who, job["id"].as_str().unwrap()).await;
     assert_eq!(job["state"], "succeeded", "{raw}");

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Garmin auto sync finds today's morning run
+
+- Garmin sync without a date range (auto sync on opening Runs or Home, the sync button, MCP `sync_garmin`) now reaches one day past today in UTC. Garmin files activities under their local date, so in Thailand a run finished before 07:00 was dated "tomorrow" in UTC and the sync finished with nothing new. It now imports, and the job's date range can end on tomorrow's date.
+
 ## Unreleased — Photos-style share editor
 
 - Share screen is now a full-height editor in the style of iOS Photos. The card preview takes most of the screen; one scrolling tool bar at the bottom (สไตล์, ธีม, พื้นหลัง, ขนาด, ตัวเลข, ชื่อ, แผนที่, แสดง) shows only the chosen tool's controls above it. "บันทึก" (top right) saves the PNG or the video; "▶" plays the Replay. Replay no longer plays by itself, and "เล่นอัตโนมัติ" is gone.
