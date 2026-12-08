@@ -295,12 +295,11 @@ async fn first_sync_imports_runs_skips_cycling_and_second_sync_adds_nothing() {
     .await;
     let (app, pool, who) = app(&base).await;
 
-    // First incremental sync has no cursor: it covers the last 30 days, today included.
     let (status, job) = sync(&app, &who, json!({"kind":"incremental"})).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(
         (&job["from"], &job["to"]),
-        (&json!(day(-29)), &json!(day(0)))
+        (&json!(day(-29)), &json!(day(1)))
     );
     let (job, raw) = finished(&app, &who, job["id"].as_str().unwrap()).await;
     assert_eq!(job["state"], "succeeded", "{raw}");
@@ -374,6 +373,19 @@ async fn sync_once(app: &Router, who: &Runner) -> (Value, String) {
     let (status, job) = sync(app, who, range(-5)).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     finished(app, who, job["id"].as_str().unwrap()).await
+}
+
+/// Garmin filters on the activity's local date. Ahead of UTC (Thailand is UTC+7) a morning run
+/// already has tomorrow's UTC date, so a rangeless sync must reach one day past today in UTC.
+#[tokio::test]
+async fn incremental_sync_imports_a_run_whose_local_date_is_ahead_of_utc() {
+    let (base, _garmin) = stub(vec![run(2001, "running", RUN, 1)]).await;
+    let (app, pool, who) = app(&base).await;
+
+    let (_, job) = sync(&app, &who, json!({"kind":"incremental"})).await;
+    let (job, raw) = finished(&app, &who, job["id"].as_str().unwrap()).await;
+    assert_eq!(job["counts"]["imported"], 1, "{raw}");
+    assert_eq!(run_count(&pool, &who).await, 1);
 }
 
 #[tokio::test]
