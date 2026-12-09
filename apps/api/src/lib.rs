@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod app;
 pub mod auth;
+pub mod cimd;
 pub mod config;
 pub mod db;
 pub mod error;

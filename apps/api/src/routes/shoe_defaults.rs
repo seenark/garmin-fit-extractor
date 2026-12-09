@@ -23,13 +23,10 @@ fn database(_: sqlx::Error) -> ApiError {
 }
 
 /// `{ "general": shoeId|null, "runTypes": { runTypeId: shoeId } }`.
-async fn list(
-    State(state): State<AppState>,
-    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
-) -> Result<Json<Value>, ApiError> {
+pub async fn list_in(pool: &sqlx::PgPool, owner: &str) -> Result<Value, ApiError> {
     let rows = sqlx::query("SELECT run_type_id, shoe_id FROM default_shoes WHERE owner_id=$1")
-        .bind(user_id.to_string())
-        .fetch_all(&state.db)
+        .bind(owner)
+        .fetch_all(pool)
         .await
         .map_err(database)?;
     let mut general = Value::Null;
@@ -43,7 +40,14 @@ async fn list(
             None => general = json!(shoe),
         }
     }
-    Ok(Json(json!({ "general": general, "runTypes": run_types })))
+    Ok(json!({ "general": general, "runTypes": run_types }))
+}
+
+async fn list(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(list_in(&state.db, &user_id.to_string()).await?))
 }
 
 /// runTypeId null = the general default; shoeId null clears it.
@@ -66,15 +70,35 @@ async fn set(
             "Request body is not valid for a default shoe.",
         )
     })?;
-    let owner = user_id.to_string();
     let mut tx = state.db.begin().await.map_err(database)?;
-    if let Some(run_type) = &b.run_type_id {
+    write_default(
+        &mut tx,
+        &user_id.to_string(),
+        b.run_type_id.as_deref(),
+        b.shoe_id.as_deref(),
+    )
+    .await?;
+    tx.commit().await.map_err(database)?;
+    Ok(Json(
+        json!({ "runTypeId": b.run_type_id, "shoeId": b.shoe_id }),
+    ))
+}
+
+/// Sets (or with `shoe_id` None clears) the default for one Run Type id, or the general default when
+/// `run_type_id` is None. A Retired Shoe cannot be a default. The caller owns the transaction.
+pub async fn write_default(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    run_type_id: Option<&str>,
+    shoe_id: Option<&str>,
+) -> Result<(), ApiError> {
+    if let Some(run_type) = run_type_id {
         let known: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM run_types WHERE id=$1 AND owner_id=$2)",
         )
         .bind(run_type)
-        .bind(&owner)
-        .fetch_one(&mut *tx)
+        .bind(owner)
+        .fetch_one(&mut *conn)
         .await
         .map_err(database)?;
         if !known {
@@ -88,19 +112,19 @@ async fn set(
     sqlx::query(
         "DELETE FROM default_shoes WHERE owner_id=$1 AND run_type_id IS NOT DISTINCT FROM $2",
     )
-    .bind(&owner)
-    .bind(&b.run_type_id)
-    .execute(&mut *tx)
+    .bind(owner)
+    .bind(run_type_id)
+    .execute(&mut *conn)
     .await
     .map_err(database)?;
-    if let Some(shoe) = &b.shoe_id {
+    if let Some(shoe) = shoe_id {
         // A Retired Shoe cannot be a default; an unknown or foreign shoe is simply not found.
         let state_of: Option<bool> = sqlx::query_scalar(
             "SELECT retired_at IS NOT NULL FROM shoes WHERE id=$1 AND owner_id=$2",
         )
         .bind(shoe)
-        .bind(&owner)
-        .fetch_optional(&mut *tx)
+        .bind(owner)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(database)?;
         match state_of {
@@ -121,15 +145,12 @@ async fn set(
             Some(false) => {}
         }
         sqlx::query("INSERT INTO default_shoes(owner_id,run_type_id,shoe_id) VALUES($1,$2,$3)")
-            .bind(&owner)
-            .bind(&b.run_type_id)
+            .bind(owner)
+            .bind(run_type_id)
             .bind(shoe)
-            .execute(&mut *tx)
+            .execute(conn)
             .await
             .map_err(database)?;
     }
-    tx.commit().await.map_err(database)?;
-    Ok(Json(
-        json!({ "runTypeId": b.run_type_id, "shoeId": b.shoe_id }),
-    ))
+    Ok(())
 }

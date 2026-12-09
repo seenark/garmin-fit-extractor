@@ -1,3 +1,4 @@
+use super::run_types;
 use crate::{app::AppState, auth::AuthenticatedUser, error::ApiError};
 use axum::{
     Json, Router,
@@ -726,6 +727,8 @@ pub enum PlanOp {
         item: Option<String>,
         ref_key: Option<String>,
         body: WorkoutBody,
+        /// Run Type by name (any case); replaces `body.run_type_id` when set.
+        run_type: Option<String>,
         writer: Writer,
     },
     Phase {
@@ -738,6 +741,15 @@ pub enum PlanOp {
         item: String,
     },
     DeletePhase {
+        item: String,
+    },
+    /// Create (no `item`: reuse the Run Type of that name if there is one) or rename the one with id `item`.
+    RunType {
+        item: Option<String>,
+        name: String,
+    },
+    /// `item` is a Run Type id or name.
+    DeleteRunType {
         item: String,
     },
 }
@@ -753,6 +765,7 @@ enum Step {
         target: Target,
         ref_key: Option<String>,
         w: Workout,
+        run_type: Option<String>,
         writer: Writer,
     },
     Phase {
@@ -764,6 +777,13 @@ enum Step {
     Delete {
         kind: ItemKind,
         target: Target,
+    },
+    RunType {
+        item: Option<String>,
+        name: String,
+    },
+    DeleteRunType {
+        item: String,
     },
 }
 
@@ -871,11 +891,13 @@ fn check_op(op: PlanOp, refs: &mut Refs) -> Result<Step, String> {
             item,
             ref_key,
             body,
+            run_type,
             writer,
         } => Step::Workout {
             target: refs.upsert_target(item, &ref_key, ItemKind::Workout)?,
             w: validate_workout(body).map_err(error_text)?,
             ref_key,
+            run_type,
             writer,
         },
         PlanOp::Phase {
@@ -897,6 +919,11 @@ fn check_op(op: PlanOp, refs: &mut Refs) -> Result<Step, String> {
             kind: ItemKind::Phase,
             target: refs.resolve(&item, ItemKind::Phase)?,
         },
+        PlanOp::RunType { item, name } => Step::RunType {
+            item,
+            name: run_types::clean_name(&name).map_err(error_text)?,
+        },
+        PlanOp::DeleteRunType { item } => Step::DeleteRunType { item },
     })
 }
 
@@ -932,14 +959,60 @@ pub async fn apply_plan_ops(
     let [mut created, mut updated, mut deleted] = [(); 3].map(|()| Vec::new());
     let mut ids = serde_json::Map::new();
     let mut workouts_written = false;
+    // Run Types as the batch sees them, so a workout can name one created earlier in the same batch.
+    let mut types: Vec<(String, String)> = if steps.iter().any(|(_, step)| {
+        matches!(
+            step,
+            Step::RunType { .. }
+                | Step::DeleteRunType { .. }
+                | Step::Workout {
+                    run_type: Some(_),
+                    ..
+                }
+        )
+    }) {
+        run_types::list_in(&mut tx, &owner)
+            .await
+            .map_err(BatchError::Failed)?
+            .iter()
+            .map(|t| {
+                (
+                    t["id"].as_str().unwrap_or_default().to_owned(),
+                    t["name"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     for (index, step) in steps {
         let (change, ref_key, kind, outcome) = match step {
             Step::Workout {
                 target,
                 ref_key,
-                w,
+                mut w,
+                run_type,
                 writer,
             } => {
+                if let Some(name) = run_type {
+                    let found = types
+                        .iter()
+                        .find(|(_, known)| known.to_lowercase() == name.to_lowercase());
+                    match found {
+                        Some((id, _)) => w.run_type_id = Some(id.clone()),
+                        None => {
+                            let known: Vec<&str> = types.iter().map(|(_, n)| n.as_str()).collect();
+                            failures.push((
+                                index,
+                                format!(
+                                    "Unknown runType {name:?}. Existing Run Types: {}.",
+                                    known.join(", ")
+                                ),
+                            ));
+                            continue;
+                        }
+                    }
+                }
                 workouts_written = true;
                 let (change, item) = match item_of(&target, &ids) {
                     Slot::New => (Change::Created, None),
@@ -947,7 +1020,7 @@ pub async fn apply_plan_ops(
                     Slot::Unresolved => continue,
                 };
                 let outcome = write_workout(&mut tx, &owner, item.as_deref(), w, writer).await;
-                (change, ref_key, ItemKind::Workout, outcome)
+                (change, ref_key, "workout", outcome)
             }
             Step::Phase {
                 target,
@@ -963,7 +1036,7 @@ pub async fn apply_plan_ops(
                 let outcome = write_phase(&mut tx, &owner, item.as_deref(), p, writer)
                     .await
                     .map(|row| row.get::<String, _>("id"));
-                (change, ref_key, ItemKind::Phase, outcome)
+                (change, ref_key, "phase", outcome)
             }
             Step::Delete { kind, target } => {
                 let Slot::Existing(item) = item_of(&target, &ids) else {
@@ -975,12 +1048,60 @@ pub async fn apply_plan_ops(
                 let outcome = delete_from(kind, &mut tx, &owner, &item, writer)
                     .await
                     .map(|()| item);
-                (Change::Deleted, None, kind, outcome)
+                (Change::Deleted, None, kind.label(), outcome)
+            }
+            Step::RunType { item, name } => {
+                let existing = match &item {
+                    Some(id) => types.iter().position(|(known, _)| known == id),
+                    None => types
+                        .iter()
+                        .position(|(_, known)| known.to_lowercase() == name.to_lowercase()),
+                };
+                let outcome = match (&item, existing) {
+                    (Some(_), None) => Err(not_found()),
+                    // Same name, no id: nothing to write; the casing the runner chose stays.
+                    (None, Some(at)) => Ok(json!({"id": types[at].0})),
+                    (Some(_), Some(at)) => {
+                        run_types::rename_in(&mut tx, &owner, &types[at].0.clone(), &name).await
+                    }
+                    (None, None) => run_types::create_in(&mut tx, &owner, &name).await,
+                };
+                let change = if existing.is_some() {
+                    Change::Updated
+                } else {
+                    Change::Created
+                };
+                let outcome = outcome.map(|t| {
+                    let id = t["id"].as_str().unwrap_or_default().to_owned();
+                    match (&item, existing) {
+                        (Some(_), Some(at)) => types[at].1 = name.clone(),
+                        (None, None) => types.push((id.clone(), name.clone())),
+                        _ => {}
+                    }
+                    id
+                });
+                (change, None, "runType", outcome)
+            }
+            Step::DeleteRunType { item } => {
+                let at = types.iter().position(|(id, known)| {
+                    *id == item || known.to_lowercase() == item.to_lowercase()
+                });
+                let outcome = match at {
+                    None => Err(not_found()),
+                    Some(at) => {
+                        let id = types[at].0.clone();
+                        run_types::delete_in(&mut tx, &owner, &id).await.map(|()| {
+                            types.remove(at);
+                            id
+                        })
+                    }
+                };
+                (Change::Deleted, None, "runType", outcome)
             }
         };
         match outcome {
             Ok(id) => {
-                let mut entry = json!({"index": index, "kind": kind.label(), "id": id});
+                let mut entry = json!({"index": index, "kind": kind, "id": id});
                 if let Some(key) = ref_key {
                     entry["ref"] = json!(key);
                     ids.insert(key, json!(id));

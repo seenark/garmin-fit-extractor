@@ -44,11 +44,7 @@ fn name_write(error: sqlx::Error) -> ApiError {
         .as_database_error()
         .is_some_and(|d| d.is_unique_violation())
     {
-        ApiError::new(
-            StatusCode::CONFLICT,
-            "RUN_TYPE_NAME_TAKEN",
-            "A Run Type with that name already exists.",
-        )
+        taken()
     } else {
         database(error)
     }
@@ -59,14 +55,18 @@ fn name_write(error: sqlx::Error) -> ApiError {
 struct NameBody {
     name: String,
 }
-fn name(payload: Result<Json<NameBody>, JsonRejection>) -> Result<String, ApiError> {
-    let Json(NameBody { name }) =
-        payload.map_err(|_| invalid("Request body must be {\"name\": string}."))?;
+/// Trimmed name, 1-50 characters; the one rule for the web API and MCP.
+pub fn clean_name(name: &str) -> Result<String, ApiError> {
     let name = name.trim().to_owned();
     if name.is_empty() || name.chars().count() > MAX_RUN_TYPE_CHARS {
         return Err(invalid("name is required, at most 50 characters."));
     }
     Ok(name)
+}
+fn name(payload: Result<Json<NameBody>, JsonRejection>) -> Result<String, ApiError> {
+    let Json(NameBody { name }) =
+        payload.map_err(|_| invalid("Request body must be {\"name\": string}."))?;
+    clean_name(&name)
 }
 fn id(text: &str) -> Result<String, ApiError> {
     Uuid::parse_str(text)
@@ -77,19 +77,110 @@ fn json_of(row: &sqlx::postgres::PgRow) -> Value {
     json!({"id": row.get::<String, _>("id"), "name": row.get::<String, _>("name"), "position": row.get::<i32, _>("position")})
 }
 
+/// A name is taken when another Run Type of the owner has it, ignoring case.
+async fn name_taken(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    name: &str,
+    except: Option<&str>,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM run_types WHERE owner_id=$1 AND lower(name)=lower($2) AND id IS DISTINCT FROM $3)")
+        .bind(owner)
+        .bind(name)
+        .bind(except)
+        .fetch_one(conn)
+        .await
+        .map_err(database)
+}
+fn taken() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "RUN_TYPE_NAME_TAKEN",
+        "A Run Type with that name already exists.",
+    )
+}
+
+/// The owner's Run Types in display order, for lists and name lookups.
+pub async fn list_in(conn: &mut sqlx::PgConnection, owner: &str) -> Result<Vec<Value>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, name, position FROM run_types WHERE owner_id=$1 ORDER BY position, id",
+    )
+    .bind(owner)
+    .fetch_all(conn)
+    .await
+    .map_err(database)?;
+    Ok(rows.iter().map(json_of).collect())
+}
+
+/// Appends a Run Type. `name` is already cleaned.
+pub async fn create_in(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    name: &str,
+) -> Result<Value, ApiError> {
+    if name_taken(conn, owner, name, None).await? {
+        return Err(taken());
+    }
+    let row = sqlx::query(
+        "INSERT INTO run_types(id, owner_id, name, position) VALUES($1, $2, $3, COALESCE((SELECT max(position)+1 FROM run_types WHERE owner_id=$2), 1)) RETURNING id, name, position",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(owner)
+    .bind(name)
+    .fetch_one(conn)
+    .await
+    .map_err(name_write)?;
+    Ok(json_of(&row))
+}
+
+/// Renames a Run Type. `name` is already cleaned.
+pub async fn rename_in(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    item: &str,
+    name: &str,
+) -> Result<Value, ApiError> {
+    if name_taken(conn, owner, name, Some(item)).await? {
+        return Err(taken());
+    }
+    let row = sqlx::query(
+        "UPDATE run_types SET name=$3 WHERE id=$1 AND owner_id=$2 RETURNING id, name, position",
+    )
+    .bind(item)
+    .bind(owner)
+    .bind(name)
+    .fetch_optional(conn)
+    .await
+    .map_err(name_write)?
+    .ok_or_else(not_found)?;
+    Ok(json_of(&row))
+}
+
+/// Deletes a Run Type: workouts keep existing without one, Default Shoes for it go.
+pub async fn delete_in(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    item: &str,
+) -> Result<(), ApiError> {
+    let done = sqlx::query("DELETE FROM run_types WHERE id=$1 AND owner_id=$2")
+        .bind(item)
+        .bind(owner)
+        .execute(conn)
+        .await
+        .map_err(database)?;
+    if done.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    Ok(())
+}
+
 async fn list(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
 ) -> Result<Json<Value>, ApiError> {
-    let rows = sqlx::query(
-        "SELECT id, name, position FROM run_types WHERE owner_id=$1 ORDER BY position, id",
-    )
-    .bind(user_id.to_string())
-    .fetch_all(&state.db)
-    .await
-    .map_err(database)?;
+    let mut conn = state.db.acquire().await.map_err(database)?;
     Ok(Json(
-        json!({"items": rows.iter().map(json_of).collect::<Vec<_>>()}),
+        json!({"items": list_in(&mut conn, &user_id.to_string()).await?}),
     ))
 }
 
@@ -99,16 +190,9 @@ async fn create(
     payload: Result<Json<NameBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let name = name(payload)?;
-    let row = sqlx::query(
-        "INSERT INTO run_types(id, owner_id, name, position) VALUES($1, $2, $3, COALESCE((SELECT max(position)+1 FROM run_types WHERE owner_id=$2), 1)) RETURNING id, name, position",
-    )
-    .bind(Uuid::now_v7().to_string())
-    .bind(user_id.to_string())
-    .bind(name)
-    .fetch_one(&state.db)
-    .await
-    .map_err(name_write)?;
-    Ok((StatusCode::CREATED, Json(json_of(&row))))
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    let created = create_in(&mut conn, &user_id.to_string(), &name).await?;
+    Ok((StatusCode::CREATED, Json(created)))
 }
 
 async fn rename(
@@ -118,17 +202,10 @@ async fn rename(
     payload: Result<Json<NameBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (item, name) = (id(&item)?, name(payload)?);
-    let row = sqlx::query(
-        "UPDATE run_types SET name=$3 WHERE id=$1 AND owner_id=$2 RETURNING id, name, position",
-    )
-    .bind(item)
-    .bind(user_id.to_string())
-    .bind(name)
-    .fetch_optional(&state.db)
-    .await
-    .map_err(name_write)?
-    .ok_or_else(not_found)?;
-    Ok(Json(json_of(&row)))
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    Ok(Json(
+        rename_in(&mut conn, &user_id.to_string(), &item, &name).await?,
+    ))
 }
 
 async fn remove(
@@ -136,14 +213,8 @@ async fn remove(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(item): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let done = sqlx::query("DELETE FROM run_types WHERE id=$1 AND owner_id=$2")
-        .bind(id(&item)?)
-        .bind(user_id.to_string())
-        .execute(&state.db)
-        .await
-        .map_err(database)?;
-    if done.rows_affected() == 0 {
-        return Err(not_found());
-    }
+    let item = id(&item)?;
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    delete_in(&mut conn, &user_id.to_string(), &item).await?;
     Ok(StatusCode::NO_CONTENT)
 }

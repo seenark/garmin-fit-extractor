@@ -99,25 +99,30 @@ async fn fetch_shoe(pool: &sqlx::PgPool, owner: &str, id: &str) -> Result<Value,
     Ok(shoe_json(&row))
 }
 
+/// Every shoe of the owner with stats, oldest first.
+pub async fn list_in(pool: &sqlx::PgPool, owner: &str) -> Result<Vec<Value>, ApiError> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SHOE_SELECT} ORDER BY s.created_at, s.id"
+    )))
+    .bind(owner)
+    .fetch_all(pool)
+    .await
+    .map_err(database)?;
+    Ok(rows.iter().map(shoe_json).collect())
+}
+
 async fn list(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
 ) -> Result<Json<Value>, ApiError> {
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{SHOE_SELECT} ORDER BY s.created_at, s.id"
-    )))
-    .bind(user_id.to_string())
-    .fetch_all(&state.db)
-    .await
-    .map_err(database)?;
     Ok(Json(
-        json!({ "shoes": rows.iter().map(shoe_json).collect::<Vec<_>>() }),
+        json!({ "shoes": list_in(&state.db, &user_id.to_string()).await? }),
     ))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct ShoeBody {
+pub struct ShoeBody {
     brand: String,
     model: String,
     nickname: Option<String>,
@@ -161,17 +166,44 @@ fn validate(b: ShoeBody) -> Result<Shoe, ApiError> {
     })
 }
 
+/// The one shoe write: creates (`id` None) or updates, returns the id. The caller owns the transaction.
+pub async fn write_shoe(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    id: Option<&str>,
+    b: ShoeBody,
+) -> Result<String, ApiError> {
+    let retired = b.retired;
+    let s = validate(b)?;
+    let Some(id) = id else {
+        let id = Uuid::now_v7().to_string();
+        sqlx::query("INSERT INTO shoes(id,owner_id,brand,model,nickname,size,starting_distance_meters,retired_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::bool THEN now() END)")
+            .bind(&id).bind(owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting).bind(retired.unwrap_or(false))
+            .execute(conn).await.map_err(database)?;
+        return Ok(id);
+    };
+    // retired absent keeps the state; true stamps the time once; false clears it.
+    let changed = sqlx::query("UPDATE shoes SET brand=$3,model=$4,nickname=$5,size=$6,starting_distance_meters=$7,retired_at=CASE WHEN $8::bool IS NULL THEN retired_at WHEN $8 THEN COALESCE(retired_at,now()) END,updated_at=now() WHERE id=$1 AND owner_id=$2")
+        .bind(id).bind(owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting).bind(retired)
+        .execute(&mut *conn).await.map_err(database)?;
+    if changed.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    // A Retired Shoe cannot stay a default.
+    sqlx::query("DELETE FROM default_shoes WHERE shoe_id=$1 AND owner_id=$2 AND EXISTS(SELECT 1 FROM shoes WHERE id=$1 AND retired_at IS NOT NULL)")
+        .bind(id).bind(owner).execute(conn).await.map_err(database)?;
+    Ok(id.to_owned())
+}
+
 async fn create(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     payload: Result<Json<ShoeBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let s = validate(body(payload)?)?;
+    let b = body(payload)?;
     let owner = user_id.to_string();
-    let id = Uuid::now_v7().to_string();
-    sqlx::query("INSERT INTO shoes(id,owner_id,brand,model,nickname,size,starting_distance_meters) VALUES($1,$2,$3,$4,$5,$6,$7)")
-        .bind(&id).bind(&owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting)
-        .execute(&state.db).await.map_err(database)?;
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    let id = write_shoe(&mut conn, &owner, None, b).await?;
     Ok((
         StatusCode::CREATED,
         Json(fetch_shoe(&state.db, &owner, &id).await?),
@@ -186,19 +218,9 @@ async fn update(
 ) -> Result<Json<Value>, ApiError> {
     let id = uuid(&id)?;
     let b = body(payload)?;
-    let retired = b.retired;
-    let s = validate(b)?;
     let owner = user_id.to_string();
-    // retired absent keeps the state; true stamps the time once; false clears it.
-    let changed = sqlx::query("UPDATE shoes SET brand=$3,model=$4,nickname=$5,size=$6,starting_distance_meters=$7,retired_at=CASE WHEN $8::bool IS NULL THEN retired_at WHEN $8 THEN COALESCE(retired_at,now()) END,updated_at=now() WHERE id=$1 AND owner_id=$2")
-        .bind(&id).bind(&owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting).bind(retired)
-        .execute(&state.db).await.map_err(database)?;
-    if changed.rows_affected() == 0 {
-        return Err(not_found());
-    }
-    // A Retired Shoe cannot stay a default.
-    sqlx::query("DELETE FROM default_shoes WHERE shoe_id=$1 AND owner_id=$2 AND EXISTS(SELECT 1 FROM shoes WHERE id=$1 AND retired_at IS NOT NULL)")
-        .bind(&id).bind(&owner).execute(&state.db).await.map_err(database)?;
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    write_shoe(&mut conn, &owner, Some(&id), b).await?;
     Ok(Json(fetch_shoe(&state.db, &owner, &id).await?))
 }
 
@@ -289,24 +311,20 @@ struct UsagesBody {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct UsageBody {
+pub struct UsageBody {
     shoe_id: String,
     /// Absent or null = the whole activity.
     distance_meters: Option<f64>,
 }
 
-/// Replace-all: the posted list becomes the activity's Shoe Usages, stored as Manual.
-async fn set_usages(
-    State(state): State<AppState>,
-    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
-    Path(activity): Path<String>,
-    payload: Result<Json<UsagesBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
-    let activity = Uuid::parse_str(&activity)
-        .map_err(|_| ApiError::not_found())?
-        .to_string();
-    let usages = body(payload)?.usages;
-    let owner = user_id.to_string();
+/// Replace-all: `usages` become the activity's Shoe Usages, stored as Manual, and Auto recomputation
+/// ends for the activity. The caller owns the transaction.
+pub async fn write_usages(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    activity: &str,
+    usages: &[UsageBody],
+) -> Result<(), ApiError> {
     let shoe_ids = usages
         .iter()
         .map(|u| uuid(&u.shoe_id))
@@ -328,9 +346,8 @@ async fn set_usages(
     }) {
         return Err(invalid("distanceMeters must be greater than 0."));
     }
-    let mut tx = state.db.begin().await.map_err(database)?;
     let distance: Option<f64> = sqlx::query_scalar("SELECT (a.summary->>'distanceMeters')::float8 FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id) FOR UPDATE")
-        .bind(&owner).bind(&activity).fetch_optional(&mut *tx).await.map_err(database)?
+        .bind(owner).bind(activity).fetch_optional(&mut *conn).await.map_err(database)?
         .ok_or_else(ApiError::not_found)?;
     let fixed: f64 = usages.iter().filter_map(|u| u.distance_meters).sum();
     // Lap sums rounded in the browser may overshoot the recorded distance by a metre.
@@ -341,32 +358,48 @@ async fn set_usages(
     }
     let owned: i64 =
         sqlx::query_scalar("SELECT count(*) FROM shoes WHERE owner_id=$1 AND id=ANY($2)")
-            .bind(&owner)
+            .bind(owner)
             .bind(&shoe_ids)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await
             .map_err(database)?;
     if owned != shoe_ids.len() as i64 {
         return Err(invalid("shoeId must be one of your shoes."));
     }
     sqlx::query("DELETE FROM shoe_usages WHERE owner_id=$1 AND activity_id=$2")
-        .bind(&owner)
-        .bind(&activity)
-        .execute(&mut *tx)
+        .bind(owner)
+        .bind(activity)
+        .execute(&mut *conn)
         .await
         .map_err(database)?;
-    for (shoe, usage) in shoe_ids.iter().zip(&usages) {
+    for (shoe, usage) in shoe_ids.iter().zip(usages) {
         sqlx::query("INSERT INTO shoe_usages(owner_id,activity_id,shoe_id,distance_meters,source) VALUES($1,$2,$3,$4,'Manual')")
-            .bind(&owner).bind(&activity).bind(shoe).bind(usage.distance_meters)
-            .execute(&mut *tx).await.map_err(database)?;
+            .bind(owner).bind(activity).bind(shoe).bind(usage.distance_meters)
+            .execute(&mut *conn).await.map_err(database)?;
     }
     // Any Manual write (even clearing) ends Auto recomputation for this activity.
     sqlx::query("UPDATE runs_activities SET auto_shoe_match=NULL WHERE owner_id=$1 AND id=$2")
-        .bind(&owner)
-        .bind(&activity)
-        .execute(&mut *tx)
+        .bind(owner)
+        .bind(activity)
+        .execute(conn)
         .await
         .map_err(database)?;
+    Ok(())
+}
+
+async fn set_usages(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(activity): Path<String>,
+    payload: Result<Json<UsagesBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let activity = Uuid::parse_str(&activity)
+        .map_err(|_| ApiError::not_found())?
+        .to_string();
+    let usages = body(payload)?.usages;
+    let owner = user_id.to_string();
+    let mut tx = state.db.begin().await.map_err(database)?;
+    write_usages(&mut tx, &owner, &activity, &usages).await?;
     tx.commit().await.map_err(database)?;
     Ok(Json(
         json!({ "shoeUsages": usages_json(&state.db, &owner, &activity).await? }),

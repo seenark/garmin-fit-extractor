@@ -10,6 +10,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use garmin_fit_extractor_api::{
     app::{AppState, router},
     auth::{AuthState, hash_token},
+    cimd::CimdConfig,
     config::GarminConfig,
     db,
     runs::{jobs, store},
@@ -28,6 +29,8 @@ use std::{
 };
 use tower::ServiceExt;
 use uuid::Uuid;
+
+mod common;
 
 const ORIGIN: &str = "https://runner.test";
 const RESOURCE: &str = "https://runner.test/mcp";
@@ -58,7 +61,14 @@ async fn app_with(garmin: GarminConfig) -> (axum::Router, PgPool) {
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None).with_garmin(garmin)),
+            auth: Arc::new(
+                AuthState::new(None)
+                    .with_garmin(garmin)
+                    .with_cimd(CimdConfig {
+                        allow_local_http: true,
+                        ..Default::default()
+                    }),
+            ),
             app_origin: Some(ORIGIN.to_owned()),
         },
         PathBuf::from("nonexistent-test-static"),
@@ -104,18 +114,9 @@ fn json_of(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes).unwrap_or(Value::Null)
 }
 
-async fn register(app: &axum::Router, redirect: &str) -> (StatusCode, Value) {
-    let (status, _, body) = send(
-        app,
-        Request::post("/oauth/register")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                json!({"client_name":"Claude","redirect_uris":[redirect],"token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}).to_string(),
-            ))
-            .unwrap(),
-    )
-    .await;
-    (status, json_of(&body))
+/// The CIMD client_id of the shared fake metadata host (Claude's callback and a loopback one).
+fn cimd_client_id() -> &'static str {
+    &common::cimd::shared().client_id
 }
 
 fn challenge() -> String {
@@ -224,18 +225,17 @@ fn code_body(client_id: &str, code: &str, verifier: &str, extra: &str) -> String
     )
 }
 
-/// Registers a client, signs in and returns (client_id, token response).
+/// Signs in with the CIMD client and returns (client_id, token response).
 async fn connect(app: &axum::Router, who: &Runner) -> (String, Value) {
     connect_with(app, who, "activities:read").await
 }
 
 async fn connect_with(app: &axum::Router, who: &Runner, scope: &str) -> (String, Value) {
-    let (_, client) = register(app, CALLBACK).await;
-    let client_id = client["client_id"].as_str().unwrap().to_owned();
-    let code = authorize(app, who, &client_id, RESOURCE, scope).await;
-    let (status, tokens) = token_request(app, code_body(&client_id, &code, VERIFIER, "")).await;
+    let client_id = cimd_client_id();
+    let code = authorize(app, who, client_id, RESOURCE, scope).await;
+    let (status, tokens) = token_request(app, code_body(client_id, &code, VERIFIER, "")).await;
     assert_eq!(status, StatusCode::OK, "{tokens}");
-    (client_id, tokens)
+    (client_id.to_owned(), tokens)
 }
 
 const PROTOCOL: &str = "2026-07-28";
@@ -409,10 +409,8 @@ async fn discovery_documents_name_the_canonical_resource_and_issuer() {
         document["code_challenge_methods_supported"],
         json!(["S256"])
     );
-    assert_eq!(
-        document["registration_endpoint"],
-        format!("{ORIGIN}/oauth/register")
-    );
+    assert!(document.get("registration_endpoint").is_none());
+    assert_eq!(document["client_id_metadata_document_supported"], true);
     assert_eq!(document["token_endpoint"], format!("{ORIGIN}/oauth/token"));
     assert_eq!(
         document["token_endpoint_auth_methods_supported"],
@@ -421,47 +419,21 @@ async fn discovery_documents_name_the_canonical_resource_and_issuer() {
 }
 
 #[tokio::test]
-async fn registration_allows_claude_and_loopback_callbacks_only() {
+async fn loopback_callbacks_ignore_the_port() {
     let (app, _) = app().await;
-    let (status, client) = register(&app, CALLBACK).await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert!(client["client_id"].as_str().unwrap().starts_with("rg_"));
-    assert_eq!(client["token_endpoint_auth_method"], "none");
-    assert_eq!(client["redirect_uris"], json!([CALLBACK]));
-    assert_eq!(
-        register(&app, "http://127.0.0.1:3118/callback").await.0,
-        StatusCode::CREATED
+    let url = authorize_url(cimd_client_id(), RESOURCE, "activities:read").replace(
+        "https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback",
+        "http%3A%2F%2F127.0.0.1%3A4000%2Fcallback",
     );
-    for evil in [
-        "https://evil.example/api/mcp/auth_callback",
-        "https://claude.ai.evil.example/api/mcp/auth_callback",
-        "http://claude.ai/api/mcp/auth_callback",
-        "https://claude.ai/other",
-    ] {
-        let (status, error) = register(&app, evil).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{evil}");
-        assert_eq!(error["error"], "invalid_redirect_uri");
-    }
-    let (status, _, body) = send(
-        &app,
-        Request::post("/oauth/register")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                json!({"redirect_uris":[CALLBACK],"token_endpoint_auth_method":"client_secret_basic"}).to_string(),
-            ))
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(json_of(&body)["error"], "invalid_client_metadata");
+    let (status, _, _) = send(&app, Request::get(url).body(Body::empty()).unwrap()).await;
+    assert!(status.is_redirection(), "{status}");
 }
 
 #[tokio::test]
 async fn authorization_enforces_pkce_resource_status_and_single_use() {
     let (app, pool) = app().await;
     let alice = runner(&pool, "Approved").await;
-    let (_, client) = register(&app, CALLBACK).await;
-    let client_id = client["client_id"].as_str().unwrap();
+    let client_id = cimd_client_id();
 
     // Missing PKCE challenge and a foreign resource come back to the client as redirects.
     for (url, error) in [
@@ -697,7 +669,8 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
             "get_activity_samples",
             "get_thresholds",
             "get_plan",
-            "get_sync_status"
+            "get_sync_status",
+            "list_shoes"
         ]
     );
     for tool in tools {
@@ -2090,8 +2063,7 @@ async fn consent_grants_only_the_scopes_the_user_ticked() {
     let who = runner(&pool, "Approved").await;
     let (activity, date) = import(&pool, &who).await;
     let all = "activities:read plan:write garmin:sync";
-    let (_, client) = register(&app, CALLBACK).await;
-    let client_id = client["client_id"].as_str().unwrap().to_owned();
+    let client_id = cimd_client_id().to_owned();
 
     // One checkbox per requested scope: read is required, the others are optional.
     let (_, _, page) = send(
@@ -2498,9 +2470,11 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "get_thresholds",
             "get_plan",
             "get_sync_status",
+            "list_shoes",
             "set_lt_test_run",
             "set_lt_threshold",
             "apply_plan_changes",
+            "apply_shoe_changes",
             "sync_garmin",
         ]
     );
@@ -2509,13 +2483,17 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
         let name = tool["name"].as_str().unwrap();
         let read = !matches!(
             name,
-            "set_lt_test_run" | "set_lt_threshold" | "apply_plan_changes" | "sync_garmin"
+            "set_lt_test_run"
+                | "set_lt_threshold"
+                | "apply_plan_changes"
+                | "apply_shoe_changes"
+                | "sync_garmin"
         );
         let annotations = &tool["annotations"];
         assert_eq!(annotations["readOnlyHint"], read, "{name}");
         assert_eq!(
             annotations["destructiveHint"],
-            name == "apply_plan_changes",
+            matches!(name, "apply_plan_changes" | "apply_shoe_changes"),
             "{name}"
         );
         assert_eq!(
@@ -2527,7 +2505,8 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
         // Parameters that are not needed are not required.
         let required = tool["inputSchema"]["required"].as_array().unwrap();
         match name {
-            "list_activities" | "get_thresholds" | "get_sync_status" | "sync_garmin" => {
+            "list_activities" | "get_thresholds" | "get_sync_status" | "list_shoes"
+            | "sync_garmin" => {
                 assert!(required.is_empty(), "{name}");
             }
             "set_lt_test_run" => assert_eq!(required, &[json!("activityId")]),
@@ -2557,7 +2536,8 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "get_activity_samples",
             "get_thresholds",
             "get_plan",
-            "get_sync_status"
+            "get_sync_status",
+            "list_shoes"
         ]
     );
     assert_eq!(
@@ -2569,6 +2549,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "get_thresholds",
             "get_plan",
             "get_sync_status",
+            "list_shoes",
             "sync_garmin"
         ]
     );
@@ -2711,4 +2692,434 @@ async fn a_result_over_40000_characters_is_an_error_that_says_how_to_narrow() {
         .await,
     );
     assert_eq!(day["workouts"].as_array().unwrap().len(), 1);
+}
+
+/// `apply_shoe_changes` with the given operations.
+async fn shoe_ops(app: &axum::Router, access: &str, operations: Value) -> Value {
+    call(
+        app,
+        access,
+        "apply_shoe_changes",
+        json!({"operations": operations}),
+    )
+    .await
+}
+
+async fn run_distance(pool: &PgPool, activity: &str) -> f64 {
+    sqlx::query_scalar(
+        "SELECT (summary->>'distanceMeters')::float8 FROM runs_activities WHERE id=$1",
+    )
+    .bind(activity)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn list_shoes_reports_stats_and_defaults_without_photos_or_retired_by_default() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &who, "activities:read plan:write").await;
+    let rw = write["access_token"].as_str().unwrap();
+    let saved = payload(
+        &shoe_ops(
+            &app,
+            rw,
+            json!([
+                {"op":"upsert_shoe","brand":"Nike","model":"Pegasus","nickname":"Daily","size":"42","startingDistanceMeters":1000},
+                {"op":"upsert_shoe","brand":"Old","model":"Faithful","retired":true},
+            ]),
+        )
+        .await,
+    );
+    let daily = saved["results"][0]["id"].as_str().unwrap().to_owned();
+    let (activity, date) = import(&pool, &who).await;
+    let distance = run_distance(&pool, &activity).await;
+    payload(
+        &shoe_ops(
+            &app,
+            rw,
+            json!([
+                {"op":"set_run_shoes","activityId":activity,"usages":[{"shoeId":daily}]},
+                {"op":"set_default_shoe","shoeId":daily},
+                {"op":"set_default_shoe","runType":"tempo","shoeId":daily},
+            ]),
+        )
+        .await,
+    );
+
+    let listed = payload(&call(&app, rw, "list_shoes", json!({})).await);
+    let shoes = listed["shoes"].as_array().unwrap();
+    assert_eq!(shoes.len(), 1, "retired shoes are hidden by default");
+    let shoe = &shoes[0];
+    assert_eq!(shoe["id"], daily.as_str());
+    assert_eq!(shoe["nickname"], "Daily");
+    assert_eq!(shoe["size"], "42");
+    assert_eq!(shoe["retired"], false);
+    assert_eq!(shoe["activityCount"], 1);
+    assert_eq!(shoe["lastUsedDate"], date.as_str());
+    assert!((shoe["totalDistanceMeters"].as_f64().unwrap() - (1000.0 + distance)).abs() < 0.01);
+    assert!(shoe.get("photoUrl").is_none());
+    assert_eq!(listed["defaults"]["general"], daily.as_str());
+    assert_eq!(listed["defaults"]["byRunType"]["Tempo"], daily.as_str());
+
+    let all = payload(&call(&app, rw, "list_shoes", json!({"includeRetired":true})).await);
+    let all = all["shoes"].as_array().unwrap();
+    assert_eq!(all.len(), 2);
+    assert!(
+        all.iter()
+            .any(|s| s["brand"] == "Old" && s["retired"] == true)
+    );
+}
+
+#[tokio::test]
+async fn apply_shoe_changes_is_all_or_nothing_stores_manual_usage_and_has_no_delete() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &who, "activities:read plan:write").await;
+    let (_, read) = connect(&app, &who).await;
+    let (rw, ro) = (
+        write["access_token"].as_str().unwrap(),
+        read["access_token"].as_str().unwrap(),
+    );
+    let saved = payload(
+        &shoe_ops(
+            &app,
+            rw,
+            json!([
+                {"op":"upsert_shoe","brand":"Nike","model":"Pegasus","nickname":"Daily"},
+                {"op":"upsert_shoe","brand":"Saucony","model":"Endorphin"},
+                {"op":"upsert_shoe","brand":"Old","model":"Faithful"},
+            ]),
+        )
+        .await,
+    );
+    let id = |index: usize| saved["results"][index]["id"].as_str().unwrap().to_owned();
+    let (daily, fast, old) = (id(0), id(1), id(2));
+    assert_eq!(saved["results"][2]["op"], "upsert_shoe");
+
+    // Edit by id keeps what the operation leaves out; retiring drops the shoe from the defaults.
+    payload(&shoe_ops(&app, rw, json!([{"op":"set_default_shoe","shoeId":old}])).await);
+    payload(
+        &shoe_ops(
+            &app,
+            rw,
+            json!([{"op":"upsert_shoe","id":old,"retired":true}]),
+        )
+        .await,
+    );
+    let after = payload(&call(&app, rw, "list_shoes", json!({"includeRetired":true})).await);
+    let retired = after["shoes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == old.as_str())
+        .unwrap();
+    assert_eq!(
+        (retired["brand"].as_str(), retired["retired"].as_bool()),
+        (Some("Old"), Some(true))
+    );
+    assert!(after["defaults"]["general"].is_null());
+
+    // Seed an Auto usage and an auto match the batch must leave alone when it fails.
+    let (activity, _) = import(&pool, &who).await;
+    let distance = run_distance(&pool, &activity).await;
+    sqlx::query("INSERT INTO shoe_usages(owner_id,activity_id,shoe_id,distance_meters,source) VALUES($1,$2,$3,NULL,'Auto')")
+        .bind(who.id.to_string())
+        .bind(&activity)
+        .bind(&daily)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE runs_activities SET auto_shoe_match='seed' WHERE id=$1")
+        .bind(&activity)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let failed = call(
+        &app,
+        rw,
+        "apply_shoe_changes",
+        json!({"operations":[
+            {"op":"upsert_shoe","brand":"Ghost","model":"Shoe"},
+            {"op":"set_run_shoes","activityId":activity,"usages":[{"shoeId":Uuid::new_v4().to_string()}]},
+            {"op":"set_default_shoe","shoeId":old},
+            {"op":"delete_shoe","id":daily},
+        ]}),
+    )
+    .await;
+    let text = error_message(&failed);
+    assert!(text.contains("nothing was saved"), "{text}");
+    assert!(!text.contains("\"index\":0"), "{text}");
+    for index in 1..=3 {
+        assert!(text.contains(&format!("\"index\":{index}")), "{text}");
+    }
+    assert!(text.contains("SHOE_RETIRED"), "{text}");
+    let ghosts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM shoes WHERE owner_id=$1 AND brand='Ghost'")
+            .bind(who.id.to_string())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(ghosts, 0);
+    let (source, matched): (String, Option<String>) = sqlx::query_as("SELECT u.source, a.auto_shoe_match FROM shoe_usages u JOIN runs_activities a ON a.id=u.activity_id WHERE u.activity_id=$1")
+        .bind(&activity)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (source.as_str(), matched.as_deref()),
+        ("Auto", Some("seed"))
+    );
+
+    // No delete-shoe operation exists, in the schema or at run time.
+    let tool = tool_list(&app, rw)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "apply_shoe_changes")
+        .unwrap()
+        .clone();
+    assert!(!tool.to_string().contains("delete"), "{tool}");
+
+    // Replace-all split between two shoes: Manual source, auto match cleared.
+    let half = distance / 2.0;
+    payload(
+        &shoe_ops(
+            &app,
+            rw,
+            json!([{"op":"set_run_shoes","activityId":activity,"usages":[
+                {"shoeId":daily,"distanceMeters":half},
+                {"shoeId":fast,"distanceMeters":half},
+            ]}]),
+        )
+        .await,
+    );
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT shoe_id, source FROM shoe_usages WHERE activity_id=$1 ORDER BY shoe_id",
+    )
+    .bind(&activity)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|(_, source)| source == "Manual"));
+    let matched: Option<String> =
+        sqlx::query_scalar("SELECT auto_shoe_match FROM runs_activities WHERE id=$1")
+            .bind(&activity)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(matched.is_none());
+
+    // The web rules apply: a whole-activity shoe must be alone, distances cannot exceed the run.
+    for usages in [
+        json!([{"shoeId":daily},{"shoeId":fast,"distanceMeters":10}]),
+        json!([{"shoeId":daily,"distanceMeters":distance + 100.0}]),
+    ] {
+        let refused = shoe_ops(
+            &app,
+            rw,
+            json!([{"op":"set_run_shoes","activityId":activity,"usages":usages}]),
+        )
+        .await;
+        assert!(error_message(&refused).contains("\"index\":0"));
+    }
+
+    // Defaults: general set, then cleared with null; an unknown Run Type name lists the real ones.
+    payload(&shoe_ops(&app, rw, json!([{"op":"set_default_shoe","shoeId":fast}])).await);
+    let listed = payload(&call(&app, rw, "list_shoes", json!({})).await);
+    assert_eq!(listed["defaults"]["general"], fast.as_str());
+    payload(&shoe_ops(&app, rw, json!([{"op":"set_default_shoe","shoeId":null}])).await);
+    let listed = payload(&call(&app, rw, "list_shoes", json!({})).await);
+    assert!(listed["defaults"]["general"].is_null());
+    let unknown = shoe_ops(
+        &app,
+        rw,
+        json!([{"op":"set_default_shoe","runType":"Nope","shoeId":fast}]),
+    )
+    .await;
+    let text = error_message(&unknown);
+    assert!(
+        text.contains("Existing Run Types") && text.contains("Easy"),
+        "{text}"
+    );
+
+    // 1-100 operations; scope.
+    for operations in [
+        json!([]),
+        json!(vec![json!({"op":"set_default_shoe","shoeId":null}); 101]),
+    ] {
+        let refused = shoe_ops(&app, rw, operations).await;
+        assert!(error_message(&refused).contains("1-100"));
+    }
+    let (status, headers, _) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"apply_shoe_changes","arguments":{"operations":[{"op":"set_default_shoe","shoeId":null}]}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        headers[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .contains("insufficient_scope")
+    );
+    assert!(!tool_names(&tool_list(&app, ro).await).contains(&"apply_shoe_changes"));
+}
+
+#[tokio::test]
+async fn get_activity_returns_shoe_usages_with_source() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &who, "activities:read plan:write").await;
+    let rw = write["access_token"].as_str().unwrap();
+    let (activity, _) = import(&pool, &who).await;
+    let saved = payload(
+        &shoe_ops(
+            &app,
+            rw,
+            json!([{"op":"upsert_shoe","brand":"Nike","model":"Pegasus","nickname":"Daily"}]),
+        )
+        .await,
+    );
+    let shoe = saved["results"][0]["id"].as_str().unwrap().to_owned();
+    let bare = payload(&call(&app, rw, "get_activity", json!({"activityId":activity})).await);
+    assert_eq!(bare["activities"][0]["shoeUsages"], json!([]));
+    payload(
+        &shoe_ops(
+            &app,
+            rw,
+            json!([{"op":"set_run_shoes","activityId":activity,"usages":[{"shoeId":shoe}]}]),
+        )
+        .await,
+    );
+    let doc = payload(&call(&app, rw, "get_activity", json!({"activityId":activity})).await);
+    assert_eq!(
+        doc["activities"][0]["shoeUsages"],
+        json!([{"shoeId":shoe,"displayName":"Daily","distanceMeters":null,"source":"Manual"}])
+    );
+}
+
+#[tokio::test]
+async fn run_type_ops_resolve_names_in_the_batch_and_unknown_names_reject_it() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &who, "activities:read plan:write").await;
+    let rw = write["access_token"].as_str().unwrap();
+    let date = "2031-07-07";
+
+    // get_plan lists the starter Run Types.
+    let plan = payload(&call(&app, rw, "get_plan", json!({"from":date,"to":date})).await);
+    let names: Vec<&str> = plan["runTypes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Easy", "Recovery", "Long Run", "Tempo", "Interval", "Hill", "Race"
+        ]
+    );
+
+    // A type created earlier in the batch can be named by a later workout, in any case.
+    let saved = payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":[
+                {"op":"upsert_run_type","name":"Fartlek"},
+                {"op":"upsert_workout","date":date,"kind":"Run","title":"Play","runType":"fartlek"},
+                {"op":"upsert_run_type","name":"easy"},
+            ]}),
+        )
+        .await,
+    );
+    let fartlek = saved["created"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(saved["created"][0]["kind"], "runType");
+    assert_eq!(
+        saved["updated"][0]["kind"], "runType",
+        "an existing name is reused, not duplicated"
+    );
+    let plan = plan_of(&app, &who, date, date).await;
+    assert_eq!(plan["workouts"][0]["runTypeName"], "Fartlek");
+    let plan = payload(&call(&app, rw, "get_plan", json!({"from":date,"to":date})).await);
+    assert_eq!(plan["runTypes"].as_array().unwrap().len(), 8);
+
+    // Rename by id keeps the workout's link; a taken name and an over-long name are rejected.
+    payload(
+        &one_op(
+            &app,
+            rw,
+            json!({"op":"upsert_run_type","id":fartlek,"name":"Speed play"}),
+        )
+        .await,
+    );
+    let plan = plan_of(&app, &who, date, date).await;
+    assert_eq!(plan["workouts"][0]["runTypeName"], "Speed play");
+    for name in ["hill".to_owned(), "x".repeat(51)] {
+        let refused = one_op(
+            &app,
+            rw,
+            json!({"op":"upsert_run_type","id":fartlek,"name":name}),
+        )
+        .await;
+        assert!(error_message(&refused).contains("\"index\":0"));
+    }
+
+    // An unknown name rejects the whole batch and lists the existing names.
+    let rejected = call(
+        &app,
+        rw,
+        "apply_plan_changes",
+        json!({"operations":[
+            {"op":"upsert_workout","date":"2031-07-08","kind":"Run","title":"Fine"},
+            {"op":"upsert_workout","date":"2031-07-09","kind":"Run","title":"Bad","runType":"Nope"},
+            {"op":"upsert_workout","date":"2031-07-10","kind":"Run","title":"Both","runType":"Easy","runTypeId":fartlek},
+        ]}),
+    )
+    .await;
+    let text = error_message(&rejected);
+    assert!(
+        text.contains("\"index\":1") && text.contains("\"index\":2"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Existing Run Types") && text.contains("Speed play") && text.contains("Easy"),
+        "{text}"
+    );
+    assert_eq!(
+        plan_of(&app, &who, "2031-07-08", "2031-07-10").await["workouts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // Delete by name: the workout stays, without a type.
+    let deleted = payload(
+        &one_op(
+            &app,
+            rw,
+            json!({"op":"delete_run_type","name":"speed PLAY"}),
+        )
+        .await,
+    );
+    assert_eq!(deleted["deleted"][0]["id"], fartlek.as_str());
+    let plan = plan_of(&app, &who, date, date).await;
+    assert!(plan["workouts"][0]["runTypeId"].is_null());
+    assert_eq!(plan["workouts"].as_array().unwrap().len(), 1);
+    let gone = one_op(
+        &app,
+        rw,
+        json!({"op":"delete_run_type","name":"Speed play"}),
+    )
+    .await;
+    assert!(error_message(&gone).contains("\"index\":0"));
 }

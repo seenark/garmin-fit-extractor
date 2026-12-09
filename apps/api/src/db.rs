@@ -38,13 +38,6 @@ pub struct StoredExtraction {
     pub raw_json: Option<String>,
 }
 #[derive(Clone, Debug)]
-pub struct OAuthClient {
-    pub client_id: String,
-    pub client_name: String,
-    pub redirect_uris: Vec<String>,
-}
-
-#[derive(Clone, Debug)]
 pub struct OAuthLoginRequest {
     pub client_id: String,
     pub redirect_uri: String,
@@ -306,61 +299,6 @@ fn status_from_database(value: &str) -> Result<ExtractionStatus, sqlx::Error> {
 fn protocol_error(message: &str) -> sqlx::Error {
     sqlx::Error::Protocol(message.to_owned())
 }
-pub async fn insert_oauth_client(
-    pool: &PgPool,
-    client_id: &str,
-    client_name: &str,
-    redirect_uris: &[String],
-    max_unclaimed_per_hour: i64,
-) -> Result<bool, sqlx::Error> {
-    // Claude registers a fresh client on every connection; drop old ones nothing refers to.
-    sqlx::query(
-        "DELETE FROM oauth_clients c
-         WHERE c.created_at < $1
-           AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r WHERE r.client_id = c.client_id)",
-    )
-    .bind(timestamp_after(-24 * 60 * 60))
-    .execute(pool)
-    .await?;
-    // Returns false when too many clients with no refresh token were created in the last hour.
-    let inserted = sqlx::query(
-        "INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at)
-         SELECT $1, $2, $3, $4
-         WHERE (SELECT COUNT(*) FROM oauth_clients c
-                WHERE c.created_at > $5
-                  AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens r WHERE r.client_id = c.client_id))
-               < $6",
-    )
-    .bind(client_id)
-    .bind(client_name)
-    .bind(redirect_uris)
-    .bind(timestamp_now())
-    .bind(timestamp_after(-60 * 60))
-    .bind(max_unclaimed_per_hour)
-    .execute(pool)
-    .await?;
-    Ok(inserted.rows_affected() == 1)
-}
-
-pub async fn find_oauth_client(
-    pool: &PgPool,
-    client_id: &str,
-) -> Result<Option<OAuthClient>, sqlx::Error> {
-    sqlx::query_as::<_, (String, String, Vec<String>)>(
-        "SELECT client_id, client_name, redirect_uris FROM oauth_clients WHERE client_id = $1",
-    )
-    .bind(client_id)
-    .fetch_optional(pool)
-    .await
-    .map(|row| {
-        row.map(|(client_id, client_name, redirect_uris)| OAuthClient {
-            client_id,
-            client_name,
-            redirect_uris,
-        })
-    })
-}
-
 pub async fn insert_oauth_login_request(
     pool: &PgPool,
     request_token: &str,

@@ -193,18 +193,32 @@ On Ubuntu, install Docker Engine and the Compose plugin, keep `.env` private, ru
 
 ## Connect Claude
 
-Runner's Garage is a remote MCP server (Streamable HTTP, `POST /mcp`) on the same origin as the web app. `GARMIN_FIT_APP_ORIGIN` must be the public HTTPS origin (for example `https://runner-garage.codesook.dev`); it is the OAuth issuer and the MCP resource, and `/mcp` and the discovery documents answer 503 without it.
+Runner's Garage is a remote MCP server (Streamable HTTP, `POST /mcp`) on the same origin as the web app, protocol `2026-07-28` only: there is no `initialize` handshake and no session, and older protocol versions are refused with `-32022`. `GARMIN_FIT_APP_ORIGIN` must be the public HTTPS origin (for example `https://runner-garage.codesook.dev`); it is the OAuth issuer and the MCP resource, and `/mcp` and the discovery documents answer 503 without it. The server URL is `<origin>/mcp`.
 
-In Claude (claude.ai, Desktop or mobile): Settings → Connectors → Add custom connector, paste `https://runner-garage.codesook.dev/mcp`, leave the OAuth client fields empty, then sign in with Google. Only an Approved user can authorize. The 401 challenge advertises all three scopes. The consent page shows one checkbox per requested scope in Thai: `activities:read` is required, the others are optional, and the token gets only the ones you leave ticked.
+**claude.ai, Desktop or mobile:** Settings → Connectors → Add custom connector, paste `https://runner-garage.codesook.dev/mcp`, leave the OAuth client fields empty, then sign in with Google. Only an Approved user can authorize. The 401 challenge advertises all three scopes. The consent page shows one checkbox per requested scope in Thai: `activities:read` is required, the others are optional, and the token gets only the ones you leave ticked.
+
+**Claude Code:** `claude mcp add --transport http runners-garage https://runner-garage.codesook.dev/mcp`, then run `/mcp` inside Claude Code and choose Authenticate. It opens the browser for the same Google sign-in and consent and receives the code on a loopback `http://localhost` URL.
+
+**Connected before CIMD?** Dynamic Client Registration is removed, so connectors made earlier stop working (the old client id is unknown). Remove the connector in Claude and add it again once; no data changes (see [ADR 0014](docs/adr/0014-mcp-modern-only-cimd.md)).
 
 | Scope | Grants |
-| `activities:read` | Read tools: `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, and `get_sync_status` |
-| `plan:write` | `upsert_planned_workout`, `delete_planned_workout`, `upsert_training_phase`, `delete_training_phase`, `apply_plan_changes` (several of these changes in one all-or-nothing call). Everything Claude creates is labelled AI in the calendar. Claude may edit its own items freely, edits an item you wrote only when it passes `userConfirmed=true` after you asked in chat, and can delete only items it created |
+| `activities:read` | Read tools: `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, `list_shoes`, and `get_sync_status` |
+| `plan:write` | `apply_plan_changes` (Planned Workouts, Training Phases and Run Types, up to 100 operations in one all-or-nothing call), `apply_shoe_changes` (shoes, which shoes an activity used, Default Shoes; no delete), `set_lt_test_run` and `set_lt_threshold`. Everything Claude creates is labelled AI in the calendar. Claude may edit its own items freely, edits an item you wrote only when it passes `userConfirmed=true` after you asked in chat, and can delete only items it created |
 | `garmin:sync` | `sync_garmin` (incremental pull, no date range, at most once per 5 minutes per account, waits up to 30 s then returns a job id) and `get_sync_status` |
 
-`get_activity_samples` returns at most 1,200 rows per call (a 1,200 s window at 1 s, 6,000 s at 5 s, 12,000 s at 10 s, 36,000 s at 30 s; the window is half-open, `[fromElapsed, toElapsed)`) and refuses wider windows instead of truncating. `sync_garmin` needs a Garmin API key set in Settings and one finished import from the web button first. If the server's key-encryption secret changes, a stored key cannot be read: Settings shows "ต้องใส่ key ใหม่" (`needs_reentry`, `GARMIN_KEY_UNREADABLE`) and the owner enters the key again.
+`get_activity_samples` returns at most 600 rows per call at 1 s and 200 rows at 5, 10 or 30 s (a window of 600 s at 1 s, 1,000 s at 5 s, 2,000 s at 10 s, 6,000 s at 30 s; the window is half-open, `[fromElapsed, toElapsed)`) and refuses wider windows instead of truncating. Any tool result over 40,000 characters is returned as an error asking to narrow the request. `sync_garmin` needs a Garmin API key set in Settings and one finished import from the web button first. If the server's key-encryption secret changes, a stored key cannot be read: Settings shows "ต้องใส่ key ใหม่" (`needs_reentry`, `GARMIN_KEY_UNREADABLE`) and the owner enters the key again. The full tool list, limits and token report are in [docs/mcp/tool-table.md](docs/mcp/tool-table.md).
 
-Claude registers itself through Dynamic Client Registration (`POST /oauth/register`, public client, PKCE S256 required, redirect URIs limited to `https://claude.ai/api/mcp/auth_callback` and loopback `http://localhost`/`http://127.0.0.1` URLs). Access tokens last one hour and are bound to the `/mcp` resource; refresh tokens rotate. Suspending a user deletes their tokens. See [ADR 0008](docs/adr/0008-mcp-on-the-oauth-server.md). The former ChatGPT Actions API is removed.
+Claude identifies itself with a Client ID Metadata Document (the `client_id` is an https URL the server fetches at authorize time; public client, PKCE S256 required, redirect URIs must be in the document and limited to `https://claude.ai/api/mcp/auth_callback` and loopback `http://localhost`/`http://127.0.0.1` URLs). Access tokens last one hour and are bound to the `/mcp` resource; refresh tokens rotate. Suspending a user deletes their tokens. See [ADR 0008](docs/adr/0008-mcp-on-the-oauth-server.md). The former ChatGPT Actions API is removed.
+
+**Inspect with MCP Inspector** (modern protocol era; needs an access token from a connected client, with the `Authorization` header sent as shown):
+
+```bash
+npx @modelcontextprotocol/inspector --cli https://runner-garage.codesook.dev/mcp \
+  --transport http --protocol-era modern --method tools/list \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+Use `--method tools/call --tool-name list_activities --tool-arg limit=3` to call a tool.
 
 คู่มือภาษาไทย:
 

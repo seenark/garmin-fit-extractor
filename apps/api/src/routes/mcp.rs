@@ -37,7 +37,9 @@ use super::{
     plan::{
         BatchError, PhaseBody, PlanOp, WorkoutBody, Writer, apply_plan_ops, error_text, plan_range,
     },
+    run_types,
     runs::list_value,
+    shoe_defaults, shoes,
 };
 use crate::{
     app::AppState,
@@ -55,7 +57,7 @@ static SUPPORTED_VERSIONS: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const DISCOVER_TTL_MS: u64 = 300_000;
 const TOOLS_TTL_MS: u64 = 60_000;
-const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call. Never change or delete the runner's own plan items, or set a threshold, unless they asked in this chat.";
+const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call, and shoes or Default Shoes in one apply_shoe_changes call. Never change or delete the runner's own plan items, or set a threshold, unless they asked in this chat.";
 /// Claude drops tool results above roughly this many characters.
 const RESULT_CHAR_LIMIT: usize = 40_000;
 const DEFAULT_LIST_LIMIT: i64 = 10;
@@ -393,9 +395,16 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let args: ActivityArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
-            export::coach_document(&state.db, owner, activity, false)
+            let mut document = export::coach_document(&state.db, owner, activity, false)
                 .await
-                .map_err(error_text)
+                .map_err(error_text)?;
+            let usages = shoes::usages_json(&state.db, &owner.to_string(), &activity.to_string())
+                .await
+                .map_err(error_text)?;
+            if let Some(coach) = document["activities"][0].as_object_mut() {
+                coach.insert("shoeUsages".into(), usages);
+            }
+            Ok(document)
         }
         Tool::GetActivitySamples => {
             let args: SamplesArguments = arguments(args)?;
@@ -490,11 +499,15 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
         }
         Tool::GetPlan => {
             let args: PlanArguments = arguments(args)?;
-            plan_range(&state.db, owner, &args.from, &args.to)
+            let mut plan = plan_range(&state.db, owner, &args.from, &args.to)
                 .await
-                .map_err(error_text)
+                .map_err(error_text)?;
+            plan["runTypes"] = Value::Array(run_type_list(state, owner).await?);
+            Ok(plan)
         }
+        Tool::ListShoes => list_shoes(state, owner, args).await,
         Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
+        Tool::ApplyShoeChanges => apply_shoe_changes(state, owner, args).await,
         Tool::SyncGarmin => {
             let _: NoArguments = arguments(args)?;
             sync_garmin(state, owner).await
@@ -713,7 +726,7 @@ fn plan_write<T: serde::de::DeserializeOwned>(
     Ok((id, Writer::Ai { user_confirmed }, body))
 }
 
-const OP_NAMES: &str = "op must be upsert_workout, upsert_phase, delete_workout or delete_phase.";
+const OP_NAMES: &str = "op must be upsert_workout, upsert_phase, upsert_run_type, delete_workout, delete_phase or delete_run_type.";
 
 /// One entry of `apply_plan_changes`: `op` names the kind; the rest are the same fields the web API takes.
 fn plan_op(value: &Value) -> Result<PlanOp, String> {
@@ -740,13 +753,36 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
     let fields = Value::Object(fields);
     match op.as_str() {
         "upsert_workout" => {
+            let mut fields = fields;
+            // A name (any case) is resolved inside the batch; null clears, like runTypeId: null.
+            let run_type = match fields.as_object_mut().and_then(|o| o.remove("runType")) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(name)) if fields.get("runTypeId").is_none() => Some(name),
+                Some(Value::String(_)) => return Err("Give runType or runTypeId, not both.".into()),
+                Some(_) => return Err("runType must be a Run Type name or null.".into()),
+            };
             let (item, writer, body) = plan_write::<WorkoutBody>(&fields)?;
             Ok(PlanOp::Workout {
                 item,
                 ref_key,
                 body,
+                run_type,
                 writer,
             })
+        }
+        "upsert_run_type" => {
+            let args: RunTypeArguments = arguments(&fields)?;
+            Ok(PlanOp::RunType {
+                item: args.id,
+                name: args.name,
+            })
+        }
+        "delete_run_type" => {
+            let args: DeleteRunTypeArguments = arguments(&fields)?;
+            match (args.id, args.name) {
+                (Some(item), None) | (None, Some(item)) => Ok(PlanOp::DeleteRunType { item }),
+                _ => Err("delete_run_type needs exactly one of id or name.".into()),
+            }
         }
         "upsert_phase" => {
             let (item, writer, body) = plan_write::<PhaseBody>(&fields)?;
@@ -765,6 +801,20 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
         }),
         _ => Err(OP_NAMES.into()),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunTypeArguments {
+    id: Option<String>,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteRunTypeArguments {
+    id: Option<String>,
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -797,6 +847,226 @@ async fn apply_plan_changes(state: &AppState, owner: Uuid, args: &Value) -> Resu
         })
 }
 
+async fn run_type_list(state: &AppState, owner: Uuid) -> Result<Vec<Value>, String> {
+    let mut conn = state
+        .db
+        .acquire()
+        .await
+        .map_err(|_| error_text(ApiError::database_error()))?;
+    run_types::list_in(&mut conn, &owner.to_string())
+        .await
+        .map_err(error_text)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ListShoesArguments {
+    include_retired: Option<bool>,
+}
+
+async fn list_shoes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
+    let args: ListShoesArguments = arguments(args)?;
+    let all = shoes::list_in(&state.db, &owner.to_string())
+        .await
+        .map_err(error_text)?;
+    let shoes: Vec<Value> = all
+        .into_iter()
+        .filter(|shoe| args.include_retired == Some(true) || shoe["retired"] == false)
+        .map(|mut shoe| {
+            if let Some(shoe) = shoe.as_object_mut() {
+                shoe.remove("photoUrl");
+            }
+            shoe
+        })
+        .collect();
+    let defaults = shoe_defaults::list_in(&state.db, &owner.to_string())
+        .await
+        .map_err(error_text)?;
+    let by_run_type: serde_json::Map<String, Value> = run_type_list(state, owner)
+        .await?
+        .iter()
+        .filter_map(|run_type| {
+            let shoe = defaults["runTypes"].get(run_type["id"].as_str()?)?;
+            Some((run_type["name"].as_str()?.to_owned(), shoe.clone()))
+        })
+        .collect();
+    Ok(
+        json!({"shoes": shoes, "defaults": {"general": defaults["general"], "byRunType": by_run_type}}),
+    )
+}
+
+/// Why one shoe operation failed: a rejection is collected and reported, a database error aborts.
+enum OpFailure {
+    Rejected(String),
+    Database(ApiError),
+}
+impl From<String> for OpFailure {
+    fn from(reason: String) -> Self {
+        OpFailure::Rejected(reason)
+    }
+}
+impl From<ApiError> for OpFailure {
+    fn from(error: ApiError) -> Self {
+        if error.is_database_error() {
+            OpFailure::Database(error)
+        } else {
+            OpFailure::Rejected(error_text(error))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RunShoesArguments {
+    activity_id: String,
+    usages: Vec<shoes::UsageBody>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct DefaultShoeArguments {
+    run_type: Option<String>,
+    shoe_id: Option<String>,
+}
+
+const SHOE_OP_NAMES: &str = "op must be upsert_shoe, set_run_shoes or set_default_shoe.";
+
+/// One `apply_shoe_changes` operation inside the batch transaction; returns its name and the id it touched.
+async fn shoe_op(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    op: &Value,
+) -> Result<(&'static str, Value), OpFailure> {
+    let mut fields = op
+        .as_object()
+        .cloned()
+        .ok_or("Each operation must be an object.".to_owned())?;
+    let name = fields
+        .remove("op")
+        .and_then(|op| op.as_str().map(str::to_owned));
+    match name.as_deref() {
+        Some("upsert_shoe") => {
+            let id = fields
+                .remove("id")
+                .map(|id| {
+                    id.as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .map(|id| id.to_string())
+                        .ok_or(
+                            "id must be a shoe id from list_shoes; omit it to create.".to_owned(),
+                        )
+                })
+                .transpose()?;
+            if let Some(id) = &id {
+                // An edit keeps every field the operation leaves out (the web PUT would clear them).
+                let current = sqlx::query_as::<_, (String, String, Option<String>, Option<String>, f64)>(
+                    "SELECT brand, model, nickname, size, starting_distance_meters FROM shoes WHERE id=$1 AND owner_id=$2",
+                )
+                .bind(id)
+                .bind(owner)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(|_| OpFailure::Database(ApiError::database_error()))?
+                .ok_or("NOT_FOUND: Shoe was not found.".to_owned())?;
+                let (brand, model, nickname, size, starting) = current;
+                for (key, value) in [
+                    ("brand", json!(brand)),
+                    ("model", json!(model)),
+                    ("nickname", json!(nickname)),
+                    ("size", json!(size)),
+                    ("startingDistanceMeters", json!(starting)),
+                ] {
+                    fields.entry(key).or_insert(value);
+                }
+            }
+            let body: shoes::ShoeBody = serde_json::from_value(Value::Object(fields))
+                .map_err(|error| format!("Invalid shoe: {error}"))?;
+            let saved = shoes::write_shoe(conn, owner, id.as_deref(), body).await?;
+            Ok(("upsert_shoe", json!(saved)))
+        }
+        Some("set_run_shoes") => {
+            let args: RunShoesArguments = arguments(&Value::Object(fields))?;
+            let activity = Uuid::parse_str(&args.activity_id)
+                .map_err(|_| "activityId must be an id from list_activities.".to_owned())?
+                .to_string();
+            shoes::write_usages(conn, owner, &activity, &args.usages).await?;
+            Ok(("set_run_shoes", json!(activity)))
+        }
+        Some("set_default_shoe") => {
+            if !fields.contains_key("shoeId") {
+                return Err("shoeId is required: a shoe id, or null to clear."
+                    .to_owned()
+                    .into());
+            }
+            let args: DefaultShoeArguments = arguments(&Value::Object(fields))?;
+            let run_type_id = match &args.run_type {
+                None => None,
+                Some(name) => {
+                    let types = run_types::list_in(conn, owner).await?;
+                    let found = types.iter().find(|t| {
+                        t["name"]
+                            .as_str()
+                            .is_some_and(|n| n.to_lowercase() == name.to_lowercase())
+                    });
+                    match found {
+                        Some(found) => found["id"].as_str().map(str::to_owned),
+                        None => {
+                            let known: Vec<&str> =
+                                types.iter().filter_map(|t| t["name"].as_str()).collect();
+                            return Err(format!(
+                                "Unknown runType {name:?}. Existing Run Types: {}.",
+                                known.join(", ")
+                            )
+                            .into());
+                        }
+                    }
+                }
+            };
+            shoe_defaults::write_default(
+                conn,
+                owner,
+                run_type_id.as_deref(),
+                args.shoe_id.as_deref(),
+            )
+            .await?;
+            Ok(("set_default_shoe", json!(args.shoe_id)))
+        }
+        _ => Err(SHOE_OP_NAMES.to_owned().into()),
+    }
+}
+
+async fn apply_shoe_changes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
+    let args: BatchArguments = arguments(args)?;
+    if !(1..=MAX_BATCH_OPERATIONS).contains(&args.operations.len()) {
+        return Err(format!(
+            "operations must hold 1-{MAX_BATCH_OPERATIONS} items; you sent {}. Nothing was saved.",
+            args.operations.len()
+        ));
+    }
+    let owner = owner.to_string();
+    let failed = |_| error_text(ApiError::database_error());
+    let mut tx = state.db.begin().await.map_err(failed)?;
+    let mut results = Vec::new();
+    let mut failures = Vec::new();
+    for (index, op) in args.operations.iter().enumerate() {
+        match shoe_op(&mut tx, &owner, op).await {
+            Ok((name, id)) => results.push(json!({"index": index, "op": name, "id": id})),
+            Err(OpFailure::Rejected(reason)) => {
+                failures.push(json!({"index": index, "reason": reason}));
+            }
+            Err(OpFailure::Database(error)) => return Err(error_text(error)),
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "INVALID_SHOE_BATCH: nothing was saved. {}",
+            json!({"errors": failures})
+        ));
+    }
+    tx.commit().await.map_err(failed)?;
+    Ok(json!({"results": results}))
+}
+
 /// The web PUT replaces every field, so an update that leaves `runTypeId` out would clear it. An MCP
 /// update that says nothing about the Run Type keeps the stored one (`runTypeId: null` still clears).
 async fn keep_run_types(
@@ -805,7 +1075,10 @@ async fn keep_run_types(
     operations: &mut [Value],
 ) -> Result<(), String> {
     let silent = |op: &Value| {
-        op["op"] == "upsert_workout" && op.get("runTypeId").is_none() && op["id"].is_string()
+        op["op"] == "upsert_workout"
+            && op.get("runTypeId").is_none()
+            && op.get("runType").is_none()
+            && op["id"].is_string()
     };
     let ids: Vec<String> = operations
         .iter()
@@ -839,24 +1112,28 @@ enum Tool {
     GetThresholds,
     GetPlan,
     GetSyncStatus,
+    ListShoes,
     SetLtTestRun,
     SetLtThreshold,
     ApplyPlanChanges,
+    ApplyShoeChanges,
     SyncGarmin,
 }
 
 impl Tool {
     /// The order `tools/list` returns them in.
-    const ALL: [Tool; 10] = [
+    const ALL: [Tool; 12] = [
         Tool::ListActivities,
         Tool::GetActivity,
         Tool::GetActivitySamples,
         Tool::GetThresholds,
         Tool::GetPlan,
         Tool::GetSyncStatus,
+        Tool::ListShoes,
         Tool::SetLtTestRun,
         Tool::SetLtThreshold,
         Tool::ApplyPlanChanges,
+        Tool::ApplyShoeChanges,
         Tool::SyncGarmin,
     ];
 
@@ -868,9 +1145,11 @@ impl Tool {
             Tool::GetThresholds => "get_thresholds",
             Tool::GetPlan => "get_plan",
             Tool::GetSyncStatus => "get_sync_status",
+            Tool::ListShoes => "list_shoes",
             Tool::SetLtTestRun => "set_lt_test_run",
             Tool::SetLtThreshold => "set_lt_threshold",
             Tool::ApplyPlanChanges => "apply_plan_changes",
+            Tool::ApplyShoeChanges => "apply_shoe_changes",
             Tool::SyncGarmin => "sync_garmin",
         }
     }
@@ -882,7 +1161,10 @@ impl Tool {
     /// A token holding any one of these scopes may call the tool, and only then is it listed.
     fn scopes(self) -> &'static [&'static str] {
         match self {
-            Tool::SetLtTestRun | Tool::SetLtThreshold | Tool::ApplyPlanChanges => &[PLAN_SCOPE],
+            Tool::SetLtTestRun
+            | Tool::SetLtThreshold
+            | Tool::ApplyPlanChanges
+            | Tool::ApplyShoeChanges => &[PLAN_SCOPE],
             Tool::SyncGarmin => &[SYNC_SCOPE],
             // Read-only status: a token with either scope may poll the job it started.
             Tool::GetSyncStatus => &[READ_SCOPE, SYNC_SCOPE],
@@ -972,6 +1254,12 @@ fn tools() -> Vec<(Tool, Value)> {
             json!({"jobId": {"type": "string", "description": "From sync_garmin; omit for the latest job."}}),
             &[],
         ),
+        tool(
+            Tool::ListShoes,
+            "List the runner's shoes with total distance, activity count, last use, retired flag and Default Shoe settings.",
+            json!({"includeRetired": {"type": "boolean", "description": "Default false."}}),
+            &[],
+        ),
         writing(
             tool(
                 Tool::SetLtTestRun,
@@ -1003,7 +1291,7 @@ fn tools() -> Vec<(Tool, Value)> {
         writing(
             tool(
                 Tool::ApplyPlanChanges,
-                "Create, update or delete several Planned Workouts and Training Phases in one all-or-nothing call (1-100 operations); on any invalid operation nothing is saved and the error lists {index, reason}.",
+                "Create, update or delete several Planned Workouts, Training Phases and Run Types in one all-or-nothing call (1-100 operations); on any invalid operation nothing is saved and the error lists {index, reason}.",
                 json!({
                     "operations": {
                         "type": "array",
@@ -1012,8 +1300,9 @@ fn tools() -> Vec<(Tool, Value)> {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "op": {"type": "string", "enum": ["upsert_workout", "upsert_phase", "delete_workout", "delete_phase"]},
-                                "id": {"type": "string", "description": "Existing id (or an earlier ref) to update or delete; omit to create."},
+                                "op": {"type": "string", "enum": ["upsert_workout", "upsert_phase", "upsert_run_type", "delete_workout", "delete_phase", "delete_run_type"]},
+                                "id": {"type": "string", "description": "Existing id (or an earlier ref) to update or delete; omit to create. upsert_run_type: id renames; no id reuses the name or creates. delete_run_type: id or name."},
+                                "runType": {"type": ["string", "null"], "description": "upsert_workout: Run Type name, any case; unknown names reject the batch. null clears."},
                                 "ref": {"type": "string", "description": "Upsert that creates: your key for the new item, usable as id later in this batch."},
                                 "date": {"type": "string", "description": "upsert_workout: YYYY-MM-DD."},
                                 "kind": {"type": "string", "enum": ["Run", "Strength", "Rest"], "description": "upsert_workout."},
@@ -1025,10 +1314,44 @@ fn tools() -> Vec<(Tool, Value)> {
                                 "intensity": {"type": "string", "description": "upsert_workout: at most 100 characters."},
                                 "notes": {"type": "string", "description": "At most 2000 characters."},
                                 "completedManually": {"type": "boolean", "description": "upsert_workout: Strength only."},
-                                "name": {"type": "string", "description": "upsert_phase: required, at most 100 characters."},
+                                "name": {"type": "string", "description": "upsert_phase: required, at most 100 characters. upsert_run_type: at most 50."},
                                 "startDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD."},
                                 "endDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD, not before startDate."},
                                 "userConfirmed": {"type": "boolean", "description": "Upserts: true only when the runner confirmed in chat that you may change their own item."},
+                            },
+                            "required": ["op"],
+                        },
+                    },
+                }),
+                &["operations"],
+            ),
+            true,
+            false,
+        ),
+        writing(
+            tool(
+                Tool::ApplyShoeChanges,
+                "Add or edit shoes, set which shoes an activity used, and set Default Shoes in one all-or-nothing call (1-100 operations); errors list {index, reason}.",
+                json!({
+                    "operations": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_BATCH_OPERATIONS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": ["upsert_shoe", "set_run_shoes", "set_default_shoe"]},
+                                "id": {"type": "string", "description": "upsert_shoe: existing shoe id to edit (omitted fields stay); omit to create."},
+                                "brand": {"type": "string", "description": "upsert_shoe: required to create, at most 100 characters."},
+                                "model": {"type": "string", "description": "upsert_shoe: required to create, at most 100 characters."},
+                                "nickname": {"type": ["string", "null"]},
+                                "size": {"type": ["string", "null"]},
+                                "startingDistanceMeters": {"type": "number", "minimum": 0},
+                                "retired": {"type": "boolean", "description": "Retiring removes the shoe from Default Shoes."},
+                                "activityId": {"type": "string", "description": "set_run_shoes: replaces every shoe of this activity."},
+                                "usages": {"type": "array", "items": {"type": "object", "properties": {"shoeId": {"type": "string"}, "distanceMeters": {"type": "number", "exclusiveMinimum": 0, "description": "Omit for the whole activity (then one shoe only)."}}, "required": ["shoeId"]}},
+                                "runType": {"type": ["string", "null"], "description": "set_default_shoe: Run Type name; omit or null for the general default."},
+                                "shoeId": {"type": ["string", "null"], "description": "set_default_shoe: required; null clears. Retired shoes are rejected."},
                             },
                             "required": ["op"],
                         },
