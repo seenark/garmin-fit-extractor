@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useOffline } from "../lib/offline";
+import "../alert.css";
 
 interface ConfirmDeleteDialogProps {
   title: string;
@@ -35,31 +36,34 @@ export function ConfirmDeleteDialog({
   const canConfirm = !confirmationPhrase || confirmation.trim().toLowerCase() === confirmationPhrase.trim().toLowerCase();
 
   // In the body, like Sheet, so it stays usable when it opens over a sheet that made the app inert.
+  // An iOS alert: centred title and message, then full-width rows split by hairlines, the destructive one in red.
   return createPortal(
-    <div className="dialog-backdrop" data-testid="confirm-delete">
+    <div className="alert-backdrop" data-testid="confirm-delete" onKeyDown={event => { if (event.key === "Escape" && !busy) onCancel(); }}>
       <section
-        className="card dialog-card"
-        role="dialog"
+        className="alert"
+        role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-delete-title"
         aria-describedby="confirm-delete-description"
       >
-        <h2 id="confirm-delete-title">{title}</h2>
-        <p id="confirm-delete-description">{description}</p>
-        {confirmationPhrase ? (
-          <label className="dialog-confirmation" htmlFor="delete-confirmation">
-            {confirmationPrompt ?? `พิมพ์ ${confirmationPhrase} เพื่อยืนยัน`}
-            <input
-              id="delete-confirmation"
-              autoComplete="off"
-              autoFocus
-              disabled={busy}
-              onChange={(event) => setConfirmation(event.target.value)}
-              value={confirmation}
-            />
-          </label>
-        ) : null}
-        <div className="dialog-actions">
+        <div className="alert-text">
+          <h2 id="confirm-delete-title">{title}</h2>
+          <p id="confirm-delete-description">{description}</p>
+          {confirmationPhrase ? (
+            <label className="alert-confirmation" htmlFor="delete-confirmation">
+              {confirmationPrompt ?? `พิมพ์ ${confirmationPhrase} เพื่อยืนยัน`}
+              <input
+                id="delete-confirmation"
+                autoComplete="off"
+                autoFocus
+                disabled={busy}
+                onChange={(event) => setConfirmation(event.target.value)}
+                value={confirmation}
+              />
+            </label>
+          ) : null}
+        </div>
+        <div className="alert-actions">
           <button
             className="danger"
             type="button"
@@ -71,8 +75,8 @@ export function ConfirmDeleteDialog({
             {busy ? "กำลังลบ…" : confirmLabel}
           </button>
           <button
-            autoFocus
-            className="secondary"
+            autoFocus={!requiresConfirmation}
+            className="cancel"
             type="button"
             disabled={busy}
             onClick={onCancel}

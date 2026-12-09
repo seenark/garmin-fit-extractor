@@ -38,7 +38,7 @@ function FormShell({ isNew, busy, error, onSubmit, onClose, onDelete, children }
     {error ? <p className="error" role="alert">{error}</p> : null}
     <div className="dialog-actions">
       <button type="submit" disabled={busy || offline} title={reason} aria-busy={busy}>บันทึก</button>
-      <button className="secondary" type="button" disabled={busy} onClick={onClose}>ยกเลิก</button>
+      <button className="quiet" type="button" disabled={busy} onClick={onClose}>ยกเลิก</button>
       {isNew ? null : <button className="danger" type="button" disabled={busy || offline} title={reason} aria-busy={busy} onClick={onDelete}>ลบ</button>}
     </div>
   </form>;

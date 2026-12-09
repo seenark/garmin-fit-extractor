@@ -1,0 +1,6 @@
+/* Left-edge strip that owns the swipe-back gesture; vertical drags still scroll the page. */
+.edge-swipe { bottom: 0; left: 0; position: fixed; top: 0; touch-action: pan-y; width: 24px; z-index: 5; }
+.shell[data-swiping] { box-shadow: -0.75rem 0 1.5rem 0.75rem rgb(0 0 0 / 0.14); position: relative; will-change: transform; }
+.nav-bar[data-swipe] .nav-title { position: relative; }
+.nav-bar[data-swipe][data-collapsed] .navbar-title:not(.swipe-ghost) { opacity: calc(1 - var(--swipe, 0)); transition: none; }
+.swipe-ghost { inset-block-start: 0; inset-inline-start: 0; position: absolute; transition: none; }

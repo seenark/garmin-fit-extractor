@@ -1,0 +1,56 @@
+/* iOS alert: a blurred card centred over a dimmed screen. Message on top, then full-width rows split by hairlines; the destructive row is red, Cancel is the bold one. */
+.alert-backdrop {
+  align-items: center;
+  animation: alert-fade 0.2s ease-out;
+  background: var(--color-overlay);
+  display: grid;
+  inset: 0;
+  justify-items: center;
+  padding: var(--space-lg);
+  position: fixed;
+  z-index: var(--z-modal);
+}
+.alert {
+  animation: alert-pop 0.28s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  background: var(--color-surface-raised);
+  border-radius: 1.125rem;
+  box-shadow: var(--lift-high);
+  max-width: 19rem;
+  overflow: hidden;
+  width: 100%;
+}
+.alert-text { padding: var(--space-lg) var(--space-md) var(--space-md); text-align: center; }
+.alert h2 { font-family: var(--font-display); font-size: 1.0625rem; font-weight: var(--font-weight-semibold); line-height: 1.5; margin: 0; }
+.alert p { color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.6; margin: var(--space-2xs) 0 0; overflow-wrap: anywhere; }
+.alert-confirmation { color: var(--color-ink-2); display: grid; font-size: var(--text-xs); gap: var(--space-2xs); margin-top: var(--space-md); text-align: left; }
+.alert-confirmation input {
+  background: var(--color-paper);
+  border: 1px solid var(--color-rule-strong);
+  border-radius: 0.5rem;
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  min-height: 2.75rem;
+  padding: var(--space-xs) var(--space-sm);
+  width: 100%;
+}
+.alert-actions { border-top: 1px solid var(--color-rule); display: grid; }
+.alert-actions button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--color-accent-strong);
+  font-size: 1.0625rem;
+  min-height: 3rem;
+  transform: none;
+  width: 100%;
+}
+.alert-actions button + button { border-top: 1px solid var(--color-rule); }
+.alert-actions button:active:not(:disabled) { background: var(--color-press); }
+.alert-actions .danger { color: var(--color-danger-ink); }
+.alert-actions .danger:disabled { color: var(--color-muted); }
+.alert-actions .cancel { font-weight: var(--font-weight-semibold); }
+@keyframes alert-pop { from { opacity: 0; transform: scale(1.08); } }
+@keyframes alert-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .alert, .alert-backdrop { animation: none; } }

@@ -11,7 +11,7 @@ const metrics: { key: RunChartMetric; label: string; unit: string; color: string
   { key: "pace", label: "Pace", unit: "นาที/กม.", color: "var(--color-pace)", read: (p) => formatPace(p.paceSecondsPerKm) },
   { key: "heartRate", label: "HR", unit: "bpm", color: "var(--color-hr)", read: (p) => p.heartRateBpm === null ? "ไม่มีข้อมูล" : `${Math.round(p.heartRateBpm)} bpm` },
   { key: "cadence", label: "Cadence", unit: "ก้าว/นาที", color: "var(--color-cadence)", read: (p) => p.cadenceStepsPerMinute === null ? "ไม่มีข้อมูล" : `${Math.round(p.cadenceStepsPerMinute)} ก้าว/นาที` },
-  { key: "elevation", label: "Elevation", unit: "ม.", color: "var(--color-elevation)", read: (p) => p.altitudeMeters === null ? "ไม่มีข้อมูล" : `${Math.round(p.altitudeMeters)} ม.` },
+  { key: "elevation", label: "ความสูง", unit: "ม.", color: "var(--color-elevation)", read: (p) => p.altitudeMeters === null ? "ไม่มีข้อมูล" : `${Math.round(p.altitudeMeters)} ม.` },
 ];
 const kmText = (value: number) => `${value.toFixed(2)} กม.`;
 
@@ -68,11 +68,11 @@ export function RunCharts({ view }: { view: RunView }) {
     setSelected(next);
   };
 
-  return <section className="card runs-charts" aria-labelledby={`${id}-title`}>
-    <h2 id={`${id}-title`}>กราฟการวิ่ง</h2>
+  return <section className="rd-section runs-charts" aria-labelledby={`${id}-title`}>
+    <header className="rd-head"><h2 id={`${id}-title`}>กราฟ</h2></header>
     {data.domain ? <>
-      <div className="runs-chart-switch" role="group" aria-label="เลือกข้อมูลที่แสดง">
-        {metrics.map((m) => <button key={m.key} type="button" className={m.key === key ? "primary" : "secondary"} aria-pressed={m.key === key} onClick={() => setKey(m.key)}>{m.label}</button>)}
+      <div className="segmented runs-chart-switch" role="radiogroup" aria-label="เลือกข้อมูลที่แสดง">
+        {metrics.map((m) => <button key={m.key} type="button" role="radio" aria-checked={m.key === key} onClick={() => setKey(m.key)}>{m.label}</button>)}
       </div>
       <p className="runs-chart-readout" role="status" aria-live="polite" aria-atomic="true">
         {point ? <><strong>{kmText(point.distanceMeters! / 1000)}</strong> · {metric.read(point)}</> : <span className="muted">แตะหรือลากบนกราฟ เพื่อดูค่าที่แต่ละกิโลเมตร</span>}

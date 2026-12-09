@@ -18,16 +18,24 @@ test("defaults are set per Run Type and generally on /shoes and survive a reload
   await expect(page.getByTestId("shoe-card")).toContainText("Asics Novablast 4");
 
   const rows = page.getByTestId("shoe-default-row");
+  const picker = page.getByTestId("shoe-default-picker");
   await expect(rows.first()).toContainText("ทั่วไป");
   await expect(rows.nth(1)).toContainText("Easy");
-  await rows.first().locator("select").selectOption({ label: "Asics Novablast 4" });
-  await rows.nth(1).locator("select").selectOption({ label: "Asics Novablast 4" });
+  await expect(rows.first()).toContainText("ไม่ตั้ง");
+  for (const index of [0, 1]) {
+    await rows.nth(index).click();
+    await picker.getByRole("button", { name: "Asics Novablast 4" }).click();
+    await expect(picker).toBeHidden();
+  }
   await page.reload();
-  await expect(rows.first().locator("select option:checked")).toHaveText("Asics Novablast 4");
-  await expect(rows.nth(1).locator("select option:checked")).toHaveText("Asics Novablast 4");
-  await rows.nth(1).locator("select").selectOption({ label: "ไม่ตั้ง" });
+  await expect(rows.first()).toContainText("Asics Novablast 4");
+  await expect(rows.nth(1)).toContainText("Asics Novablast 4");
+  await rows.nth(1).click();
+  await picker.getByRole("button", { name: "ไม่ตั้ง" }).click();
+  await expect(picker).toBeHidden();
   await page.reload();
-  await expect(rows.nth(1).locator("select option:checked")).toHaveText("ไม่ตั้ง");
+  await expect(rows.nth(1)).toContainText("ไม่ตั้ง");
+  await expect(rows.first()).toContainText("Asics Novablast 4");
 });
 
 // Auto usages come only from a Garmin Sync, and e2e has no fake Garmin upstream: the Auto source is set in the database after a real Manual assignment.

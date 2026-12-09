@@ -1,10 +1,14 @@
-.lt-average { align-items: center; background: var(--color-paper-2); border-radius: 0.75rem; display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); padding: var(--space-sm) var(--space-md); }
+/* Current value block, average offer and history rows. */
+.lt-current { display: grid; gap: var(--space-3xs); }
+.lt-current > p { margin: 0; }
+.lt-average { align-items: center; border-block-start: var(--rule-thin) solid var(--color-rule); display: flex; flex-wrap: wrap; gap: 0 var(--space-md); margin-block-start: var(--space-xs); padding-block-start: var(--space-xs); }
 .lt-average p { flex: 1 1 14rem; margin: 0; }
-/* Manual entry: an iOS inset group, label at the left and the value at the right of each row. */
-.lt-manual { display: grid; gap: var(--space-md); }
-.lt-fields { background: var(--color-paper-2); border-radius: 0.75rem; display: grid; overflow: hidden; }
-.lt-fields label { align-items: center; display: flex; gap: var(--space-sm); justify-content: space-between; min-block-size: 3.25rem; padding: 0 var(--space-md); position: relative; }
-.lt-fields label + label::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto var(--space-md); opacity: 0.6; position: absolute; }
-.lt-fields input { background: none; border: 0; flex: 0 1 8rem; min-block-size: 2.75rem; min-width: 0; padding: 0; text-align: right; }
-.lt-fields input:focus-visible { outline-offset: 2px; }
-.lt-manual > button { inline-size: 100%; }
+
+.lt-history { list-style: none; margin: 0 calc(var(--space-md) * -1); padding: 0; }
+.lt-history li { padding: var(--space-3xs) var(--space-md) var(--space-3xs); position: relative; }
+.lt-history li + li::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto var(--space-md); opacity: 0.6; position: absolute; }
+.lt-history-main { color: inherit; display: grid; font-variant-numeric: tabular-nums; gap: 0; min-block-size: 3.25rem; padding-block: var(--space-xs) 0; text-decoration: none; }
+.lt-history-date { font-weight: var(--font-weight-semibold); }
+.lt-history-values { color: var(--color-ink-2); font-size: var(--text-sm); }
+.lt-history-actions { display: flex; flex-wrap: wrap; gap: 0 var(--space-xs); margin-inline-start: calc(var(--space-xs) * -1); }
+.lt-history-actions button { font-size: var(--text-sm); }

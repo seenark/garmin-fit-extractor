@@ -57,11 +57,12 @@ test("a fast navigation never shows the progress bar", async ({ page }) => {
 test("a command button is busy and disabled while its request is in flight", async ({ page }) => {
   await mock(page, { runsDelayMs: 0, ltPutDelayMs: 1000 });
   await page.goto("/lt");
+  await page.getByRole("button", { name: /กรอกค่าเอง/ }).click();
   await page.getByLabel("LTHR (ครั้งต่อนาที)").fill("165");
   const save = page.getByRole("button", { name: "บันทึกค่าที่กรอก" });
   await save.click();
   await expect(save).toHaveAttribute("aria-busy", "true");
   await expect(save).toBeDisabled();
-  await expect(save).toHaveAttribute("aria-busy", "false", { timeout: 3000 });
-  await expect(save).toBeEnabled();
+  // Once the request lands the sheet closes; the busy button never stays stuck.
+  await expect(save).toHaveCount(0, { timeout: 3000 });
 });

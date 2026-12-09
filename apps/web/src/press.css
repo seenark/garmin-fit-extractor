@@ -1,0 +1,57 @@
+/* Press feedback. Pairs with the touchstart listener in lib/press.ts so iOS Safari applies :active. */
+.list-row,
+.tap-row,
+.runs-row-link {
+  transition: background-color 0.1s ease-out;
+}
+
+.list-row:active,
+.tap-row:active,
+.runs-row-link:active {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.button,
+.share-chip,
+.shoe-chip-auto,
+button.quiet,
+.garmin-sync-button {
+  transition: transform 0.1s ease-out, background-color 0.1s ease-out;
+}
+
+.button:active,
+.share-chip:active,
+.shoe-chip-auto:active,
+button.quiet:active,
+.garmin-sync-button:active {
+  transform: scale(0.96);
+}
+
+.tab-icon {
+  transition: transform 0.1s ease-out;
+}
+
+.tab-bar a:active .tab-icon {
+  transform: scale(0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .share-chip,
+  .shoe-chip-auto,
+  button.quiet,
+  .garmin-sync-button,
+  .tab-icon {
+    transition: background-color 0.1s ease-out;
+  }
+
+  .button:active,
+  .share-chip:active,
+  .shoe-chip-auto:active,
+  button.quiet:active,
+  .garmin-sync-button:active,
+  .tab-bar a:active .tab-icon {
+    transform: none;
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
+  }
+}

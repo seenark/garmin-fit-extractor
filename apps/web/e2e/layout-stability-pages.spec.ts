@@ -44,7 +44,7 @@ test("runs, run detail, calendar, LT and shoes do not shift on a throttled phone
   const pages: [string, string, (page: Page) => Promise<void>][] = [
     ["/history", "runs", (page) => expect(page.getByTestId("history-table")).toBeVisible({ timeout: 30_000 })],
     [runPath, "run detail", (page) => expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 })],
-    ["/calendar", "calendar", (page) => expect(page.getByRole("article").first()).toBeVisible({ timeout: 30_000 })],
+    ["/calendar", "calendar", (page) => expect(page.locator(".cal-list")).toBeVisible({ timeout: 30_000 })],
     ["/lt", "lt", (page) => expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 })],
     ["/shoes", "shoes", (page) => expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 })],
   ];

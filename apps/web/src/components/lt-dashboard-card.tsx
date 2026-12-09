@@ -1,50 +1,30 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import "../lt-protocol.css";
-import { useRememberedHeight } from "../lib/remembered-height";
-import { formatHeartRate, formatPace } from "../lib/formatters";
-import { getLtCurrent, ltSourceLabel, type LtCurrentValue } from "../lib/lt-api";
+import { formatPaceTick } from "../lib/formatters";
+import { ltSourceLabel, type LtCurrentValue } from "../lib/lt-api";
+import { Chevron } from "./chevron";
+import { Emblem } from "./emblem";
 import { retestDue } from "./lt-protocol";
 
-/** Dashboard card: current LT, an invite when never tested, a nudge when the test is old. */
-export function LtDashboardCard({ reloads }: { reloads: number }) {
-  const [state, setState] = useState<{ current: LtCurrentValue | null } | "loading" | "failed">("loading");
-  useEffect(() => {
-    let live = true;
-    getLtCurrent()
-      .then(({ current }) => { if (live) setState({ current }); })
-      .catch(() => { if (live) setState("failed"); });
-    return () => { live = false; };
-  }, [reloads]);
-  const { ref, style } = useRememberedHeight<HTMLDivElement>("lt", state !== "loading" && state !== "failed");
-  if (state === "failed") return null;
-  if (state === "loading") return <section className="dash-section">
-    <h2 className="section-label">LT</h2>
-    <div ref={ref} style={style} className="card lt-card dash-skeleton" data-tone="pink" role="status" aria-busy="true">
-      <span className="dash-sr">กำลังโหลด…</span>
-      <i /><i /><i />
-    </div>
-  </section>;
-  const { current } = state;
+/** Home's Field-test Threshold summary: one row to LT, an invite when never tested, a nudge when the test is old. */
+export function LtSummary({ current }: { current: LtCurrentValue | null }) {
   const due = retestDue(current?.testedAt);
-  return <section className="dash-section">
-    <h2 className="section-label" aria-hidden="true">LT</h2>
-    <div ref={ref} style={style} className="card lt-card" data-tone="pink" role="group" aria-labelledby="lt-card-title" data-testid="lt-card">
-    {!current ? <>
-      <h2 id="lt-card-title">รู้โซนของคุณใน 1 ชั่วโมง</h2>
-      <p className="muted">เทสต์วิ่งบนถนนครั้งเดียว ได้โซนหัวใจและเพซของตัวเอง</p>
-      <Link to="/lt" className="button">ดูวิธีเทสต์</Link>
-    </> : <>
-      <h2 id="lt-card-title">{due ? "ถึงเวลาเทสต์ใหม่" : "LT ของคุณ"}</h2>
-      <dl className="lt-metrics">
-        <div><dt>LTHR</dt><dd>{formatHeartRate(current.lthrBpm === null ? null : Math.round(current.lthrBpm))}</dd></div>
-        <div><dt>เพซ LT</dt><dd>{formatPace(current.ltPaceSecondsPerKm)}</dd></div>
-      </dl>
-      <p className="muted">{ltSourceLabel(current)}</p>
-      {current.note ? <p className="muted">{current.note}</p> : null}
-      {due ? <p className="muted">เทสต์ครั้งล่าสุดผ่านมาเกิน 6 สัปดาห์แล้ว</p> : null}
-      <Link to="/lt" className="button">{due ? "เทสต์ใหม่" : "ดูรายละเอียด"}</Link>
-    </>}
-    </div>
-  </section>;
+  return <ul className="dash-rows" data-testid="lt-card">
+    <li><Link to="/lt" className="dash-row">
+      <Emblem kind="lt" />
+      <span className="dash-row-body">
+        <span className="dash-row-text">
+          {current ? <>
+            <strong className="dash-row-title dash-num">{current.lthrBpm === null ? "—" : Math.round(current.lthrBpm)} bpm · {formatPaceTick(current.ltPaceSecondsPerKm)} /กม.</strong>
+            <span className="dash-row-sub">{ltSourceLabel(current)}</span>
+            {current.note ? <span className="dash-row-sub">{current.note}</span> : null}
+            {due ? <span className="dash-row-sub dash-due">ถึงเวลาเทสต์ใหม่ ผ่านมาเกิน 6 สัปดาห์แล้ว</span> : null}
+          </> : <>
+            <strong className="dash-row-title">รู้โซนของคุณใน 1 ชั่วโมง</strong>
+            <span className="dash-row-sub">เทสต์วิ่งบนถนนครั้งเดียว ได้โซนหัวใจและเพซของตัวเอง</span>
+          </>}
+        </span>
+        <Chevron />
+      </span>
+    </Link></li>
+  </ul>;
 }

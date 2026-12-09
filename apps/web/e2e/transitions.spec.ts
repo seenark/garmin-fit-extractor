@@ -91,7 +91,7 @@ test("drilling into a run slides forward and going back slides back", async ({ p
   await expect.poll(async () => (await transitions(page)).at(-1)).toEqual({ types: ["back"] });
 });
 
-test("reduced motion navigates without any view transition", async ({ page }) => {
+test("reduced motion crossfades drill-downs and leaves tab switches and Settings instant", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mock(page);
   await page.goto("/");

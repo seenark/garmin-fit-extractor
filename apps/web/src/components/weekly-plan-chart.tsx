@@ -57,7 +57,7 @@ export function WeeklyPlanChart({ weeks }: { weeks: readonly PlanWeek[] }) {
     theme, margin: { left: 44, right: 12, top: rotated ? 40 : 16, bottom: 32 }, focus: false, tooltip: false,
   }), [bars, weeks, metric, half, rotated]);
 
-  return <section className="card weekly-plan" aria-labelledby="weekly-plan-title">
+  return <section className="weekly-plan" aria-labelledby="weekly-plan-title">
     <div className="section-heading">
       <h2 id="weekly-plan-title">แผนเทียบที่ทำจริงรายสัปดาห์</h2>
       <div className="weekly-plan-actions" role="group" aria-label="หน่วยของแท่ง">

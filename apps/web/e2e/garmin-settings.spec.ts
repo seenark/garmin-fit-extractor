@@ -116,13 +116,10 @@ test("settings: Garmin row opens the Garmin sheet; theme and sign-out live there
   await expect(garmin).toHaveCount(0);
   await expect(settings).toBeVisible();
 
-  const toggle = page.getByTestId("theme-toggle");
-  const before = await page.locator("html").getAttribute("data-theme");
-  const other = before === "mocha" ? "latte" : "mocha";
-  await toggle.click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", other);
-  await toggle.click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", before!);
+  await settings.getByRole("radio", { name: "มืด" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await settings.getByRole("radio", { name: "สว่าง" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   await settings.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect.poll(() => signOuts).toBe(1);

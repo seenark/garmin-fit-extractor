@@ -65,7 +65,9 @@ test("activity detail and calendar open offline from cache with the banner and l
   await expect.poll(() => cachedApi(page)).toContain(`/api/v2/runs/${id}`);
   await page.clock.setFixedTime(NOW);
   await page.goto(CALENDAR);
-  await expect(page.getByRole("button", { name: "แก้ไข Easy ออฟไลน์" })).toBeEnabled();
+  await page.getByRole("button", { name: /Easy ออฟไลน์/ }).click();
+  await expect(page.getByTestId("plan-sheet").getByRole("button", { name: "บันทึก", exact: true })).toBeEnabled();
+  await page.getByTestId("plan-sheet").getByRole("button", { name: "ยกเลิก" }).click();
   await expect(page.getByRole("button", { name: "เพิ่ม", exact: true })).toBeEnabled();
   await expect.poll(() => cachedApi(page)).toContain("/api/v2/plan");
 
@@ -73,10 +75,18 @@ test("activity detail and calendar open offline from cache with the banner and l
   await context.setOffline(true);
 
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("30 พ.ย. – 6 ธ.ค. 2569");
-  await expect(page.getByRole("article", { name: /Easy ออฟไลน์/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("ธันวาคม 2569");
+  const row = page.getByRole("button", { name: /Easy ออฟไลน์/ });
+  await expect(row).toBeVisible();
   await expect(page.getByTestId("offline-banner")).toHaveText("ออฟไลน์ — กำลังแสดงข้อมูลที่เก็บไว้");
-  for (const locked of [page.getByRole("button", { name: "แก้ไข Easy ออฟไลน์" }), page.getByRole("button", { name: "เพิ่ม", exact: true }), page.getByRole("button", { name: "เพิ่มรายการ", exact: true })]) {
+  for (const locked of [page.getByRole("button", { name: "เพิ่ม", exact: true }), page.getByRole("button", { name: "เพิ่มรายการ", exact: true })]) {
+    await expect(locked).toBeDisabled();
+    await expect(locked).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
+  }
+  // The cached workout still opens to read, but its edit controls are locked.
+  await row.click();
+  for (const name of ["บันทึก", "ลบ"]) {
+    const locked = page.getByTestId("plan-sheet").getByRole("button", { name, exact: true });
     await expect(locked).toBeDisabled();
     await expect(locked).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
   }
@@ -92,7 +102,7 @@ test("a different signed-in user never sees the previous user's cached answers",
   await controlled(page);
   await page.clock.setFixedTime(NOW);
   await page.goto(CALENDAR);
-  await expect(page.getByRole("article", { name: /Easy ออฟไลน์/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Easy ออฟไลน์/ })).toBeVisible();
   await expect.poll(() => cachedApi(page)).toContain("/api/v2/plan");
 
   // Same browser, new user: /auth/me answers with a different id, so alice's plan must be dropped.

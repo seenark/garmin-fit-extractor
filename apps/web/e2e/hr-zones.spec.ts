@@ -23,14 +23,14 @@ async function open(page: Page, hrZones: RunHrZones) {
   await page.goto(`/extractions/${id}`);
 }
 
-test("one stacked bar shows device zones with time per zone, beside the lap chart", async ({ page }) => {
+test("one stacked bar shows device zones with time per zone, beside the lap rows", async ({ page }) => {
   await open(page, deviceZones);
   const zones = page.locator(".runs-hr-zones");
   await expect(zones.locator(".zone-bar-segment")).toHaveCount(3);
   await expect(zones).toContainText("ขอบเขตจากนาฬิกา");
   await expect(zones.getByRole("listitem").filter({ hasText: /^Z1/ })).toContainText(/120–140 bpm.*4 นาที/);
-  await expect(page.locator(".lap-column-slot")).toHaveCount(2);
-  await expect(page.locator(".lap-column-detail")).toContainText("4:50");
+  await expect(page.locator(".rd-lap")).toHaveCount(2);
+  await expect(page.locator(".rd-laps")).toContainText("4:50");
 });
 
 test("without device or user zones the page says unknown and shows no zone numbers", async ({ page }) => {

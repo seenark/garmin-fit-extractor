@@ -34,16 +34,3 @@ test("home does not shift on a throttled phone", async ({ browser }) => {
 
   await context.close();
 });
-
-test("home does not shift on desktop", async ({ browser }) => {
-  const state = await seededSession(browser);
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block", storageState: state });
-  const page = await context.newPage();
-  await observeLayoutShifts(page);
-  await page.goto("/");
-  await expect(page.getByTestId("dash-run-link")).toBeVisible();
-  const cls = await settledCls(page);
-  expect(cls, JSON.stringify(await layoutShiftSources(page))).toBeLessThanOrEqual(BUDGET);
-
-  await context.close();
-});

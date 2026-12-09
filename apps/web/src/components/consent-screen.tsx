@@ -2,16 +2,16 @@ import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { acceptPrivacy, ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
-import { useSignOut } from "../lib/sign-out";
 import { ConsentCheckbox } from "./consent-checkbox";
 import { DeleteAccountDialog } from "./delete-account-dialog";
-import { Scene } from "./scene";
+import { Landscape } from "./landscape";
+import { LargeTitle } from "./large-title";
+import { NavBar } from "./nav-bar";
 import "../auth.css";
 
-/** Shown instead of the app while the account has not accepted the current Privacy Policy. */
+/** Shown instead of the app while the account has not accepted the current Privacy Policy. Sign out is the nav bar's trailing action. */
 export function ConsentScreen({ email }: { email: string }) {
   const router = useRouter();
-  const { busy: signingOut, signOut } = useSignOut();
   const [checked, setChecked] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,27 +29,26 @@ export function ConsentScreen({ email }: { email: string }) {
     }
   }
   return (
-    <div className="auth-shell" data-account-status>
-      <Scene kind="landing" />
-      <section className="card auth-card" data-tone="pink" aria-labelledby="consent-title" data-testid="privacy-consent">
-        <h1 id="consent-title">นโยบายความเป็นส่วนตัว</h1>
-        <p className="auth-card-description">
-          การใช้บริการต้องยอมรับนโยบายความเป็นส่วนตัวทั้งฉบับ หากไม่ยอมรับ คุณสามารถออกจากระบบหรือลบบัญชีได้
-        </p>
+    <div className="auth-shell">
+      <NavBar title="นโยบายความเป็นส่วนตัว" />
+      <Landscape />
+      <div className="auth-body" data-testid="privacy-consent">
+        <LargeTitle
+          title="นโยบายความเป็นส่วนตัว"
+          subtitle="การใช้บริการต้องยอมรับนโยบายความเป็นส่วนตัวทั้งฉบับ หากไม่ยอมรับ คุณสามารถออกจากระบบหรือลบบัญชีได้"
+          trailing={null}
+        />
         {error ? <p className="error" role="alert"><span>{error}</span></p> : null}
         <ConsentCheckbox checked={checked} onChange={setChecked} />
         <div className="auth-actions">
           <button type="button" disabled={!checked || accepting} aria-busy={accepting} onClick={() => void accept()}>
             ยอมรับและใช้งานต่อ
           </button>
-          <button className="button quiet" type="button" disabled={signingOut} onClick={() => void signOut()}>
-            ออกจากระบบ
-          </button>
-          <button className="button quiet" type="button" onClick={() => setDeleting(true)}>
+          <button className="button danger" type="button" onClick={() => setDeleting(true)}>
             ลบบัญชี
           </button>
         </div>
-      </section>
+      </div>
       {deleting ? <DeleteAccountDialog email={email} onCancel={() => setDeleting(false)} /> : null}
     </div>
   );

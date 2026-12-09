@@ -67,14 +67,14 @@ export function App() {
 }
 
 function ThemeToggle() {
-  const [theme, setCurrent] = useState(() => document.documentElement.dataset.theme ?? "latte");
-  const next = theme === "mocha" ? "latte" : "mocha";
+  const [theme, setCurrent] = useState(() => document.documentElement.dataset.theme ?? "light");
+  const next = theme === "dark" ? "light" : "dark";
   return (
     <button
       type="button"
       className="secondary"
       data-testid="theme-toggle"
-      aria-label={`สลับเป็นธีม ${next === "mocha" ? "Mocha (มืด)" : "Latte (สว่าง)"}`}
+      aria-label={`สลับเป็นธีม${next === "dark" ? "มืด" : "สว่าง"}`}
       onClick={() => {
         document.documentElement.dataset.theme = next;
         try {
@@ -85,7 +85,7 @@ function ThemeToggle() {
         setCurrent(next);
       }}
     >
-      {theme === "mocha" ? "Mocha" : "Latte"}
+      {theme === "dark" ? "มืด" : "สว่าง"}
     </button>
   );
 }

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const viewports = [{ name: "mobile", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }];
-const themes = ["latte", "mocha"] as const;
+const viewports = [{ name: "mobile", width: 390, height: 844 }];
+const themes = ["light", "dark"] as const;
 const RUN_ID = "33333333-3333-4333-8333-333333333333";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -57,23 +57,32 @@ async function mock(page: Page, data: Mock) {
   return { seen, failed };
 }
 
-test("dashboard shows the latest run, week vs plan, next three workouts, LT and Garmin status without fetching run detail", async ({ page }) => {
+test("home shows today, week vs plan, latest runs, next three workouts, LT and Garmin status without fetching run detail", async ({ page }) => {
   const { seen, failed } = await mock(page, full);
   await page.goto("/");
 
-  const card = page.getByTestId("dash-run-link");
-  await expect(card).toContainText("10.24 กม.");
-  await expect(card).toContainText("4:53");
-  await expect(card).toContainText("151");
+  await expect(page.getByRole("heading", { level: 1, name: "วันนี้" })).toBeVisible();
+  await expect(page.locator(".titlewrap .eyebrow")).toContainText(/\d/);
+  await expect(page.getByRole("link", { name: "ตั้งค่า" })).toBeVisible();
 
-  // The same chart the calendar uses, for the current week only.
-  await expect(page.getByTestId("dash-week").locator(".weekly-plan")).toBeVisible();
-  await expect(page.getByTestId("dash-week").locator(".weekly-plan-values li")).toHaveCount(1);
-  await expect(page.getByTestId("dash-week")).toContainText("12.00 กม.");
-  await expect(page.getByTestId("dash-week")).toContainText("แผน 30.00 กม. · เหลืออีก 18.00 กม.");
+  const row = page.getByTestId("dash-run-link");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("10.24");
+  await expect(row).toContainText("4:53");
+  await expect(page.getByTestId("dash-latest-run").getByRole("link", { name: "ดูทั้งหมด" })).toHaveAttribute("href", /\/history/);
+
+  const hero = page.getByTestId("dash-week");
+  await expect(hero.locator(".landscape")).toBeVisible();
+  await expect(hero).toContainText("12.0");
+  await expect(hero).toContainText("จากแผน 30 กม. · เหลือ");
+  await expect(hero.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "12000");
 
   // Past, manually completed and the fourth upcoming workout are left out; the rest are in date order.
   await expect(page.getByTestId("dash-workout").locator("strong")).toHaveText(["ช่วงความเร็ว", "วิ่งเบา", "วิ่งยาว"]);
+  await expect(page.getByTestId("dash-next").getByRole("link", { name: "แผนซ้อม", exact: true })).toHaveAttribute("href", "/calendar");
+
+  await expect(page.getByTestId("lt-card")).toContainText("165");
+  await expect(page.getByTestId("lt-card").getByRole("link")).toHaveAttribute("href", "/lt");
 
   await expect(page.getByTestId("dash-garmin")).toContainText("ซิงก์ล่าสุด");
   await expect(page.getByTestId("dash-garmin").getByRole("button", { name: "ตั้งค่า Garmin" })).toBeVisible();
@@ -91,11 +100,29 @@ test("Garmin card says so when the sync status cannot be loaded instead of stayi
   await expect(page.getByTestId("dash-garmin")).not.toContainText("กำลังโหลด");
 });
 
-test("tapping the latest run opens its page", async ({ page }) => {
+test("tapping rows opens the right page and back returns to วันนี้", async ({ page }) => {
   await mock(page, full);
   await page.goto("/");
   await page.getByTestId("dash-run-link").click();
   await expect(page).toHaveURL(new RegExp(`/extractions/${RUN_ID}`));
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "วันนี้" })).toBeVisible();
+
+  await page.getByTestId("dash-workout").first().getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/calendar\\?date=${day(1)}`));
+  await page.goBack();
+
+  await page.getByTestId("lt-card").getByRole("link").click();
+  await expect(page).toHaveURL(/\/lt$/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "วันนี้" })).toBeVisible();
+});
+
+test("the latest runs list shows at most three, newest first as served", async ({ page }) => {
+  await mock(page, { ...full, runs: [run, { ...run, id: "44444444-4444-4444-8444-444444444444", runType: "Tempo" }, { ...run, id: "55555555-5555-4555-8555-555555555555" }, { ...run, id: "66666666-6666-4666-8666-666666666666" }] });
+  await page.goto("/");
+  await expect(page.getByTestId("dash-run-link")).toHaveCount(3);
+  await expect(page.getByTestId("dash-run-link").nth(1)).toContainText("Tempo");
 });
 
 test("empty dashboard says what to do next and offers the Garmin sheet", async ({ page }) => {
@@ -103,6 +130,8 @@ test("empty dashboard says what to do next and offers the Garmin sheet", async (
   await page.goto("/");
   await expect(page.getByTestId("dash-latest-run")).toContainText("ยังไม่มี run");
   await expect(page.getByTestId("dash-week")).toContainText("สัปดาห์นี้ยังไม่มีแผนวิ่ง");
+  await expect(page.getByTestId("dash-week").getByRole("link", { name: "วางแผนซ้อม" })).toHaveAttribute("href", "/calendar");
+  await expect(page.getByTestId("lt-card")).toContainText("รู้โซนของคุณใน 1 ชั่วโมง");
   await expect(page.getByTestId("dash-next")).toContainText("ยังไม่มีแผนซ้อมที่รออยู่");
   await expect(page.getByTestId("dash-garmin")).toContainText("ยังไม่ได้เชื่อม Garmin");
   await page.getByTestId("dash-garmin").getByRole("button", { name: "เชื่อม Garmin" }).click();

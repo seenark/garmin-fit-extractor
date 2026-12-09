@@ -9,8 +9,8 @@ import type { RunExportPreview, RunExportSession } from "../lib/run-export";
 import type { RunExportMode, RunExportSnapshot, RunPrivacyOmission } from "../lib/runs-types";
 import { RunExportTextReadError } from "../lib/runs-api";
 
-interface ExportProps { activityIds: string[]; historyReady?: boolean; /** Rendered inside the export Sheet: no card chrome, no heading (the sheet title is the heading). */ inSheet?: boolean; }
-interface ModeProps extends Omit<ExportProps, "inSheet"> { mode: RunExportMode; includeLocation: boolean; includeDeviceIdentifiers: boolean; }
+interface ExportProps { activityIds: string[]; historyReady?: boolean; /** Offer just one export mode (run detail opens one sheet per mode); default both. */ only?: RunExportMode; /** Rendered inside the export Sheet: no card chrome, no heading (the sheet title is the heading). */ inSheet?: boolean; }
+interface ModeProps extends Omit<ExportProps, "inSheet" | "only"> { mode: RunExportMode; includeLocation: boolean; includeDeviceIdentifiers: boolean; }
 type Action = "prepare" | "preview" | "copy" | "download";
 const OMISSION: Record<RunPrivacyOmission["category"], { label: string; reason: string }> = {
   location: { label: "ข้อมูลตำแหน่ง", reason: "ละไว้เพราะไม่ได้เลือกรวมข้อมูลตำแหน่ง" },
@@ -88,7 +88,7 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
   return <section className="run-export-mode" aria-label={`ส่งออก ${mode === "coach" ? "Coach JSON" : "Full JSON"}`}>
     <h3>{mode === "coach" ? "Coach JSON" : "Full JSON"}</h3>
     <p>{mode === "coach" ? "ข้อมูลสำหรับโค้ช v2: ช่วง 30 วินาทีพร้อม min/max, สถิติต่อ lap, เวลาใน HR zone, แผนซ้อมที่จับคู่ และป้ายบอกที่มาของค่า" : "ข้อมูลดิบที่ถอดจากไฟล์ FIT ข้อมูลที่จัดรูปแล้ว และผลวิเคราะห์ ตามส่วนที่ระบบถอดได้"}</p>
-    {!snapshot ? <button type="button" className="secondary" disabled={!!busy || offline || activityIds.length === 0 || !historyReady} title={reason} aria-busy={busy === "prepare"} onClick={() => perform("prepare")}>
+    {!snapshot ? <button type="button" disabled={!!busy || offline || activityIds.length === 0 || !historyReady} title={reason} aria-busy={busy === "prepare"} onClick={() => perform("prepare")}>
       {busy === "prepare" ? "กำลังสร้าง snapshot…" : `เตรียม ${mode === "coach" ? "Coach" : "Full"} JSON`}
     </button> : <>
       <dl className="run-export-metadata">
@@ -126,7 +126,7 @@ function ModeExport({ activityIds, mode, includeLocation, includeDeviceIdentifie
   </section>;
 }
 
-export function RunExportActions({ activityIds, historyReady = true, inSheet = false }: ExportProps) {
+export function RunExportActions({ activityIds, historyReady = true, inSheet = false, only }: ExportProps) {
   const { offline, reason } = useOffline();
   const [includeLocation, setIncludeLocation] = useState(false);
   const [includeDeviceIdentifiers, setIncludeDeviceIdentifiers] = useState(false);
@@ -143,14 +143,14 @@ export function RunExportActions({ activityIds, historyReady = true, inSheet = f
       <p>ทั้งสองตัวเลือกปิดไว้เริ่มต้น เปลี่ยนรายการที่เลือกหรือตัวเลือกนี้แล้วต้องเตรียม snapshot ใหม่ รายการที่ละไว้ไม่แสดงค่าที่ถูกซ่อน</p>
     </fieldset>
     <div key={key} className="run-export-modes">
-      {(["coach", "full"] as const).map((mode) => <ModeExport key={mode} mode={mode} activityIds={activityIds} historyReady={historyReady} includeLocation={includeLocation} includeDeviceIdentifiers={includeDeviceIdentifiers} />)}
+      {(["coach", "full"] as const).filter((mode) => !only || mode === only).map((mode) => <ModeExport key={mode} mode={mode} activityIds={activityIds} historyReady={historyReady} includeLocation={includeLocation} includeDeviceIdentifiers={includeDeviceIdentifiers} />)}
     </div>
     <button type="button" className="quiet" disabled={offline || activityIds.length === 0 || !historyReady} title={reason} onClick={() => setGeneration((value) => value + 1)}>สร้าง snapshot ใหม่</button>
   </section>;
 }
 
 /** Select-mode bar: the selected count and the one primary action. Privacy, mode and snapshot steps open in a sheet from here. */
-export function RunExportBar({ activityIds, historyReady = true }: Omit<ExportProps, "inSheet">) {
+export function RunExportBar({ activityIds, historyReady = true }: Omit<ExportProps, "inSheet" | "only">) {
   const [open, setOpen] = useState(false);
   return <>
     <section className="runs-export-bar" aria-label="แถบส่งออก">

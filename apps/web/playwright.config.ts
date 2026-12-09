@@ -25,6 +25,11 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
+        // The app is one phone layout; wider windows only centre it.
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: 3,
         permissions: ["clipboard-read", "clipboard-write"],
       },
     },

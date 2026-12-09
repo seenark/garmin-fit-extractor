@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 
-const WIDE = "(min-width: 60rem)";
-const key = (id: string) => `rg-height:${id}:${window.matchMedia(WIDE).matches ? "wide" : "narrow"}`;
+const key = (id: string) => `rg-height:${id}`;
 
 const recall = (id: string) => {
   try {

@@ -4,8 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Runner’s Garage — พื้นที่เล็ก ๆ สำหรับข้อมูลการวิ่ง" />
-    <meta name="theme-color" content="#013eb5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4efe4" />
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
@@ -16,13 +15,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Runner’s Garage" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <!-- Set the theme before first paint so there is no flash: stored choice, else the OS preference. -->
+    <!-- Resolve the theme before first paint so there is no flash: stored choice (auto, light, dark; old latte/mocha migrate), else the OS preference. Mirrors lib/theme.ts. -->
     <script>
       (function () {
         try {
-          var t = localStorage.getItem("rg-theme");
-          if (t !== "latte" && t !== "mocha") t = matchMedia("(prefers-color-scheme: dark)").matches ? "mocha" : "latte";
-          document.documentElement.dataset.theme = t;
+          var stored = localStorage.getItem("rg-theme");
+          var pref = stored === "latte" ? "light" : stored === "mocha" ? "dark" : stored === "light" || stored === "dark" ? stored : "auto";
+          var dark = pref === "dark" || (pref === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+          document.querySelector('meta[name="theme-color"]').content = dark ? "#1e1c19" : "#f4efe4";
         } catch (e) {}
       })();
     </script>
@@ -32,7 +33,8 @@
     <title>Runner’s Garage | by น้ำเน่ารันคลับ</title>
   </head>
   <body>
-    <!-- THESIS: make Runner’s Garage feel like a useful place a runner returns to, not a single-purpose upload wall. OWN-WORLD: Catppuccin Latte, precise sans typography, quiet instrument panels. STORY: recognize the Runs entry point, understand what it preserves, and open Runs. FIRST VIEWPORT: a left-biased Runner’s Garage statement beside a Run data readout with one action. FORM: Garage Entrance, code-led because no image generation tool is available. FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance -->
+    <!-- THESIS: make Runner’s Garage feel like a useful place a runner returns to, not a single-purpose upload wall. OWN-WORLD: warm paper stock, precise sans typography, quiet instrument panels. STORY: recognize the Runs entry point, understand what it preserves, and open Runs. FIRST VIEWPORT: a left-biased Runner’s Garage statement beside a Run data readout with one action. FORM: Garage Entrance, code-led because no image generation tool is available. FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance -->
+    <div class="paper-grain" aria-hidden="true"></div>
     <div id="app"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

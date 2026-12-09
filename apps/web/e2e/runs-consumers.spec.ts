@@ -83,6 +83,19 @@ async function authenticate(page: Page) {
   } }));
 }
 
+// The sort sheet opens from the nav bar. `force` presses through an open sheet: the new one stacks on top of it.
+async function sortBy(page: Page, label: "ใหม่สุดก่อน" | "เก่าสุดก่อน", { force = false } = {}) {
+  const trigger = page.getByTestId("runs-sort");
+  if (force) await trigger.dispatchEvent("click"); else await trigger.click();
+  await page.getByRole("radio", { name: label }).click();
+}
+
+// The list loads its next page when its end scrolls near; the second page holds the last run.
+async function loadAllRuns(page: Page) {
+  await page.getByTestId("runs-more").scrollIntoViewIfNeeded();
+  await expect(page.locator(`a[href^="/extractions/${secondId}"]`)).toHaveCount(1);
+}
+
 // Checkboxes and export actions only exist in select mode.
 async function enterSelectMode(page: Page) {
   await page.getByRole("button", { name: "เลือก", exact: true }).click();
@@ -128,20 +141,20 @@ test("pending ascending history keeps current URL order when opening an existing
     fidelityWarnings: detailPending ? [] : ["LEGACY_SOURCE_UNAVAILABLE"],
   } }));
   try {
-    await page.goto("/history?offset=0&order=desc");
+    await page.goto("/history?order=desc");
     await expect(page.getByTestId("history-table")).toBeVisible();
     await enterSelectMode(page);
     const selectedRun = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
     await selectedRun.check();
     await expect(page.getByText("เลือก 1 กิจกรรม", { exact: true })).toBeVisible();
-    await page.getByLabel("เรียงลำดับ").selectOption("asc");
+    await sortBy(page, "เก่าสุดก่อน");
     await expect(page).toHaveURL(/\/history\?.*order=asc/);
     // Ascending data stays blocked. Do not wait for link rewriting: click the still-rendered row.
     await page.getByTestId("history-table").getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`/extractions/${firstId}\\?.*order=asc`));
     await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
     await expect(page).toHaveURL(/\/history\?.*order=asc/);
-    await expect(page.getByLabel("เรียงลำดับ")).toHaveValue("asc");
+    await expect(page.getByTestId("runs-sort")).toBeVisible();
     await expect(selectedRun).toBeChecked();
     await expect(page.getByText("เลือก 1 กิจกรรม", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "ล้างการเลือก", exact: true }).click();
@@ -170,7 +183,7 @@ test("pending ascending history keeps current URL order when opening an existing
   }
 });
 
-test("rows are links to the run, show avg HR, and carry no LT card, thresholds request or row actions", async ({ page }) => {
+test("rows are links to the run, show pace and distance, and carry no LT card, thresholds request or row actions", async ({ page }) => {
   await authenticate(page);
   const thresholdRequests: string[] = [];
   await page.route("**/api/v2/runs/thresholds/**", route => { thresholdRequests.push(route.request().url()); return route.fulfill({ json: {} }); });
@@ -180,25 +193,29 @@ test("rows are links to the run, show avg HR, and carry no LT card, thresholds r
       ...rows.find(row => row.id === id), view: null, analysis: null,
     } }));
   }
-  await page.goto("/history?offset=0&order=asc");
+  // An old link's offset is ignored: the list starts at the top.
+  await page.goto("/history?offset=50&order=asc");
   const list = page.getByTestId("history-table");
   await expect(list.getByRole("link")).toHaveCount(50);
-  await expect(list.getByRole("link").first()).toContainText("HR 150");
-  await expect(list.getByRole("link").first()).toContainText("Pace 5:00");
+  await expect(list.getByRole("link").first()).toContainText("5:00 /กม.");
+  await expect(list.getByRole("link").first()).toContainText("5.00");
+  await expect(list.getByTestId("run-type-label")).toHaveCount(0);
+  await expect(list.getByRole("link").first()).toContainText("กิจกรรมวิ่ง");
   await expect(page.getByRole("heading", { name: /LT/ })).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^ลบ/ })).toHaveCount(0);
   await expect(list.getByText("พร้อมอ่าน")).toHaveCount(0);
 
   // Keyboard: Enter on the focused row opens the run.
-  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
-  await expect(page).toHaveURL(/offset=50/);
-  await list.getByRole("link").first().focus();
+  await loadAllRuns(page);
+  await expect(list.getByRole("link")).toHaveCount(51);
+  await list.getByRole("link").last().focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(new RegExp(`/extractions/${secondId}\\?.*offset=50.*order=asc|/extractions/${secondId}\\?.*order=asc.*offset=50`));
+  await expect(page).toHaveURL(new RegExp(`/extractions/${secondId}\\?order=asc$`));
   await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
-  await expect(page).toHaveURL(/offset=50/);
-  await expect(page).toHaveURL(/order=asc/);
+  await expect(page).toHaveURL(/\/history\?.*order=asc/);
+  await expect(page).toHaveURL(/^[^?]*\?(offset=50&)?order=asc$/);
+  await expect(list.getByRole("link")).toHaveCount(51);
   expect(thresholdRequests).toEqual([]);
 });
 
@@ -291,9 +308,9 @@ test("selection survives pages and copy plus download preserve pinned Coach and 
   await enterSelectMode(page);
   await expect(page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` })).not.toBeChecked();
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
-  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+  await loadAllRuns(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
-  await page.getByRole("button", { name: "ก่อนหน้า", exact: true }).click();
+  await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).scrollIntoViewIfNeeded();
   await expect(page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` })).toBeChecked();
   await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
@@ -358,9 +375,9 @@ test("failed complete-selection exports never remove selected activities or expo
   await page.goto("/history");
   await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
-  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+  await loadAllRuns(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
-  await page.getByRole("button", { name: "ก่อนหน้า", exact: true }).click();
+  await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).scrollIntoViewIfNeeded();
   await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
   const coach = actions.getByRole("region", { name: "ส่งออก Coach JSON", exact: true });
@@ -426,7 +443,7 @@ test("clipboard denial preserves snapshot download while revoked tokens block bo
   await page.goto(`${exportTransport.url}/history`);
   await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}` }).check();
-  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+  await loadAllRuns(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}` }).check();
   await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
@@ -475,7 +492,7 @@ test("ready activity with pending historical thresholds keeps selection and unlo
     }],
     total: 1, limit: 50, offset: 0,
   } }));
-  await page.goto("/history?offset=0&order=desc");
+  await page.goto("/history?order=desc");
   await enterSelectMode(page);
   const selected = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
   await selected.check();
@@ -509,7 +526,7 @@ test("browser text-capacity failure leaves clipboard untouched and preserves the
   await page.goto(`${exportTransport.url}/history`);
   await enterSelectMode(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true }).check();
-  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+  await loadAllRuns(page);
   await page.getByRole("checkbox", { name: `เลือกกิจกรรม ${secondId}`, exact: true }).check();
   await openExport(page);
   const actions = page.getByRole("region", { name: "ส่งออกกิจกรรมที่เลือก", exact: true });
@@ -600,7 +617,7 @@ test("failed history refresh retains rows, selection, and pinned snapshot throug
     preparations++;
     return route.fulfill({ json: snapshot("poll-retained") });
   });
-  await page.goto("/history?offset=0&order=desc");
+  await page.goto("/history?order=desc");
   await enterSelectMode(page);
   const selected = page.getByRole("checkbox", { name: `เลือกกิจกรรม ${firstId}`, exact: true });
   await selected.check();
@@ -610,7 +627,7 @@ test("failed history refresh retains rows, selection, and pinned snapshot throug
   const full = actions.getByRole("button", { name: "เตรียม Full JSON", exact: true });
   await coach.getByRole("button", { name: "เตรียม Coach JSON", exact: true }).click();
   await expect(coach.locator(`time[datetime="${generatedAt}"]`)).toBeVisible();
-  await page.getByLabel("เรียงลำดับ").selectOption("asc");
+  await sortBy(page, "เก่าสุดก่อน", { force: true });
   await expect(page).toHaveURL(/\/history\?.*order=asc/);
   await expect(full).toBeDisabled();
   phase = "fail";

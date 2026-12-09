@@ -83,14 +83,14 @@ export function ShoeSheet({ shoe, onClose, onSaved }: { shoe: Shoe | null; onClo
       <label className="field-label">ไซส์ (ไม่บังคับ)<input name="size" maxLength={50} defaultValue={shoe?.size ?? ""} placeholder="เช่น US 9.5" /></label>
       <label className="field-label">ระยะเริ่มต้น (กม.) (ไม่บังคับ)<input name="km" type="number" inputMode="decimal" min="0" step="any" defaultValue={shoe?.startingDistanceMeters ? shoe.startingDistanceMeters / 1000 : ""} /></label>
       <div className="field-label">รูปรองเท้า (ไม่บังคับ)
-        {preview ? <img className="shoe-photo" data-testid="shoe-photo-preview" src={preview} alt={`รูปรองเท้า ${shoe?.displayName ?? ""}`.trim()} /> : null}
+        {preview ? <img className="shoe-form-photo" data-testid="shoe-photo-preview" src={preview} alt={`รูปรองเท้า ${shoe?.displayName ?? ""}`.trim()} /> : null}
         <input type="file" accept="image/*" aria-label="เลือกรูปรองเท้า" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
-        {preview ? <button className="secondary" type="button" onClick={() => { setPhoto(null); setPreview(null); }}>ลบรูป</button> : null}
+        {preview ? <button className="quiet" type="button" onClick={() => { setPhoto(null); setPreview(null); }}>ลบรูป</button> : null}
       </div>
       {error ? <p className="error" role="alert">{error}</p> : null}
       <div className="dialog-actions">
         <button type="submit" disabled={busy || offline} title={reason} aria-busy={busy}>บันทึก</button>
-        <button className="secondary" type="button" disabled={busy} onClick={onClose}>ยกเลิก</button>
+        <button className="quiet" type="button" disabled={busy} onClick={onClose}>ยกเลิก</button>
       </div>
     </form>
   </Sheet>;

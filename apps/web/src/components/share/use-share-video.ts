@@ -8,8 +8,8 @@ import { downloadMp4, renderShareVideo, shareVideoSupport } from "../../lib/shar
 
 interface Props { input: ShareInput; options: ShareOptions; photo: ImageBitmap | null; disabled?: boolean; onNote: (text: string | null, alert: boolean) => void }
 
-/** "บันทึกวิดีโอ" menu item: renders the Share Video client-side and downloads it. Always mounted (the menu only hides it), so notes and a running render survive a closed menu; notes surface through `onNote`. */
-export function ShareVideoButton({ input, options, photo, disabled = false, onNote }: Props) {
+/** Share Video state: renders the video client-side and downloads it. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
+export function useShareVideo({ input, options, photo, disabled = false, onNote }: Props) {
   const { width, height } = SHARE_SIZES[options.size];
   const [codec, setCodec] = useState<string | null | undefined>(undefined);
   const [progress, setProgress] = useState<number | null>(null);
@@ -63,5 +63,10 @@ export function ShareVideoButton({ input, options, photo, disabled = false, onNo
   useEffect(() => { onNote(noteText, noteAlert); }, [noteText, noteAlert, onNote]);
   useEffect(() => () => onNote(null, false), [onNote]);
 
-  return <button type="button" role="menuitem" className="quiet" disabled={disabled || rendering || codec === undefined || unsupported} aria-busy={rendering} title={unsupported ? noteText ?? undefined : undefined} onClick={() => void start()}>บันทึกวิดีโอ</button>;
+  return {
+    start: () => void start(),
+    disabled: disabled || rendering || codec === undefined || unsupported,
+    busy: rendering,
+    title: unsupported ? noteText ?? undefined : undefined,
+  };
 }

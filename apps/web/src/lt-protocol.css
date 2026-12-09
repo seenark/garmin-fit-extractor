@@ -1,30 +1,19 @@
-/* Protocol sections are paper cards from LtSection; lists become inset rows. */
-.lt-protocol-list { display: grid; list-style: none; margin: 0; padding: 0; }
-.lt-protocol-list li { align-items: start; display: flex; gap: var(--space-sm); line-height: var(--leading-body); padding: var(--space-sm) var(--space-md); position: relative; }
-.lt-protocol-list li + li::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto var(--space-md); opacity: 0.6; position: absolute; }
-.lt-protocol-list li::after { background: var(--art-lav); border-radius: 50%; content: ""; flex: none; height: 0.5rem; margin-top: 0.5em; order: -1; width: 0.5rem; }
-.lt-protocol-list[data-mark="check"] li::after { background: none; border: 2px solid var(--art-green-d); height: 0.75rem; margin-top: 0.4em; width: 0.75rem; }
-.lt-protocol-list[data-mark="warn"] li::after { background: var(--art-peach); }
-.lt-protocol-key { margin: 0; }
-.lt-protocol-scroll { margin-inline: calc(var(--space-md) * -1); overflow-x: auto; padding-inline: var(--space-md); }
-.lt-protocol-table { border-collapse: collapse; width: 100%; }
-@media (min-width: 60.01rem) { .lt-protocol-table { min-width: 28rem; } }
-.lt-protocol-table th, .lt-protocol-table td { border-bottom: 0; border-top: var(--rule-thin) solid var(--color-rule); padding: var(--space-xs) var(--space-sm); text-align: left; vertical-align: top; }
-.lt-protocol-table thead th { border-top: 0; color: var(--color-muted); font-size: var(--text-xs); }
-.lt-protocol-table tbody th { color: var(--color-accent-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.lt-protocol-plan { display: grid; gap: var(--space-sm); }
-.lt-protocol-plan label { align-items: center; background: var(--color-paper-2); border-radius: 0.75rem; display: flex; gap: var(--space-sm); justify-content: space-between; min-block-size: 3.25rem; padding: 0 var(--space-md); }
-.lt-protocol-plan input { background: none; border: 0; min-block-size: 2.75rem; padding: 0; text-align: right; }
-.lt-protocol-plan p { margin: 0; }
-.lt-card .lt-metrics { margin: var(--space-sm) 0; }
-/* Phones: the global table-to-cards rule would box every step; here each step is a plain inset row, time above its text. */
-@media (max-width: 60rem) {
-  .lt-protocol-scroll { margin-inline: 0; overflow: visible; padding-inline: 0; }
-  .lt-protocol-table tbody { gap: 0; }
-  .lt-protocol-table tbody tr { background: none; border: 0; border-radius: 0; border-top: var(--rule-thin) solid var(--color-rule); box-shadow: none; gap: var(--space-3xs); padding: var(--space-sm) 0; }
-  .lt-protocol-table tbody tr:first-child { border-top: 0; padding-top: 0; }
-  .lt-protocol-table tbody th, .lt-protocol-table tbody td { border: 0; display: block; margin: 0; padding: 0; }
-  .lt-protocol-table tbody td::before { content: none; }
-  .lt-protocol-table tbody td:first-of-type { color: var(--color-ink); font-weight: var(--font-weight-semibold); }
-  .lt-protocol-table tbody td:last-child { margin: 0; padding: 0; }
-}
+/* Test page: bullets, a tickable checklist and the Lap timeline. */
+.lt-protocol-list { display: grid; gap: var(--space-xs); list-style: none; margin: var(--space-2xs) 0 0; padding: 0; }
+.lt-protocol-list li { align-items: start; display: flex; gap: var(--space-sm); line-height: var(--leading-body); }
+.lt-protocol-list li::before { background: var(--color-accent); border-radius: 50%; content: ""; flex: none; height: 0.5rem; margin-top: 0.7em; width: 0.5rem; }
+.lt-protocol-list[data-mark="warn"] li::before { background: var(--color-power); }
+.lt-prose { display: grid; gap: var(--space-xs); line-height: var(--leading-body); }
+.lt-prose p { margin: 0; }
+.lt-protocol-key { margin: var(--space-2xs) 0 0; }
+
+.lt-check .list-row-title { font-weight: var(--font-weight-regular); }
+.lt-tick { align-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-rule-strong); color: transparent; display: grid; flex: none; height: 1.625rem; place-items: center; transition: background-color 0.15s, box-shadow 0.15s, transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); width: 1.625rem; }
+.lt-tick-mark { height: 0.875rem; width: 0.875rem; }
+.lt-check[aria-checked="true"] .lt-tick { background: var(--color-success); box-shadow: none; color: #fff; transform: scale(1.08); }
+
+.lt-timeline { list-style: none; margin: 0; padding: 0; }
+.lt-timeline li { align-items: start; border-block-start: var(--rule-thin) solid var(--color-rule); display: flex; gap: var(--space-sm); padding-block: var(--space-sm); }
+.lt-timeline li:first-child { border-block-start: 0; }
+.lt-time { color: var(--color-accent-strong); flex: none; font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); inline-size: 5.25rem; }
+.lt-timeline .list-row-title { font-weight: var(--font-weight-semibold); }

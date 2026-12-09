@@ -3,7 +3,6 @@ import { Chevron } from "../components/chevron";
 import { STATUS_LABEL } from "../components/garmin-connection";
 import { useGarminConnection } from "../components/garmin-sync";
 import { DeleteAccountDialog } from "../components/delete-account-dialog";
-import { Scene } from "../components/scene";
 import { Sheet } from "../components/sheet";
 import { AiGuide } from "../components/ai-guide";
 import { useEffect, useState, type FormEvent } from "react";
@@ -14,7 +13,7 @@ import { speculate } from "../lib/prefetch";
 import { Route as RootRoute } from "./__root";
 import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
-import { setTheme, useTheme, type Theme } from "../lib/theme";
+import { setThemePreference, THEME_LABEL, THEME_PREFERENCES, useThemePreference } from "../lib/theme";
 import "../garmin.css";
 import "../lt-zones.css";
 import "../settings.css";
@@ -33,8 +32,7 @@ function SettingsPage() {
     if (router.history.canGoBack()) router.history.back();
     else void router.navigate({ to: "/", replace: true });
   };
-  return <Sheet title="ตั้งค่า" size="full" closeLabel="เสร็จ" onClose={close} testId="settings-sheet"
-    header={<div className="settings-strip"><Scene kind="settings" /></div>}>
+  return <Sheet title="ตั้งค่า" size="full" closeLabel="เสร็จ" onClose={close} testId="settings-sheet">
     <SettingsContent />
   </Sheet>;
 }
@@ -100,16 +98,12 @@ function SettingsContent() {
 }
 
 function AppearanceSection() {
-  const theme = useTheme();
-  const next: Theme = theme === "mocha" ? "latte" : "mocha";
+  const preference = useThemePreference();
   return <section aria-labelledby="theme-title">
     <h2 className="section-label" id="theme-title">ธีม</h2>
-    <div className="card card-list">
-      <button type="button" className="list-row" data-testid="theme-toggle" data-theme-value={theme}
-        aria-label={`สลับเป็นธีม ${next === "mocha" ? "Mocha (มืด)" : "Latte (สว่าง)"}`} onClick={() => setTheme(next)}>
-        <span className="list-row-main"><span className="list-row-title">ธีม</span><span className="list-row-sub">แตะเพื่อสลับระหว่างสว่างและมืด</span></span>
-        <span className="list-row-value">{theme === "mocha" ? "Mocha (มืด)" : "Latte (สว่าง)"}</span>
-      </button>
+    <div className="segmented" role="radiogroup" aria-labelledby="theme-title" data-testid="theme-control">
+      {THEME_PREFERENCES.map((value) =>
+        <button key={value} type="button" role="radio" aria-checked={preference === value} data-theme-choice={value} onClick={() => setThemePreference(value)}>{THEME_LABEL[value]}</button>)}
     </div>
   </section>;
 }
@@ -133,10 +127,12 @@ function AccountSection() {
   const { user } = RootRoute.useLoaderData();
   const { busy, signOut } = useSignOut();
   const [deleting, setDeleting] = useState(false);
+  const initial = [...(user?.displayName ?? user?.email ?? "")][0]?.toUpperCase() ?? "";
   return <section aria-labelledby="account-title">
     <h2 className="section-label" id="account-title">บัญชี</h2>
     <div className="card card-list">
       <div className="list-row">
+        <span className="settings-avatar" aria-hidden="true">{initial}</span>
         <span className="list-row-main">
           <span className="list-row-title" data-testid="account-name">{user ? user.displayName ?? user.email : ""}</span>
           {user?.displayName ? <span className="list-row-sub">{user.email}</span> : null}

@@ -1,8 +1,17 @@
 import type { createRouter } from "@tanstack/react-router";
+import { scrollOf } from "./nav-history";
+import { springEasing } from "./spring-easing";
 
 type ViewTransitionOptions = Exclude<NonNullable<Parameters<typeof createRouter>[0]["defaultViewTransition"]>, boolean>;
 
 type Direction = "forward" | "back";
+
+/** Pages move on a critically damped spring; the curve and its settle time are generated once and handed to the stylesheet. */
+export function installPageEasing(): void {
+  const { easing, duration } = springEasing(1, 0.38);
+  document.documentElement.style.setProperty("--page-ease", easing);
+  document.documentElement.style.setProperty("--page-duration", `${duration}ms`);
+}
 
 export const TAB_ROOTS = new Set(["/", "/history", "/calendar", "/lt", "/shoes"]);
 
@@ -17,7 +26,20 @@ export function directionBetween(from: string, to: string): Direction | null {
   return delta > 0 ? "forward" : delta < 0 ? "back" : null;
 }
 
+let skipUntil = 0;
+/** A gesture that already moved the page (edge swipe back) asks that the navigation it triggers not animate again. */
+export function skipTransitionFor(ms: number): void {
+  skipUntil = performance.now() + ms;
+}
+
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** The page snapshot is pinned to the viewport, so each side is shifted by where its page was scrolled. */
+function pinScroll(from: number, to: number): void {
+  const style = document.documentElement.style;
+  style.setProperty("--vt-old-y", `${-from}px`);
+  style.setProperty("--vt-new-y", `${-to}px`);
+}
 
 /** Settings is a sheet that animates itself, so opening or closing it must not also slide the page. */
 const isSettings = (pathname: string) => pathname === "/settings" || pathname.startsWith("/settings/");
@@ -29,9 +51,13 @@ const isSettings = (pathname: string) => pathname === "/settings" || pathname.st
  */
 export const pageTransition: ViewTransitionOptions = {
   types: ({ fromLocation, toLocation, pathChanged }) => {
-    if (!fromLocation || !pathChanged || reducedMotion()) return false;
+    if (!fromLocation || !pathChanged) return false;
+    if (performance.now() < skipUntil) return false;
     if (isSettings(fromLocation.pathname) || isSettings(toLocation.pathname)) return false;
     const direction = directionBetween(fromLocation.pathname, toLocation.pathname);
-    return direction ? [direction] : false;
+    if (!direction) return false;
+    pinScroll(window.scrollY, direction === "back" ? scrollOf(toLocation.state.__TSR_key) : 0);
+    // Reduced motion keeps the transition but as a crossfade: nothing slides.
+    return [reducedMotion() ? "reduce" : direction];
   },
 };

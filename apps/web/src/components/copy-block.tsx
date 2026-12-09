@@ -21,7 +21,7 @@ export function CopyBlock({ label, text }: { label: string; text: string }) {
     <p className="copy-block-label">{label}</p>
     <pre className="copy-block-text" tabIndex={0}>{text}</pre>
     <div className="copy-block-actions">
-      <button type="button" className="secondary" aria-label={`คัดลอก${label}`} onClick={() => void copy()}>คัดลอก</button>
+      <button type="button" className="quiet" aria-label={`คัดลอก${label}`} onClick={() => void copy()}>คัดลอก</button>
       <span aria-live="polite" className={state === "failed" ? "error" : "muted"}>
         {state === "copied" ? "คัดลอกแล้ว" : state === "failed" ? "คัดลอกไม่สำเร็จ ลองเลือกข้อความด้านบนแล้วคัดลอกเอง" : ""}
       </span>

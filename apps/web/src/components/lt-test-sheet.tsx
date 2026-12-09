@@ -5,9 +5,9 @@ import "../lt-sheet.css";
 import "../forms.css";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
-import { formatHeartRate, formatPace } from "../lib/formatters";
 import { ltCheckCopy, ltWindowCopy, previewLtTest, saveLtTest, type LtPreviewResult } from "../lib/lt-api";
 import { useOffline } from "../lib/offline";
+import { LtPair } from "./lt-section";
 import { Sheet } from "./sheet";
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
@@ -47,15 +47,12 @@ export function LtTestSheet({ activityId, onClose }: { activityId: string; onClo
     {!preview && !error ? <p aria-busy="true">กำลังคำนวณ…</p> : null}
     {preview?.window ? <>
       <p>ช่วง 20 นาทีของเทสต์: นาทีที่ {clock(preview.window.startSeconds)} ถึง {clock(preview.window.endSeconds)} ({ltWindowCopy[preview.window.method]})</p>
-      <dl className="lt-metrics">
-        <div><dt>LTHR</dt><dd>{formatHeartRate(preview.lthrBpm === null ? null : Math.round(preview.lthrBpm))}</dd></div>
-        <div><dt>เพซ LT</dt><dd>{formatPace(preview.ltPaceSecondsPerKm)}</dd></div>
-      </dl>
+      <LtPair pace={preview.ltPaceSecondsPerKm} lthr={preview.lthrBpm} />
     </> : null}
     {preview?.checks.length ? <ul className="lt-checks">{preview.checks.map((check) => <li key={JSON.stringify(check)}>{ltCheckCopy(check)}</li>)}</ul> : null}
     {needsConfirmation && !saved ? <p>ผลนี้ยังไม่สมบูรณ์ตามเกณฑ์ หากต้องการใช้ต่อ ระบบจะเก็บโน้ตไว้กับค่านี้ให้เสมอ</p> : null}
-    {askStart && !saved ? <form className="lt-start" onSubmit={(event) => { event.preventDefault(); if (draftMinute >= 0) setStartMinute(draftMinute); }}>
-      <label>ช่วงเทสต์เริ่มนาทีที่ <input className="field-control" type="number" inputMode="decimal" min="0" step="any" value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
+    {askStart && !saved ? <form className="lt-manual" onSubmit={(event) => { event.preventDefault(); if (draftMinute >= 0) setStartMinute(draftMinute); }}>
+      <div className="lt-fields"><label>ช่วงเทสต์เริ่มนาทีที่ <input type="number" inputMode="decimal" min="0" step="any" value={draft} onChange={(event) => setDraft(event.target.value)} /></label></div>
       <button type="submit" disabled={!(draftMinute >= 0)}>คำนวณจากนาทีนี้</button>
     </form> : null}
     {saved ? <p role="status">บันทึกแล้ว ค่าปัจจุบันของคุณคือผลเทสต์นี้ · <Link to="/lt" onClick={onClose}>ไปหน้า LT</Link></p> : null}

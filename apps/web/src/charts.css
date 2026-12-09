@@ -1,8 +1,5 @@
-/* Run detail: one chart, a metric switch, and a readout line. */
-.runs-charts { min-width: 0; padding: var(--space-md); }
-.runs-charts h2 { margin: 0 0 var(--space-sm); }
-.runs-chart-switch { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.runs-chart-switch button { flex: 1 1 auto; min-height: 2.75rem; }
+/* Run detail chart: a metric switch, a readout line, one fixed-height chart. */
+.runs-charts { min-width: 0; }
 .runs-chart-readout { margin: var(--space-sm) 0; min-height: 3em; font-variant-numeric: tabular-nums; }
 .runs-chart-axis { margin: var(--space-xs) 0 0; font-size: var(--text-sm); }
 .runs-chart-interaction { min-width: 0; height: 220px; touch-action: pan-y; }

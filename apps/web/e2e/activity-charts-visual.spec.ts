@@ -33,24 +33,24 @@ async function openRun(page: Page, run: RunDetail = detail, theme?: string) {
 }
 
 const paths = (page: Page) => page.locator(".runs-charts svg .ts-chart__line path");
-const metricButton = (page: Page, name: string) => page.locator(".runs-chart-switch").getByRole("button", { name, exact: true });
+const metricButton = (page: Page, name: string) => page.locator(".runs-chart-switch").getByRole("radio", { name, exact: true });
 
 test("one chart switches metric; pauses and missing values stay breaks", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await openRun(page);
   await expect(page.locator(".runs-charts svg")).toHaveCount(1);
-  await expect(page.locator(".runs-chart-switch button")).toHaveText(["Pace", "HR", "Cadence", "Elevation"]);
+  await expect(page.locator(".runs-chart-switch button")).toHaveText(["Pace", "HR", "Cadence", "ความสูง"]);
   await expect(page.getByRole("button", { name: /ซูม|คืนช่วง/ })).toHaveCount(0);
   await expect(page.locator('.runs-charts input[type="range"]')).toHaveCount(0);
-  await expect(metricButton(page, "Pace")).toHaveAttribute("aria-pressed", "true");
+  await expect(metricButton(page, "Pace")).toBeChecked();
   await expect(paths(page)).toHaveCount(3); // pace gap at 40 s and the pause between lines
   await metricButton(page, "HR").click();
-  await expect(metricButton(page, "HR")).toHaveAttribute("aria-pressed", "true");
+  await expect(metricButton(page, "HR")).toBeChecked();
   await expect(paths(page)).toHaveCount(3); // HR gap at 30 s
   await metricButton(page, "Cadence").click();
   await expect(paths(page)).toHaveCount(2);
-  await metricButton(page, "Elevation").click();
+  await metricButton(page, "ความสูง").click();
   await expect(paths(page)).toHaveCount(2);
   expect(errors).toEqual([]);
 });
@@ -134,8 +134,8 @@ test("points that share a distance across a break stay separately selectable by 
   await expect(page.locator(".runs-chart-readout")).toContainText("175 bpm");
 });
 
-for (const theme of ["latte", "mocha"]) {
-  for (const width of [390, 1280]) {
+for (const theme of ["light", "dark"]) {
+  for (const width of [390]) {
     test(`visual: chart in ${theme} at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await openRun(page, detail, theme);

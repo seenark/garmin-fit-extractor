@@ -46,13 +46,13 @@ test("LT page: zones, guidance and the 4-week share bar", async ({ page }) => {
   await page.goto("/lt");
   const zones = page.locator(".lt-zones");
   await expect(zones).toContainText("ค่าประมาณจากสูตร");
-  await expect(zones.getByRole("row", { name: /Z2.*85–89%.*136–143/ })).toBeVisible();
-  await expect(zones.getByRole("row", { name: /Z5.*160 ขึ้นไป/ })).toBeVisible();
+  await expect(zones.locator(".lt-zone-rows").getByRole("listitem").nth(1)).toContainText(/Z2.*85–89%.*136–143/);
+  await expect(zones.locator(".lt-zone-rows").getByRole("listitem").nth(4)).toContainText(/Z5.*100% ขึ้นไป.*160 ขึ้นไป/);
   await expect(zones).toContainText("80%");
   await expect(zones).toContainText("10–15 นาที");
   await expect(zones).toContainText("6–8 สัปดาห์");
   await expect(zones.locator(".zone-bar-segment")).toHaveCount(5);
-  await expect(zones.getByRole("listitem").filter({ hasText: /^Z1/ })).toContainText("75%");
+  await expect(zones.locator(".lt-zones-share li").filter({ hasText: /^Z1/ })).toContainText("75%");
 });
 
 test("LT page: without LTHR the zones say why they are missing", async ({ page }) => {

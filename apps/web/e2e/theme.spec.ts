@@ -15,28 +15,89 @@ const recordThemeAtMount = () => {
 
 test.use({ colorScheme: "dark" });
 
-test("theme follows the OS, toggles, persists across reload and is set before React mounts", async ({ page }) => {
-  await page.addInitScript(recordThemeAtMount);
+const mockSettings = async (page: import("@playwright/test").Page) => {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/**", route => route.fulfill({ json: { boundariesBpm: null, source: "device", lthrBpm: null } }));
-  await page.goto("/settings");
-  const toggle = page.getByTestId("theme-toggle");
-  await expect(toggle).toBeVisible();
+};
+// The pre-paint script sets data-theme long before React mounts, so wait for the probe to record before reading it.
+const themeAtMount = async (page: import("@playwright/test").Page) => {
+  const recorded = () => (window as unknown as { __themeAtMount?: string }).__themeAtMount;
+  await page.waitForFunction(() => (window as unknown as { __themeAtMount?: string }).__themeAtMount !== undefined);
+  return page.evaluate(recorded);
+};
+const themeColor = (page: import("@playwright/test").Page) => page.locator('meta[name="theme-color"]').getAttribute("content");
 
-  // OS dark, nothing stored: Mocha from the first paint.
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "mocha");
-  expect(await page.evaluate(() => (window as unknown as { __themeAtMount?: string }).__themeAtMount)).toBe("mocha");
+test("auto follows the OS, a choice persists across reload and is set before React mounts", async ({ page }) => {
+  await page.addInitScript(recordThemeAtMount);
+  await mockSettings(page);
+  await page.goto("/settings");
+  const control = page.getByTestId("theme-control");
+  await expect(control).toBeVisible();
+
+  // OS dark, nothing stored: auto resolves to dark from the first paint.
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await themeAtMount(page)).toBe("dark");
+  expect(await themeColor(page)).toBe("#1e1c19");
+  await expect(control.getByRole("radio", { name: "อัตโนมัติ" })).toHaveAttribute("aria-checked", "true");
   expect(await page.evaluate(() => localStorage.getItem("rg-theme"))).toBeNull();
 
-  await toggle.click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "latte");
+  await control.getByRole("radio", { name: "สว่าง" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+  expect(await themeColor(page)).toBe("#f4efe4");
 
-  // Stored Latte beats the OS preference, and is already applied when React mounts.
+  // A stored choice beats the OS preference, and is already applied when React mounts.
   await page.reload();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "latte");
-  expect(await page.evaluate(() => (window as unknown as { __themeAtMount?: string }).__themeAtMount)).toBe("latte");
-  expect(await page.evaluate(() => localStorage.getItem("rg-theme"))).toBe("latte");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await themeAtMount(page)).toBe("light");
+  expect(await page.evaluate(() => localStorage.getItem("rg-theme"))).toBe("light");
+  await expect(page.getByTestId("theme-control").getByRole("radio", { name: "สว่าง" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("auto follows a live change of the OS colour scheme, a fixed choice does not", async ({ page }) => {
+  await mockSettings(page);
+  await page.goto("/settings");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await themeColor(page)).toBe("#f4efe4");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await themeColor(page)).toBe("#1e1c19");
+
+  await page.getByTestId("theme-control").getByRole("radio", { name: "สว่าง" }).click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
+for (const [stored, expected, label] of [["latte", "light", "สว่าง"], ["mocha", "dark", "มืด"]] as const) {
+  test(`an old stored ${stored} value becomes ${expected} before first paint`, async ({ page }) => {
+    await page.addInitScript(recordThemeAtMount);
+    await page.addInitScript((value) => localStorage.setItem("rg-theme", value), stored);
+    await page.emulateMedia({ colorScheme: stored === "latte" ? "dark" : "light" });
+    await mockSettings(page);
+    await page.goto("/settings");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", expected);
+    expect(await themeAtMount(page)).toBe(expected);
+    await expect(page.getByTestId("theme-control").getByRole("radio", { name: label })).toHaveAttribute("aria-checked", "true");
+  });
+}
+
+test("the paper texture is one fixed overlay that never takes a pointer event", async ({ page }) => {
+  await mockSettings(page);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/settings");
+    const grain = page.locator(".paper-grain");
+    await expect(grain).toHaveCount(1);
+    await expect(grain).toHaveAttribute("aria-hidden", "true");
+    await expect(grain).toHaveCSS("pointer-events", "none");
+    await expect(grain).toHaveCSS("position", "fixed");
+    await expect(grain).toHaveCSS("mix-blend-mode", scheme === "light" ? "multiply" : "overlay");
+    expect(await page.evaluate(() => document.elementFromPoint(195, 400)?.classList.contains("paper-grain"))).toBe(false);
+  }
 });
 
 test("favicon and app icons are served", async ({ page, request }) => {
@@ -53,12 +114,12 @@ test("sign-in and error screens keep the shell", async ({ page }) => {
   await page.route("**/api/v2/runs?*", route => route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED", message: "x" } } }));
   await page.goto("/history");
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" })).toBeVisible();
-  await expect(page.locator("header.site-header")).toBeVisible();
+  await expect(page.locator("header.nav-bar")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
 });
 
-// Shell navigation: top nav on desktop, fixed bottom tab bar at 390px, in both themes.
+// Shell navigation: fixed bottom tab bar at 390px, in both themes.
 const mockApp = async (page: import("@playwright/test").Page) => {
   await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], workouts: [], phases: [], weeks: [], runs: [], boundariesBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
@@ -72,8 +133,8 @@ const navCases = [
   { path: "/settings", item: null },
 ] as const;
 
-for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["390px", { width: 390, height: 844 }]] as const) {
-  for (const theme of ["latte", "mocha"] as const) {
+for (const [name, viewport] of [["390px", { width: 390, height: 844 }]] as const) {
+  for (const theme of ["light", "dark"] as const) {
     test(`shell nav at ${name} in ${theme}: five tabs, at most one active, no add-run pill`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
@@ -85,7 +146,8 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["390
         await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "LT", "รองเท้า"]);
         await expect(nav.locator('[aria-current="page"]')).toHaveText(item ?? []);
         await expect(nav.getByRole("link", { name: "เพิ่มข้อมูลวิ่ง" })).toHaveCount(0);
-        await expect(page.locator(".scene[aria-hidden=true]")).toHaveCount(1);
+        await expect(page.locator(".scene, [data-scene], .runner, .stick-figure")).toHaveCount(0);
+        await expect(page.locator(".landscape")).toHaveCount(path === "/" ? 1 : 0);
         if (name === "390px") {
           const bar = (await nav.boundingBox())!;
           expect(bar.y + bar.height).toBeCloseTo(844, 0);
@@ -97,7 +159,7 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["390
           expect(main.y + main.height).toBeLessThanOrEqual(bar.y + 1);
           // Header never covers the page title.
           await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-          const header = (await page.locator("header.site-header").boundingBox())!;
+          const header = (await page.locator("header.nav-bar").boundingBox())!;
           const top = (await page.locator("main.page").boundingBox())!;
           expect(top.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
         }
@@ -116,6 +178,6 @@ test("Runs stays active on a run detail page", async ({ page }) => {
   await mockApp(page);
   await page.goto("/extractions/does-not-exist");
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" }).locator('[aria-current="page"]')).toHaveText("Runs");
-  // The unknown run lands on the root error screen, which carries no scene.
-  await expect(page.locator(".scene")).toHaveCount(0);
+  // The unknown run lands on the root error screen, which carries no landscape.
+  await expect(page.locator(".landscape")).toHaveCount(0);
 });

@@ -11,7 +11,7 @@ const run: RunDetail = {
 };
 const TOOLS = ["สไตล์", "ธีม", "พื้นหลัง", "ขนาด", "ตัวเลข", "ชื่อ", "แผนที่", "แสดง"];
 
-for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["desktop", { width: 1280, height: 800 }]] as const) {
+for (const [name, viewport] of [["phone", { width: 390, height: 844 }]] as const) {
   for (const theme of ["latte", "mocha"] as const) {
     test(`editor keeps the preview large and the tool panel clear of it on a ${name} (${theme})`, async ({ page }) => {
       await page.setViewportSize(viewport);
@@ -51,23 +51,25 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   }
 }
 
-test("the save menu offers PNG and video, and Replay starts only from the play button", async ({ page }) => {
+test("the save sheet offers PNG and video, and Replay starts only from the play button", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
   await page.route(`**/api/v2/runs/${id}`, (route) => route.fulfill({ json: run }));
   await page.goto(`/extractions/${id}/share`);
   await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "กลับ", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ยกเลิก", exact: true })).toBeVisible();
 
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  const sheet = page.getByRole("dialog", { name: "บันทึก" });
+  await expect(sheet).toHaveCount(0);
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["บันทึกภาพ PNG", "บันทึกวิดีโอ"]);
+  // Headless Chromium cannot share files, so the sheet offers only the two downloads.
+  await expect(sheet.getByRole("button").filter({ hasNotText: "ปิด" })).toHaveText(["บันทึกภาพ PNG", "บันทึกวิดีโอ"]);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(sheet).toHaveCount(0);
 
   const replay = page.locator(".share-replay");
   await expect(replay).toBeHidden();
-  await page.getByRole("button", { name: "เล่น", exact: true }).click();
+  await page.getByRole("button", { name: "Replay", exact: true }).click();
   await expect(replay).toBeVisible();
   await expect(replay).toBeHidden({ timeout: 10_000 });
 });

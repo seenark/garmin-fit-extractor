@@ -22,11 +22,13 @@ try {
   // Real session cookie via the debug-only login (same path the e2e suite uses; Google OAuth can't run offline).
   await page.goto(`${url}/api/v1/auth/test-login?user=verify`);
   await page.goto(`${url}/history`);
-  await expect(page.getByRole("button", { name: "เพิ่มไฟล์" })).toBeVisible();
+  const addButton = page.getByRole("button", { name: "เพิ่ม", exact: true });
+  await expect(addButton).toBeVisible();
   await shot("1-history-before");
 
   const before = Number(await query("select count(*) from runs_activities"));
-  await page.getByRole("button", { name: "เพิ่มไฟล์" }).click();
+  await addButton.click();
+  await page.getByRole("dialog", { name: "เพิ่ม", exact: true }).getByRole("button", { name: "เพิ่มไฟล์" }).click();
   const sheet = page.getByRole("dialog", { name: "เพิ่มไฟล์" });
   await sheet.getByLabel("เลือกไฟล์ FIT หรือ ZIP").setInputFiles(fixture);
   await shot("2-file-selected");
@@ -44,19 +46,19 @@ try {
 
   await page.getByTestId("history-table").locator("a.runs-row-link").first().click();
   await expect(page).toHaveURL(/\/extractions\/[0-9a-f-]{36}/);
-  await expect(page.locator(".runs-metrics > .run-metric")).toHaveCount(5, { timeout: 30_000 });
+  await expect(page.getByRole("region", { name: "กราฟ", exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByTestId("run-distance")).toBeVisible();
+  await expect(page.locator(".rd-stats > .rd-stat").first()).toBeVisible();
   await shot("4-detail");
   if (feature === "detail") process.exit(0);
 
-  await page.goBack();
-  await page.getByRole("button", { name: "เลือก", exact: true }).click();
-  await page.getByRole("checkbox", { name: /เลือกกิจกรรม/ }).first().check();
-  await page.getByRole("button", { name: "ส่งออก JSON" }).click();
-  const coach = page.getByRole("region", { name: "ส่งออก Coach JSON" });
-  await coach.getByRole("button", { name: "เตรียม Coach JSON" }).click();
+  await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
+  await page.getByRole("menuitem", { name: "AI-coach JSON" }).click();
+  const coach = page.getByRole("dialog", { name: "AI-coach JSON" });
+  await coach.getByRole("button", { name: "เตรียม Coach JSON", exact: true }).click();
   await coach.getByRole("button", { name: "ตรวจ snapshot ก่อน Copy" }).click();
-  await coach.getByRole("button", { name: "Copy Coach JSON" }).click();
-  await expect(coach.getByRole("status")).toContainText("คัดลอก JSON");
+  await coach.getByRole("button", { name: "Copy Coach JSON", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('"mode"');
   await shot("5-export");
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   writeFileSync(`${evidence}/coach.json`, clip);

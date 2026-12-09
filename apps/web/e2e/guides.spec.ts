@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const viewports = [{ name: "mobile", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }];
-const themes = ["latte", "mocha"] as const;
+const viewports = [{ name: "mobile", width: 390, height: 844 }];
+const themes = ["light", "dark"] as const;
 
 /** Mocks every API the dashboard, settings and Garmin sheet load. */
 async function mock(page: Page, connection: Record<string, unknown> = { status: "none", keyExpiresOn: null, daysLeft: null }) {

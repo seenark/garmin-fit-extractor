@@ -5,7 +5,7 @@ import { signIn } from "./cls";
 
 const activityArchive = fileURLToPath(new URL("../../api/tests/fixtures/runs/garmin_mixed.zip", import.meta.url));
 
-for (const [width, expected] of [[390, 72], [1365, 88]] as const) {
+for (const [width, expected] of [[390, 72]] as const) {
   test(`style buttons keep one fixed width while thumbnails load at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page, `style-strip-${width}-${Date.now()}`);

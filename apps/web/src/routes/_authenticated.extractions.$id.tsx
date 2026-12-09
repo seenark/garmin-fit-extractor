@@ -1,41 +1,34 @@
-import { Link, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import "../run-detail.css";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LtTestSheet } from "../components/lt-test-sheet";
-import { PageHeader } from "../components/page-header";
-import { useSceneElevation } from "../components/scene";
+import { NavBar } from "../components/nav-bar";
+import { LargeTitle } from "../components/large-title";
 import { ShareIconButton } from "../components/share-icon-button";
 import { RunActionsMenu } from "../components/run-actions-menu";
 import { RunCharts } from "../components/run-charts";
 import { RunLapChart } from "../components/run-lap-chart";
 import { HrZoneBar } from "../components/run-zone-charts";
+import { Sheet } from "../components/sheet";
+import { WorkoutKindEmblem } from "../components/emblem";
 import { RunExportActions } from "../components/run-export-actions";
 import { RunProcessingStatus } from "../components/run-processing-status";
 import { RunShoes } from "../components/run-shoes";
 import { ApiError } from "../lib/api";
 import { useOffline } from "../lib/offline";
 import { deleteRun, getRun, reprocessRun, validateHistorySearch } from "../lib/runs-api";
+import type { RunExportMode } from "../lib/runs-types";
 import { formatApiError } from "../lib/copy";
 import { formatDateTime } from "../lib/formatters";
 import { limitationMessages } from "../lib/run-detail";
-import type { RunView } from "../lib/runs-types";
 import { metricView, type ShareMetric } from "../lib/share-card/metrics";
 export const Route = createFileRoute("/_authenticated/extractions/$id")({
+  staticData: { parent: { to: "/history", title: "Runs", label: "กลับไปประวัติ" } },
   validateSearch: validateHistorySearch,
   loader: ({ params }) => getRun(params.id),
   component: ExtractionDetailPage,
 });
-const SCENE_POINTS = 36;
-
-/** The run's altitude, evenly downsampled for the hills scene. Null when the run recorded none. */
-function elevationProfile(view: RunView | null): number[] | null {
-  const altitudes = (view?.series.lines ?? []).flat().flatMap((p) => p.altitudeMeters !== null && Number.isFinite(p.altitudeMeters) ? [p.altitudeMeters] : []);
-  if (altitudes.length < 2) return null;
-  const count = Math.min(SCENE_POINTS, altitudes.length);
-  return Array.from({ length: count }, (_, i) => altitudes[Math.round((i * (altitudes.length - 1)) / (count - 1))]);
-}
-
 function ExtractionDetailPage() {
   const detail = Route.useLoaderData();
   const search = validateHistorySearch(useLocation().search);
@@ -44,10 +37,9 @@ function ExtractionDetailPage() {
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [ltOpen, setLtOpen] = useState(false);
+  const [exporting, setExporting] = useState<RunExportMode | null>(null);
   const { offline, reason } = useOffline();
   const [error, setError] = useState<string | null>(null);
-  const profile = useMemo(() => elevationProfile(detail.view), [detail.view]);
-  useSceneElevation(profile);
   const processing = detail.processing.status === "queued" || detail.processing.status === "processing";
   useEffect(() => {
     if (!processing && detail.processing.historyStatus !== "pending") return;
@@ -67,35 +59,51 @@ function ExtractionDetailPage() {
     finally { setBusy(false); }
   }
   const source = { summary: detail.summary, series: detail.view?.series.lines ?? [] };
-  const metricLabels: [ShareMetric, string][] = [["distance", "ระยะทาง · Distance"], ["timer", "เวลาจับเวลา · Timer time"], ["pace", "เพซเฉลี่ย · Average pace"], ["heartRate", "หัวใจเฉลี่ย · Average HR"], ["elevationGain", "ความสูงที่ขึ้น · Elevation gain"]];
-  const metrics = metricLabels.map(([metric, label]) => ({ ...metricView(metric, source), label }));
+  const stat = (metric: ShareMetric) => metricView(metric, source);
+  const distance = stat("distance");
+  const stats: { label: string; metric: ShareMetric; unit: string }[] = [
+    { label: "Timer Time", metric: "timer", unit: "" },
+    { label: "เพซเฉลี่ย", metric: "pace", unit: "/กม." },
+    { label: "หัวใจเฉลี่ย", metric: "heartRate", unit: "bpm" },
+    { label: "ความสูงที่ขึ้น", metric: "elevationGain", unit: "ม." },
+    { label: "รอบขา", metric: "cadence", unit: "spm" },
+  ];
   const limitations = limitationMessages(detail.fidelityWarnings, detail.view?.warnings);
   const reprocessBlocked = busy || offline || processing || detail.sourceUnavailable;
+  const historyReady = detail.sourceUnavailable || !detail.processing.historyStatus || detail.processing.historyStatus === "ready";
+  const name = detail.runType || "กิจกรรมวิ่ง";
   const menu = <RunActionsMenu items={[
+    { key: "coach", label: "AI-coach JSON", onSelect: () => setExporting("coach") },
+    { key: "full", label: "Full-data JSON", onSelect: () => setExporting("full") },
     { key: "lt", label: "ใช้ run นี้คำนวณ LT", onSelect: () => setLtOpen(true), disabled: !detail.revisionId || detail.sourceUnavailable || offline, title: reason },
     { key: "reprocess", label: busy ? "กำลังส่งงาน…" : "ประมวลผลใหม่", onSelect: () => { void reprocess(); }, disabled: reprocessBlocked, title: reason },
-    { key: "delete", label: "ลบ", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
+    { key: "delete", label: "ลบกิจกรรม", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
   ]} />;
-  return <div className="page-stack run-detail">
-    <PageHeader title="กิจกรรมวิ่ง" subtitle={formatDateTime(detail.startTime)}
-      leading={<Link className="navbar-back" to="/history" search={search} aria-label="กลับไปประวัติ"><span aria-hidden="true">‹ Runs</span></Link>}
+  return <div className="run-detail">
+    <LargeTitle title={name} eyebrow={formatDateTime(detail.startTime)} trailing={<WorkoutKindEmblem source={{ runType: detail.runType }} size="lg" />} />
+    <NavBar title={name} parentSearch={search}
       actions={<>
         <ShareIconButton onClick={() => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }} disabled={!detail.revisionId || detail.sourceUnavailable} title={detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined} />
         {menu}
       </>} />
-    <section className="run-summary" aria-label="สรุปกิจกรรม">
-      <RunProcessingStatus processing={detail.processing} sourceUnavailable={detail.sourceUnavailable} />
-      {error ? <p className="error" role="alert">{error}</p> : null}
-      {detail.runType ? <p className="section-note" data-testid="run-type-label">ประเภท: {detail.runType}</p> : null}
-      <dl className="runs-metrics">{metrics.map((metric, index) => <div key={metric.label} className={`card run-metric${index === 0 ? " run-metric-lead" : ""}`}><dt>{metric.label}</dt><dd>{metric.value} <span>{metric.unit}</span></dd></div>)}</dl>
-    </section>
-    {detail.view ? <RunCharts key={`${detail.id}:${detail.revisionId}`} view={detail.view} /> : <section className="card run-card"><h2>ข้อมูลกราฟ</h2><p>{detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน และไม่มีข้อมูลรายจุดให้ทำกราฟ ระบบจึงไม่สร้างกราฟหรือเดาข้อมูลที่ขาด" : processing ? "กราฟจะแสดงเมื่อประมวลผลกิจกรรมนี้เสร็จ" : "ยังไม่มีข้อมูลสำหรับทำกราฟของกิจกรรมนี้"}</p></section>}
-    <RunShoes activityId={detail.id} usages={detail.shoeUsages ?? []} laps={detail.view?.laps} />
+    <RunProcessingStatus processing={detail.processing} sourceUnavailable={detail.sourceUnavailable} />
+    {error ? <p className="error" role="alert">{error}</p> : null}
+    <p className="rd-big" data-testid="run-distance"><span className="rd-num">{distance.value}</span><span className="rd-unit">กม.</span></p>
+    <div className="rd-stats">
+      {stats.map(({ label, metric, unit }) => {
+        const view = stat(metric);
+        return <div key={metric} className="rd-stat"><span className="rd-stat-label">{label}</span><span className="rd-stat-value">{view.value}{unit ? <small>{unit}</small> : null}</span></div>;
+      })}
+      <RunShoes activityId={detail.id} usages={detail.shoeUsages ?? []} laps={detail.view?.laps} />
+    </div>
+    {detail.view ? <RunCharts key={`${detail.id}:${detail.revisionId}`} view={detail.view} /> : <section className="rd-section"><header className="rd-head"><h2>กราฟ</h2></header><p className="rd-note">{detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน และไม่มีข้อมูลรายจุดให้ทำกราฟ ระบบจึงไม่สร้างกราฟหรือเดาข้อมูลที่ขาด" : processing ? "กราฟจะแสดงเมื่อประมวลผลกิจกรรมนี้เสร็จ" : "ยังไม่มีข้อมูลสำหรับทำกราฟของกิจกรรมนี้"}</p></section>}
     {detail.view ? <RunLapChart laps={detail.view.laps} /> : null}
     {detail.view ? <HrZoneBar zones={detail.hrZones} /> : null}
-    {limitations.length ? <section className="run-limitations"><h2 className="section-label">ข้อจำกัดของข้อมูล</h2><ul className="card card-list">{limitations.map((text) => <li key={text} className="list-row">{text}</li>)}</ul></section> : null}
-    <RunExportActions activityIds={[detail.id]} historyReady={detail.sourceUnavailable || !detail.processing.historyStatus || detail.processing.historyStatus === "ready"} />
+    {limitations.length ? <section className="rd-section run-limitations" aria-labelledby="rd-limits-title"><header className="rd-head"><h2 id="rd-limits-title">ข้อจำกัดของข้อมูล</h2></header><ul className="rd-rows">{limitations.map((text) => <li key={text} className="rd-row"><span className="rd-row-body">{text}</span></li>)}</ul></section> : null}
+    {exporting ? <Sheet title={exporting === "coach" ? "AI-coach JSON" : "Full-data JSON"} testId="run-export-sheet" onClose={() => setExporting(null)}>
+      <RunExportActions activityIds={[detail.id]} historyReady={historyReady} only={exporting} inSheet />
+    </Sheet> : null}
     {ltOpen ? <LtTestSheet activityId={detail.id} onClose={() => setLtOpen(false)} /> : null}
-    {confirmingDelete ? <ConfirmDeleteDialog title="ลบกิจกรรมนี้ไหม?" description="Original FIT, revisions และข้อมูลกิจกรรมนี้จะถูกลบอย่างถาวร" confirmLabel="ลบรายการ" busy={busy} onConfirm={() => { void confirmDelete(); }} onCancel={() => setConfirmingDelete(false)} /> : null}
+    {confirmingDelete ? <ConfirmDeleteDialog title="ลบกิจกรรมนี้ไหม?" description="Original FIT, revisions และข้อมูลกิจกรรมนี้จะถูกลบอย่างถาวร" confirmLabel="ลบกิจกรรม" busy={busy} onConfirm={() => { void confirmDelete(); }} onCancel={() => setConfirmingDelete(false)} /> : null}
   </div>;
 }

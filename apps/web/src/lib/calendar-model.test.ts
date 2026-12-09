@@ -94,27 +94,23 @@ describe("day markers", () => {
 });
 
 describe("month grid", () => {
-  test("December 2026 starts on Monday 30 November and ends Sunday 3 January", () => {
+  test("is always six Monday-first weeks: December 2026 runs from Monday 30 November to Sunday 10 January", () => {
     const days = monthGrid("2026-12");
-    expect(days).toHaveLength(35);
+    expect(days).toHaveLength(42);
     expect(days[0]).toBe("2026-11-30");
     expect(days[1]).toBe("2026-12-01");
-    expect(days[34]).toBe("2027-01-03");
+    expect(days[41]).toBe("2027-01-10");
   });
-  test("a month that starts on Monday has no leading days; February of 28 days can fit four rows", () => {
+  test("a month that starts on Monday has no leading days; February of 28 days gets two trailing weeks", () => {
     expect(monthGrid("2026-06")[0]).toBe("2026-06-01");
     const feb = monthGrid("2027-02");
-    expect(feb).toHaveLength(28);
-    expect([feb[0], feb[27]]).toEqual(["2027-02-01", "2027-02-28"]);
-  });
-  test("a month ending on Monday needs a last row of mostly trailing days", () => {
-    const days = monthGrid("2026-08"); // 31 Aug 2026 is a Monday
-    expect(days).toHaveLength(42);
-    expect(days.slice(-7)).toEqual(["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"]);
+    expect(feb).toHaveLength(42);
+    expect([feb[0], feb[27], feb[41]]).toEqual(["2027-02-01", "2027-02-28", "2027-03-14"]);
   });
   test("every row starts on a Monday", () => {
-    for (const month of ["2026-01", "2026-02", "2026-03", "2026-09", "2026-12", "2028-02"]) {
+    for (const month of ["2026-01", "2026-02", "2026-03", "2026-08", "2026-09", "2026-12", "2028-02"]) {
       const days = monthGrid(month);
+      expect(days).toHaveLength(42);
       for (let w = 0; w < days.length; w += 7) expect(weekStart(days[w])).toBe(days[w]);
     }
   });
@@ -132,6 +128,7 @@ describe("phase segments", () => {
     expect(rows[0]).toEqual([expect.objectContaining({ from: 3, to: 6, showName: true })]);
     expect(rows[1]).toEqual([expect.objectContaining({ from: 0, to: 3, showName: false })]);
     expect(rows[2]).toEqual([]);
+    expect(rows).toHaveLength(6);
   });
   test("a one-day sliver in the first row hands the name to the next row", () => {
     const rows = phaseSegments(monthGrid("2026-12"), [phase("base", "2026-12-06", "2026-12-09")]);

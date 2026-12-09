@@ -1,87 +1,104 @@
-/* Runs: large title, a sync row, one paper card holding an inset grouped list, and (in select mode) a bottom export bar. */
-.runs-page { gap: var(--space-md); }
+/* Runs: a large title, then one continuous list in month sections (sticky month heading, rows split by inset hairlines). No cards. Actions live in the nav bar; select mode puts an export bar where the tab bar was. */
+.runs-page { gap: var(--space-sm); }
+.runs-num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.sr-text { block-size: 1px; clip-path: inset(50%); inline-size: 1px; overflow: hidden; position: absolute; white-space: nowrap; }
 
-.runs-header-actions { align-items: stretch; display: flex; gap: var(--space-sm); }
-/* The sync control sizes to its label on wide screens; the single-line "connect" label stays centred at the two-line height so the hint arriving later does not move anything. */
-.runs-header-actions .garmin-sync-control { flex: 0 1 auto; }
-.runs-header-actions .garmin-sync-button { align-content: center; min-block-size: 3.25rem; }
-.runs-header-actions .garmin-sync-button small:empty { display: none; }
-@media (max-width: 47.99rem) { .runs-header-actions .garmin-sync-control { flex: 1; } }
-.runs-add-menu { flex: none; position: relative; }
-.runs-add-menu > button { font-size: 1.5rem; font-weight: var(--font-weight-regular); height: 100%; min-height: 2.75rem; min-width: 2.75rem; padding: 0; }
-.runs-add-list {
-  background: var(--color-paper);
-  border-radius: 0.875rem;
-  box-shadow: 0 3px 0 var(--art-lav), 0 6px 0 var(--art-blue);
-  display: grid;
-  inset: calc(100% + var(--space-xs)) 0 auto auto;
-  min-width: 14rem;
-  overflow: hidden;
-  position: absolute;
-  z-index: calc(var(--z-sticky) + 20);
+/* Nav bar actions: 44px icon buttons. */
+.nav-trailing .runs-nav-icon, .nav-trailing .garmin-sync-icon {
+  align-items: center; color: var(--color-accent); display: inline-grid; block-size: 2.75rem; inline-size: 2.75rem; justify-content: center; min-height: 2.75rem; padding: 0;
 }
-.runs-add-list button { border-radius: 0; justify-content: flex-start; min-height: 3rem; padding-inline: var(--space-md); text-align: left; }
-.runs-add-list button + button { border-top: var(--rule-thin) solid var(--color-rule); }
-
-/* Large title trailing action: keep it clear of the floating Settings gear on a phone */
-@media (max-width: 47.99rem) {
-  .runs-page .navbar-actions { padding-inline-end: 3.25rem; }
-  body:has(.gear[data-tab-root]) .runs-page .navbar[data-collapsed] .navbar-actions { transform: none; }
+.garmin-sync-control[data-form="icon"] { display: block; flex: none; position: relative; }
+.garmin-sync-icon[aria-busy="true"] svg { animation: runs-spin 0.9s linear infinite; }
+@keyframes runs-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) {
+  .garmin-sync-icon[aria-busy="true"] svg { animation: none; }
+  .garmin-sync-icon[aria-busy="true"] { opacity: 0.55; }
 }
-.runs-page .navbar { justify-content: flex-end; }
+.garmin-sync-toast {
+  background: var(--color-paper); border-radius: 0.75rem; box-shadow: var(--lift-high); font-size: var(--text-sm); inset: calc(100% + var(--space-3xs)) 0 auto auto; margin: 0; max-inline-size: 16rem; padding: var(--space-xs) var(--space-sm); position: absolute; width: max-content; z-index: 3;
+}
 .runs-select-toggle { color: var(--color-accent); font-weight: var(--font-weight-semibold); min-width: 2.75rem; }
 
-.garmin-invite { padding: 0 var(--space-xs); }
-.garmin-invite p { font-size: var(--text-sm); }
+/* Sort and "+" sheets: an inset grouped list of full-width rows. */
+.runs-sheet-group { background: var(--color-surface); border-radius: var(--radius-card); overflow: hidden; }
+button.runs-sheet-row {
+  align-items: center; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: var(--color-ink); display: flex; font: inherit; font-weight: var(--font-weight-medium); justify-content: space-between; min-height: 3.25rem; padding: 0 var(--space-md); text-align: start; transform: none; width: 100%;
+}
+button.runs-sheet-row:hover:not(:disabled), button.runs-sheet-row:active:not(:disabled) { background: var(--color-press); box-shadow: none; color: var(--color-ink); transform: none; }
+button.runs-sheet-row + button.runs-sheet-row { border-top: var(--rule-thin) solid var(--color-rule); }
+button.runs-sheet-row[aria-checked="true"] { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
 
-.runs-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); justify-content: space-between; }
-.runs-toolbar .field-label { align-items: center; display: flex; flex: 1; flex-direction: row; gap: var(--space-xs); min-width: 0; white-space: nowrap; }
-.runs-toolbar select.field-control { flex: 1; max-width: 22rem; min-width: 0; padding-inline-end: var(--space-xl); }
-.runs-selection { align-items: center; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); }
-.runs-selection button { padding-inline: var(--space-xs); }
+.garmin-invite { padding: 0; }
+.garmin-invite p { font-size: var(--text-sm); margin: 0; }
+.garmin-invite-link { display: inline; font-size: inherit; min-height: 2.75rem; padding-inline: var(--space-2xs); vertical-align: baseline; }
+
+.runs-selection { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); }
+.runs-selection button { min-height: 2.75rem; padding-inline: var(--space-xs); }
 .runs-selection > span { color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 
+/* The list bleeds to the screen edges so a pressed row fills the width. */
+.runs-history { margin-inline: calc(var(--space-md) * -1); }
+.runs-month { min-width: 0; }
+.runs-month-head {
+  background: color-mix(in srgb, var(--color-paper) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--font-weight-semibold); letter-spacing: -0.005em; line-height: 1.4; margin: 0;
+  padding: var(--space-xs) var(--space-md) var(--space-2xs);
+  position: sticky; top: var(--nav-offset); z-index: 2;
+}
 .runs-list { list-style: none; margin: 0; padding: 0; }
-.runs-row { align-items: stretch; display: flex; min-width: 0; position: relative; }
-.runs-row + .runs-row::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto var(--space-md); opacity: 0.6; pointer-events: none; position: absolute; z-index: 1; }
-.runs-row .runs-check { justify-content: center; min-width: 2.75rem; padding-inline: var(--space-xs) 0; }
-.runs-row-link { flex: 1; min-height: 3.5rem; min-width: 0; padding-block: var(--space-xs); }
-.runs-row-link:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -2px; }
-.runs-row-link .list-row-main { gap: 2px; }
-.runs-row-link .list-row-sub { font-variant-numeric: tabular-nums; }
+.runs-row { --runs-lead: 0rem; min-width: 0; position: relative; }
+html[data-runs-select] .runs-row { --runs-lead: 2.75rem; }
+.runs-row + .runs-row::before { background: var(--color-rule); content: ""; height: 1px; inset: 0 0 auto calc(var(--space-md) + var(--runs-lead) + 2.875rem + var(--space-sm)); pointer-events: none; position: absolute; z-index: 1; }
+.runs-row-line { align-items: stretch; display: flex; }
+.runs-check { align-items: center; cursor: pointer; display: grid; flex: none; inline-size: 2.75rem; justify-items: center; padding-inline-start: var(--space-xs); position: relative; }
+.runs-check input { appearance: none; block-size: 100%; inline-size: 100%; inset: 0; margin: 0; opacity: 0; position: absolute; }
+.runs-circle { pointer-events: none; block-size: 1.5rem; border: 2px solid var(--color-rule-strong); border-radius: 50%; box-sizing: border-box; inline-size: 1.5rem; position: relative; transition: background-color 0.12s ease-out, border-color 0.12s ease-out; }
+.runs-circle::after { block-size: 0.7rem; border: solid var(--color-accent-ink); border-width: 0 2.4px 2.4px 0; content: ""; inset: 0.1rem 0 0 0.42rem; inline-size: 0.35rem; opacity: 0; position: absolute; rotate: 45deg; transition: opacity 0.12s ease-out; }
+.runs-check input:checked + .runs-circle { background: var(--color-accent); border-color: var(--color-accent); }
+.runs-check input:checked + .runs-circle::after { opacity: 1; }
+.runs-check input:focus-visible + .runs-circle { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 2px; }
+.runs-row-link { align-items: center; color: inherit; display: flex; flex: 1; font-weight: inherit; gap: var(--space-sm); min-height: 4rem; min-width: 0; padding: var(--space-xs) var(--space-md); text-decoration: none; }
+html[data-runs-select] .runs-row-link { padding-inline-start: var(--space-xs); }
+.runs-row-link:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -3px; }
+.runs-row-body { align-items: center; display: flex; flex: 1; gap: var(--space-xs); min-width: 0; }
+.runs-row-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.runs-row-title { font-size: var(--text-base); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.runs-row-sub { color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.runs-pace { white-space: nowrap; }
+.runs-row-value { flex: none; font-size: var(--text-xl); font-weight: var(--font-weight-semibold); }
+.runs-row-value small { color: var(--color-muted); font-family: var(--font-body); font-size: var(--text-sm); font-weight: var(--font-weight-medium); margin-inline-start: var(--space-3xs); }
 .runs-row-link .runs-processing { font-size: var(--text-sm); }
 .runs-row-link .runs-processing p { margin: 2px 0 0; }
+/* The shoe chip sits under the row text, aligned with it. */
+.runs-list .runs-row > .shoe-chip { display: block; margin: calc(var(--space-xs) * -1) 0 var(--space-3xs) calc(var(--space-md) + var(--runs-lead) + 2.875rem + var(--space-sm) - var(--space-xs)); max-width: calc(100% - var(--space-md) * 2 - 2.875rem - var(--space-sm)); }
 
-.runs-history .pagination { border-top: var(--rule-thin) solid var(--color-rule); justify-content: space-between; margin: 0; padding: var(--space-xs) var(--space-md); }
-.runs-history .pagination span { color: var(--color-muted); font-size: var(--text-sm); min-width: 0; order: 0; text-align: center; width: auto; }
-.runs-history .pagination .secondary { flex: none; min-width: 5rem; }
+.runs-more { align-items: center; color: var(--color-muted); display: grid; font-size: var(--text-sm); justify-items: center; min-height: 4.5rem; padding-inline: var(--space-md); text-align: center; }
+.runs-more p { margin: 0; }
+.runs-empty { display: grid; gap: var(--space-sm); justify-items: start; padding: var(--space-lg) var(--space-md); }
+.runs-empty > * { margin: 0; }
+.runs-empty h2 { font-family: var(--font-display); font-size: var(--text-xl); }
+.runs-empty p { color: var(--color-muted); }
 
-/* Select mode: a compact export bar (count + one action) takes the tab bar's place on a phone and sticks to the bottom of the page on desktop. */
+/* Select mode: a compact export bar (count + one action) takes the tab bar's place. */
 .runs-export-bar {
   align-items: center;
   background: var(--color-paper);
-  border-radius: 1rem;
-  bottom: var(--space-md);
-  box-shadow: 0 3px 0 var(--art-lav), 0 6px 0 var(--art-blue);
+  border-radius: 1rem 1rem 0 0;
+  bottom: 0;
+  box-shadow: 0 -10px 30px -12px var(--lift-drop);
   display: flex;
   gap: var(--space-md);
+  inset-inline: var(--column-gutter);
   justify-content: space-between;
-  padding: var(--space-xs) var(--space-md);
-  position: sticky;
+  padding: var(--space-xs) var(--space-md) calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
+  position: fixed;
   z-index: calc(var(--z-sticky) + 5);
 }
 .runs-export-count { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .run-export-sheet-body .run-export-modes { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 47.99rem) {
-  html[data-runs-select] .site-header nav { display: none; }
-  html[data-runs-select] .runs-page { padding-bottom: 5rem; }
-  .runs-export-bar {
-    border-radius: 1rem 1rem 0 0;
-    bottom: 0;
-    box-shadow: 0 -3px 0 var(--art-lav), 0 -6px 0 var(--art-blue);
-    left: 0;
-    padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
-    position: fixed;
-    right: 0;
-  }
+html[data-runs-select] .tab-bar { display: none; }
+html[data-runs-select] .runs-page { padding-bottom: 5rem; }
+@media (prefers-reduced-transparency: reduce) {
+  .runs-month-head { background: var(--color-paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

@@ -1,7 +1,4 @@
-/* Settings sheet: sakura strip in the header and iOS grouped sections in the body. */
-.settings-strip { margin-inline: calc(-1 * var(--space-md)); }
-.settings-strip .scene { block-size: 4.5rem; }
-.settings-strip .scene::after { background: var(--color-paper); }
+/* Settings sheet: iOS grouped sections in the body. */
 /* The body is a height-limited grid: a card that clips with overflow:hidden would shrink to nothing, so clip without making it a scroll container. */
 .sheet-body .card.card-list { overflow: clip; }
 .sheet-body .section-label { font-size: var(--text-sm); }
@@ -21,7 +18,7 @@
 .sheet-body > section { min-width: 0; }
 .sheet-body .list-row { white-space: normal; }
 .sheet-body .list-row-value { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: end; }
-/* Settings cards use the same pastel paper layers as the other pages, not the saturated blue. */
-.sheet-body .card { --lc1: var(--art-pink); --lc2: var(--art-lav); }
 .settings-hr-form .actions { flex-wrap: wrap; gap: var(--space-sm); }
 .sheet-body > .ai-guide { padding: var(--space-md); }
+.settings-avatar { align-items: center; background: var(--color-fill); border-radius: 50%; color: var(--color-ink); display: inline-flex; flex: none; font-size: 1.375rem; font-weight: var(--font-weight-semibold); height: 3.5rem; justify-content: center; width: 3.5rem; }
+.sheet-body .list-row:has(.settings-avatar) { gap: var(--space-md); padding-block: var(--space-sm); }
