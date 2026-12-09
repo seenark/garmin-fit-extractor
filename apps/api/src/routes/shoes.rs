@@ -8,6 +8,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -55,29 +56,33 @@ fn text(
     }
 }
 
-const SHOE_SELECT: &str = "SELECT s.id, s.brand, s.model, s.nickname, s.size, s.starting_distance_meters, s.retired_at IS NOT NULL AS retired, \
+/// What the runner sees on a chip: the nickname when set, else "brand model". Needs alias `s`.
+pub const DISPLAY_NAME_SQL: &str = "COALESCE(s.nickname, s.brand||' '||s.model)";
+
+/// A usage's distance; a whole-activity usage (NULL) counts the activity's own distance. Needs aliases `u`, `a`.
+const USAGE_DISTANCE_SQL: &str =
+    "COALESCE(u.distance_meters,(a.summary->>'distanceMeters')::float8)";
+
+fn shoe_select() -> String {
+    format!(
+        "SELECT s.id, s.brand, s.model, s.nickname, {DISPLAY_NAME_SQL} AS display_name, s.size, s.starting_distance_meters, s.retired_at IS NOT NULL AS retired, \
     CASE WHEN s.photo IS NOT NULL THEN floor(extract(epoch FROM s.updated_at)*1000)::bigint END AS photo_ver, \
     s.starting_distance_meters + COALESCE(t.used,0) AS total, COALESCE(t.cnt,0) AS cnt, t.last_used \
     FROM shoes s LEFT JOIN (SELECT u.shoe_id, \
-        sum(COALESCE(u.distance_meters,(a.summary->>'distanceMeters')::float8))::float8 AS used, count(*) AS cnt, max(a.local_date)::text AS last_used \
+        sum({USAGE_DISTANCE_SQL})::float8 AS used, count(*) AS cnt, max(a.local_date)::text AS last_used \
         FROM shoe_usages u JOIN runs_activities a ON a.id=u.activity_id AND a.owner_id=u.owner_id \
         WHERE u.owner_id=$1 AND NOT EXISTS(SELECT 1 FROM runs_tombstones x WHERE x.activity_id=a.id) GROUP BY u.shoe_id) t ON t.shoe_id=s.id \
-    WHERE s.owner_id=$1";
-
-/// What the runner sees on a chip: the nickname when set, else "brand model".
-fn display_name(brand: &str, model: &str, nickname: Option<&str>) -> String {
-    nickname.map_or_else(|| format!("{brand} {model}"), str::to_owned)
+    WHERE s.owner_id=$1"
+    )
 }
 
 fn shoe_json(row: &sqlx::postgres::PgRow) -> Value {
-    let (brand, model) = (row.get::<String, _>("brand"), row.get::<String, _>("model"));
-    let nickname = row.get::<Option<String>, _>("nickname");
     json!({
         "id": row.get::<String, _>("id"),
-        "displayName": display_name(&brand, &model, nickname.as_deref()),
-        "brand": brand,
-        "model": model,
-        "nickname": nickname,
+        "displayName": row.get::<String, _>("display_name"),
+        "brand": row.get::<String, _>("brand"),
+        "model": row.get::<String, _>("model"),
+        "nickname": row.get::<Option<String>, _>("nickname"),
         "size": row.get::<Option<String>, _>("size"),
         "startingDistanceMeters": row.get::<f64, _>("starting_distance_meters"),
         "retired": row.get::<bool, _>("retired"),
@@ -89,20 +94,24 @@ fn shoe_json(row: &sqlx::postgres::PgRow) -> Value {
 }
 
 async fn fetch_shoe(pool: &sqlx::PgPool, owner: &str, id: &str) -> Result<Value, ApiError> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SHOE_SELECT} AND s.id=$2")))
-        .bind(owner)
-        .bind(id)
-        .fetch_optional(pool)
-        .await
-        .map_err(database)?
-        .ok_or_else(not_found)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{} AND s.id=$2",
+        shoe_select()
+    )))
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(database)?
+    .ok_or_else(not_found)?;
     Ok(shoe_json(&row))
 }
 
 /// Every shoe of the owner with stats, oldest first.
 pub async fn list_in(pool: &sqlx::PgPool, owner: &str) -> Result<Vec<Value>, ApiError> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{SHOE_SELECT} ORDER BY s.created_at, s.id"
+        "{} ORDER BY s.created_at, s.id",
+        shoe_select()
     )))
     .bind(owner)
     .fetch_all(pool)
@@ -233,12 +242,12 @@ async fn detail(
     let id = uuid(&id)?;
     let owner = user_id.to_string();
     let mut shoe = fetch_shoe(&state.db, &owner, &id).await?;
-    let rows = sqlx::query("SELECT a.id, a.start_time, a.local_date::text AS local_date, \
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT a.id, a.start_time, a.local_date::text AS local_date, \
         jsonb_build_object('distanceMeters', a.summary->'distanceMeters', 'averagePaceSecondsPerKm', a.summary->'averagePaceSecondsPerKm', 'averageHeartRateBpm', a.summary->'averageHeartRateBpm')::text AS summary, \
-        COALESCE(u.distance_meters,(a.summary->>'distanceMeters')::float8) AS used \
+        {USAGE_DISTANCE_SQL} AS used \
         FROM shoe_usages u JOIN runs_activities a ON a.id=u.activity_id AND a.owner_id=u.owner_id \
         WHERE u.owner_id=$1 AND u.shoe_id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones x WHERE x.activity_id=a.id) \
-        ORDER BY a.start_order DESC, a.id DESC")
+        ORDER BY a.start_order DESC, a.id DESC")))
         .bind(&owner).bind(&id).fetch_all(&state.db).await.map_err(database)?;
     let activities = rows.iter().map(|r| json!({
         "id": r.get::<String, _>("id"),
@@ -281,27 +290,34 @@ async fn remove(
     Ok(Json(json!({ "removedUsages": removed })))
 }
 
+/// Shoe Usages (shoeId, displayName, distanceMeters, source) of the given activities, keyed by activity id.
+pub async fn usages_by_activity(
+    pool: &sqlx::PgPool,
+    owner: &str,
+    ids: &[String],
+) -> Result<HashMap<String, Vec<Value>>, ApiError> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT u.activity_id, s.id, {DISPLAY_NAME_SQL} AS name, u.distance_meters, u.source FROM shoe_usages u JOIN shoes s ON s.id=u.shoe_id WHERE u.owner_id=$1 AND u.activity_id=ANY($2) ORDER BY u.created_at, s.id")))
+        .bind(owner).bind(ids).fetch_all(pool).await.map_err(database)?;
+    let mut map: HashMap<String, Vec<Value>> = HashMap::new();
+    for r in &rows {
+        map.entry(r.get("activity_id")).or_default().push(json!({
+            "shoeId": r.get::<String, _>("id"),
+            "displayName": r.get::<String, _>("name"),
+            "distanceMeters": r.get::<Option<f64>, _>("distance_meters"),
+            "source": r.get::<String, _>("source"),
+        }));
+    }
+    Ok(map)
+}
+
 /// Shoe Usages of one activity for the detail response: shoe, display name, distance (null = whole), source.
 pub async fn usages_json(
     pool: &sqlx::PgPool,
     owner: &str,
     activity: &str,
 ) -> Result<Value, ApiError> {
-    let rows = sqlx::query("SELECT s.id, s.brand, s.model, s.nickname, u.distance_meters, u.source FROM shoe_usages u JOIN shoes s ON s.id=u.shoe_id WHERE u.owner_id=$1 AND u.activity_id=$2 ORDER BY u.created_at, s.id")
-        .bind(owner).bind(activity).fetch_all(pool).await.map_err(database)?;
-    Ok(Value::Array(
-        rows.iter()
-            .map(|r| {
-                let nickname = r.get::<Option<String>, _>("nickname");
-                json!({
-                    "shoeId": r.get::<String, _>("id"),
-                    "displayName": display_name(&r.get::<String, _>("brand"), &r.get::<String, _>("model"), nickname.as_deref()),
-                    "distanceMeters": r.get::<Option<f64>, _>("distance_meters"),
-                    "source": r.get::<String, _>("source"),
-                })
-            })
-            .collect(),
-    ))
+    let mut map = usages_by_activity(pool, owner, &[activity.to_owned()]).await?;
+    Ok(Value::Array(map.remove(activity).unwrap_or_default()))
 }
 
 #[derive(Deserialize)]

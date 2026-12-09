@@ -52,7 +52,7 @@ async fn runner(pool: &PgPool) -> Runner {
         "INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$2,$3,$4,$4,'Approved')",
     )
     .bind(id.to_string())
-    .bind(format!("plan-match:{id}"))
+    .bind(format!("run-types:{id}"))
     .bind(format!("{id}@example.test"))
     .bind(db::created_at_now())
     .execute(pool)

@@ -468,7 +468,6 @@ pub async fn find_access_token(
     pool: &PgPool,
     token: &str,
 ) -> Result<Option<OAuthGrant>, sqlx::Error> {
-    delete_expired_oauth_records(pool).await?;
     sqlx::query_as::<_, (String, String, String, String)>(
         "SELECT client_id, user_id, scope, resource
          FROM oauth_access_tokens

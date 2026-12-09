@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { signIn } from "./cls";
+
+const activityArchive = fileURLToPath(new URL("../../api/tests/fixtures/runs/garmin_mixed.zip", import.meta.url));
 
 // API contract and Auto assignment: apps/api/tests/shoe_auto_http.rs.
 test("defaults are set per Run Type and generally on /shoes and survive a reload", async ({ page }) => {
@@ -25,23 +30,30 @@ test("defaults are set per Run Type and generally on /shoes and survive a reload
   await expect(rows.nth(1).locator("select option:checked")).toHaveText("ไม่ตั้ง");
 });
 
+// Auto usages come only from a Garmin Sync, and e2e has no fake Garmin upstream: the Auto source is set in the database after a real Manual assignment.
 test("one tap on an Auto chip confirms the same shoe as Manual", async ({ page }) => {
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
-  await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
-  const shoe = { id: "s1", displayName: "Asics Novablast 4", brand: "Asics", model: "Novablast 4", nickname: null, size: null, startingDistanceMeters: 0, retired: false, totalDistanceMeters: 0, activityCount: 1, lastUsedDate: null, photoUrl: null };
-  let source: "Auto" | "Manual" = "Auto";
-  const puts: unknown[] = [];
-  await page.route("**/api/v2/shoes", route => route.fulfill({ json: { shoes: [shoe] } }));
-  await page.route("**/api/v2/run-types", route => route.fulfill({ json: { items: [] } }));
-  await page.route("**/api/v2/shoe-defaults", route => route.fulfill({ json: { general: null, runTypes: {} } }));
-  await page.route("**/api/v2/shoes/unassigned**", route => route.fulfill({ json: { items: [{ id: "a1", startTime: "2026-12-01T06:00:00.000Z", summary: { distanceMeters: 5000 }, shoeUsages: [{ shoeId: "s1", displayName: shoe.displayName, distanceMeters: null, source }] }], total: 1, limit: 20, offset: 0 } }));
-  await page.route("**/api/v2/runs/a1/shoes", route => { puts.push(route.request().postDataJSON()); source = "Manual"; return route.fulfill({ json: { shoeUsages: [] } }); });
+  await signIn(page, `shoe-auto-${Date.now()}`);
+  await page.goto("/history");
+  await page.getByRole("button", { name: "เพิ่มไฟล์" }).click();
+  const files = page.getByRole("dialog", { name: "เพิ่มไฟล์" });
+  await files.getByLabel("เลือกไฟล์ FIT หรือ ZIP").setInputFiles([{ name: "activity.zip", mimeType: "application/zip", buffer: await readFile(activityArchive) }]);
+  await files.getByTestId("add-files-submit").click();
+  await expect(page.getByTestId("batch-result").first()).toBeVisible();
 
-  await page.goto("/shoes");
-  const chip = page.getByTestId("shoe-chip");
+  const created = await page.request.post("/api/v2/shoes", { data: { brand: "Asics", model: "Novablast 4", nickname: null, size: null, startingDistanceMeters: 0 } });
+  expect(created.ok()).toBe(true);
+  const { id: shoeId } = await created.json() as { id: string };
+  await page.goto("/history");
+  const chip = page.getByTestId("shoe-chip").first();
+  await chip.click();
+  await page.getByTestId("shoe-picker").getByRole("button", { name: "Asics Novablast 4" }).click();
+  await expect(chip).toHaveText("Asics Novablast 4");
+  expect(execFileSync("psql", [process.env.DATABASE_URL!, "-Atc", `UPDATE shoe_usages SET source='Auto' WHERE shoe_id='${shoeId}'`]).toString()).toContain("UPDATE 1");
+
+  await page.goto("/history");
   await expect(page.getByTestId("shoe-chip-auto")).toBeVisible();
   await chip.click();
   await page.getByTestId("shoe-confirm").click();
-  expect(puts).toEqual([{ usages: [{ shoeId: "s1" }] }]);
   await expect(page.getByTestId("shoe-chip-auto")).toHaveCount(0);
+  await expect(chip).toHaveText("Asics Novablast 4");
 });

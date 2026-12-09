@@ -11,10 +11,7 @@ interface KmRow { shoeId: string; km: string }
 
 const modeLabels: Record<Mode, string> = { single: "คู่เดียว", laps: "ตาม lap", km: "พิมพ์ กม." };
 const km = (meters: number | null | undefined) => `${((meters ?? 0) / 1000).toFixed(2)} กม.`;
-const shoeError = (cause: unknown) =>
-  cause instanceof ApiError
-    ? cause.code === "INVALID_SHOE_REQUEST" ? "ระยะรวมของรองเท้าเกินระยะกิจกรรม หรือเลือกรองเท้าซ้ำ ตรวจตัวเลขแล้วลองใหม่" : formatApiError(cause)
-    : "บันทึกรองเท้าไม่สำเร็จ ลองใหม่อีกครั้ง";
+const shoeError = (cause: unknown) => cause instanceof ApiError ? formatApiError(cause) : "บันทึกรองเท้าไม่สำเร็จ ลองใหม่อีกครั้ง";
 
 /** Shoe section of the run page: one shoe for the whole activity, or fixed distances split across shoes by Garmin Lap or km. */
 export function RunShoes({ activityId, usages, laps = [] }: { activityId: string; usages: ShoeUsage[]; laps?: readonly RunLap[] }) {

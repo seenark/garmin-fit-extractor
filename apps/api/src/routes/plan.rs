@@ -960,7 +960,7 @@ pub async fn apply_plan_ops(
     let mut ids = serde_json::Map::new();
     let mut workouts_written = false;
     // Run Types as the batch sees them, so a workout can name one created earlier in the same batch.
-    let mut types: Vec<(String, String)> = if steps.iter().any(|(_, step)| {
+    let mut types: Vec<run_types::RunType> = if steps.iter().any(|(_, step)| {
         matches!(
             step,
             Step::RunType { .. }
@@ -974,14 +974,6 @@ pub async fn apply_plan_ops(
         run_types::list_in(&mut tx, &owner)
             .await
             .map_err(BatchError::Failed)?
-            .iter()
-            .map(|t| {
-                (
-                    t["id"].as_str().unwrap_or_default().to_owned(),
-                    t["name"].as_str().unwrap_or_default().to_owned(),
-                )
-            })
-            .collect()
     } else {
         Vec::new()
     };
@@ -995,20 +987,10 @@ pub async fn apply_plan_ops(
                 writer,
             } => {
                 if let Some(name) = run_type {
-                    let found = types
-                        .iter()
-                        .find(|(_, known)| known.to_lowercase() == name.to_lowercase());
-                    match found {
-                        Some((id, _)) => w.run_type_id = Some(id.clone()),
-                        None => {
-                            let known: Vec<&str> = types.iter().map(|(_, n)| n.as_str()).collect();
-                            failures.push((
-                                index,
-                                format!(
-                                    "Unknown runType {name:?}. Existing Run Types: {}.",
-                                    known.join(", ")
-                                ),
-                            ));
+                    match run_types::find_by_name(&types, &name) {
+                        Ok(found) => w.run_type_id = Some(found.id.clone()),
+                        Err(reason) => {
+                            failures.push((index, reason));
                             continue;
                         }
                     }
@@ -1052,17 +1034,17 @@ pub async fn apply_plan_ops(
             }
             Step::RunType { item, name } => {
                 let existing = match &item {
-                    Some(id) => types.iter().position(|(known, _)| known == id),
+                    Some(id) => types.iter().position(|t| t.id == *id),
                     None => types
                         .iter()
-                        .position(|(_, known)| known.to_lowercase() == name.to_lowercase()),
+                        .position(|t| t.name.to_lowercase() == name.to_lowercase()),
                 };
                 let outcome = match (&item, existing) {
                     (Some(_), None) => Err(not_found()),
                     // Same name, no id: nothing to write; the casing the runner chose stays.
-                    (None, Some(at)) => Ok(json!({"id": types[at].0})),
+                    (None, Some(at)) => Ok(json!({"id": types[at].id})),
                     (Some(_), Some(at)) => {
-                        run_types::rename_in(&mut tx, &owner, &types[at].0.clone(), &name).await
+                        run_types::rename_in(&mut tx, &owner, &types[at].id.clone(), &name).await
                     }
                     (None, None) => run_types::create_in(&mut tx, &owner, &name).await,
                 };
@@ -1074,8 +1056,12 @@ pub async fn apply_plan_ops(
                 let outcome = outcome.map(|t| {
                     let id = t["id"].as_str().unwrap_or_default().to_owned();
                     match (&item, existing) {
-                        (Some(_), Some(at)) => types[at].1 = name.clone(),
-                        (None, None) => types.push((id.clone(), name.clone())),
+                        (Some(_), Some(at)) => types[at].name = name.clone(),
+                        (None, None) => types.push(run_types::RunType {
+                            id: id.clone(),
+                            name: name.clone(),
+                            position: 0,
+                        }),
                         _ => {}
                     }
                     id
@@ -1083,13 +1069,13 @@ pub async fn apply_plan_ops(
                 (change, None, "runType", outcome)
             }
             Step::DeleteRunType { item } => {
-                let at = types.iter().position(|(id, known)| {
-                    *id == item || known.to_lowercase() == item.to_lowercase()
-                });
+                let at = types
+                    .iter()
+                    .position(|t| t.id == item || t.name.to_lowercase() == item.to_lowercase());
                 let outcome = match at {
                     None => Err(not_found()),
                     Some(at) => {
-                        let id = types[at].0.clone();
+                        let id = types[at].id.clone();
                         run_types::delete_in(&mut tx, &owner, &id).await.map(|()| {
                             types.remove(at);
                             id

@@ -60,6 +60,9 @@ test("the manage sheet renames and deletes types", async ({ page }) => {
   await sheet.getByRole("button", { name: "บันทึกชื่อ" }).nth(1).click();
   await expect.poll(() => types.get("t1")?.name).toBe("Threshold");
   await sheet.getByRole("button", { name: "ลบประเภท Easy" }).click();
+  const confirm = page.getByTestId("confirm-delete");
+  await expect(confirm).toContainText("รองเท้าเริ่มต้น");
+  await confirm.getByRole("button", { name: "ลบประเภท" }).click();
   await expect(sheet.getByLabel("ชื่อประเภท Easy")).toHaveCount(0);
   expect(types.has("t0")).toBe(false);
 });

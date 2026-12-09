@@ -1306,41 +1306,33 @@ async fn shoe_rows(
     transaction: &mut Transaction<'static, Postgres>,
     owner: &str,
     activity: &str,
-) -> Result<Vec<(Value, Option<f64>)>, ApiError> {
-    sqlx::query("SELECT s.brand,s.model,s.nickname,u.distance_meters FROM shoe_usages u JOIN shoes s ON s.id=u.shoe_id AND s.owner_id=u.owner_id WHERE u.owner_id=$1 AND u.activity_id=$2")
+) -> Result<Vec<(Value, Option<f64>, String)>, ApiError> {
+    sqlx::query(sqlx::AssertSqlSafe(format!("SELECT s.brand,s.model,s.nickname,{} AS name,u.distance_meters FROM shoe_usages u JOIN shoes s ON s.id=u.shoe_id AND s.owner_id=u.owner_id WHERE u.owner_id=$1 AND u.activity_id=$2", crate::routes::shoes::DISPLAY_NAME_SQL)))
         .bind(owner).bind(activity).fetch_all(&mut **transaction).await.map_err(|_| internal())?
         .into_iter()
         .map(|row| -> Result<_, sqlx::Error> {
-            Ok((json!({"brand":row.try_get::<String,_>("brand")?,"model":row.try_get::<String,_>("model")?,"nickname":row.try_get::<Option<String>,_>("nickname")?}), row.try_get::<Option<f64>,_>("distance_meters")?))
+            Ok((json!({"brand":row.try_get::<String,_>("brand")?,"model":row.try_get::<String,_>("model")?,"nickname":row.try_get::<Option<String>,_>("nickname")?}), row.try_get::<Option<f64>,_>("distance_meters")?, row.try_get::<String,_>("name")?))
         })
         .collect::<Result<_, _>>().map_err(|_| internal())
 }
 
 /// Export `shoes` array: whole-activity usages take the activity distance; distance desc, then name.
-fn resolve_shoes(rows: &[(Value, Option<f64>)], activity_distance: Option<f64>) -> Value {
-    let mut shoes: Vec<Value> = rows
+fn resolve_shoes(rows: &[(Value, Option<f64>, String)], activity_distance: Option<f64>) -> Value {
+    let mut shoes: Vec<(Value, &str)> = rows
         .iter()
-        .map(|(shoe, distance)| {
+        .map(|(shoe, distance, name)| {
             let mut shoe = shoe.clone();
             shoe["distanceMeters"] = json!(distance.or(activity_distance));
-            shoe
+            (shoe, name.as_str())
         })
         .collect();
-    let key = |shoe: &Value| {
-        format!(
-            "{} {} {}",
-            shoe["brand"].as_str().unwrap_or(""),
-            shoe["model"].as_str().unwrap_or(""),
-            shoe["nickname"].as_str().unwrap_or("")
-        )
-    };
-    shoes.sort_by(|a, b| {
+    shoes.sort_by(|(a, a_name), (b, b_name)| {
         let distance = |shoe: &Value| shoe["distanceMeters"].as_f64().unwrap_or(0.0);
         distance(b)
             .total_cmp(&distance(a))
-            .then_with(|| key(a).cmp(&key(b)))
+            .then_with(|| a_name.cmp(b_name))
     });
-    Value::Array(shoes)
+    Value::Array(shoes.into_iter().map(|(shoe, _)| shoe).collect())
 }
 const DISTANCE_MISMATCH_THRESHOLD: f64 = 0.05;
 
@@ -1833,7 +1825,7 @@ fn write_snapshot(
     request: &ExportRequest,
     generated: &str,
     contexts: &[CoachContext],
-    shoes: &[Vec<(Value, Option<f64>)>],
+    shoes: &[Vec<(Value, Option<f64>, String)>],
 ) -> Result<Value, ApiError> {
     let transaction = writer.inner.transaction.clone();
     let cancel = writer.inner.cancel.clone();

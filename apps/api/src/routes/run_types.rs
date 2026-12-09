@@ -100,8 +100,29 @@ fn taken() -> ApiError {
     )
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct RunType {
+    pub id: String,
+    pub name: String,
+    pub position: i32,
+}
+
+/// The Run Type named `name` (ignoring case); the error lists the existing names.
+pub fn find_by_name<'a>(types: &'a [RunType], name: &str) -> Result<&'a RunType, String> {
+    types
+        .iter()
+        .find(|t| t.name.to_lowercase() == name.to_lowercase())
+        .ok_or_else(|| {
+            let known: Vec<&str> = types.iter().map(|t| t.name.as_str()).collect();
+            format!(
+                "Unknown runType {name:?}. Existing Run Types: {}.",
+                known.join(", ")
+            )
+        })
+}
+
 /// The owner's Run Types in display order, for lists and name lookups.
-pub async fn list_in(conn: &mut sqlx::PgConnection, owner: &str) -> Result<Vec<Value>, ApiError> {
+pub async fn list_in(conn: &mut sqlx::PgConnection, owner: &str) -> Result<Vec<RunType>, ApiError> {
     let rows = sqlx::query(
         "SELECT id, name, position FROM run_types WHERE owner_id=$1 ORDER BY position, id",
     )
@@ -109,7 +130,14 @@ pub async fn list_in(conn: &mut sqlx::PgConnection, owner: &str) -> Result<Vec<V
     .fetch_all(conn)
     .await
     .map_err(database)?;
-    Ok(rows.iter().map(json_of).collect())
+    Ok(rows
+        .iter()
+        .map(|r| RunType {
+            id: r.get("id"),
+            name: r.get("name"),
+            position: r.get("position"),
+        })
+        .collect())
 }
 
 /// Appends a Run Type. `name` is already cleaned.
@@ -156,7 +184,8 @@ pub async fn rename_in(
     Ok(json_of(&row))
 }
 
-/// Deletes a Run Type: workouts keep existing without one, Default Shoes for it go.
+/// Deletes a Run Type: workouts keep existing without one, Default Shoes for it go, and Auto
+/// Shoe Usages of its matched activities fall back to the general default.
 pub async fn delete_in(
     conn: &mut sqlx::PgConnection,
     owner: &str,
@@ -165,13 +194,15 @@ pub async fn delete_in(
     let done = sqlx::query("DELETE FROM run_types WHERE id=$1 AND owner_id=$2")
         .bind(item)
         .bind(owner)
-        .execute(conn)
+        .execute(&mut *conn)
         .await
         .map_err(database)?;
     if done.rows_affected() == 0 {
         return Err(not_found());
     }
-    Ok(())
+    crate::plan_match::reconcile(conn, owner)
+        .await
+        .map_err(database)
 }
 
 async fn list(
@@ -214,7 +245,8 @@ async fn remove(
     Path(item): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let item = id(&item)?;
-    let mut conn = state.db.acquire().await.map_err(database)?;
-    delete_in(&mut conn, &user_id.to_string(), &item).await?;
+    let mut tx = state.db.begin().await.map_err(database)?;
+    delete_in(&mut tx, &user_id.to_string(), &item).await?;
+    tx.commit().await.map_err(database)?;
     Ok(StatusCode::NO_CONTENT)
 }

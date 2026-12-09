@@ -61,7 +61,7 @@ function ShoeDetailPage() {
     </section>
     {editing ? <ShoeSheet shoe={shoe} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void router.invalidate(); }} /> : null}
     {confirming ? <ConfirmDeleteDialog title="ลบรองเท้า"
-      description={`การลบ ${shoe.displayName} จะลบ Shoe Usage ${shoe.usageCount} รายการออกจากกิจกรรม และกู้คืนไม่ได้`}
+      description={`การลบ ${shoe.displayName} จะลบการใช้งานรองเท้า ${shoe.usageCount} รายการออกจากกิจกรรม และกู้คืนไม่ได้`}
       confirmLabel="ลบรองเท้า" busy={busy} onConfirm={() => { void remove(); }} onCancel={() => setConfirming(false)} /> : null}
   </div>;
 }

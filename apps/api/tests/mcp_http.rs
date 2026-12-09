@@ -339,6 +339,23 @@ async fn import_fit(pool: &PgPool, who: &Runner, bytes: &[u8]) -> (String, Strin
 }
 
 #[tokio::test]
+async fn tool_calls_need_matching_mcp_method_and_name_headers() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, tokens) = connect(&app, &who).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_thresholds","arguments":{}}});
+    let mut without_method = modern_request(access, body.clone(), PROTOCOL);
+    without_method.headers_mut().remove("Mcp-Method");
+    assert_eq!(send(&app, without_method).await.0, StatusCode::BAD_REQUEST);
+    let mut wrong_name = modern_request(access, body, PROTOCOL);
+    wrong_name
+        .headers_mut()
+        .insert("Mcp-Name", "get_plan".parse().unwrap());
+    assert_eq!(send(&app, wrong_name).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn mcp_requires_a_bearer_token_and_advertises_where_to_get_one() {
     let (app, _) = app().await;
     let metadata = format!("{ORIGIN}/.well-known/oauth-protected-resource/mcp");
@@ -2716,7 +2733,7 @@ async fn run_distance(pool: &PgPool, activity: &str) -> f64 {
 }
 
 #[tokio::test]
-async fn list_shoes_reports_stats_and_defaults_without_photos_or_retired_by_default() {
+async fn list_shoes_reports_stats_and_defaults_without_photos_and_includes_retired() {
     let (app, pool) = app().await;
     let who = runner(&pool, "Approved").await;
     let (_, write) = connect_with(&app, &who, "activities:read plan:write").await;
@@ -2750,8 +2767,8 @@ async fn list_shoes_reports_stats_and_defaults_without_photos_or_retired_by_defa
 
     let listed = payload(&call(&app, rw, "list_shoes", json!({})).await);
     let shoes = listed["shoes"].as_array().unwrap();
-    assert_eq!(shoes.len(), 1, "retired shoes are hidden by default");
-    let shoe = &shoes[0];
+    assert_eq!(shoes.len(), 2, "retired shoes are listed with their flag");
+    let shoe = shoes.iter().find(|s| s["id"] == daily.as_str()).unwrap();
     assert_eq!(shoe["id"], daily.as_str());
     assert_eq!(shoe["nickname"], "Daily");
     assert_eq!(shoe["size"], "42");
@@ -2763,11 +2780,9 @@ async fn list_shoes_reports_stats_and_defaults_without_photos_or_retired_by_defa
     assert_eq!(listed["defaults"]["general"], daily.as_str());
     assert_eq!(listed["defaults"]["byRunType"]["Tempo"], daily.as_str());
 
-    let all = payload(&call(&app, rw, "list_shoes", json!({"includeRetired":true})).await);
-    let all = all["shoes"].as_array().unwrap();
-    assert_eq!(all.len(), 2);
     assert!(
-        all.iter()
+        shoes
+            .iter()
             .any(|s| s["brand"] == "Old" && s["retired"] == true)
     );
 }
@@ -2998,6 +3013,10 @@ async fn get_activity_returns_shoe_usages_with_source() {
         .await,
     );
     let doc = payload(&call(&app, rw, "get_activity", json!({"activityId":activity})).await);
+    assert!(
+        doc["activities"][0].get("shoes").is_none(),
+        "shoeUsages is the only shoe field"
+    );
     assert_eq!(
         doc["activities"][0]["shoeUsages"],
         json!([{"shoeId":shoe,"displayName":"Daily","distanceMeters":null,"source":"Manual"}])

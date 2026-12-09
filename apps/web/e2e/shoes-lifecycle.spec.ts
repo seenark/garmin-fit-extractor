@@ -60,7 +60,7 @@ test("shoe detail shows stats, retire moves the card, delete confirms the usage 
   await retired.getByTestId("shoe-card").click();
   await page.getByRole("button", { name: "ลบรองเท้า" }).click();
   const dialog = page.getByTestId("confirm-delete");
-  await expect(dialog).toContainText("Shoe Usage 1 รายการ");
+  await expect(dialog).toContainText("การใช้งานรองเท้า 1 รายการ");
   await dialog.getByRole("button", { name: "ลบรองเท้า" }).click();
   await expect(page).toHaveURL(/\/shoes$/);
   await expect(page.getByTestId("shoe-card")).toHaveCount(0);

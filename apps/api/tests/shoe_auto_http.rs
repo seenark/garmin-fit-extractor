@@ -502,6 +502,37 @@ async fn retired_shoe_is_never_default_and_deleting_a_run_type_drops_its_default
 }
 
 #[tokio::test]
+async fn deleting_a_run_type_drops_auto_usage_to_the_general_default() {
+    let base = stub().await;
+    let date = fixture_date(&base).await;
+    let (app, pool, who) = setup(&base).await;
+    let (typed, general) = (
+        shoe(&app, &who, "Typed").await,
+        shoe(&app, &who, "General").await,
+    );
+    let easy = run_type(&app, &who, "Easy").await;
+    set_default(&app, &who, Some(&easy), Some(&typed)).await;
+    set_default(&app, &who, None, Some(&general)).await;
+    workout(&app, &who, &date, &easy).await;
+    sync(&app, &pool, &who, incremental()).await;
+    assert_eq!(usages(&pool, &who).await, vec![(typed, "Auto".to_owned())]);
+
+    let (status, _) = send(
+        &app,
+        "DELETE",
+        &format!("/api/v2/run-types/{easy}"),
+        &who,
+        None,
+    )
+    .await;
+    assert!(status.is_success());
+    assert_eq!(
+        usages(&pool, &who).await,
+        vec![(general, "Auto".to_owned())]
+    );
+}
+
+#[tokio::test]
 async fn cleared_usages_stay_empty_after_match_change() {
     let base = stub().await;
     let date = fixture_date(&base).await;

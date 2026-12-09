@@ -98,26 +98,38 @@ async fn import_inner(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
-fn pagination(uri: &Uri) -> Result<(i64, i64, bool), ApiError> {
-    let (mut limit, mut offset, mut ascending) = (50, 0, false);
+/// `limit` (1-100, default 50) and `offset` from the query; `extra` takes any other key/value
+/// and returns whether it accepted it.
+pub fn parse_pagination(
+    uri: &Uri,
+    mut extra: impl FnMut(&str, &str) -> bool,
+) -> Result<(i64, i64), ApiError> {
+    let (mut limit, mut offset) = (50, 0);
     for (key, value) in url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes()) {
         match key.as_ref() {
             "limit" => limit = value.parse().map_err(|_| ApiError::invalid_pagination())?,
             "offset" => offset = value.parse().map_err(|_| ApiError::invalid_pagination())?,
-            "order" => {
-                ascending = match value.as_ref() {
-                    "asc" => true,
-                    "desc" => false,
-                    _ => return Err(ApiError::invalid_pagination()),
-                }
-            }
-            "sort" if value == "startTime" => {}
+            _ if extra(&key, &value) => {}
             _ => return Err(ApiError::invalid_pagination()),
         }
     }
     if !(1..=100).contains(&limit) || offset < 0 {
         return Err(ApiError::invalid_pagination());
     }
+    Ok((limit, offset))
+}
+
+fn pagination(uri: &Uri) -> Result<(i64, i64, bool), ApiError> {
+    let mut ascending = false;
+    let (limit, offset) = parse_pagination(uri, |key, value| match (key, value) {
+        ("order", "asc") => {
+            ascending = true;
+            true
+        }
+        ("order", "desc") => true,
+        ("sort", "startTime") => true,
+        _ => false,
+    })?;
     Ok((limit, offset, ascending))
 }
 
@@ -193,7 +205,7 @@ pub async fn list_value(
             item["runType"] = json!(row.try_get::<String, _>("name").map_err(database)?);
         }
     }
-    let mut usages = super::shoes_unassigned::usages_by_activity(pool, &owner, &ids).await?;
+    let mut usages = super::shoes::usages_by_activity(pool, &owner, &ids).await?;
     for item in &mut items {
         let id = item["id"].as_str().unwrap_or_default().to_owned();
         item["shoeUsages"] = json!(usages.remove(&id).unwrap_or_default());

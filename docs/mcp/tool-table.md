@@ -9,12 +9,12 @@ Reference for the tools `POST /mcp` serves (garmin-fit-extractor-878, garmin-fit
 | Tool | Use | Input (required in **bold**) | Scope | Annotations |
 |---|---|---|---|---|
 | `list_activities` | Run Activity summaries, newest first | from, to (`YYYY-MM-DD`), limit (1-50, default 10), offset | `activities:read` | T/F/T/F |
-| `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity, including its Shoe Usage | **activityId** | `activities:read` | T/F/T/F |
+| `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity, including its Shoe Usage (`shoeUsages` with `shoeId`, for `set_run_shoes`; the export `shoes` key is omitted) | **activityId** | `activities:read` | T/F/T/F |
 | `get_activity_samples` | Raw time-series rows for one narrow window | **activityId**, **fromElapsed**, **toElapsed**, **resolutionSeconds** (1, 5, 10, 30), metrics | `activities:read` | T/F/T/F |
 | `get_thresholds` | Current Field-test Threshold and zone edges | none | `activities:read` | T/F/T/F |
 | `get_plan` | Planned Workouts, Training Phases, weekly sums and Run Types for at most 400 days | **from**, **to** | `activities:read` | T/F/T/F |
 | `get_sync_status` | State and Import Result of a Garmin sync job (or the latest) | jobId | `activities:read` or `garmin:sync` | T/F/T/F |
-| `list_shoes` | Shoes with total distance, activity count, last use, retired flag and Default Shoes | includeRetired (default false) | `activities:read` | T/F/T/F |
+| `list_shoes` | All shoes, retired ones included (retired flag), with total distance, activity count, last use and Default Shoes | none | `activities:read` | T/F/T/F |
 | `set_lt_test_run` | Save a Run Activity as an LT Test Run | **activityId**, windowStartMinute, confirm | `plan:write` | F/F/F/F |
 | `set_lt_threshold` | Set the Field-test Threshold by hand (source `ai`) | lthrBpm, ltPaceSecondsPerKm, **reason** | `plan:write` | F/F/F/F |
 | `apply_plan_changes` | Planned Workouts, Training Phases and Run Types in one all-or-nothing call | **operations** (1-100) | `plan:write` | F/T/F/F |

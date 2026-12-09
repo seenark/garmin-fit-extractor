@@ -402,6 +402,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                 .await
                 .map_err(error_text)?;
             if let Some(coach) = document["activities"][0].as_object_mut() {
+                coach.remove("shoes");
                 coach.insert("shoeUsages".into(), usages);
             }
             Ok(document)
@@ -502,10 +503,10 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let mut plan = plan_range(&state.db, owner, &args.from, &args.to)
                 .await
                 .map_err(error_text)?;
-            plan["runTypes"] = Value::Array(run_type_list(state, owner).await?);
+            plan["runTypes"] = json!(run_type_list(state, owner).await?);
             Ok(plan)
         }
-        Tool::ListShoes => list_shoes(state, owner, args).await,
+        Tool::ListShoes => list_shoes(state, owner).await,
         Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
         Tool::ApplyShoeChanges => apply_shoe_changes(state, owner, args).await,
         Tool::SyncGarmin => {
@@ -825,14 +826,19 @@ struct BatchArguments {
 
 const MAX_BATCH_OPERATIONS: usize = 100;
 
+fn check_batch_size(operations: &[Value]) -> Result<(), String> {
+    if (1..=MAX_BATCH_OPERATIONS).contains(&operations.len()) {
+        return Ok(());
+    }
+    Err(format!(
+        "operations must hold 1-{MAX_BATCH_OPERATIONS} items; you sent {}. Nothing was saved.",
+        operations.len()
+    ))
+}
+
 async fn apply_plan_changes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
     let args: BatchArguments = arguments(args)?;
-    if !(1..=MAX_BATCH_OPERATIONS).contains(&args.operations.len()) {
-        return Err(format!(
-            "operations must hold 1-{MAX_BATCH_OPERATIONS} items; you sent {}. Nothing was saved.",
-            args.operations.len()
-        ));
-    }
+    check_batch_size(&args.operations)?;
     let mut operations = args.operations;
     keep_run_types(&state.db, owner, &mut operations).await?;
     let ops = operations.iter().map(plan_op).collect();
@@ -847,7 +853,7 @@ async fn apply_plan_changes(state: &AppState, owner: Uuid, args: &Value) -> Resu
         })
 }
 
-async fn run_type_list(state: &AppState, owner: Uuid) -> Result<Vec<Value>, String> {
+async fn run_type_list(state: &AppState, owner: Uuid) -> Result<Vec<run_types::RunType>, String> {
     let mut conn = state
         .db
         .acquire()
@@ -858,20 +864,11 @@ async fn run_type_list(state: &AppState, owner: Uuid) -> Result<Vec<Value>, Stri
         .map_err(error_text)
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct ListShoesArguments {
-    include_retired: Option<bool>,
-}
-
-async fn list_shoes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
-    let args: ListShoesArguments = arguments(args)?;
-    let all = shoes::list_in(&state.db, &owner.to_string())
+async fn list_shoes(state: &AppState, owner: Uuid) -> Result<Value, String> {
+    let shoes: Vec<Value> = shoes::list_in(&state.db, &owner.to_string())
         .await
-        .map_err(error_text)?;
-    let shoes: Vec<Value> = all
+        .map_err(error_text)?
         .into_iter()
-        .filter(|shoe| args.include_retired == Some(true) || shoe["retired"] == false)
         .map(|mut shoe| {
             if let Some(shoe) = shoe.as_object_mut() {
                 shoe.remove("photoUrl");
@@ -886,8 +883,8 @@ async fn list_shoes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value
         .await?
         .iter()
         .filter_map(|run_type| {
-            let shoe = defaults["runTypes"].get(run_type["id"].as_str()?)?;
-            Some((run_type["name"].as_str()?.to_owned(), shoe.clone()))
+            let shoe = defaults["runTypes"].get(&run_type.id)?;
+            Some((run_type.name.clone(), shoe.clone()))
         })
         .collect();
     Ok(
@@ -1003,23 +1000,7 @@ async fn shoe_op(
                 None => None,
                 Some(name) => {
                     let types = run_types::list_in(conn, owner).await?;
-                    let found = types.iter().find(|t| {
-                        t["name"]
-                            .as_str()
-                            .is_some_and(|n| n.to_lowercase() == name.to_lowercase())
-                    });
-                    match found {
-                        Some(found) => found["id"].as_str().map(str::to_owned),
-                        None => {
-                            let known: Vec<&str> =
-                                types.iter().filter_map(|t| t["name"].as_str()).collect();
-                            return Err(format!(
-                                "Unknown runType {name:?}. Existing Run Types: {}.",
-                                known.join(", ")
-                            )
-                            .into());
-                        }
-                    }
+                    Some(run_types::find_by_name(&types, name)?.id.clone())
                 }
             };
             shoe_defaults::write_default(
@@ -1037,12 +1018,7 @@ async fn shoe_op(
 
 async fn apply_shoe_changes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
     let args: BatchArguments = arguments(args)?;
-    if !(1..=MAX_BATCH_OPERATIONS).contains(&args.operations.len()) {
-        return Err(format!(
-            "operations must hold 1-{MAX_BATCH_OPERATIONS} items; you sent {}. Nothing was saved.",
-            args.operations.len()
-        ));
-    }
+    check_batch_size(&args.operations)?;
     let owner = owner.to_string();
     let failed = |_| error_text(ApiError::database_error());
     let mut tx = state.db.begin().await.map_err(failed)?;
@@ -1256,8 +1232,8 @@ fn tools() -> Vec<(Tool, Value)> {
         ),
         tool(
             Tool::ListShoes,
-            "List the runner's shoes with total distance, activity count, last use, retired flag and Default Shoe settings.",
-            json!({"includeRetired": {"type": "boolean", "description": "Default false."}}),
+            "List all the runner's shoes, retired ones included (see the retired flag), with total distance, activity count, last use and Default Shoe settings.",
+            json!({}),
             &[],
         ),
         writing(
