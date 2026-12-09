@@ -1,9 +1,10 @@
-import { Link, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import "../run-detail.css";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LtTestSheet } from "../components/lt-test-sheet";
-import { PageHeader } from "../components/page-header";
+import { NavBar } from "../components/nav-bar";
+import { LargeTitle } from "../components/large-title";
 import { ShareIconButton } from "../components/share-icon-button";
 import { RunActionsMenu } from "../components/run-actions-menu";
 import { RunCharts } from "../components/run-charts";
@@ -20,6 +21,7 @@ import { formatDateTime } from "../lib/formatters";
 import { limitationMessages } from "../lib/run-detail";
 import { metricView, type ShareMetric } from "../lib/share-card/metrics";
 export const Route = createFileRoute("/_authenticated/extractions/$id")({
+  staticData: { parent: { to: "/history", title: "Runs", label: "กลับไปประวัติ" } },
   validateSearch: validateHistorySearch,
   loader: ({ params }) => getRun(params.id),
   component: ExtractionDetailPage,
@@ -63,8 +65,8 @@ function ExtractionDetailPage() {
     { key: "delete", label: "ลบ", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
   ]} />;
   return <div className="page-stack run-detail">
-    <PageHeader title="กิจกรรมวิ่ง" subtitle={formatDateTime(detail.startTime)}
-      leading={<Link className="navbar-back" to="/history" search={search} aria-label="กลับไปประวัติ"><span aria-hidden="true">‹ Runs</span></Link>}
+    <LargeTitle title="กิจกรรมวิ่ง" subtitle={formatDateTime(detail.startTime)} />
+    <NavBar title="กิจกรรมวิ่ง" parentSearch={search}
       actions={<>
         <ShareIconButton onClick={() => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }} disabled={!detail.revisionId || detail.sourceUnavailable} title={detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined} />
         {menu}

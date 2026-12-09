@@ -1,7 +1,8 @@
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import "../shoes.css";
-import { PageHeader } from "../components/page-header";
+import { NavBar } from "../components/nav-bar";
+import { LargeTitle } from "../components/large-title";
 import { ShoeDefaults } from "../components/shoe-defaults";
 import { ShoesUnassigned } from "../components/shoes-unassigned";
 import { ShoeSheet } from "../components/shoe-sheet";
@@ -18,8 +19,8 @@ function ShoesPage() {
   const router = useRouter();
   const [editing, setEditing] = useState<Shoe | "new" | null>(null);
   return <div className="page-stack shoes-page">
-    <PageHeader title="รองเท้า" subtitle="ระยะรวมของรองเท้าแต่ละคู่"
-      actions={<button type="button" onClick={() => setEditing("new")}>เพิ่มรองเท้า</button>} />
+    <NavBar title="รองเท้า" actions={<button type="button" onClick={() => setEditing("new")}>เพิ่มรองเท้า</button>} />
+    <LargeTitle title="รองเท้า" subtitle="ระยะรวมของรองเท้าแต่ละคู่" />
     {shoes.length === 0 ? <section className="card"><p className="muted">ยังไม่มีรองเท้า กด “เพิ่มรองเท้า” แล้วเลือกคู่ที่ใช้จากหน้ากิจกรรมวิ่ง</p></section> : null}
     {[{ title: null, list: shoes.filter(s => !s.retired) }, { title: "เลิกใช้", list: shoes.filter(s => s.retired) }].map(({ title, list }) => title && list.length === 0 ? null : <section key={title ?? "active"} className="page-stack" data-testid={title ? "retired-shoes" : "active-shoes"}>
       {title ? <h2>{title}</h2> : null}

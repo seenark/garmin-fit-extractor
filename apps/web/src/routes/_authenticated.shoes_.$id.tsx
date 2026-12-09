@@ -2,7 +2,8 @@ import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import "../shoes.css";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
-import { PageHeader } from "../components/page-header";
+import { NavBar } from "../components/nav-bar";
+import { LargeTitle } from "../components/large-title";
 import { ShoeSheet } from "../components/shoe-sheet";
 import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
@@ -11,6 +12,7 @@ import { useOffline } from "../lib/offline";
 import { deleteShoe, getShoe, saveShoe } from "../lib/shoes-api";
 
 export const Route = createFileRoute("/_authenticated/shoes_/$id")({
+  staticData: { parent: { to: "/shoes", title: "รองเท้า", label: "กลับไปรองเท้า" } },
   loader: ({ params }) => getShoe(params.id),
   component: ShoeDetailPage,
 });
@@ -36,9 +38,8 @@ function ShoeDetailPage() {
   const remove = () => run(() => deleteShoe(shoe.id), async () => { await router.invalidate(); await router.navigate({ to: "/shoes" }); }, "ลบรองเท้าไม่สำเร็จ ลองใหม่อีกครั้ง");
 
   return <div className="page-stack shoes-page">
-    <PageHeader title={shoe.displayName} subtitle={shoe.retired ? "เลิกใช้แล้ว" : undefined}
-      leading={<Link className="navbar-back" to="/shoes" aria-label="กลับไปรองเท้า"><span aria-hidden="true">‹ รองเท้า</span></Link>}
-      actions={<button type="button" className="secondary" onClick={() => setEditing(true)}>แก้ไข</button>} />
+    <NavBar title={shoe.displayName} actions={<button type="button" className="secondary" onClick={() => setEditing(true)}>แก้ไข</button>} />
+    <LargeTitle title={shoe.displayName} subtitle={shoe.retired ? "เลิกใช้แล้ว" : undefined} />
     <section className="card shoe-stats" data-testid="shoe-detail">
       {shoe.nickname ? <p>{shoe.brand} {shoe.model}</p> : null}
       <span className="shoe-total" data-testid="shoe-total">{formatKm(shoe.totalDistanceMeters)} กม.</span>

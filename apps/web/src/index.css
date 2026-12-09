@@ -160,21 +160,6 @@ button.danger:disabled {
   color: var(--color-muted);
 }
 
-.brand {
-  align-items: center;
-  color: var(--color-ink);
-  display: inline-flex;
-  flex: 0 1 auto;
-  gap: var(--space-xs);
-  min-height: 2.75rem;
-  min-width: 0;
-  text-decoration: none;
-}
-
-.brand:hover {
-  color: var(--color-ink);
-}
-
 .brand-mark {
   border-radius: var(--radius-badge);
   display: block;
@@ -193,20 +178,6 @@ button.danger:disabled {
   font-size: var(--text-2xs);
   letter-spacing: var(--tracking-mono);
   margin: calc(var(--space-2xs) * -1) 0 var(--space-xs);
-}
-
-.account-area {
-  align-items: center;
-  display: flex;
-  gap: var(--space-2xs);
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.account-area .quiet {
-  font-size: var(--text-sm);
-  min-height: 2.75rem;
-  padding-inline: var(--space-sm);
 }
 
 .page-stack {

@@ -10,6 +10,7 @@
   --column-gutter: max(0px, calc(50% - var(--app-column) / 2));
   --bar-height: 3rem;
   --tab-height: calc(49px + env(safe-area-inset-bottom, 0px));
+  --nav-offset: calc(var(--bar-height) + env(safe-area-inset-top, 0px));
 }
 
 /* One page colour on the canvas and the body, so a short page never shows a seam where the body ends. */
@@ -36,32 +37,75 @@ html:root, body { background: var(--color-paper); }
   right: 0;
 }
 
-/* ---------- App shell ---------- */
+/* ---------- App shell: fixed nav bar, scrolling page, fixed tab bar ---------- */
+.app-shell { margin-inline: auto; max-width: var(--app-column); min-height: 100dvh; box-shadow: 0 0 0 var(--rule-thin) var(--color-rule); }
+/* The page scrolls as the document; it starts under the fixed nav bar and ends above the fixed tab bar. */
 .shell {
-  margin: 0 auto;
-  padding: 0 0 var(--space-3xl);
-  width: calc(100% - var(--space-md) * 2);
+  background: var(--color-paper);
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: var(--nav-offset) var(--space-md) calc(var(--tab-height) + var(--space-xl));
 }
+.landscape { margin-block-start: var(--nav-offset); }
+.landscape + .shell { min-height: 0; padding-block-start: 0; }
 .page { margin: 0 auto; min-width: 0; padding-top: var(--space-sm); }
 
-.site-header {
+/* ---------- Nav bar: leading action or back, compact title, trailing actions ---------- */
+.nav-bar {
   align-items: center;
-  display: flex;
-  gap: var(--space-xs);
-  min-block-size: var(--bar-height);
-  padding: env(safe-area-inset-top, 0px) 3.75rem 0 var(--space-md);
-  background: var(--color-paper);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  inset: 0 var(--column-gutter) auto;
+  min-block-size: var(--nav-offset);
+  padding: env(safe-area-inset-top, 0px) var(--space-xs) 0;
+  position: fixed;
+  z-index: var(--z-sticky);
 }
-.app-shell { margin-inline: auto; max-width: var(--app-column); min-height: 100dvh; box-shadow: 0 0 0 var(--rule-thin) var(--color-rule); }
-.account-area { margin-inline-start: auto; }
+/* Translucent paper with a soft edge shadow, only once content scrolls under the bar. The blur sits here, not on the bar, so it never becomes a containing block for fixed descendants. */
+.nav-bar::before {
+  background: color-mix(in oklab, var(--color-paper) 85%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 16px -12px var(--lift-drop);
+  content: "";
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transition: opacity var(--dur-short) ease-out;
+  z-index: -1;
+}
+.nav-bar[data-scrolled]::before { opacity: 1; }
+.nav-slot { align-items: center; display: flex; gap: var(--space-xs); min-width: 0; }
+.nav-trailing { justify-content: flex-end; }
+.nav-trailing .quiet { font-size: var(--text-sm); min-height: 2.75rem; padding-inline: var(--space-xs); }
+.navbar-title {
+  font-size: 1.0625rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+  max-width: 14rem;
+  opacity: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity var(--dur-short) ease-out;
+  white-space: nowrap;
+}
+.nav-bar[data-collapsed] .navbar-title { opacity: 1; }
+.navbar-back { align-items: center; color: var(--color-accent); display: inline-flex; font-size: 1.0625rem; gap: var(--space-3xs); min-height: 2.75rem; min-width: 2.75rem; text-decoration: none; }
+.navbar-back:active { opacity: 0.55; }
+.navbar-back span { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navbar-chevron { display: block; flex: none; }
 
-.site-header nav {
+/* ---------- Tab bar ---------- */
+.tab-bar {
   align-items: stretch;
   background: color-mix(in oklab, var(--color-paper) 90%, transparent);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   border-top: var(--rule-thin) solid var(--color-rule);
   bottom: 0;
+  box-sizing: border-box;
   display: grid;
   gap: 0;
   grid-auto-columns: minmax(0, 1fr);
@@ -72,7 +116,7 @@ html:root, body { background: var(--color-paper); }
   position: fixed;
   z-index: var(--z-sticky);
 }
-.site-header nav a {
+.tab-bar a {
   align-items: center;
   color: var(--color-muted);
   display: flex;
@@ -86,32 +130,9 @@ html:root, body { background: var(--color-paper); }
   text-decoration: none;
   transition: opacity var(--dur-micro) ease-out;
 }
-.site-header nav a:active { opacity: 0.55; }
-.site-header nav a[aria-current="page"] { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
-.nav-icon { display: block; }
-
-.shell { padding-bottom: calc(var(--tab-height) + var(--space-xl)); }
-
-/* Settings gear: floats at the top right of each tab page. */
-.gear {
-  align-items: center;
-  background: var(--color-surface);
-  border-radius: 50%;
-  box-shadow: var(--lift);
-  color: var(--color-accent-strong);
-  display: inline-flex;
-  flex: none;
-  height: 2.75rem;
-  justify-content: center;
-  width: 2.75rem;
-}
-.gear[aria-current="page"] { background: var(--color-accent-soft); }
-.gear:active { opacity: 0.7; transform: scale(0.94); }
-.gear { display: none; position: fixed; right: calc(var(--column-gutter) + 0.625rem); top: calc(env(safe-area-inset-top, 0px) + 0.25rem); z-index: calc(var(--z-sticky) + 10); }
-.gear[data-tab-root] { display: inline-flex; }
-.account-area .quiet { padding-inline: var(--space-xs); }
-/* The right gutter is only reserved for the floating gear. */
-.site-header:not(:has(.gear)) { padding-inline-end: var(--space-md); }
+.tab-bar a:active { opacity: 0.55; }
+.tab-bar a[aria-current="page"] { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
+.tab-icon { display: block; }
 
 /* ---------- Banners: thin raised paper above the title ---------- */
 .banner-stack { display: grid; gap: var(--space-xs); }
@@ -136,48 +157,9 @@ html:root, body { background: var(--color-paper); }
 .banner-stack .garmin-banner::before { display: none; }
 
 /* ---------- Large title ---------- */
-.navbar {
-  align-items: center;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  inset-block-start: 0;
-  min-block-size: var(--bar-height);
-  position: sticky;
-  z-index: calc(var(--z-sticky) - 10);
-}
-/* Full-bleed backdrop that fades in once the large title has scrolled away */
-.navbar::before {
-  background: color-mix(in oklab, var(--color-paper) 88%, transparent);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border-bottom: var(--rule-thin) solid var(--color-rule);
-  content: "";
-  inset: calc(env(safe-area-inset-top, 0px) * -1) calc(var(--space-md) * -1) 0;
-  opacity: 0;
-  pointer-events: none;
-  position: absolute;
-  transition: opacity var(--dur-short) ease-out;
-  z-index: -1;
-}
-.navbar[data-collapsed]::before { opacity: 1; }
-.navbar-side { align-items: center; display: flex; gap: var(--space-xs); min-width: 0; }
-.navbar-actions { justify-content: flex-end; transition: transform var(--dur-short) var(--ease-out); }
-.navbar-title {
-  font-size: 1.0625rem;
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
-  max-width: 14rem;
-  opacity: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: opacity var(--dur-short) ease-out;
-  white-space: nowrap;
-}
-.navbar[data-collapsed] .navbar-title { opacity: 1; }
-/* The floating gear covers the right edge of the bar once it is stuck to the top */
-body:has(.gear[data-tab-root]) .navbar[data-collapsed] .navbar-actions { transform: translateX(-3.25rem); }
-
-.titlewrap { padding: var(--space-3xs) 0 var(--space-md); }
+.titlewrap { align-items: flex-start; display: flex; gap: var(--space-sm); justify-content: space-between; padding: var(--space-3xs) 0 var(--space-md); }
+.title-text { flex: 1; min-width: 0; }
+.eyebrow { color: var(--color-muted); font-size: var(--text-sm); font-weight: var(--font-weight-medium); line-height: 1.45; margin: 0; }
 .title {
   font-family: var(--font-display);
   font-size: 2rem;
@@ -192,8 +174,24 @@ body:has(.gear[data-tab-root]) .navbar[data-collapsed] .navbar-actions { transfo
 /* Fixed line height: the web font swap must not change the height of the line, or everything under it shifts. */
 .subtitle { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.45; margin: 0; }
 
-/* A phone bar with nothing in it adds no row: the large title takes its place and the bar only shows once stuck. */
-.navbar:not(:has(.navbar-side:not(:empty))) { margin-block-end: calc(var(--bar-height) * -1); pointer-events: none; }
+/* Settings entry on every tab root: a round paper button with the account's initial. */
+.account-button {
+  align-items: center;
+  background: var(--color-surface);
+  border-radius: 50%;
+  box-shadow: var(--lift);
+  color: var(--color-accent-strong);
+  display: inline-flex;
+  flex: none;
+  font-size: 1.0625rem;
+  font-weight: var(--font-weight-semibold);
+  height: 2.75rem;
+  justify-content: center;
+  text-decoration: none;
+  width: 2.75rem;
+}
+.account-button:active { opacity: 0.7; transform: scale(0.94); }
+
 /* ---------- Raised paper: one soft lift, no coloured offsets ---------- */
 .card {
   background: var(--color-surface);
@@ -264,6 +262,6 @@ a.list-row:active, button.list-row:active:not(:disabled) { background: var(--col
 .chev { color: var(--color-rule-strong); flex: none; height: 1rem; opacity: 0.7; width: 1rem; }
 
 @media (prefers-reduced-motion: reduce) {
-  .navbar::before, .navbar-title, .navbar-actions { transition: none; }
+  .nav-bar::before, .navbar-title { transition: none; }
 }
 }

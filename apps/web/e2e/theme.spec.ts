@@ -109,7 +109,7 @@ test("sign-in and error screens keep the shell", async ({ page }) => {
   await page.route("**/api/v2/runs?*", route => route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED", message: "x" } } }));
   await page.goto("/history");
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" })).toBeVisible();
-  await expect(page.locator("header.site-header")).toBeVisible();
+  await expect(page.locator("header.nav-bar")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
 });
@@ -153,7 +153,7 @@ for (const [name, viewport] of [["390px", { width: 390, height: 844 }]] as const
           expect(main.y + main.height).toBeLessThanOrEqual(bar.y + 1);
           // Header never covers the page title.
           await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-          const header = (await page.locator("header.site-header").boundingBox())!;
+          const header = (await page.locator("header.nav-bar").boundingBox())!;
           const top = (await page.locator("main.page").boundingBox())!;
           expect(top.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
         }

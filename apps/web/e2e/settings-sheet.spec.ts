@@ -65,7 +65,7 @@ test.describe("phone", () => {
   test("theme and sign-out are in settings, not in the header", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
-    const header = page.locator("header.site-header");
+    const header = page.locator("header.nav-bar");
     await expect(header.getByTestId("theme-control")).toHaveCount(0);
     await expect(header.getByRole("button", { name: "ออกจากระบบ" })).toHaveCount(0);
     await page.getByRole("link", { name: "ตั้งค่า" }).click();
@@ -82,8 +82,8 @@ test.describe("phone", () => {
 test("a waiting account can still sign out from the header", async ({ page }) => {
   await mockApp(page, "Pending");
   await page.goto("/");
-  await expect(page.locator("header.site-header").getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
-  await expect(page.locator("header.site-header").getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
+  await expect(page.locator("header.nav-bar").getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
+  await expect(page.locator("header.nav-bar").getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
 });
 
 test.describe("phone forms", () => {

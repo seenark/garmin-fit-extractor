@@ -1,18 +1,47 @@
-/* Page transitions (View Transitions API). Only page content moves; the top bar and tab bar stay in the root snapshot, so they never disappear. */
+/* Page transitions (View Transitions API). Only the page content moves. The nav bar and tab bar are their own snapshots, so they never slide;
+   the title and back label inside the nav bar crossfade, and the back chevron stays put. */
 :root:active-view-transition .shell { view-transition-name: page; }
+:root:active-view-transition .nav-bar { view-transition-name: navbar; }
+:root:active-view-transition .tab-bar { view-transition-name: tabbar; }
+:root:active-view-transition .navbar-chevron { view-transition-name: nav-chevron; }
+/* The blurred backdrop cannot be captured in a snapshot, so the bar is solid paper while one runs. */
+:root:active-view-transition .nav-bar::before { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--color-paper); }
 
-::view-transition-group(root), ::view-transition-group(page) { animation-duration: 200ms; animation-timing-function: ease-out; }
+::view-transition-group(root),
+::view-transition-group(navbar),
+::view-transition-group(tabbar),
+::view-transition-group(nav-chevron) { animation-duration: 200ms; }
 
-:root:active-view-transition-type(forward)::view-transition-old(page) { animation: vt-out-left 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
-:root:active-view-transition-type(forward)::view-transition-new(page) { animation: vt-in-right 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
-:root:active-view-transition-type(back)::view-transition-old(page) { animation: vt-out-right 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
-:root:active-view-transition-type(back)::view-transition-new(page) { animation: vt-in-left 280ms cubic-bezier(0.32, 0.72, 0, 1) both; }
-
-@keyframes vt-in-right { from { transform: translateX(100%); } }
-@keyframes vt-out-left { to { transform: translateX(-25%); opacity: 0; } }
-@keyframes vt-in-left { from { transform: translateX(-25%); opacity: 0; } }
-@keyframes vt-out-right { to { transform: translateX(100%); } }
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 0s !important; }
+/* The page group is the column, pinned to the viewport and clipped, so a slide stays inside the column whatever the scroll offset. */
+::view-transition-group(page) {
+  animation: none;
+  height: 100%;
+  inset: 0 auto auto var(--column-gutter);
+  overflow: clip;
+  transform: none;
+  width: min(100%, var(--app-column));
 }
+::view-transition-old(page),
+::view-transition-new(page) {
+  animation-duration: var(--page-duration, 500ms);
+  animation-fill-mode: both;
+  animation-timing-function: var(--page-ease, cubic-bezier(0.32, 0.72, 0, 1));
+  mix-blend-mode: normal;
+}
+
+/* Push: the new page enters from the right over the old one, which drifts 30% left and dims. Pop mirrors it. */
+:root:active-view-transition-type(forward)::view-transition-old(page) { animation-name: vt-push-old; }
+:root:active-view-transition-type(forward)::view-transition-new(page) { animation-name: vt-push-new; box-shadow: -0.5rem 0 1.5rem -0.5rem rgb(0 0 0 / 0.14); }
+:root:active-view-transition-type(back)::view-transition-old(page) { animation-name: vt-pop-old; box-shadow: -0.5rem 0 1.5rem -0.5rem rgb(0 0 0 / 0.14); z-index: 1; }
+:root:active-view-transition-type(back)::view-transition-new(page) { animation-name: vt-pop-new; }
+
+@keyframes vt-push-old { from { transform: translateY(var(--vt-old-y, 0px)); filter: brightness(1); } to { transform: translate(-30%, var(--vt-old-y, 0px)); filter: brightness(0.9); } }
+@keyframes vt-push-new { from { transform: translate(100%, var(--vt-new-y, 0px)); } to { transform: translateY(var(--vt-new-y, 0px)); } }
+@keyframes vt-pop-old { from { transform: translateY(var(--vt-old-y, 0px)); } to { transform: translate(100%, var(--vt-old-y, 0px)); } }
+@keyframes vt-pop-new { from { transform: translate(-30%, var(--vt-new-y, 0px)); filter: brightness(0.9); } to { transform: translateY(var(--vt-new-y, 0px)); filter: brightness(1); } }
+
+/* Reduced motion: a short crossfade, nothing moves. */
+:root:active-view-transition-type(reduce)::view-transition-old(page) { animation: vt-fade-out 150ms linear both; transform: translateY(var(--vt-old-y, 0px)); }
+:root:active-view-transition-type(reduce)::view-transition-new(page) { animation: vt-fade-in 150ms linear both; transform: translateY(var(--vt-new-y, 0px)); }
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } }

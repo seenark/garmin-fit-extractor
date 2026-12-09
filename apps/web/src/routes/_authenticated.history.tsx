@@ -6,7 +6,8 @@ import { HistoryTable } from "../components/history-table";
 import { useAutoSync } from "../components/garmin-sync";
 import { GarminInviteCard, RunsHeaderActions } from "../components/runs-header-actions";
 import { PullToRefresh } from "../components/pull-to-refresh";
-import { PageHeader } from "../components/page-header";
+import { NavBar } from "../components/nav-bar";
+import { LargeTitle } from "../components/large-title";
 import { RunExportBar } from "../components/run-export-actions";
 import { ApiError } from "../lib/api";
 import { listRuns, validateHistorySearch } from "../lib/runs-api";
@@ -86,11 +87,8 @@ function HistoryPage() {
   }, [selectMode]);
   const historyReady = page.items.every(item => !selected.has(item.id) || item.sourceUnavailable || !item.processing.historyStatus || item.processing.historyStatus === "ready");
   return <PullToRefresh reload={refreshHistory}><RunsDropZone><div className="page-stack runs-page">
-    <PageHeader
-      title="Runs"
-      subtitle={`${page.total} กิจกรรม`}
-      actions={<button type="button" className="quiet runs-select-toggle" aria-pressed={selectMode} disabled={page.total === 0} onClick={toggleSelectMode}>{selectMode ? "เสร็จ" : "เลือก"}</button>}
-    />
+    <NavBar title="Runs" leading={<button type="button" className="quiet runs-select-toggle" aria-pressed={selectMode} disabled={page.total === 0} onClick={toggleSelectMode}>{selectMode ? "เสร็จ" : "เลือก"}</button>} />
+    <LargeTitle title="Runs" subtitle={`${page.total} กิจกรรม`} />
     <RunsHeaderActions />
     <GarminInviteCard />
     <div className="runs-toolbar">

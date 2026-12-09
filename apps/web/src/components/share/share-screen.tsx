@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_TITLE, pinShareInput } from "../../lib/share-card/model";
 import type { ShareOptions } from "../../lib/share-card/options";
@@ -6,6 +5,7 @@ import { SHARE_STYLE_MAP_CONTEXT } from "../../lib/share-card/styles";
 import { downloadPng } from "../../lib/share-card/raster";
 import { loadShareOptions, saveShareOptions } from "../../lib/share-card/storage";
 import type { RunDetail, RunOrder } from "../../lib/runs-types";
+import { Back } from "../back";
 import { ShareSaveMenu } from "./share-save-menu";
 import { ShareToolBar, ShareToolPanel, type ToolContext, type ToolId } from "./share-tools";
 import { useMapContext } from "./use-map-context";
@@ -64,7 +64,7 @@ export function ShareScreen({ detail, back }: Props) {
   };
   return <div className="share-editor" data-testid="share-screen">
     <div className="share-topbar">
-      <Link className="share-back" to="/extractions/$id" params={{ id: detail.id }} search={back}><span aria-hidden="true">‹</span> กลับ</Link>
+      <Back search={back} />
       <button type="button" className="quiet share-play" aria-label="เล่น" disabled={!png} onClick={() => setPlayCount(playCount + 1)}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
       </button>

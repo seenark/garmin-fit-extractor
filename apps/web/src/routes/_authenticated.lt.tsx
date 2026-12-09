@@ -9,7 +9,8 @@ import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LtZones } from "../components/lt-zones";
 import { LtProtocol } from "../components/lt-protocol";
 import { LtSection } from "../components/lt-section";
-import { PageHeader } from "../components/page-header";
+import { NavBar } from "../components/nav-bar";
+import { LargeTitle } from "../components/large-title";
 
 export const Route = createFileRoute("/_authenticated/lt")({
   loader: async () => {
@@ -66,7 +67,8 @@ function LtPage() {
   }
 
   return <div className="page-stack lt-page">
-    <PageHeader title="LT" subtitle="เกณฑ์ความเหนื่อย ใช้คำนวณโซนหัวใจและเพซของคุณ" />
+    <NavBar title="LT" />
+    <LargeTitle title="LT" subtitle="เกณฑ์ความเหนื่อย ใช้คำนวณโซนหัวใจและเพซของคุณ" />
     <LtProtocol latestTestedAt={items[0]?.testedAt ?? null} />
     <LtSection id="lt-current" title="ค่าปัจจุบัน">
       {current ? <>

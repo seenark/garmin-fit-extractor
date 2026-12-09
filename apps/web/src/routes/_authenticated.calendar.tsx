@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { PageHeader } from "../components/page-header";
+import { NavBar } from "../components/nav-bar";
+import { LargeTitle } from "../components/large-title";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
 import { RunTypesSheet } from "../components/run-types-sheet";
@@ -398,10 +399,11 @@ function CalendarPage() {
       ? `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} จาก ${(week.plannedDistanceMeters / 1000).toFixed(1)} กม.`
       : `วิ่งไป ${(week.actualDistanceMeters / 1000).toFixed(1)} กม.`) : null);
 
+  const heading = monthView ? monthTitle(shownMonth) : weekTitle(start);
   return <div className="page-stack calendar-page cal-root">
-    <PageHeader
-      title={monthView ? monthTitle(shownMonth) : weekTitle(start)}
-      subtitle={<span className="cal-summary">{summary ?? "\u00a0"}</span>}
+    <LargeTitle title={heading} subtitle={<span className="cal-summary">{summary ?? "\u00a0"}</span>} />
+    <NavBar
+      title={heading}
       actions={<>
         {monthView
           ? <button type="button" className="quiet cal-btn cal-viewlink" onClick={() => enterWeek(selected, selectedRow())}>ดูทีละสัปดาห์</button>

@@ -1,7 +1,5 @@
 /* Run detail page: summary cards, HR zone bar, ⋯ menu. */
 .run-detail { min-width: 0; }
-.navbar-back { align-items: center; color: var(--color-accent); display: inline-flex; font-size: 1.0625rem; font-weight: var(--font-weight-medium); min-height: 2.75rem; min-width: 2.75rem; text-decoration: none; }
-.navbar-back:active { opacity: 0.55; }
 .run-summary { display: grid; gap: var(--space-sm); margin-bottom: var(--space-md); }
 .run-summary > .runs-processing { max-width: none; padding-inline: var(--space-xs); }
 .run-card, .lap-column, .runs-hr-zones { padding: var(--space-md); }

@@ -27,14 +27,11 @@ button.quiet:active,
   transform: scale(0.96);
 }
 
-.tab-bar a .tab-icon,
-.tab-bar button .tab-icon,
 .tab-icon {
   transition: transform 0.1s ease-out;
 }
 
-.tab-bar a:active .tab-icon,
-.tab-bar button:active .tab-icon {
+.tab-bar a:active .tab-icon {
   transform: scale(0.9);
 }
 
@@ -53,8 +50,7 @@ button.quiet:active,
   .shoe-chip-auto:active,
   button.quiet:active,
   .garmin-sync-button:active,
-  .tab-bar a:active .tab-icon,
-  .tab-bar button:active .tab-icon {
+  .tab-bar a:active .tab-icon {
     transform: none;
     background-color: color-mix(in srgb, currentColor 12%, transparent);
   }

@@ -10,7 +10,8 @@ import type { RunSummary } from "../lib/runs-types";
 import { AI_GUIDE_ID } from "./ai-guide";
 import { Chevron } from "./chevron";
 import { LtDashboardCard } from "./lt-dashboard-card";
-import { PageHeader } from "./page-header";
+import { NavBar } from "./nav-bar";
+import { LargeTitle } from "./large-title";
 import { GarminSyncButton } from "./garmin-sync-button";
 import { useAutoSync, useGarminConnection, useLatestSync } from "./garmin-sync";
 import { PullToRefresh } from "./pull-to-refresh";
@@ -181,7 +182,8 @@ export function Dashboard() {
   const [reloads, setReloads] = useState(0);
   useAutoSync(() => setReloads(count => count + 1));
   return <PullToRefresh reload={() => setReloads(count => count + 1)}><ReloadContext value={reloads}><div className="dashboard" data-testid="dashboard">
-    <PageHeader title="Runner’s Garage" subtitle="by น้ำเน่ารันคลับ" />
+    <NavBar title="Runner’s Garage" />
+    <LargeTitle title="Runner’s Garage" subtitle="by น้ำเน่ารันคลับ" />
     <div className="dash-grid">
       <LatestRun />
       <Plan />

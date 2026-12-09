@@ -23,10 +23,6 @@
 .runs-add-list button { border-radius: 0; justify-content: flex-start; min-height: 3rem; padding-inline: var(--space-md); text-align: left; }
 .runs-add-list button + button { border-top: var(--rule-thin) solid var(--color-rule); }
 
-/* Large title trailing action: keep it clear of the floating Settings gear on a phone */
-.runs-page .navbar-actions { padding-inline-end: 3.25rem; }
-body:has(.gear[data-tab-root]) .runs-page .navbar[data-collapsed] .navbar-actions { transform: none; }
-.runs-page .navbar { justify-content: flex-end; }
 .runs-select-toggle { color: var(--color-accent); font-weight: var(--font-weight-semibold); min-width: 2.75rem; }
 
 .garmin-invite { padding: 0 var(--space-xs); }
@@ -70,7 +66,7 @@ body:has(.gear[data-tab-root]) .runs-page .navbar[data-collapsed] .navbar-action
 }
 .runs-export-count { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .run-export-sheet-body .run-export-modes { grid-template-columns: minmax(0, 1fr); }
-html[data-runs-select] .site-header nav { display: none; }
+html[data-runs-select] .tab-bar { display: none; }
 html[data-runs-select] .runs-page { padding-bottom: 5rem; }
 .runs-export-bar {
   border-radius: 1rem 1rem 0 0;

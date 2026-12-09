@@ -4,10 +4,12 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./transitions.css";
 import "./press.css";
+import type { ParentDecl } from "./lib/back";
+import { trackNavigation } from "./lib/nav-history";
 import { OfflineProvider } from "./lib/offline";
 import { installPressFeedback } from "./lib/press";
 import { initTheme } from "./lib/theme";
-import { pageTransition } from "./lib/transitions";
+import { installPageEasing, pageTransition } from "./lib/transitions";
 import { routeTree } from "./routeTree.gen";
 
 const router = createRouter({
@@ -21,9 +23,15 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+  /** A drill-down declares its parent here; the nav bar's back control reads it. Tab roots declare none. */
+  interface StaticDataRouteOption {
+    parent?: ParentDecl;
+  }
 }
 
 installPressFeedback();
+installPageEasing();
+trackNavigation(router.history);
 initTheme();
 
 const element = document.getElementById("app");

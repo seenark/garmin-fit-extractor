@@ -39,7 +39,7 @@ test.describe("phone shell", () => {
     for (const link of await nav.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 
-  test("the gear on a tab page is 44pt, sits at the top right and opens Settings", async ({ page }) => {
+  test("the account button on every tab root is 44pt, sits beside the large title at the top right, shows the initial and opens Settings", async ({ page }) => {
     await mockApp(page);
     for (const tab of tabs) {
       await page.goto(tab.path);
@@ -49,7 +49,9 @@ test.describe("phone shell", () => {
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.x + box.width).toBeGreaterThan(390 - 24);
-      expect(box.y).toBeLessThan(24);
+      expect(box.y).toBeLessThan(110);
+      await expect(gear).toHaveText(/^\S$/u);
+      expect(box.y).toBeGreaterThan((await page.locator("header.nav-bar").boundingBox())!.height - 1);
     }
     await page.goto("/");
     await page.getByRole("link", { name: "ตั้งค่า" }).click();
@@ -96,10 +98,14 @@ test.describe("phone shell", () => {
   test("the large title collapses into a compact bar on scroll and returns at the top", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
-    const bar = page.locator(".navbar");
+    const bar = page.locator(".nav-bar");
     await expect(bar).not.toHaveAttribute("data-collapsed", "");
+    await expect(bar).not.toHaveAttribute("data-scrolled", "");
+    await expect(bar.locator(".navbar-title")).toHaveCSS("opacity", "0");
     await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
     await expect(bar).toHaveAttribute("data-collapsed", "");
+    await expect(bar).toHaveAttribute("data-scrolled", "");
+    await expect(bar.locator(".navbar-title")).toHaveCSS("opacity", "1");
     expect((await bar.boundingBox())!.y).toBe(0);
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await expect(bar).not.toHaveAttribute("data-collapsed", "");
@@ -120,7 +126,7 @@ test.describe("phone shell for signed-out and waiting accounts", () => {
 
   test("a signed-out visitor gets neither tabs nor gear", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("header.site-header")).toBeVisible();
+    await expect(page.locator("header.nav-bar")).toBeVisible();
     await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
   });
@@ -131,7 +137,7 @@ test.describe("phone shell for signed-out and waiting accounts", () => {
     await expect(page.getByTestId("account-status")).toBeVisible();
     await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "ตั้งค่า" })).toHaveCount(0);
-    const header = (await page.locator("header.site-header").boundingBox())!;
+    const header = (await page.locator("header.nav-bar").boundingBox())!;
     const landscape = (await page.locator(".landscape").boundingBox())!;
     expect(landscape.y).toBeLessThanOrEqual(header.y + header.height + 1);
   });
@@ -139,7 +145,7 @@ test.describe("phone shell for signed-out and waiting accounts", () => {
   test("the Home title takes the place of the empty bar row instead of sitting under it", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
-    const header = (await page.locator("header.site-header").boundingBox())!;
+    const header = (await page.locator("header.nav-bar").boundingBox())!;
     const title = (await page.getByRole("heading", { level: 1, name: "Runner’s Garage" }).boundingBox())!;
     expect(title.y - (header.y + header.height)).toBeLessThan(40);
   });
@@ -166,7 +172,7 @@ test.describe("production build cascade", () => {
 test.describe("wide screen", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("the phone layout is a centred column; tab bar, gear and sheet sit inside it and nothing overflows", async ({ page }) => {
+  test("the phone layout is a centred column; tab bar, account button and sheet sit inside it and nothing overflows", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
     const frame = (await page.locator(".app-shell").boundingBox())!;
