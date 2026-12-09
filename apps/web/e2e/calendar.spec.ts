@@ -216,7 +216,7 @@ test("the + menu adds a workout on the selected day or a training phase", async 
   const plus = page.getByRole("button", { name: "เพิ่ม", exact: true });
   await plus.click();
   await expect(plus).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator(".cal-menu").getByRole("button")).toHaveText(["เพิ่มรายการซ้อม", "เพิ่มช่วงฝึก"]);
+  await expect(page.locator(".cal-menu").getByRole("button")).toHaveText(["เพิ่มรายการซ้อม", "เพิ่มช่วงฝึก", "จัดการประเภท"]);
   // + again closes the menu (it must not close on press and reopen on click).
   await plus.click();
   await expect(plus).toHaveAttribute("aria-expanded", "false");

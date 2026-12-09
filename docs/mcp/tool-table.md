@@ -1,0 +1,86 @@
+# MCP tools: what shipped
+
+Reference for the tools `POST /mcp` serves (garmin-fit-extractor-878, garmin-fit-extractor-j9z). Source of truth: `apps/api/src/routes/mcp.rs`. Protocol 2026-07-28 only; there is no `initialize` handshake (it returns -32022 `unsupported_protocol_version`) and no session. Every request carries its protocol version, so `server/discover` and `tools/list` need only a bearer token.
+
+## Tools
+
+`tools/list` returns only the tools the token's scopes allow, always in this order. Annotations are readOnlyHint / destructiveHint / idempotentHint / openWorldHint (T/F). No tool has a `title`; there are no aliases for the old tool names (`upsert_planned_workout`, `delete_planned_workout`, `upsert_training_phase`, `delete_training_phase` are gone: use `apply_plan_changes`).
+
+| Tool | Use | Input (required in **bold**) | Scope | Annotations |
+|---|---|---|---|---|
+| `list_activities` | Run Activity summaries, newest first | from, to (`YYYY-MM-DD`), limit (1-50, default 10), offset | `activities:read` | T/F/T/F |
+| `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity, including its Shoe Usage (`shoeUsages` with `shoeId`, for `set_run_shoes`; the export `shoes` key is omitted) | **activityId** | `activities:read` | T/F/T/F |
+| `get_activity_samples` | Raw time-series rows for one narrow window | **activityId**, **fromElapsed**, **toElapsed**, **resolutionSeconds** (1, 5, 10, 30), metrics | `activities:read` | T/F/T/F |
+| `get_thresholds` | Current Field-test Threshold and zone edges | none | `activities:read` | T/F/T/F |
+| `get_plan` | Planned Workouts, Training Phases, weekly sums and Run Types for at most 400 days | **from**, **to** | `activities:read` | T/F/T/F |
+| `get_sync_status` | State and Import Result of a Garmin sync job (or the latest) | jobId | `activities:read` or `garmin:sync` | T/F/T/F |
+| `list_shoes` | All shoes, retired ones included (retired flag), with total distance, activity count, last use and Default Shoes | none | `activities:read` | T/F/T/F |
+| `set_lt_test_run` | Save a Run Activity as an LT Test Run | **activityId**, windowStartMinute, confirm | `plan:write` | F/F/F/F |
+| `set_lt_threshold` | Set the Field-test Threshold by hand (source `ai`) | lthrBpm, ltPaceSecondsPerKm, **reason** | `plan:write` | F/F/F/F |
+| `apply_plan_changes` | Planned Workouts, Training Phases and Run Types in one all-or-nothing call | **operations** (1-100) | `plan:write` | F/T/F/F |
+| `apply_shoe_changes` | Shoes, which shoes an activity used, and Default Shoes in one all-or-nothing call | **operations** (1-100) | `plan:write` | F/T/F/F |
+| `sync_garmin` | Pull new runs from Garmin now | none | `garmin:sync` | F/F/F/T |
+
+Operations:
+
+* `apply_plan_changes`: `upsert_workout`, `upsert_phase`, `upsert_run_type`, `delete_workout`, `delete_phase`, `delete_run_type`. A workout op takes `runType` (Run Type name, any case; `null` clears; an unknown name rejects the batch). A `ref` on a creating upsert can be used as `id` later in the same batch. Any invalid operation saves nothing and the error lists `{index, reason}`. Edits to an item the runner wrote need `userConfirmed=true`; AI-created items are labelled AI.
+* `apply_shoe_changes`: `upsert_shoe` (brand and model to create; nickname, size, `startingDistanceMeters`, `retired`; no photo), `set_run_shoes` (replaces every Shoe Usage of one activity; a usage without `distanceMeters` is the whole activity and then only one shoe is allowed; stored as Manual Shoe Usage), `set_default_shoe` (general Default Shoe when `runType` is omitted or null, otherwise per Run Type; `shoeId: null` clears; a Retired Shoe is rejected). There is no delete-shoe operation.
+* Nothing in MCP deletes activities, shoes or the account.
+
+## Scopes
+
+| Scope | Tools |
+|---|---|
+| `activities:read` | `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, `get_sync_status`, `list_shoes` |
+| `plan:write` | `set_lt_test_run`, `set_lt_threshold`, `apply_plan_changes`, `apply_shoe_changes` |
+| `garmin:sync` | `sync_garmin`, `get_sync_status` |
+
+A `tools/call` for a tool outside the token's scopes gets HTTP 403 with a `WWW-Authenticate` `insufficient_scope` challenge.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Request body | 4 MiB |
+| Tool result text | 40,000 characters; larger results come back as a tool error |
+| `list_activities` | 1-50 rows per call, default 10; `nextOffset` pages |
+| `get_activity_samples` | 600 rows at 1 s; 200 rows when aggregated (5, 10, 30 s with min and max); window at most 600 s at 1 s, 1,000 / 2,000 / 6,000 s at 5 / 10 / 30 s; wider windows are refused, not truncated |
+| `get_plan` | at most 400 days |
+| Batches | 1-100 operations; all-or-nothing |
+| `sync_garmin` | once per 5 minutes per account; waits up to 30 s, then returns a `jobId` for `get_sync_status` |
+| Caching | `server/discover` `ttlMs` 300,000; `tools/list` `ttlMs` 60,000; both `cacheScope: private` |
+
+Server `instructions` (from `server/discover`) hold the reading rules once: Recorded Metric, Device-reported Threshold, Derived Analysis, Field-test Threshold sources, and how to label coaching. Tool descriptions carry only one sentence of that rule (`get_activity`).
+
+## Token report
+
+Tokens are approximate: tiktoken `o200k_base` (OpenAI tokenizer). No `ANTHROPIC_API_KEY` was available for Claude's `count_tokens`; Claude's tokenizer usually counts roughly 10-25% more, so treat token figures as a lower bound. Characters are compact JSON `{"tools":[...]}`, all ASCII. Measured on the real `tools/list` response through the HTTP router with a token holding all three scopes.
+
+| | Tools | Characters | Tokens (o200k_base) | cl100k_base |
+|---|---|---|---|---|
+| Baseline before M2 (garmin-fit-extractor-878.1) | 14 | 28,445 | 6,222 | 6,106 |
+| **Final, all scopes** | 12 | **9,726** | **2,296** | 2,214 |
+| Final, `activities:read` only | 7 | 3,913 | 905 | 873 |
+
+Final versus baseline, all scopes: 65.8% fewer characters, 63.1% fewer tokens, with Shoes and Run Types added. The target was under 5,000 tokens. The token-budget test (`tools_list_fits_the_token_budget_...` in `apps/api/tests/mcp_http.rs`) caps `tools/list` at 14,000 characters.
+
+Server `instructions` (not part of `tools/list`, sent in `server/discover`, which is 1,392 characters in total): 1,131 characters / 230 tokens. The old `initialize` text was about 1,300 characters / 280 tokens.
+
+Per tool (characters / tokens):
+
+| Tool | Chars | Tokens |
+|---|---|---|
+| `apply_plan_changes` | 2,402 | 583 |
+| `apply_shoe_changes` | 1,716 | 415 |
+| `get_activity_samples` | 1,005 | 245 |
+| `set_lt_test_run` | 701 | 156 |
+| `list_activities` | 641 | 150 |
+| `set_lt_threshold` | 612 | 150 |
+| `get_activity` | 590 | 125 |
+| `get_plan` | 475 | 113 |
+| `get_sync_status` | 428 | 100 |
+| `list_shoes` | 409 | 90 |
+| `sync_garmin` | 377 | 92 |
+| `get_thresholds` | 347 | 84 |
+
+Why it is smaller: the 898-character reading rule is no longer repeated in every description; the four single-item plan tools became one batch tool; no `title` fields; short parameter descriptions.

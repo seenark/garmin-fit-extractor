@@ -39,13 +39,14 @@ async function measure(page: Page, path: string, ready: () => Promise<void>) {
   expect(cls, JSON.stringify(await layoutShiftSources(page))).toBeLessThanOrEqual(BUDGET);
 }
 
-test("runs, run detail, calendar and LT do not shift on a throttled phone", async ({ browser }) => {
+test("runs, run detail, calendar, LT and shoes do not shift on a throttled phone", async ({ browser }) => {
   const { state, runPath } = await seededSession(browser);
   const pages: [string, string, (page: Page) => Promise<void>][] = [
     ["/history", "runs", (page) => expect(page.getByTestId("history-table")).toBeVisible({ timeout: 30_000 })],
     [runPath, "run detail", (page) => expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 })],
     ["/calendar", "calendar", (page) => expect(page.getByRole("article").first()).toBeVisible({ timeout: 30_000 })],
     ["/lt", "lt", (page) => expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 })],
+    ["/shoes", "shoes", (page) => expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 })],
   ];
   for (const [path, label, ready] of pages) {
     await test.step(label, async () => {

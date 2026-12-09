@@ -18,5 +18,5 @@ pub async fn reconcile(conn: &mut PgConnection, owner: &str) -> Result<(), sqlx:
         a AS (SELECT id,local_date,row_number() OVER (PARTITION BY local_date ORDER BY start_order,id) rn FROM runs_activities r WHERE owner_id=$1 AND NOT EXISTS(SELECT 1 FROM planned_workouts p WHERE p.matched_run_activity_id=r.id) AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=r.id))
         UPDATE planned_workouts p SET matched_run_activity_id=a.id,match_source='Auto',updated_at=now() FROM w JOIN a ON a.local_date=w.date AND a.rn=w.rn WHERE p.id=w.id")
         .bind(owner).execute(&mut *conn).await?;
-    Ok(())
+    crate::shoe_auto::on_match_changed(conn, owner).await
 }

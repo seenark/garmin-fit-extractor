@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod app;
 pub mod auth;
+pub mod cimd;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -11,3 +12,4 @@ pub mod model;
 pub mod plan_match;
 pub mod routes;
 pub mod runs;
+pub mod shoe_auto;

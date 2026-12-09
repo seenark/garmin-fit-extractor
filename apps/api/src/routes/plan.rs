@@ -1,3 +1,4 @@
+use super::run_types;
 use crate::{app::AppState, auth::AuthenticatedUser, error::ApiError};
 use axum::{
     Json, Router,
@@ -46,7 +47,7 @@ pub const MAX_NOTES_CHARS: usize = 2000;
 
 /// Live (not tombstoned) Run Activities of `a` falling in the Monday-start week `w.week`, by local date.
 const WEEK_RUNS: &str = "FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)";
-const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.purpose, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, (a.summary->>'timerTimeSeconds')::float8 AS match_timer FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id";
+const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.purpose, p.run_type_id, rt.name AS run_type_name, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, (a.summary->>'timerTimeSeconds')::float8 AS match_timer FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id LEFT JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id";
 const PHASE_COLUMNS: &str =
     "id, name, start_date::text AS start_date, end_date::text AS end_date, notes, author";
 
@@ -109,6 +110,8 @@ fn workout_json(row: &sqlx::postgres::PgRow) -> Value {
         "slot": row.get::<Option<String>, _>("slot"),
         "title": row.get::<String, _>("title"),
         "purpose": row.get::<Option<String>, _>("purpose"),
+        "runTypeId": row.get::<Option<String>, _>("run_type_id"),
+        "runTypeName": row.get::<Option<String>, _>("run_type_name"),
         "targetDurationSeconds": row.get::<Option<i32>, _>("target_duration_seconds"),
         "targetDistanceMeters": row.get::<Option<i32>, _>("target_distance_meters"),
         "intensity": row.get::<Option<String>, _>("intensity"),
@@ -235,6 +238,7 @@ pub struct WorkoutBody {
     slot: Option<String>,
     title: String,
     purpose: Option<String>,
+    run_type_id: Option<String>,
     target_duration_seconds: Option<i32>,
     target_distance_meters: Option<i32>,
     intensity: Option<String>,
@@ -264,6 +268,7 @@ struct Workout {
     slot: Option<String>,
     title: String,
     purpose: Option<String>,
+    run_type_id: Option<String>,
     duration: Option<i32>,
     distance: Option<i32>,
     intensity: Option<String>,
@@ -298,6 +303,11 @@ fn validate_workout(b: WorkoutBody) -> Result<Workout, ApiError> {
             MAX_TITLE_CHARS,
             "purpose is at most 200 characters.",
         )?,
+        run_type_id: b
+            .run_type_id
+            .map(|v| Uuid::parse_str(&v).map(|u| u.to_string()))
+            .transpose()
+            .map_err(|_| invalid("runTypeId must be one of your Run Types."))?,
         duration: b.target_duration_seconds,
         distance: b.target_distance_meters,
         intensity: text(
@@ -391,6 +401,19 @@ async fn write_workout(
     w: Workout,
     writer: Writer,
 ) -> Result<String, ApiError> {
+    if let Some(run_type) = &w.run_type_id {
+        let owned: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM run_types WHERE id=$1 AND owner_id=$2)",
+        )
+        .bind(run_type)
+        .bind(owner)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(database)?;
+        if !owned {
+            return Err(invalid("runTypeId must be one of your Run Types."));
+        }
+    }
     match item {
         Some(item) => {
             let author: String = sqlx::query_scalar(
@@ -403,19 +426,19 @@ async fn write_workout(
             .map_err(database)?
             .ok_or_else(not_found)?;
             writer.may_edit(&author)?;
-            sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,purpose=$12,updated_at=now() WHERE id=$1 AND owner_id=$2")
+            sqlx::query("UPDATE planned_workouts SET date=$3::date,kind=$4,slot=$5,title=$6,target_duration_seconds=$7,target_distance_meters=$8,intensity=$9,notes=$10,completed_manually=$11,purpose=$12,run_type_id=$13,updated_at=now() WHERE id=$1 AND owner_id=$2")
                 .bind(item).bind(owner)
                 .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-                .bind(w.intensity).bind(w.notes).bind(w.completed).bind(w.purpose)
+                .bind(w.intensity).bind(w.notes).bind(w.completed).bind(w.purpose).bind(w.run_type_id)
                 .execute(conn).await.map_err(database)?;
             Ok(item.to_owned())
         }
         None => {
             let created = Uuid::now_v7().to_string();
-            sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually,purpose) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
+            sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,slot,title,target_duration_seconds,target_distance_meters,intensity,notes,author,completed_manually,purpose,run_type_id) VALUES($1,$2,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
                 .bind(&created).bind(owner)
                 .bind(w.date).bind(w.kind).bind(w.slot).bind(w.title).bind(w.duration).bind(w.distance)
-                .bind(w.intensity).bind(w.notes).bind(writer.author()).bind(w.completed).bind(w.purpose)
+                .bind(w.intensity).bind(w.notes).bind(writer.author()).bind(w.completed).bind(w.purpose).bind(w.run_type_id)
                 .execute(conn).await.map_err(database)?;
             Ok(created)
         }
@@ -704,6 +727,8 @@ pub enum PlanOp {
         item: Option<String>,
         ref_key: Option<String>,
         body: WorkoutBody,
+        /// Run Type by name (any case); replaces `body.run_type_id` when set.
+        run_type: Option<String>,
         writer: Writer,
     },
     Phase {
@@ -716,6 +741,15 @@ pub enum PlanOp {
         item: String,
     },
     DeletePhase {
+        item: String,
+    },
+    /// Create (no `item`: reuse the Run Type of that name if there is one) or rename the one with id `item`.
+    RunType {
+        item: Option<String>,
+        name: String,
+    },
+    /// `item` is a Run Type id or name.
+    DeleteRunType {
         item: String,
     },
 }
@@ -731,6 +765,7 @@ enum Step {
         target: Target,
         ref_key: Option<String>,
         w: Workout,
+        run_type: Option<String>,
         writer: Writer,
     },
     Phase {
@@ -742,6 +777,13 @@ enum Step {
     Delete {
         kind: ItemKind,
         target: Target,
+    },
+    RunType {
+        item: Option<String>,
+        name: String,
+    },
+    DeleteRunType {
+        item: String,
     },
 }
 
@@ -849,11 +891,13 @@ fn check_op(op: PlanOp, refs: &mut Refs) -> Result<Step, String> {
             item,
             ref_key,
             body,
+            run_type,
             writer,
         } => Step::Workout {
             target: refs.upsert_target(item, &ref_key, ItemKind::Workout)?,
             w: validate_workout(body).map_err(error_text)?,
             ref_key,
+            run_type,
             writer,
         },
         PlanOp::Phase {
@@ -875,6 +919,11 @@ fn check_op(op: PlanOp, refs: &mut Refs) -> Result<Step, String> {
             kind: ItemKind::Phase,
             target: refs.resolve(&item, ItemKind::Phase)?,
         },
+        PlanOp::RunType { item, name } => Step::RunType {
+            item,
+            name: run_types::clean_name(&name).map_err(error_text)?,
+        },
+        PlanOp::DeleteRunType { item } => Step::DeleteRunType { item },
     })
 }
 
@@ -910,14 +959,42 @@ pub async fn apply_plan_ops(
     let [mut created, mut updated, mut deleted] = [(); 3].map(|()| Vec::new());
     let mut ids = serde_json::Map::new();
     let mut workouts_written = false;
+    // Run Types as the batch sees them, so a workout can name one created earlier in the same batch.
+    let mut types: Vec<run_types::RunType> = if steps.iter().any(|(_, step)| {
+        matches!(
+            step,
+            Step::RunType { .. }
+                | Step::DeleteRunType { .. }
+                | Step::Workout {
+                    run_type: Some(_),
+                    ..
+                }
+        )
+    }) {
+        run_types::list_in(&mut tx, &owner)
+            .await
+            .map_err(BatchError::Failed)?
+    } else {
+        Vec::new()
+    };
     for (index, step) in steps {
         let (change, ref_key, kind, outcome) = match step {
             Step::Workout {
                 target,
                 ref_key,
-                w,
+                mut w,
+                run_type,
                 writer,
             } => {
+                if let Some(name) = run_type {
+                    match run_types::find_by_name(&types, &name) {
+                        Ok(found) => w.run_type_id = Some(found.id.clone()),
+                        Err(reason) => {
+                            failures.push((index, reason));
+                            continue;
+                        }
+                    }
+                }
                 workouts_written = true;
                 let (change, item) = match item_of(&target, &ids) {
                     Slot::New => (Change::Created, None),
@@ -925,7 +1002,7 @@ pub async fn apply_plan_ops(
                     Slot::Unresolved => continue,
                 };
                 let outcome = write_workout(&mut tx, &owner, item.as_deref(), w, writer).await;
-                (change, ref_key, ItemKind::Workout, outcome)
+                (change, ref_key, "workout", outcome)
             }
             Step::Phase {
                 target,
@@ -941,7 +1018,7 @@ pub async fn apply_plan_ops(
                 let outcome = write_phase(&mut tx, &owner, item.as_deref(), p, writer)
                     .await
                     .map(|row| row.get::<String, _>("id"));
-                (change, ref_key, ItemKind::Phase, outcome)
+                (change, ref_key, "phase", outcome)
             }
             Step::Delete { kind, target } => {
                 let Slot::Existing(item) = item_of(&target, &ids) else {
@@ -953,12 +1030,64 @@ pub async fn apply_plan_ops(
                 let outcome = delete_from(kind, &mut tx, &owner, &item, writer)
                     .await
                     .map(|()| item);
-                (Change::Deleted, None, kind, outcome)
+                (Change::Deleted, None, kind.label(), outcome)
+            }
+            Step::RunType { item, name } => {
+                let existing = match &item {
+                    Some(id) => types.iter().position(|t| t.id == *id),
+                    None => types
+                        .iter()
+                        .position(|t| t.name.to_lowercase() == name.to_lowercase()),
+                };
+                let outcome = match (&item, existing) {
+                    (Some(_), None) => Err(not_found()),
+                    // Same name, no id: nothing to write; the casing the runner chose stays.
+                    (None, Some(at)) => Ok(json!({"id": types[at].id})),
+                    (Some(_), Some(at)) => {
+                        run_types::rename_in(&mut tx, &owner, &types[at].id.clone(), &name).await
+                    }
+                    (None, None) => run_types::create_in(&mut tx, &owner, &name).await,
+                };
+                let change = if existing.is_some() {
+                    Change::Updated
+                } else {
+                    Change::Created
+                };
+                let outcome = outcome.map(|t| {
+                    let id = t["id"].as_str().unwrap_or_default().to_owned();
+                    match (&item, existing) {
+                        (Some(_), Some(at)) => types[at].name = name.clone(),
+                        (None, None) => types.push(run_types::RunType {
+                            id: id.clone(),
+                            name: name.clone(),
+                            position: 0,
+                        }),
+                        _ => {}
+                    }
+                    id
+                });
+                (change, None, "runType", outcome)
+            }
+            Step::DeleteRunType { item } => {
+                let at = types
+                    .iter()
+                    .position(|t| t.id == item || t.name.to_lowercase() == item.to_lowercase());
+                let outcome = match at {
+                    None => Err(not_found()),
+                    Some(at) => {
+                        let id = types[at].id.clone();
+                        run_types::delete_in(&mut tx, &owner, &id).await.map(|()| {
+                            types.remove(at);
+                            id
+                        })
+                    }
+                };
+                (Change::Deleted, None, "runType", outcome)
             }
         };
         match outcome {
             Ok(id) => {
-                let mut entry = json!({"index": index, "kind": kind.label(), "id": id});
+                let mut entry = json!({"index": index, "kind": kind, "id": id});
                 if let Some(key) = ref_key {
                     entry["ref"] = json!(key);
                     ids.insert(key, json!(id));

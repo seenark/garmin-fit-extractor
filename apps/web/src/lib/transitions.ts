@@ -4,7 +4,7 @@ type ViewTransitionOptions = Exclude<NonNullable<Parameters<typeof createRouter>
 
 type Direction = "forward" | "back";
 
-export const TAB_ROOTS = new Set(["/", "/history", "/calendar", "/lt"]);
+export const TAB_ROOTS = new Set(["/", "/history", "/calendar", "/lt", "/shoes"]);
 
 /** Tab roots sit at depth 0; every other path is as deep as its segment count. */
 function depth(pathname: string): number {

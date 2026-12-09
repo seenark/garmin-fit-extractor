@@ -232,6 +232,10 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
             contexts.push(coach_context(pool, &mut transaction, &owner, id).await?);
         }
     }
+    let mut shoes = Vec::new();
+    for id in ids.iter() {
+        shoes.push(shoe_rows(&mut transaction, &owner, id).await?);
+    }
     let snapshot_token = token.clone();
     let snapshot_generated = generated.clone();
     let cancel = monitor_creation(pool.clone(), owner.clone(), ids.clone());
@@ -247,6 +251,7 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
             &request,
             &snapshot_generated,
             &contexts,
+            &shoes,
         )?;
         writer.inner.write_all(b"\n").map_err(|_| internal())?;
         writer.inner.flush().map_err(|_| internal())?;
@@ -569,6 +574,7 @@ pub fn snapshot(
                 super::thresholds::export_projection(&safe["analysis"]["thresholds"]);
         }
         omissions.extend(removed.as_array().ok_or_else(internal)?.iter().cloned());
+        safe["shoes"] = activity.get("shoes").cloned().unwrap_or_else(|| json!([]));
         if request.mode == ExportMode::Full {
             output.push(safe);
         } else {
@@ -583,7 +589,7 @@ pub fn snapshot(
                 &activity["fieldTestThreshold"],
                 &activity["plannedWorkout"],
             );
-            let mut coach = json!({"id":id,"startTime":normalized["startTime"],"endTime":normalized["endTime"],"subtype":normalized["subtype"],"summary":normalized["summary"],"laps":normalized["laps"],"segments":analysis["segments"],"samples":samples,"quality":analysis["quality"],"transformations":analysis["transformations"].as_array().cloned().unwrap_or_default()});
+            let mut coach = json!({"id":id,"startTime":normalized["startTime"],"endTime":normalized["endTime"],"subtype":normalized["subtype"],"summary":normalized["summary"],"laps":normalized["laps"],"segments":analysis["segments"],"samples":samples,"quality":analysis["quality"],"shoes":safe["shoes"],"transformations":analysis["transformations"].as_array().cloned().unwrap_or_default()});
             coach["transformations"]
                 .as_array_mut()
                 .unwrap()
@@ -1293,7 +1299,41 @@ async fn coach_context(
     })
 }
 
-const COACH_FORMAT_VERSION: &str = "2.1.0";
+const COACH_FORMAT_VERSION: &str = "2.2.0";
+
+/// Shoes worn on one activity: (brand/model/nickname, distance; None = whole activity).
+async fn shoe_rows(
+    transaction: &mut Transaction<'static, Postgres>,
+    owner: &str,
+    activity: &str,
+) -> Result<Vec<(Value, Option<f64>, String)>, ApiError> {
+    sqlx::query(sqlx::AssertSqlSafe(format!("SELECT s.brand,s.model,s.nickname,{} AS name,u.distance_meters FROM shoe_usages u JOIN shoes s ON s.id=u.shoe_id AND s.owner_id=u.owner_id WHERE u.owner_id=$1 AND u.activity_id=$2", crate::routes::shoes::DISPLAY_NAME_SQL)))
+        .bind(owner).bind(activity).fetch_all(&mut **transaction).await.map_err(|_| internal())?
+        .into_iter()
+        .map(|row| -> Result<_, sqlx::Error> {
+            Ok((json!({"brand":row.try_get::<String,_>("brand")?,"model":row.try_get::<String,_>("model")?,"nickname":row.try_get::<Option<String>,_>("nickname")?}), row.try_get::<Option<f64>,_>("distance_meters")?, row.try_get::<String,_>("name")?))
+        })
+        .collect::<Result<_, _>>().map_err(|_| internal())
+}
+
+/// Export `shoes` array: whole-activity usages take the activity distance; distance desc, then name.
+fn resolve_shoes(rows: &[(Value, Option<f64>, String)], activity_distance: Option<f64>) -> Value {
+    let mut shoes: Vec<(Value, &str)> = rows
+        .iter()
+        .map(|(shoe, distance, name)| {
+            let mut shoe = shoe.clone();
+            shoe["distanceMeters"] = json!(distance.or(activity_distance));
+            (shoe, name.as_str())
+        })
+        .collect();
+    shoes.sort_by(|(a, a_name), (b, b_name)| {
+        let distance = |shoe: &Value| shoe["distanceMeters"].as_f64().unwrap_or(0.0);
+        distance(b)
+            .total_cmp(&distance(a))
+            .then_with(|| a_name.cmp(b_name))
+    });
+    Value::Array(shoes.into_iter().map(|(shoe, _)| shoe).collect())
+}
 const DISTANCE_MISMATCH_THRESHOLD: f64 = 0.05;
 
 fn coach_definitions() -> Value {
@@ -1785,6 +1825,7 @@ fn write_snapshot(
     request: &ExportRequest,
     generated: &str,
     contexts: &[CoachContext],
+    shoes: &[Vec<(Value, Option<f64>, String)>],
 ) -> Result<Value, ApiError> {
     let transaction = writer.inner.transaction.clone();
     let cancel = writer.inner.cancel.clone();
@@ -1857,6 +1898,10 @@ fn write_snapshot(
             safe["analysis"]["thresholds"] =
                 super::thresholds::export_projection(&safe["analysis"]["thresholds"]);
         }
+        let shoes = resolve_shoes(
+            &shoes[index],
+            normalized["summary"]["distanceMeters"].as_f64(),
+        );
         if index > 0 {
             literal(writer, b",")?;
         }
@@ -1891,6 +1936,8 @@ fn write_snapshot(
                 Some(&source),
             )?;
             merge_omissions(&mut omissions, removed)?;
+            literal(writer, b",\"shoes\":")?;
+            encoded(writer, &shoes)?;
             literal(writer, b"}")?;
         } else {
             let context = &contexts[index];
@@ -1904,6 +1951,7 @@ fn write_snapshot(
                     zones: hr_zones::edges(&context.zone_choice, &analysis),
                     plan: &context.plan,
                     field_test: &context.field_test,
+                    shoes: &shoes,
                 },
                 &mut omissions,
                 Projection::with_source(Document::Normalized, policy, &source),
@@ -1947,6 +1995,7 @@ struct CoachInput<'a> {
     zones: (&'static str, Option<Vec<i64>>),
     plan: &'a Value,
     field_test: &'a Value,
+    shoes: &'a Value,
 }
 
 fn write_coach(
@@ -1963,6 +2012,7 @@ fn write_coach(
         zones,
         plan,
         field_test,
+        shoes,
     } = input;
     let root = projection
         .try_value(
@@ -2064,6 +2114,8 @@ fn write_coach(
     }
     literal(writer, b",\"segments\":")?;
     encoded(writer, &safe["analysis"]["segments"])?;
+    literal(writer, b",\"shoes\":")?;
+    encoded(writer, shoes)?;
     literal(writer, b",\"startTime\":")?;
     encoded(writer, &root["startTime"])?;
     literal(writer, b",\"subtype\":")?;

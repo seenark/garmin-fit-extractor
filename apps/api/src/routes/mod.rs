@@ -8,21 +8,31 @@ pub mod hr_zones;
 pub mod mcp;
 pub mod oauth;
 pub mod plan;
+pub mod run_types;
 pub mod runs;
+pub mod shoe_defaults;
+pub mod shoe_photos;
+pub mod shoes;
+pub mod shoes_unassigned;
 
 pub fn router(state: crate::app::AppState) -> axum::Router<crate::app::AppState> {
     axum::Router::new()
-        .merge(admin::router(state))
+        .merge(admin::router(state.clone()))
         .merge(auth::router())
         .merge(oauth::router())
-        .merge(mcp::router())
+        .merge(mcp::router(state))
         .merge(field_test::router())
         .merge(field_test_current::router())
         .merge(extractions::router())
         .merge(garmin::router())
         .merge(hr_zones::router())
         .merge(plan::router())
+        .merge(run_types::router())
         .merge(runs::router())
+        .merge(shoes::router())
+        .merge(shoes_unassigned::router())
+        .merge(shoe_defaults::router())
+        .merge(shoe_photos::router())
         // Keep unknown API paths out of the SPA fallback.
         .route("/api", axum::routing::any(not_found))
         .route("/api/{*path}", axum::routing::any(not_found))

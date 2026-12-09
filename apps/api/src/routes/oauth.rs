@@ -1,8 +1,8 @@
-//! OAuth 2.1 authorization server for MCP clients (Claude): dynamic client registration,
+//! OAuth 2.1 authorization server for MCP clients (Claude): client ID metadata documents (CIMD),
 //! PKCE S256, RFC 8707 resource binding, and the discovery documents. Users sign in with Google.
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Form, Query, State, rejection::JsonRejection},
+    extract::{Form, Query, State},
     http::{StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -42,13 +42,8 @@ const CODE_TTL_SECONDS: i64 = 5 * 60;
 const LOGIN_TTL_SECONDS: i64 = 10 * 60;
 const ACCESS_TTL_SECONDS: i64 = 60 * 60;
 const REFRESH_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
-const REGISTER_BODY_LIMIT: usize = 16 * 1024;
-const MAX_REDIRECT_URI_BYTES: usize = 512;
-const MAX_CLIENT_NAME_CHARS: usize = 200;
 /// Free-form authorize parameters (state, resource, ids) that get stored or echoed.
 const MAX_PARAM_BYTES: usize = 512;
-/// Registration is unauthenticated, so unclaimed clients are capped globally per hour.
-const MAX_UNCLAIMED_CLIENTS_PER_HOUR: i64 = 50;
 
 #[derive(Debug)]
 pub struct OAuthProtocolError(pub &'static str);
@@ -116,10 +111,6 @@ pub fn router() -> Router<AppState> {
         .route("/oauth/authorize", get(authorize).post(consent))
         .route("/oauth/token", post(token))
         .route(
-            "/oauth/register",
-            post(register).layer(DefaultBodyLimit::max(REGISTER_BODY_LIMIT)),
-        )
-        .route(
             "/.well-known/oauth-protected-resource",
             get(protected_resource),
         )
@@ -172,7 +163,7 @@ async fn authorization_server(
         "issuer": origin,
         "authorization_endpoint": format!("{origin}/oauth/authorize"),
         "token_endpoint": format!("{origin}/oauth/token"),
-        "registration_endpoint": format!("{origin}/oauth/register"),
+        "client_id_metadata_document_supported": true,
         "scopes_supported": SCOPES.map(|(name, _)| name),
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
@@ -213,77 +204,6 @@ fn redirect_uri_registered(registered: &[String], requested: &str) -> bool {
                         )
             })
     })
-}
-
-async fn register(
-    State(state): State<AppState>,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Result<Response, OAuthProtocolError> {
-    let metadata_error = OAuthProtocolError("invalid_client_metadata");
-    let Json(body) = body.map_err(|_| OAuthProtocolError("invalid_client_metadata"))?;
-    let redirect_uris: Vec<String> = body["redirect_uris"]
-        .as_array()
-        .filter(|uris| !uris.is_empty() && uris.len() <= 10)
-        .and_then(|uris| {
-            uris.iter()
-                .map(|uri| uri.as_str().map(str::to_owned))
-                .collect()
-        })
-        .ok_or(OAuthProtocolError("invalid_redirect_uri"))?;
-    if !redirect_uris
-        .iter()
-        .all(|uri| uri.len() <= MAX_REDIRECT_URI_BYTES && redirect_uri_allowed(uri))
-    {
-        return Err(OAuthProtocolError("invalid_redirect_uri"));
-    }
-    // Only public PKCE clients exist here.
-    let only = |key: &str, allowed: &[&str]| {
-        body[key].is_null()
-            || body[key].as_array().is_some_and(|items| {
-                items
-                    .iter()
-                    .all(|i| i.as_str().is_some_and(|i| allowed.contains(&i)))
-            })
-    };
-    if !(body["token_endpoint_auth_method"].is_null()
-        || body["token_endpoint_auth_method"] == "none")
-        || !only("grant_types", &["authorization_code", "refresh_token"])
-        || !only("response_types", &["code"])
-    {
-        return Err(metadata_error);
-    }
-    let client_name = body["client_name"].as_str().unwrap_or("MCP client");
-    if client_name.chars().count() > MAX_CLIENT_NAME_CHARS {
-        return Err(metadata_error);
-    }
-    let client_name = client_name.to_owned();
-    let client_id = format!("rg_{}", &random_token()[..32]);
-    if !db::insert_oauth_client(
-        &state.db,
-        &client_id,
-        &client_name,
-        &redirect_uris,
-        MAX_UNCLAIMED_CLIENTS_PER_HOUR,
-    )
-    .await
-    .map_err(|_| OAuthProtocolError("server_error"))?
-    {
-        return Err(OAuthProtocolError("temporarily_unavailable"));
-    }
-    Ok((
-        StatusCode::CREATED,
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({
-            "client_id": client_id,
-            "client_id_issued_at": time::OffsetDateTime::now_utc().unix_timestamp(),
-            "client_name": client_name,
-            "redirect_uris": redirect_uris,
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "token_endpoint_auth_method": "none",
-        })),
-    )
-        .into_response())
 }
 
 /// Known scopes only, in the server's order; an empty result falls back to the read scope.
@@ -349,17 +269,25 @@ async fn authorize(
         return consent_page(&state, &pending, resume).await;
     }
 
-    let client = match query.client_id.as_deref() {
-        Some(id) => db::find_oauth_client(&state.db, id)
-            .await
-            .map_err(|_| OAuthProtocolError("server_error"))?,
-        None => None,
-    }
-    .ok_or(OAuthProtocolError("invalid_request"))?;
+    let client_id = query
+        .client_id
+        .as_deref()
+        .ok_or(OAuthProtocolError("invalid_request"))?;
+    let client = state
+        .auth
+        .cimd
+        .resolve(client_id)
+        .await
+        .map_err(|error| match error {
+            crate::cimd::ResolveError::Busy => OAuthProtocolError("temporarily_unavailable"),
+            crate::cimd::ResolveError::Invalid => OAuthProtocolError("invalid_request"),
+        })?;
     let redirect_uri = query
         .redirect_uri
         .as_deref()
-        .filter(|uri| redirect_uri_registered(&client.redirect_uris, uri))
+        .filter(|uri| {
+            redirect_uri_allowed(uri) && redirect_uri_registered(&client.redirect_uris, uri)
+        })
         .ok_or(OAuthProtocolError("invalid_request"))?;
 
     // The redirect URI is trusted from here on, so protocol errors go back to the client.
@@ -383,7 +311,7 @@ async fn authorize(
 
     let pending = random_token();
     let request = OAuthLoginRequest {
-        client_id: client.client_id,
+        client_id: client_id.to_owned(),
         redirect_uri: redirect_uri.to_owned(),
         state: state_value.to_owned(),
         scope: parse_scope(query.scope.as_deref()),
@@ -419,14 +347,30 @@ async fn consent_page(
     request: &OAuthLoginRequest,
     request_token: &str,
 ) -> Result<Response, OAuthProtocolError> {
-    let client = db::find_oauth_client(&state.db, &request.client_id)
-        .await
-        .map_err(|_| OAuthProtocolError("server_error"))?
-        .ok_or(OAuthProtocolError("invalid_grant"))?;
-    let host = Url::parse(&request.redirect_uri)
+    let client =
+        state
+            .auth
+            .cimd
+            .resolve(&request.client_id)
+            .await
+            .map_err(|error| match error {
+                crate::cimd::ResolveError::Busy => OAuthProtocolError("temporarily_unavailable"),
+                crate::cimd::ResolveError::Invalid => OAuthProtocolError("invalid_grant"),
+            })?;
+    let redirect = Url::parse(&request.redirect_uri).ok();
+    let host = redirect
+        .as_ref()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_default();
+    let client_host = Url::parse(&request.client_id)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
         .unwrap_or_default();
+    let loopback_warning = if redirect.as_ref().is_some_and(is_loopback) {
+        "<p><strong>คำเตือน:</strong> รหัสอนุญาตจะถูกส่งไปยังโปรแกรมที่ทำงานอยู่บนคอมพิวเตอร์เครื่องนี้ อนุญาตเฉพาะเมื่อคุณเพิ่งเปิดโปรแกรมนั้นเองและเชื่อถือโปรแกรมนั้น</p>"
+    } else {
+        ""
+    };
     let scopes: String = SCOPES
         .iter()
         .filter(|(name, _)| request.scope.split(' ').any(|requested| requested == *name))
@@ -444,12 +388,13 @@ async fn consent_page(
 <style>body{{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.6}}
 button{{font:inherit;padding:.6rem 1.2rem;margin-right:.5rem;cursor:pointer}}code{{color:#555}}</style></head>
 <body><h1>อนุญาตการเข้าถึง</h1>
-<p><strong>{name}</strong> (ส่งผลลัพธ์กลับไปที่ <code>{host}</code>) ขอสิทธิ์เข้าถึง Runner's Garage ในนามของคุณ:</p>
+<p><strong>{name}</strong> จาก <code>{client_host}</code> (ส่งผลลัพธ์กลับไปที่ <code>{host}</code>) ขอสิทธิ์เข้าถึง Runner's Garage ในนามของคุณ:</p>{loopback_warning}
 <form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="{token}">
 <p>เลือกสิทธิ์ที่จะอนุญาต (สิทธิ์อ่านจำเป็นต้องมี ส่วนที่เหลือเลือกได้):</p><ul style="list-style:none;padding:0">{scopes}</ul>
 <button type="submit" name="decision" value="approve">อนุญาต</button>
 <button type="submit" name="decision" value="deny">ไม่อนุญาต</button></form></body></html>"#,
         name = escape(&client.client_name),
+        client_host = escape(&client_host),
         host = escape(&host),
         token = escape(request_token),
     );
@@ -532,10 +477,10 @@ async fn token(
         .client_id
         .as_deref()
         .ok_or(OAuthProtocolError("invalid_client"))?;
-    db::find_oauth_client(&state.db, client_id)
-        .await
-        .map_err(|_| OAuthProtocolError("server_error"))?
-        .ok_or(OAuthProtocolError("invalid_client"))?;
+    // The code or refresh token is bound to this client_id; no document fetch is needed here.
+    if !state.auth.cimd.is_client_id(client_id) {
+        return Err(OAuthProtocolError("invalid_client"));
+    }
     let missing = || OAuthProtocolError("invalid_request");
     let access_token = random_token();
     let refresh_token = random_token();

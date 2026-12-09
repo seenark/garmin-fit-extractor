@@ -5,6 +5,7 @@ use axum::{
 use garmin_fit_extractor_api::{
     app::{AppState, router},
     auth::{AuthState, hash_token},
+    cimd::CimdConfig,
     db,
 };
 use serde_json::Value;
@@ -13,21 +14,18 @@ use std::{path::PathBuf, sync::Arc};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const REDIRECT: &str = "https://client.example.test/cb";
+mod common;
 
 async fn app() -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
     let pool = db::connect(&url).await.unwrap();
-    sqlx::query("INSERT INTO oauth_clients(client_id,client_name,redirect_uris,created_at) VALUES('client','Test client',$1,$2) ON CONFLICT DO NOTHING")
-        .bind(vec![REDIRECT.to_owned()])
-        .bind(db::created_at_now())
-        .execute(&pool)
-        .await
-        .unwrap();
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None)),
+            auth: Arc::new(AuthState::new(None).with_cimd(CimdConfig {
+                allow_local_http: true,
+                ..Default::default()
+            })),
             app_origin: Some("https://runner.test".to_owned()),
         },
         PathBuf::from("nonexistent-test-static"),
@@ -86,7 +84,13 @@ async fn get(app: &axum::Router, path: &str, token: &str) -> (StatusCode, Value)
     )
 }
 
-const AUTHORIZE: &str = "/oauth/authorize?client_id=client&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcb&response_type=code&scope=activities%3Aread&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256";
+fn authorize_url() -> String {
+    format!(
+        "/oauth/authorize?client_id={}&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&response_type=code&scope=activities%3Aread&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+        url::form_urlencoded::byte_serialize(common::cimd::shared().client_id.as_bytes())
+            .collect::<String>()
+    )
+}
 
 #[tokio::test]
 async fn new_users_default_to_pending_and_are_blocked_from_data_and_oauth() {
@@ -103,7 +107,7 @@ async fn new_users_default_to_pending_and_are_blocked_from_data_and_oauth() {
     assert_eq!(error["error"]["code"], "ACCOUNT_NOT_APPROVED");
     assert_eq!(error["error"]["status"], "Pending");
 
-    let (status, _) = get(&app, AUTHORIZE, &token).await;
+    let (status, _) = get(&app, &authorize_url(), &token).await;
     assert_eq!(
         status,
         StatusCode::BAD_REQUEST,
@@ -122,7 +126,7 @@ async fn approved_users_reach_data_and_oauth_while_rejected_and_suspended_do_not
     );
     assert_eq!(get(&app, "/api/v2/runs", &approved).await.0, StatusCode::OK);
     assert_eq!(
-        get(&app, AUTHORIZE, &approved).await.0,
+        get(&app, &authorize_url(), &approved).await.0,
         StatusCode::OK,
         "Approved users reach the consent page"
     );

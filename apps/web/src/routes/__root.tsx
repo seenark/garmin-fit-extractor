@@ -82,6 +82,7 @@ const ICON_HOME = icon("M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10");
 const ICON_RUNS = icon("M4 19h16M6 15l4-4 3 3 5-6");
 const ICON_PLAN = icon("M4 6h16v14H4zM4 10h16M8 3v4M16 3v4");
 const ICON_LT = icon("M3 12h4l3-8 4 16 3-8h4");
+const ICON_SHOES = icon("M3 17h18v2H3zM4 17V8l5 3 4-2 4 3v5");
 const ICON_GEAR = (
   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
@@ -160,7 +161,7 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
             <span className="brand-byline">by น้ำเน่ารันคลับ</span>
           </span>
         </Link>
-        {/* Top bar on desktop, fixed bottom tab bar on narrow screens. Four destinations; Settings is the gear. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
+        {/* Top bar on desktop, fixed bottom tab bar on narrow screens. Five destinations; Settings is the gear. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
         {approved ? (
           <nav aria-label="เมนูหลัก">
             <Link to="/" {...current(isHome)}>
@@ -174,6 +175,9 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
             </Link>
             <Link to="/lt" {...current(under("/lt"))}>
               <NavLabel icon={ICON_LT} label="LT" />
+            </Link>
+            <Link to="/shoes" {...current(under("/shoes"))}>
+              <NavLabel icon={ICON_SHOES} label="รองเท้า" />
             </Link>
           </nav>
         ) : null}

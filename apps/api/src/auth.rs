@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     admin::AdminConfig,
     app::AppState,
+    cimd::{CimdConfig, CimdResolver},
     config::{GarminConfig, GoogleConfig},
     db,
     error::ApiError,
@@ -39,6 +40,7 @@ pub struct AuthState {
     pub garmin: GarminConfig,
     pub admin: Option<AdminConfig>,
     pub client: Client,
+    pub cimd: CimdResolver,
     pub oidc_client: OnceCell<GoogleClient>,
 }
 
@@ -55,12 +57,18 @@ impl AuthState {
             garmin: GarminConfig::default(),
             admin: None,
             client,
+            cimd: CimdResolver::new(CimdConfig::default()),
             oidc_client: OnceCell::new(),
         }
     }
 
     pub fn with_garmin(mut self, garmin: GarminConfig) -> Self {
         self.garmin = garmin;
+        self
+    }
+
+    pub fn with_cimd(mut self, config: CimdConfig) -> Self {
+        self.cimd = CimdResolver::new(config);
         self
     }
 

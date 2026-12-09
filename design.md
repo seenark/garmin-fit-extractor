@@ -34,6 +34,7 @@ The scene sits in the app shell, above the banners and the large title.
 | Run detail (`/extractions/:id`) | `run-detail`: hills whose front ridge follows the run’s elevation profile. A run with no altitude keeps the seeded default. |
 | แผนซ้อม (`/calendar`) | `plan`: a torii gate |
 | LT (`/lt`) | `lt`: a lake |
+| รองเท้า (`/shoes`, `/shoes/:id`) | none: a list and form surface stays focused |
 | Settings (`/settings`) | `settings`: sakura branches. It is a strip inside the sheet header, not in the page shell. |
 | Landing (`/`, signed out) | `landing`: the large Fuji scene with sakura branches and drifting petals |
 | Sign-in and account status (pending, rejected, suspended) | the `landing` scene, drawn by the screen itself |
@@ -141,12 +142,20 @@ guide, the LT test sheet and Settings.
   and a `⋯` menu at the right (use this run for LT, share card, reprocess,
   and **ลบ**, which is the last row and uses the danger colour). Then the
   summary metrics, one main chart, a lap column chart
-  (taller = faster, width = distance), one HR-zone bar, the data limitations,
-  and the export actions. Raw JSON and `<pre>` blocks are never on screen.
+  (taller = faster, width = distance), the shoe section (**รองเท้า**: one shoe
+  for the whole run, or a split by Garmin Lap or by km), one HR-zone bar, the
+  data limitations, and the export actions. Raw JSON and `<pre>` blocks are never on screen.
 - **แผนซ้อม** (`/calendar`): one week at a time (a day strip and that day’s
   workout cards), with the month grid behind **ดูทั้งเดือน** (phase bands,
   weekly planned-against-actual chart). The `+` menu adds a workout or a
   training phase in a sheet. A card opens the same sheet to edit.
+- **รองเท้า** (`/shoes`, large title “รองเท้า”): one card per active shoe
+  with its total distance (starting distance plus assigned runs), a
+  **เลิกใช้** section for retired shoes, the **ยังไม่ระบุรองเท้า** list of
+  runs with no shoe, and the Default Shoe rows (general and per Run Type).
+  **เพิ่มรองเท้า** opens a sheet. A card opens the shoe page
+  (`/shoes/:id`, back link `‹ รองเท้า`) to edit, retire, set a photo or
+  delete. Deleting names how many shoe usages it removes.
 - **LT** (`/lt`): current LTHR and LT pace with its source, personal zones,
   the test list, and the LT test sheet.
 - **Share** (`/extractions/:id/share`): the share-card editor. It has a back
@@ -162,9 +171,9 @@ browser. Home asks for the latest run, not the run list.
 
 ## Navigation and app chrome
 
-- **Four tabs: Home, Runs, แผนซ้อม, LT.** Exactly one carries `aria-current`.
-  Runs also owns run detail and share. The fourth-tab room freed by Settings
-  stays free for future destinations. Only an Approved account gets the tabs
+- **Five tabs: Home, Runs, แผนซ้อม, LT, รองเท้า.** Exactly one carries `aria-current`.
+  Runs also owns run detail and share; รองเท้า owns `/shoes` and the shoe
+  page. Only an Approved account gets the tabs
   and the gear. A signed-out visitor, a pending, rejected or suspended
   account, and the error screen get neither.
 - **Phone (under 48rem):** a fixed bottom tab bar, 49 pt plus the safe-area
@@ -173,7 +182,7 @@ browser. Home asks for the latest run, not the run list.
   accent. A frosted `--color-paper` backdrop holds the bar. Select mode on
   Runs hides it.
 - **Desktop (48rem and up):** a sticky top bar with the wordmark and byline,
-  the same four items as pills, and the gear at the right. Content is at
+  the same five items as pills, and the gear at the right. Content is at
   most `--content-width` (68.75rem, about 1100 px).
 - **Account control in the header.** Approved: the gear. Signed in but not
   Approved: **ออกจากระบบ**. Signed out: **เข้าสู่ระบบ**.

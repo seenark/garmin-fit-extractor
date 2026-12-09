@@ -5,6 +5,7 @@ use axum::{
 use garmin_fit_extractor_api::{
     app::{AppState, router},
     auth::{AuthState, hash_token},
+    cimd::CimdConfig,
     db,
 };
 use serde_json::{Value, json};
@@ -14,20 +15,18 @@ use tower::ServiceExt;
 
 const ORIGIN: &str = "https://runner.test";
 const CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
-// The registration cap is global, so tests that touch it must not interleave.
-static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+mod common;
 
 async fn app() -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
     let pool = db::connect(&url).await.unwrap();
-    sqlx::query("DELETE FROM oauth_clients WHERE client_id LIKE 'rg_%'")
-        .execute(&pool)
-        .await
-        .unwrap();
     let app = router(
         AppState {
             db: pool.clone(),
-            auth: Arc::new(AuthState::new(None)),
+            auth: Arc::new(AuthState::new(None).with_cimd(CimdConfig {
+                allow_local_http: true,
+                ..Default::default()
+            })),
             app_origin: Some(ORIGIN.to_owned()),
         },
         PathBuf::from("nonexistent-test-static"),
@@ -46,93 +45,10 @@ async fn send(app: &axum::Router, request: Request<Body>) -> (StatusCode, Header
     )
 }
 
-async fn register_body(app: &axum::Router, body: String) -> (StatusCode, Value) {
-    let (status, _, json) = send(
-        app,
-        Request::post("/oauth/register")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body))
-            .unwrap(),
-    )
-    .await;
-    (status, json)
-}
-
-async fn register(app: &axum::Router, extra: Value) -> (StatusCode, Value) {
-    let mut body = json!({"client_name":"Claude","redirect_uris":[CALLBACK]});
-    body.as_object_mut()
-        .unwrap()
-        .extend(extra.as_object().unwrap().clone());
-    register_body(app, body.to_string()).await
-}
-
-#[tokio::test]
-async fn registration_bounds_every_free_form_field() {
-    let _guard = SERIAL.lock().await;
-    let (app, _) = app().await;
-    assert_eq!(register(&app, json!({})).await.0, StatusCode::CREATED);
-
-    let long_loopback = format!("http://localhost/{}", "a".repeat(512));
-    let (status, body) = register(&app, json!({"redirect_uris":[long_loopback]})).await;
-    assert_eq!(
-        (status, &body["error"]),
-        (StatusCode::BAD_REQUEST, &json!("invalid_redirect_uri"))
-    );
-
-    let many: Vec<String> = (0..11).map(|i| format!("http://localhost/{i}")).collect();
-    let (status, body) = register(&app, json!({"redirect_uris":many})).await;
-    assert_eq!(
-        (status, &body["error"]),
-        (StatusCode::BAD_REQUEST, &json!("invalid_redirect_uri"))
-    );
-
-    let (status, body) = register(&app, json!({"client_name":"n".repeat(201)})).await;
-    assert_eq!(
-        (status, &body["error"]),
-        (StatusCode::BAD_REQUEST, &json!("invalid_client_metadata"))
-    );
-    assert_eq!(
-        register(&app, json!({"client_name":"n".repeat(200)}))
-            .await
-            .0,
-        StatusCode::CREATED
-    );
-
-    // Over 16 KiB is refused before it is parsed or stored.
-    let (status, _) = register(&app, json!({"padding":"x".repeat(17 * 1024)})).await;
-    assert!(!status.is_success(), "{status}");
-    assert_ne!(status, StatusCode::CREATED);
-}
-
-#[tokio::test]
-async fn unclaimed_registrations_are_capped_per_hour() {
-    let _guard = SERIAL.lock().await;
-    let (app, pool) = app().await;
-    for _ in 0..50 {
-        assert_eq!(register(&app, json!({})).await.0, StatusCode::CREATED);
-    }
-    let (status, body) = register(&app, json!({})).await;
-    assert_eq!(
-        (status, &body["error"]),
-        (
-            StatusCode::TOO_MANY_REQUESTS,
-            &json!("temporarily_unavailable")
-        )
-    );
-    // A client that already holds a refresh token no longer counts as unclaimed.
-    sqlx::query("DELETE FROM oauth_clients WHERE client_id LIKE 'rg_%'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(register(&app, json!({})).await.0, StatusCode::CREATED);
-}
-
 #[tokio::test]
 async fn authorize_rejects_oversized_parameters() {
-    let _guard = SERIAL.lock().await;
     let (app, _) = app().await;
-    let (_, client) = register(&app, json!({})).await;
-    let client_id = client["client_id"].as_str().unwrap();
+    let client_id = common::cimd::shared().client_id.as_str();
     let url = |state: &str| {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("response_type", "code")
@@ -167,7 +83,6 @@ async fn authorize_rejects_oversized_parameters() {
 
 #[tokio::test]
 async fn google_callback_requires_the_browser_binding_cookie() {
-    let _guard = SERIAL.lock().await;
     let (app, pool) = app().await;
     // Google cannot be stubbed here, so seed the row `login` would write and drive the callback.
     let state = uuid::Uuid::new_v4().to_string();

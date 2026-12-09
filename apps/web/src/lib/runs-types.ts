@@ -1,4 +1,5 @@
 import type { WorkoutKind } from "./plan-api";
+import type { ShoeUsage } from "./shoes-api";
 export type RunOrder = "asc" | "desc";
 export interface RunMetrics {
   distanceMeters: number | null;
@@ -12,7 +13,7 @@ export interface RunMetrics {
   averageCadenceStepsPerMinute: number | null;
 }
 export interface RunProcessing { status: "queued" | "processing" | "ready" | "failed"; stale: boolean; updateFailed: boolean; errorCode: string | null; historyStatus?: "pending" | "ready" | "failed"; }
-export interface RunSummary { id: string; startTime: string | null; endTime: string | null; summary: RunMetrics; processing: RunProcessing; sourceUnavailable: boolean; revisionId: string | null; possibleDuplicate?: boolean; }
+export interface RunSummary { id: string; startTime: string | null; endTime: string | null; summary: RunMetrics; processing: RunProcessing; sourceUnavailable: boolean; revisionId: string | null; possibleDuplicate?: boolean; /** Run Type of the matched Planned Workout; read-only. */ runType?: string | null; /** Shoe Usages of the activity; empty when none. */ shoeUsages?: ShoeUsage[]; }
 export interface RunPage { items: RunSummary[]; total: number; limit: number; offset: number; }
 /** One downsampled chart point; a missing reading is null, never 0. */
 export interface RunSeriesPoint { elapsedSeconds: number; distanceMeters: number | null; paceSecondsPerKm: number | null; heartRateBpm: number | null; powerWatts: number | null; cadenceStepsPerMinute: number | null; altitudeMeters: number | null; }
@@ -31,6 +32,8 @@ export interface RunDetail extends RunSummary {
   matchedWorkout: { title: string; kind: WorkoutKind } | null;
   /** Unitless 0..1 outline of the GPS trace (no coordinates); null when there are fewer than 2 GPS points. */
   routeShape: { points: [number, number][] } | null;
+  /** Shoe Usages of this activity. */
+  shoeUsages?: ShoeUsage[];
 }
 export interface RunImportResult { batchId: string; items: Array<{ index: number; name: string; status: "imported" | "duplicate" | "unsupported" | "failed"; reason: string | null; activityId: string | null; warnings: string[] }>; counts: { imported: number; duplicate: number; unsupported: number; failed: number }; }
 export type RunExportMode = "coach" | "full";

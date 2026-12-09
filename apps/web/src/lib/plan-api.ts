@@ -5,7 +5,7 @@ export type WorkoutKind = "Run" | "Strength" | "Rest";
 export type Author = "User" | "AI";
 export const AUTHOR_LABEL: Record<Author, string> = { User: "ผู้ใช้", AI: "AI" };
 export interface PlannedWorkout {
-  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string; purpose: string | null;
+  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string; purpose: string | null; runTypeId: string | null; runTypeName: string | null;
   targetDurationSeconds: number | null; targetDistanceMeters: number | null;
   intensity: string | null; notes: string | null; author: Author; completedManually: boolean;
   matchedRunActivityId: string | null; matchSource: "Auto" | "Manual" | "None";
@@ -21,7 +21,7 @@ export interface PlanRun { id: string; localDate: string; startTime: string | nu
 /** The runner's current HR zone edges (same source choice as the run pages); boundariesBpm is null when no source has edges. */
 export interface PlanHrZones { source: "device" | "user" | "lthr" | "unknown"; boundariesBpm: number[] | null }
 export interface PlanRange { workouts: PlannedWorkout[]; phases: TrainingPhase[]; weeks: PlanWeek[]; runs: PlanRun[]; hrZones: PlanHrZones }
-export type WorkoutInput = Omit<PlannedWorkout, "id" | "author" | "matchedRunActivityId" | "matchSource" | "matchedActivity">;
+export type WorkoutInput = Omit<PlannedWorkout, "id" | "author" | "matchedRunActivityId" | "matchSource" | "matchedActivity" | "runTypeName">;
 export type PhaseInput = Omit<TrainingPhase, "id" | "author">;
 
 const BASE = "/api/v2/plan";
@@ -40,3 +40,9 @@ export const deleteWorkout = (id: string) => request<void>(`${BASE}/workouts/${i
 export const savePhase = (input: PhaseInput, id?: string) =>
   request<TrainingPhase>(id ? `${BASE}/phases/${id}` : `${BASE}/phases`, json(id ? "PUT" : "POST", input));
 export const deletePhase = (id: string) => request<void>(`${BASE}/phases/${id}`, { method: "DELETE" });
+
+export interface RunType { id: string; name: string; position: number }
+export const listRunTypes = () => request<{ items: RunType[] }>("/api/v2/run-types").then(r => r.items);
+export const createRunType = (name: string) => request<RunType>("/api/v2/run-types", json("POST", { name }));
+export const renameRunType = (id: string, name: string) => request<RunType>(`/api/v2/run-types/${id}`, json("PUT", { name }));
+export const deleteRunType = (id: string) => request<void>(`/api/v2/run-types/${id}`, { method: "DELETE" });

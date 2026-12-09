@@ -1,14 +1,32 @@
 //! Remote MCP server (Streamable HTTP, stateless JSON responses) for Claude connectors.
 //! Every request needs an OAuth access token bound to this resource; the owner is the token's user.
+use std::{
+    borrow::Cow,
+    sync::{Arc, LazyLock},
+};
+
 use axum::{
     Router,
-    body::Bytes,
-    extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    body::Body,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::post_service,
 };
 use chrono::NaiveDate;
+use rmcp::{
+    ErrorData as McpError, RoleServer, ServerHandler,
+    model::{
+        CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+        DiscoverResult, Implementation, InitializeRequestParams, InitializeResult, ListToolsResult,
+        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool as McpTool,
+    },
+    service::RequestContext,
+    transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
+    },
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -18,9 +36,10 @@ use super::{
     oauth::{PLAN_SCOPE, READ_SCOPE, SYNC_SCOPE, mcp_resource, supported_scope},
     plan::{
         BatchError, PhaseBody, PlanOp, WorkoutBody, Writer, apply_plan_ops, error_text, plan_range,
-        remove_phase, remove_workout, save_phase, save_workout,
     },
+    run_types,
     runs::list_value,
+    shoe_defaults, shoes,
 };
 use crate::{
     app::AppState,
@@ -34,14 +53,36 @@ use crate::{
     },
 };
 
-const SUPPORTED_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+static SUPPORTED_VERSIONS: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28];
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+const DISCOVER_TTL_MS: u64 = 300_000;
+const TOOLS_TTL_MS: u64 = 60_000;
+const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call, and shoes or Default Shoes in one apply_shoe_changes call. Never change or delete the runner's own plan items, or set a threshold, unless they asked in this chat.";
 /// Claude drops tool results above roughly this many characters.
-const RESULT_CHAR_LIMIT: usize = 150_000;
-const READING_RULES: &str = "Reading rules: every value has provenance. A Recorded Metric is a value present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a threshold or setting the device wrote in the FIT; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the Field-test Threshold of an LT Test Run). The runner's current Field-test Threshold (LTHR and pace at lactate threshold) has a source: latest-test, average-of-two, manual (typed by the runner) or ai (set by an AI assistant through set_lt_threshold with a reason; the web labels it as AI-set and the runner can change or remove it). Anything else is unknown, so never present it as measured. State recorded facts first, then give coaching interpretation clearly labelled as your own.";
+const RESULT_CHAR_LIMIT: usize = 40_000;
+const DEFAULT_LIST_LIMIT: i64 = 10;
+const MAX_LIST_LIMIT: i64 = 50;
+const SAMPLE_ROWS_1S: usize = 600;
+const SAMPLE_ROWS_AGGREGATED: usize = 200;
 
-pub fn router() -> Router<AppState> {
-    // Other methods get axum's 405: this server offers no GET stream and keeps no session.
-    Router::new().route("/mcp", post(handle))
+pub fn router(state: AppState) -> Router<AppState> {
+    let service = StreamableHttpService::new(
+        || Ok(RunnersGarage),
+        Arc::new(NeverSessionManager::default()),
+        StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_json_response(true)
+            .with_sse_keep_alive(None)
+            .with_stateless_protocol_metadata_required(true)
+            // Host and Origin are guarded by the ingress; rmcp's default allows loopback only.
+            .disable_allowed_hosts()
+            .with_max_request_body_bytes(MAX_BODY_BYTES),
+    );
+    // Other methods get axum's 405 before auth: this server offers no GET stream and keeps no session.
+    Router::new().route(
+        "/mcp",
+        post_service(service).route_layer(middleware::from_fn_with_state(state, gate)),
+    )
 }
 
 /// `scope` is what the client should request next: every supported scope on a 401, the grant plus the missing scope on a 403.
@@ -98,107 +139,177 @@ async fn authenticate(
         .ok_or_else(|| unauthorized(Some("invalid_token")))
 }
 
-fn rpc(id: &Value, result: Value) -> Response {
-    axum::Json(json!({"jsonrpc": "2.0", "id": id, "result": result})).into_response()
+/// What the gate hands to the rmcp handler through the request extensions.
+#[derive(Clone)]
+struct Caller {
+    state: AppState,
+    grant: OAuthGrant,
 }
 
-fn rpc_error(status: StatusCode, id: &Value, code: i32, message: &str) -> Response {
-    (
-        status,
-        axum::Json(
-            json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
-        ),
-    )
-        .into_response()
+/// A tool lists alternative scopes; any one grants the call.
+fn granted(scope: &str, needed: &[&str]) -> bool {
+    needed
+        .iter()
+        .any(|needed| scope.split(' ').any(|item| item == *needed))
 }
 
-async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+/// The tool a `tools/call` body names, if any.
+fn called_tool(body: &[u8]) -> Option<Tool> {
+    let message: Value = serde_json::from_slice(body).ok()?;
+    if message["method"] != "tools/call" {
+        return None;
+    }
+    Tool::from_name(message["params"]["name"].as_str()?)
+}
+
+/// Our auth in front of rmcp: bearer token, audience binding and the 403 scope challenge, for every request.
+async fn gate(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let Some(origin) = state.app_origin.as_deref() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let grant = match authenticate(&state, origin, &headers).await {
+    let grant = match authenticate(&state, origin, request.headers()).await {
         Ok(grant) => grant,
         Err(response) => return *response,
     };
-    let Ok(message) = serde_json::from_slice::<Value>(&body) else {
-        return rpc_error(StatusCode::BAD_REQUEST, &Value::Null, -32700, "Parse error");
+    let (mut parts, body) = request.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY_BYTES).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    if !message.is_object() {
-        return rpc_error(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            -32600,
-            "Send one JSON-RPC message per request.",
+    if let Some(tool) = called_tool(&bytes)
+        && !granted(&grant.scope, tool.scopes())
+    {
+        return denied(
+            StatusCode::FORBIDDEN,
+            origin,
+            Some("insufficient_scope"),
+            &format!("{} {}", grant.scope, tool.scopes().join(" ")),
         );
     }
-    let id = &message["id"];
-    // Notifications and client responses carry no request id; acknowledge them.
-    let Some(method) = message["method"].as_str().filter(|_| !id.is_null()) else {
-        return StatusCode::ACCEPTED.into_response();
-    };
-    let params = &message["params"];
-    // A tool lists alternative scopes; any one grants the call.
-    let granted = |needed: &[&str]| {
-        needed
-            .iter()
-            .any(|needed| grant.scope.split(' ').any(|item| item == *needed))
-    };
-    match method {
-        "initialize" => {
-            let requested = params["protocolVersion"].as_str().unwrap_or("");
-            let version = SUPPORTED_VERSIONS
-                .iter()
-                .find(|version| **version == requested)
-                .unwrap_or(&SUPPORTED_VERSIONS[0]);
-            rpc(
-                id,
-                json!({
-                    "protocolVersion": version,
-                    "capabilities": {"tools": {"listChanged": false}},
-                    "serverInfo": {"name": "runners-garage", "title": "Runner's Garage", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Access to one runner's Run Activities, current Field-test Threshold (LTHR, pace, source, test date and the heart-rate zone edges from it) and training plan; there are no LT1/LT2 estimates. Depending on the granted scopes it can also write the plan (always labelled AI), save an LT Test Run as the Field-test Threshold, set the threshold with a reason (labelled AI-set on the web) and pull new runs from Garmin. Start with list_activities, read laps and segments from get_activity before asking for samples. When you change several plan items at once (a training block, a reshuffle), use apply_plan_changes: up to 100 operations, all or nothing, instead of many single-item calls. Never change or delete the owner's own plan items, and never set a threshold, unless the owner asked you to in this chat.",
-                }),
+    parts.extensions.insert(Caller { state, grant });
+    next.run(Request::from_parts(parts, Body::from(bytes)))
+        .await
+}
+
+fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, McpError> {
+    context
+        .extensions
+        .get::<Parts>()
+        .and_then(|parts| parts.extensions.get::<Caller>())
+        .cloned()
+        .ok_or_else(|| McpError::internal_error("Missing caller grant", None))
+}
+
+static DEFINITIONS: LazyLock<Vec<(Tool, McpTool)>> = LazyLock::new(|| {
+    tools()
+        .into_iter()
+        .map(|(tool, definition)| {
+            (
+                tool,
+                serde_json::from_value(definition).expect("tool definition is a valid MCP tool"),
             )
+        })
+        .collect()
+});
+
+#[derive(Clone)]
+struct RunnersGarage;
+
+impl ServerHandler for RunnersGarage {
+    fn get_info(&self) -> ServerConfig {
+        let mut server_info = Implementation::new("runners-garage", env!("CARGO_PKG_VERSION"));
+        server_info.title = Some("Runner's Garage".into());
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(server_info)
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(&SUPPORTED_VERSIONS)
+    }
+
+    /// There is no handshake: every request carries its own version.
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, McpError> {
+        Err(McpError::unsupported_protocol_version(
+            request.protocol_version,
+            &SUPPORTED_VERSIONS,
+        ))
+    }
+
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, McpError> {
+        Ok(
+            DiscoverResult::from_server_info(SUPPORTED_VERSIONS.to_vec(), self.get_info())
+                .with_ttl_ms(DISCOVER_TTL_MS)
+                .with_cache_scope(CacheScope::Private),
+        )
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let caller = caller(&context)?;
+        let tools = DEFINITIONS
+            .iter()
+            .filter(|(tool, _)| granted(&caller.grant.scope, tool.scopes()))
+            .map(|(_, definition)| definition.clone())
+            .collect();
+        Ok(ListToolsResult::with_all_items(tools)
+            .with_ttl_ms(TOOLS_TTL_MS)
+            .with_cache_scope(CacheScope::Private))
+    }
+
+    fn get_tool(&self, name: &str) -> Option<McpTool> {
+        DEFINITIONS
+            .iter()
+            .find(|(tool, _)| tool.name() == name)
+            .map(|(_, definition)| definition.clone())
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let caller = caller(&context)?;
+        let Some(tool) = Tool::from_name(&request.name) else {
+            return Err(McpError::invalid_params(
+                format!("Unknown tool: {}", request.name),
+                None,
+            ));
+        };
+        // The gate answers with the HTTP challenge; this guards any body shape it did not parse.
+        if !granted(&caller.grant.scope, tool.scopes()) {
+            return Err(McpError::invalid_params("Insufficient scope", None));
         }
-        "ping" => rpc(id, json!({})),
-        "tools/list" => rpc(
-            id,
-            json!({"tools": tools().into_iter().filter(|(tool, _)| granted(tool.scopes())).map(|(_, definition)| definition).collect::<Vec<_>>()}),
-        ),
-        "tools/call" => {
-            let name = params["name"].as_str().unwrap_or("");
-            let Some(tool) = Tool::from_name(name) else {
-                return rpc_error(StatusCode::OK, id, -32602, &format!("Unknown tool: {name}"));
-            };
-            if !granted(tool.scopes()) {
-                return denied(
-                    StatusCode::FORBIDDEN,
-                    origin,
-                    Some("insufficient_scope"),
-                    &format!("{} {}", grant.scope, tool.scopes().join(" ")),
-                );
-            }
-            let outcome = call(&state, grant.user_id, tool, &params["arguments"]).await;
-            rpc(id, tool_result(outcome))
-        }
-        _ => rpc_error(StatusCode::OK, id, -32601, "Method not found"),
+        let arguments = request.arguments.map_or(Value::Null, Value::Object);
+        let outcome = call(&caller.state, caller.grant.user_id, tool, &arguments).await;
+        Ok(tool_result(outcome).into())
     }
 }
 
 /// Success carries the JSON twice (text for the model, `structuredContent` for clients that use it).
-fn tool_result(outcome: Result<Value, String>) -> Value {
-    let failure =
-        |message: String| json!({"content": [{"type": "text", "text": message}], "isError": true});
+fn tool_result(outcome: Result<Value, String>) -> CallToolResult {
+    let failure = |message: String| CallToolResult::error(vec![ContentBlock::text(message)]);
     match outcome {
         Err(message) => failure(message),
         Ok(value) => {
             let text = value.to_string();
             if text.chars().count() > RESULT_CHAR_LIMIT {
                 failure(format!(
-                    "The result is larger than {RESULT_CHAR_LIMIT} characters. Narrow the request (a shorter date range, a smaller limit, or includeSamples=false) and call again."
+                    "The result is larger than {RESULT_CHAR_LIMIT} characters. Narrow the request (list_activities: smaller limit and use offset; get_plan: a shorter date range; get_activity_samples: a shorter window or coarser resolutionSeconds) and call again."
                 ))
             } else {
-                json!({"content": [{"type": "text", "text": text}], "structuredContent": value, "isError": false})
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
+                result.structured_content = Some(value);
+                result
             }
         }
     }
@@ -225,14 +336,13 @@ struct ListArguments {
     from: Option<String>,
     to: Option<String>,
     limit: Option<i64>,
+    offset: Option<i64>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ActivityArguments {
     activity_id: String,
-    #[serde(default)]
-    include_samples: bool,
 }
 
 #[derive(Deserialize)]
@@ -256,24 +366,46 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
     match tool {
         Tool::ListActivities => {
             let args: ListArguments = arguments(args)?;
-            let limit = args.limit.unwrap_or(20);
-            if !(1..=100).contains(&limit) {
-                return Err("limit must be between 1 and 100.".into());
+            let limit = args.limit.unwrap_or(DEFAULT_LIST_LIMIT);
+            if !(1..=MAX_LIST_LIMIT).contains(&limit) {
+                return Err(format!("limit must be between 1 and {MAX_LIST_LIMIT}."));
+            }
+            let offset = args.offset.unwrap_or(0);
+            if offset < 0 {
+                return Err("offset must be 0 or more.".into());
             }
             let from = args.from.as_deref().map(day).transpose()?;
             let to = args.to.as_deref().map(day).transpose()?;
-            let page = list_value(&state.db, owner, limit, 0, false, (from, to))
+            let page = list_value(&state.db, owner, limit, offset, false, (from, to))
                 .await
                 .map_err(error_text)?;
-            Ok(json!({"activities": page["items"], "total": page["total"], "limit": limit}))
+            let rows: Vec<Value> = page["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(slim_row)
+                .collect();
+            let total = page["total"].as_i64().unwrap_or(0);
+            let next = offset + rows.len() as i64;
+            Ok(
+                json!({"activities": rows, "total": total, "nextOffset": (next < total).then_some(next)}),
+            )
         }
         Tool::GetActivity => {
             let args: ActivityArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
-            export::coach_document(&state.db, owner, activity, args.include_samples)
+            let mut document = export::coach_document(&state.db, owner, activity, false)
                 .await
-                .map_err(error_text)
+                .map_err(error_text)?;
+            let usages = shoes::usages_json(&state.db, &owner.to_string(), &activity.to_string())
+                .await
+                .map_err(error_text)?;
+            if let Some(coach) = document["activities"][0].as_object_mut() {
+                coach.remove("shoes");
+                coach.insert("shoeUsages".into(), usages);
+            }
+            Ok(document)
         }
         Tool::GetActivitySamples => {
             let args: SamplesArguments = arguments(args)?;
@@ -298,16 +430,38 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                     })
                     .collect::<Result<Vec<_>, _>>()?,
             };
-            export::activity_samples(
+            let resolution = args.resolution_seconds;
+            let rows = if resolution == 1 {
+                SAMPLE_ROWS_1S
+            } else {
+                SAMPLE_ROWS_AGGREGATED
+            };
+            let allowed = rows as f64 * f64::from(resolution);
+            let (from, to) = (args.from_elapsed, args.to_elapsed);
+            let too_wide = || {
+                format!(
+                    "At {resolution} s resolution one call returns at most {rows} rows: a window of at most {allowed} s, so toElapsed at most {} for this fromElapsed. Request a narrower window or a coarser resolution.",
+                    from + allowed
+                )
+            };
+            if to - from > allowed {
+                return Err(too_wide());
+            }
+            let window = export::activity_samples(
                 &state.db,
                 owner,
                 activity,
-                (args.from_elapsed, args.to_elapsed),
-                args.resolution_seconds,
+                (from, to),
+                resolution,
                 &metrics,
             )
             .await
-            .map_err(error_text)?
+            .map_err(error_text)??;
+            let table = columnar(&window, &metrics, resolution == 1);
+            if table["rows"].as_array().map_or(0, Vec::len) > rows {
+                return Err(too_wide());
+            }
+            Ok(table)
         }
         Tool::GetThresholds => export::field_test_threshold(&state.db, owner)
             .await
@@ -346,36 +500,15 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
         }
         Tool::GetPlan => {
             let args: PlanArguments = arguments(args)?;
-            plan_range(&state.db, owner, &args.from, &args.to)
+            let mut plan = plan_range(&state.db, owner, &args.from, &args.to)
                 .await
-                .map_err(error_text)
+                .map_err(error_text)?;
+            plan["runTypes"] = json!(run_type_list(state, owner).await?);
+            Ok(plan)
         }
-        Tool::UpsertPlannedWorkout => {
-            let (item, writer, body) = plan_write::<WorkoutBody>(args)?;
-            save_workout(&state.db, owner, item.as_deref(), body, writer)
-                .await
-                .map_err(error_text)
-        }
-        Tool::UpsertTrainingPhase => {
-            let (item, writer, body) = plan_write::<PhaseBody>(args)?;
-            save_phase(&state.db, owner, item.as_deref(), body, writer)
-                .await
-                .map_err(error_text)
-        }
+        Tool::ListShoes => list_shoes(state, owner).await,
         Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
-        Tool::DeletePlannedWorkout | Tool::DeleteTrainingPhase => {
-            let args: DeleteArguments = arguments(args)?;
-            let writer = Writer::Ai {
-                user_confirmed: false,
-            };
-            let removed = if tool == Tool::DeletePlannedWorkout {
-                remove_workout(&state.db, owner, &args.id, writer).await
-            } else {
-                remove_phase(&state.db, owner, &args.id, writer).await
-            };
-            removed.map_err(error_text)?;
-            Ok(json!({"deleted": true, "id": args.id}))
-        }
+        Tool::ApplyShoeChanges => apply_shoe_changes(state, owner, args).await,
         Tool::SyncGarmin => {
             let _: NoArguments = arguments(args)?;
             sync_garmin(state, owner).await
@@ -402,6 +535,86 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             }
         }
     }
+}
+
+/// One list row at a few hundred characters: the full row repeats coverage and processing detail per run.
+fn slim_row(item: &Value) -> Value {
+    let summary = &item["summary"];
+    let mut row = json!({
+        "id": item["id"], "startTime": item["startTime"], "endTime": item["endTime"],
+        "status": item["processing"]["status"],
+        "summary": {
+            "distanceMeters": summary["distanceMeters"],
+            "timerTimeSeconds": summary["timerTimeSeconds"],
+            "averagePaceSecondsPerKm": summary["averagePaceSecondsPerKm"],
+            "averageHeartRateBpm": summary["averageHeartRateBpm"],
+        },
+    });
+    let processing = &item["processing"];
+    if processing["status"] != "ready" || processing["stale"] == true {
+        row["processing"] = processing.clone();
+    }
+    if let Some(run_type) = item.get("runType") {
+        row["runType"] = run_type.clone();
+    }
+    if item["possibleDuplicate"] == true {
+        row["possibleDuplicate"] = json!(true);
+    }
+    row
+}
+
+/// Rows as arrays under one `columns` header: key names are not repeated per row.
+fn columnar(window: &Value, metrics: &[&str], recorded: bool) -> Value {
+    let mut columns: Vec<String> = if recorded {
+        vec!["elapsedSeconds".into(), "timerRunning".into()]
+    } else {
+        [
+            "startElapsedSeconds",
+            "endElapsedSeconds",
+            "timerRunning",
+            "sourceCount",
+        ]
+        .map(String::from)
+        .into()
+    };
+    for metric in metrics {
+        columns.push((*metric).into());
+        if !recorded {
+            columns.push(format!("{metric}Min"));
+            columns.push(format!("{metric}Max"));
+        }
+    }
+    let rows: Vec<Value> = window["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| {
+            let mut cells = if recorded {
+                vec![row["elapsedSeconds"].clone(), row["timerRunning"].clone()]
+            } else {
+                [
+                    "startElapsedSeconds",
+                    "endElapsedSeconds",
+                    "timerRunning",
+                    "sourceCount",
+                ]
+                .map(|key| row[key].clone())
+                .into()
+            };
+            for metric in metrics {
+                cells.push(row[*metric].clone());
+                if !recorded {
+                    cells.push(row["min"][*metric].clone());
+                    cells.push(row["max"][*metric].clone());
+                }
+            }
+            Value::Array(cells)
+        })
+        .collect();
+    json!({
+        "resolutionSeconds": window["resolutionSeconds"], "fromElapsed": window["fromElapsed"], "toElapsed": window["toElapsed"],
+        "columns": columns, "rows": rows, "interruptions": window["interruptions"],
+    })
 }
 
 #[derive(Deserialize)]
@@ -514,9 +727,9 @@ fn plan_write<T: serde::de::DeserializeOwned>(
     Ok((id, Writer::Ai { user_confirmed }, body))
 }
 
-const OP_NAMES: &str = "op must be upsert_workout, upsert_phase, delete_workout or delete_phase.";
+const OP_NAMES: &str = "op must be upsert_workout, upsert_phase, upsert_run_type, delete_workout, delete_phase or delete_run_type.";
 
-/// One entry of `apply_plan_changes`: `op` names the single-item tool whose fields the rest follows.
+/// One entry of `apply_plan_changes`: `op` names the kind; the rest are the same fields the web API takes.
 fn plan_op(value: &Value) -> Result<PlanOp, String> {
     let mut fields = value
         .as_object()
@@ -541,13 +754,36 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
     let fields = Value::Object(fields);
     match op.as_str() {
         "upsert_workout" => {
+            let mut fields = fields;
+            // A name (any case) is resolved inside the batch; null clears, like runTypeId: null.
+            let run_type = match fields.as_object_mut().and_then(|o| o.remove("runType")) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(name)) if fields.get("runTypeId").is_none() => Some(name),
+                Some(Value::String(_)) => return Err("Give runType or runTypeId, not both.".into()),
+                Some(_) => return Err("runType must be a Run Type name or null.".into()),
+            };
             let (item, writer, body) = plan_write::<WorkoutBody>(&fields)?;
             Ok(PlanOp::Workout {
                 item,
                 ref_key,
                 body,
+                run_type,
                 writer,
             })
+        }
+        "upsert_run_type" => {
+            let args: RunTypeArguments = arguments(&fields)?;
+            Ok(PlanOp::RunType {
+                item: args.id,
+                name: args.name,
+            })
+        }
+        "delete_run_type" => {
+            let args: DeleteRunTypeArguments = arguments(&fields)?;
+            match (args.id, args.name) {
+                (Some(item), None) | (None, Some(item)) => Ok(PlanOp::DeleteRunType { item }),
+                _ => Err("delete_run_type needs exactly one of id or name.".into()),
+            }
         }
         "upsert_phase" => {
             let (item, writer, body) = plan_write::<PhaseBody>(&fields)?;
@@ -570,21 +806,42 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RunTypeArguments {
+    id: Option<String>,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteRunTypeArguments {
+    id: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BatchArguments {
     operations: Vec<Value>,
 }
 
 const MAX_BATCH_OPERATIONS: usize = 100;
 
+fn check_batch_size(operations: &[Value]) -> Result<(), String> {
+    if (1..=MAX_BATCH_OPERATIONS).contains(&operations.len()) {
+        return Ok(());
+    }
+    Err(format!(
+        "operations must hold 1-{MAX_BATCH_OPERATIONS} items; you sent {}. Nothing was saved.",
+        operations.len()
+    ))
+}
+
 async fn apply_plan_changes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
     let args: BatchArguments = arguments(args)?;
-    if !(1..=MAX_BATCH_OPERATIONS).contains(&args.operations.len()) {
-        return Err(format!(
-            "operations must hold 1-{MAX_BATCH_OPERATIONS} items; you sent {}. Nothing was saved.",
-            args.operations.len()
-        ));
-    }
-    let ops = args.operations.iter().map(plan_op).collect();
+    check_batch_size(&args.operations)?;
+    let mut operations = args.operations;
+    keep_run_types(&state.db, owner, &mut operations).await?;
+    let ops = operations.iter().map(plan_op).collect();
     apply_plan_ops(&state.db, owner, ops)
         .await
         .map_err(|error| match error {
@@ -596,40 +853,264 @@ async fn apply_plan_changes(state: &AppState, owner: Uuid, args: &Value) -> Resu
         })
 }
 
+async fn run_type_list(state: &AppState, owner: Uuid) -> Result<Vec<run_types::RunType>, String> {
+    let mut conn = state
+        .db
+        .acquire()
+        .await
+        .map_err(|_| error_text(ApiError::database_error()))?;
+    run_types::list_in(&mut conn, &owner.to_string())
+        .await
+        .map_err(error_text)
+}
+
+async fn list_shoes(state: &AppState, owner: Uuid) -> Result<Value, String> {
+    let shoes: Vec<Value> = shoes::list_in(&state.db, &owner.to_string())
+        .await
+        .map_err(error_text)?
+        .into_iter()
+        .map(|mut shoe| {
+            if let Some(shoe) = shoe.as_object_mut() {
+                shoe.remove("photoUrl");
+            }
+            shoe
+        })
+        .collect();
+    let defaults = shoe_defaults::list_in(&state.db, &owner.to_string())
+        .await
+        .map_err(error_text)?;
+    let by_run_type: serde_json::Map<String, Value> = run_type_list(state, owner)
+        .await?
+        .iter()
+        .filter_map(|run_type| {
+            let shoe = defaults["runTypes"].get(&run_type.id)?;
+            Some((run_type.name.clone(), shoe.clone()))
+        })
+        .collect();
+    Ok(
+        json!({"shoes": shoes, "defaults": {"general": defaults["general"], "byRunType": by_run_type}}),
+    )
+}
+
+/// Why one shoe operation failed: a rejection is collected and reported, a database error aborts.
+enum OpFailure {
+    Rejected(String),
+    Database(ApiError),
+}
+impl From<String> for OpFailure {
+    fn from(reason: String) -> Self {
+        OpFailure::Rejected(reason)
+    }
+}
+impl From<ApiError> for OpFailure {
+    fn from(error: ApiError) -> Self {
+        if error.is_database_error() {
+            OpFailure::Database(error)
+        } else {
+            OpFailure::Rejected(error_text(error))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RunShoesArguments {
+    activity_id: String,
+    usages: Vec<shoes::UsageBody>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct DefaultShoeArguments {
+    run_type: Option<String>,
+    shoe_id: Option<String>,
+}
+
+const SHOE_OP_NAMES: &str = "op must be upsert_shoe, set_run_shoes or set_default_shoe.";
+
+/// One `apply_shoe_changes` operation inside the batch transaction; returns its name and the id it touched.
+async fn shoe_op(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    op: &Value,
+) -> Result<(&'static str, Value), OpFailure> {
+    let mut fields = op
+        .as_object()
+        .cloned()
+        .ok_or("Each operation must be an object.".to_owned())?;
+    let name = fields
+        .remove("op")
+        .and_then(|op| op.as_str().map(str::to_owned));
+    match name.as_deref() {
+        Some("upsert_shoe") => {
+            let id = fields
+                .remove("id")
+                .map(|id| {
+                    id.as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .map(|id| id.to_string())
+                        .ok_or(
+                            "id must be a shoe id from list_shoes; omit it to create.".to_owned(),
+                        )
+                })
+                .transpose()?;
+            if let Some(id) = &id {
+                // An edit keeps every field the operation leaves out (the web PUT would clear them).
+                let current = sqlx::query_as::<_, (String, String, Option<String>, Option<String>, f64)>(
+                    "SELECT brand, model, nickname, size, starting_distance_meters FROM shoes WHERE id=$1 AND owner_id=$2",
+                )
+                .bind(id)
+                .bind(owner)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(|_| OpFailure::Database(ApiError::database_error()))?
+                .ok_or("NOT_FOUND: Shoe was not found.".to_owned())?;
+                let (brand, model, nickname, size, starting) = current;
+                for (key, value) in [
+                    ("brand", json!(brand)),
+                    ("model", json!(model)),
+                    ("nickname", json!(nickname)),
+                    ("size", json!(size)),
+                    ("startingDistanceMeters", json!(starting)),
+                ] {
+                    fields.entry(key).or_insert(value);
+                }
+            }
+            let body: shoes::ShoeBody = serde_json::from_value(Value::Object(fields))
+                .map_err(|error| format!("Invalid shoe: {error}"))?;
+            let saved = shoes::write_shoe(conn, owner, id.as_deref(), body).await?;
+            Ok(("upsert_shoe", json!(saved)))
+        }
+        Some("set_run_shoes") => {
+            let args: RunShoesArguments = arguments(&Value::Object(fields))?;
+            let activity = Uuid::parse_str(&args.activity_id)
+                .map_err(|_| "activityId must be an id from list_activities.".to_owned())?
+                .to_string();
+            shoes::write_usages(conn, owner, &activity, &args.usages).await?;
+            Ok(("set_run_shoes", json!(activity)))
+        }
+        Some("set_default_shoe") => {
+            if !fields.contains_key("shoeId") {
+                return Err("shoeId is required: a shoe id, or null to clear."
+                    .to_owned()
+                    .into());
+            }
+            let args: DefaultShoeArguments = arguments(&Value::Object(fields))?;
+            let run_type_id = match &args.run_type {
+                None => None,
+                Some(name) => {
+                    let types = run_types::list_in(conn, owner).await?;
+                    Some(run_types::find_by_name(&types, name)?.id.clone())
+                }
+            };
+            shoe_defaults::write_default(
+                conn,
+                owner,
+                run_type_id.as_deref(),
+                args.shoe_id.as_deref(),
+            )
+            .await?;
+            Ok(("set_default_shoe", json!(args.shoe_id)))
+        }
+        _ => Err(SHOE_OP_NAMES.to_owned().into()),
+    }
+}
+
+async fn apply_shoe_changes(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
+    let args: BatchArguments = arguments(args)?;
+    check_batch_size(&args.operations)?;
+    let owner = owner.to_string();
+    let failed = |_| error_text(ApiError::database_error());
+    let mut tx = state.db.begin().await.map_err(failed)?;
+    let mut results = Vec::new();
+    let mut failures = Vec::new();
+    for (index, op) in args.operations.iter().enumerate() {
+        match shoe_op(&mut tx, &owner, op).await {
+            Ok((name, id)) => results.push(json!({"index": index, "op": name, "id": id})),
+            Err(OpFailure::Rejected(reason)) => {
+                failures.push(json!({"index": index, "reason": reason}));
+            }
+            Err(OpFailure::Database(error)) => return Err(error_text(error)),
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "INVALID_SHOE_BATCH: nothing was saved. {}",
+            json!({"errors": failures})
+        ));
+    }
+    tx.commit().await.map_err(failed)?;
+    Ok(json!({"results": results}))
+}
+
+/// The web PUT replaces every field, so an update that leaves `runTypeId` out would clear it. An MCP
+/// update that says nothing about the Run Type keeps the stored one (`runTypeId: null` still clears).
+async fn keep_run_types(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    operations: &mut [Value],
+) -> Result<(), String> {
+    let silent = |op: &Value| {
+        op["op"] == "upsert_workout"
+            && op.get("runTypeId").is_none()
+            && op.get("runType").is_none()
+            && op["id"].is_string()
+    };
+    let ids: Vec<String> = operations
+        .iter()
+        .filter(|op| silent(op))
+        .filter_map(|op| op["id"].as_str().map(str::to_owned))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let stored: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, run_type_id FROM planned_workouts WHERE owner_id=$1 AND id = ANY($2) AND run_type_id IS NOT NULL",
+    )
+    .bind(owner.to_string())
+    .bind(&ids)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| error_text(ApiError::database_error()))?;
+    for op in operations.iter_mut().filter(|op| silent(op)) {
+        if let Some((_, run_type)) = stored.iter().find(|(id, _)| op["id"] == id.as_str()) {
+            op["runTypeId"] = json!(run_type);
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
     ListActivities,
     GetActivity,
     GetActivitySamples,
     GetThresholds,
+    GetPlan,
+    GetSyncStatus,
+    ListShoes,
     SetLtTestRun,
     SetLtThreshold,
-    GetPlan,
-    UpsertPlannedWorkout,
-    DeletePlannedWorkout,
-    UpsertTrainingPhase,
-    DeleteTrainingPhase,
     ApplyPlanChanges,
+    ApplyShoeChanges,
     SyncGarmin,
-    GetSyncStatus,
 }
 
 impl Tool {
-    const ALL: [Tool; 14] = [
+    /// The order `tools/list` returns them in.
+    const ALL: [Tool; 12] = [
         Tool::ListActivities,
         Tool::GetActivity,
         Tool::GetActivitySamples,
         Tool::GetThresholds,
+        Tool::GetPlan,
+        Tool::GetSyncStatus,
+        Tool::ListShoes,
         Tool::SetLtTestRun,
         Tool::SetLtThreshold,
-        Tool::GetPlan,
-        Tool::UpsertPlannedWorkout,
-        Tool::DeletePlannedWorkout,
-        Tool::UpsertTrainingPhase,
-        Tool::DeleteTrainingPhase,
         Tool::ApplyPlanChanges,
+        Tool::ApplyShoeChanges,
         Tool::SyncGarmin,
-        Tool::GetSyncStatus,
     ];
 
     fn name(self) -> &'static str {
@@ -638,16 +1119,14 @@ impl Tool {
             Tool::GetActivity => "get_activity",
             Tool::GetActivitySamples => "get_activity_samples",
             Tool::GetThresholds => "get_thresholds",
+            Tool::GetPlan => "get_plan",
+            Tool::GetSyncStatus => "get_sync_status",
+            Tool::ListShoes => "list_shoes",
             Tool::SetLtTestRun => "set_lt_test_run",
             Tool::SetLtThreshold => "set_lt_threshold",
-            Tool::GetPlan => "get_plan",
-            Tool::UpsertPlannedWorkout => "upsert_planned_workout",
-            Tool::DeletePlannedWorkout => "delete_planned_workout",
-            Tool::UpsertTrainingPhase => "upsert_training_phase",
-            Tool::DeleteTrainingPhase => "delete_training_phase",
             Tool::ApplyPlanChanges => "apply_plan_changes",
+            Tool::ApplyShoeChanges => "apply_shoe_changes",
             Tool::SyncGarmin => "sync_garmin",
-            Tool::GetSyncStatus => "get_sync_status",
         }
     }
 
@@ -660,11 +1139,8 @@ impl Tool {
         match self {
             Tool::SetLtTestRun
             | Tool::SetLtThreshold
-            | Tool::UpsertPlannedWorkout
-            | Tool::DeletePlannedWorkout
-            | Tool::UpsertTrainingPhase
-            | Tool::DeleteTrainingPhase
-            | Tool::ApplyPlanChanges => &[PLAN_SCOPE],
+            | Tool::ApplyPlanChanges
+            | Tool::ApplyShoeChanges => &[PLAN_SCOPE],
             Tool::SyncGarmin => &[SYNC_SCOPE],
             // Read-only status: a token with either scope may poll the job it started.
             Tool::GetSyncStatus => &[READ_SCOPE, SYNC_SCOPE],
@@ -673,19 +1149,13 @@ impl Tool {
     }
 }
 
-fn tool(
-    tool: Tool,
-    title: &str,
-    description: String,
-    properties: Value,
-    required: &[&str],
-) -> (Tool, Value) {
+/// A read tool: one sentence says when to use it; the reading rules live in `INSTRUCTIONS`.
+fn tool(tool: Tool, description: &str, properties: Value, required: &[&str]) -> (Tool, Value) {
     (
         tool,
         json!({
             "name": tool.name(),
-            "title": title,
-            "description": format!("{description} {READING_RULES}"),
+            "description": description,
             "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
         }),
@@ -693,74 +1163,97 @@ fn tool(
 }
 
 /// Switches a tool built by `tool` to the write annotations.
-fn writing((tool, mut definition): (Tool, Value), destructive: bool) -> (Tool, Value) {
-    definition["annotations"] = json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": false, "openWorldHint": false});
+fn writing(
+    (tool, mut definition): (Tool, Value),
+    destructive: bool,
+    open_world: bool,
+) -> (Tool, Value) {
+    definition["annotations"] = json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": false, "openWorldHint": open_world});
     (tool, definition)
 }
 
-/// Tool order is stable.
+/// Same order as `Tool::ALL`.
 fn tools() -> Vec<(Tool, Value)> {
     vec![
         tool(
             Tool::ListActivities,
-            "List run activities",
-            "List the runner's Run Activities as summaries, newest first. Use it to find activityId values for get_activity. from and to are inclusive dates (YYYY-MM-DD) on the runner's own local clock; limit is 1-100 (default 20) and total counts every match. A processing status other than ready means analysis is unfinished and get_activity may refuse it.".into(),
+            "List the runner's Run Activities as summaries, newest first, to find activityId values.",
             json!({
-                "from": {"type": "string", "description": "First local date, YYYY-MM-DD."},
-                "to": {"type": "string", "description": "Last local date, YYYY-MM-DD."},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Page size, default 20."},
+                "from": {"type": "string", "description": "YYYY-MM-DD, local date."},
+                "to": {"type": "string", "description": "YYYY-MM-DD, local date."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT, "description": "Default 10."},
+                "offset": {"type": "integer", "minimum": 0, "description": "Skip this many; use nextOffset from the last result."},
             }),
             &[],
         ),
         tool(
             Tool::GetActivity,
-            "Get one run activity",
-            "Get the AI-coach JSON (schemaVersion 2.1.0) for one Run Activity: summary, laps, segments, quality, the current Field-test Threshold with zone edges, interval extremes, lap statistics, heart-rate zones, the matched Planned Workout and a provenance map. Read laps and segments first. Samples are omitted by default; set includeSamples=true only when laps and segments cannot answer the question. Samples are 30-second aggregated intervals, can be large, and a result over the size limit is refused.".into(),
-            json!({
-                "activityId": {"type": "string", "description": "Activity id from list_activities."},
-                "includeSamples": {"type": "boolean", "description": "Add 30-second sample intervals. Default false."},
-            }),
+            "Get the coach JSON for one Run Activity (laps, segments, quality, threshold, zones, matched workout, provenance); read laps and segments before asking for samples. A Recorded Metric is not a measured physiological value, and a Derived Analysis is computed by Runner's Garage.",
+            json!({"activityId": {"type": "string", "description": "From list_activities."}}),
             &["activityId"],
         ),
         tool(
             Tool::GetActivitySamples,
-            "Get activity samples",
-            "Get raw time-series for a window of one Run Activity. Read laps and segments with get_activity first, then request narrow windows around what you need: one call returns at most 1200 rows, so the window may span at most 1200 s at 1 s, 6000 s at 5 s, 12000 s at 10 s, 36000 s at 30 s; a wider request is refused, never truncated. resolutionSeconds=1 returns the recorded records as stored. 5, 10 and 30 aggregate time-weighted per interval, split at lap, segment, pause and gap boundaries, with min and max per metric. Missing metrics are null, never filled; timerRunning=false marks paused time, and interruptions lists the pauses and recording gaps inside the window. fromElapsed and toElapsed are seconds since the activity start; the window is half-open, [fromElapsed, toElapsed).".into(),
+            "Get raw time-series rows for one narrow window of a Run Activity, after reading laps and segments.",
             json!({
-                "activityId": {"type": "string", "description": "Activity id from list_activities."},
-                "fromElapsed": {"type": "number", "minimum": 0, "description": "Window start, elapsed seconds."},
-                "toElapsed": {"type": "number", "minimum": 0, "description": "Window end, elapsed seconds."},
-                "resolutionSeconds": {"type": "integer", "enum": [1, 5, 10, 30]},
-                "metrics": {"type": "array", "items": {"type": "string", "enum": ["pace", "hr", "power", "cadence", "altitude", "distance", "speed"]}, "description": "Subset of metrics; default all."},
+                "activityId": {"type": "string", "description": "From list_activities."},
+                "fromElapsed": {"type": "number", "minimum": 0, "description": "Window start, seconds since the activity start."},
+                "toElapsed": {"type": "number", "minimum": 0, "description": "Window end, seconds; at most 600 s after the start at 1 s, 1000/2000/6000 s at 5/10/30 s."},
+                "resolutionSeconds": {"type": "integer", "enum": [1, 5, 10, 30], "description": "1 = recorded records; others aggregate with min and max."},
+                "metrics": {"type": "array", "items": {"type": "string", "enum": ["pace", "hr", "power", "cadence", "altitude", "distance", "speed"]}, "description": "Default all."},
             }),
-            &["activityId", "fromElapsed", "toElapsed", "resolutionSeconds"],
+            &[
+                "activityId",
+                "fromElapsed",
+                "toElapsed",
+                "resolutionSeconds",
+            ],
         ),
         tool(
             Tool::GetThresholds,
-            "Get Field-test Threshold",
-            "Get the runner's current Field-test Threshold: current.lthrBpm, current.ltPaceSecondsPerKm, current.source (latest-test, average-of-two, manual or ai), current.testedAt (run date of the test, null for typed values), current.note (why the value deserves care: a window the runner chose, or a result the runner confirmed although the data was incomplete; null otherwise), and the heart-rate zone edges (zoneEdgesBpm) computed from the LTHR. current is null when the runner has no test or typed value yet. It comes from a field test run, not a blood-lactate measurement.".into(),
+            "Get the runner's current Field-test Threshold (LTHR, pace, source, test date, note) and heart-rate zone edges.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            Tool::GetPlan,
+            "Get Planned Workouts with match state, Training Phases and weekly planned-versus-actual sums for a date range of at most 400 days.",
+            json!({
+                "from": {"type": "string", "description": "YYYY-MM-DD."},
+                "to": {"type": "string", "description": "YYYY-MM-DD."},
+            }),
+            &["from", "to"],
+        ),
+        tool(
+            Tool::GetSyncStatus,
+            "Get the state and Import Result of a Garmin sync job, or the latest job, and when the last sync succeeded.",
+            json!({"jobId": {"type": "string", "description": "From sync_garmin; omit for the latest job."}}),
+            &[],
+        ),
+        tool(
+            Tool::ListShoes,
+            "List all the runner's shoes, retired ones included (see the retired flag), with total distance, activity count, last use and Default Shoe settings.",
             json!({}),
             &[],
         ),
         writing(
             tool(
                 Tool::SetLtTestRun,
-                "Save an LT Test Run",
-                "Save one Run Activity as an LT Test Run with the same rule as the web app: the test window is found from the laps, or from windowStartMinute (a minute of the run, 0 or more) when the laps do not show it. The result becomes the latest Field-test Threshold. If the result needs confirmation the call is refused with LT_TEST_NEEDS_CONFIRMATION; ask the runner, and only if they agree call again with confirm=true. A run with no usable result is refused. Returns the saved test and the current Field-test Threshold.".into(),
+                "Save a Run Activity as an LT Test Run, which becomes the latest Field-test Threshold; if it returns LT_TEST_NEEDS_CONFIRMATION ask the runner before retrying with confirm=true.",
                 json!({
-                    "activityId": {"type": "string", "description": "Activity id from list_activities."},
+                    "activityId": {"type": "string", "description": "From list_activities."},
                     "windowStartMinute": {"type": "number", "minimum": 0, "description": "Test start in minutes of the run, when the laps do not show it."},
-                    "confirm": {"type": "boolean", "description": "Set true only when the runner agreed to keep a result that needs confirmation."},
+                    "confirm": {"type": "boolean", "description": "Only after the runner agreed."},
                 }),
                 &["activityId"],
             ),
+            false,
             false,
         ),
         writing(
             tool(
                 Tool::SetLtThreshold,
-                "Set the Field-test Threshold",
-                "Set the runner's current Field-test Threshold by hand, only when the runner asked you to in this chat. Give lthrBpm (80-230) and/or ltPaceSecondsPerKm (120-900) and a non-empty reason (at most 500 characters); a call without a reason is refused. It is stored with source ai, shown as AI-set on the web, and the runner can change or remove it. Returns the current Field-test Threshold with its zone edges.".into(),
+                "Set the current Field-test Threshold by hand, only when the runner asked you to in this chat; stored as source ai and the runner can change it.",
                 json!({
                     "lthrBpm": {"type": "number", "minimum": 80, "maximum": 230},
                     "ltPaceSecondsPerKm": {"type": "number", "minimum": 120, "maximum": 900},
@@ -769,97 +1262,38 @@ fn tools() -> Vec<(Tool, Value)> {
                 &["reason"],
             ),
             false,
-        ),
-        tool(
-            Tool::GetPlan,
-            "Get training plan",
-            "Get Planned Workouts (with match state against Run Activities), Training Phases and weekly planned-versus-actual sums for from..to (inclusive YYYY-MM-DD, at most 400 days). A Planned Workout is intent, not a recorded run; weekly planned sums count Run workouts only.".into(),
-            json!({
-                "from": {"type": "string", "description": "First date, YYYY-MM-DD."},
-                "to": {"type": "string", "description": "Last date, YYYY-MM-DD."},
-            }),
-            &["from", "to"],
-        ),
-        writing(
-            tool(
-                Tool::UpsertPlannedWorkout,
-                "Create or update a planned workout",
-                "Create a Planned Workout (omit id) or update one (pass its id from get_plan). Everything you create is labelled AI in the runner's calendar. You may update workouts you created freely. A workout the runner wrote themselves is changed only if the runner explicitly asked you to in this chat; then pass userConfirmed=true, otherwise the call is refused. Run workouts are matched to Run Activities automatically. date is YYYY-MM-DD; kind is Run, Strength or Rest; completedManually applies to Strength only.".into(),
-                json!({
-                    "id": {"type": "string", "description": "Existing workout id to update; omit to create."},
-                    "date": {"type": "string", "description": "YYYY-MM-DD."},
-                    "kind": {"type": "string", "enum": ["Run", "Strength", "Rest"]},
-                    "slot": {"type": "string", "description": "Optional time of day label, at most 100 characters."},
-                    "title": {"type": "string", "description": "Required, at most 200 characters."},
-                    "purpose": {"type": "string", "description": "Optional: what this workout is for, a short phrase, at most 200 characters."},
-                    "targetDurationSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
-                    "targetDistanceMeters": {"type": "integer", "minimum": 1, "maximum": 1000000},
-                    "intensity": {"type": "string", "description": "At most 100 characters."},
-                    "notes": {"type": "string", "description": "At most 2000 characters."},
-                    "completedManually": {"type": "boolean"},
-                    "userConfirmed": {"type": "boolean", "description": "Set true only when the runner explicitly confirmed in chat that you may change their own item."},
-                }),
-                &["date", "kind", "title"],
-            ),
-            false,
-        ),
-        writing(
-            tool(
-                Tool::DeletePlannedWorkout,
-                "Delete a planned workout",
-                "Delete a Planned Workout you created (author AI). Workouts written by the runner cannot be deleted by you; the call is refused.".into(),
-                json!({"id": {"type": "string", "description": "Workout id from get_plan."}}),
-                &["id"],
-            ),
-            true,
-        ),
-        writing(
-            tool(
-                Tool::UpsertTrainingPhase,
-                "Create or update a training phase",
-                "Create a Training Phase (omit id) or update one (pass its id from get_plan). Everything you create is labelled AI. A phase the runner wrote themselves is changed only if the runner explicitly asked you to in this chat; then pass userConfirmed=true, otherwise the call is refused. startDate and endDate are inclusive YYYY-MM-DD.".into(),
-                json!({
-                    "id": {"type": "string", "description": "Existing phase id to update; omit to create."},
-                    "name": {"type": "string", "description": "Required, at most 100 characters."},
-                    "startDate": {"type": "string", "description": "YYYY-MM-DD."},
-                    "endDate": {"type": "string", "description": "YYYY-MM-DD, not before startDate."},
-                    "notes": {"type": "string", "description": "At most 2000 characters."},
-                    "userConfirmed": {"type": "boolean", "description": "Set true only when the runner explicitly confirmed in chat that you may change their own item."},
-                }),
-                &["name", "startDate", "endDate"],
-            ),
             false,
         ),
         writing(
             tool(
                 Tool::ApplyPlanChanges,
-                "Apply many plan changes at once",
-                "Apply 1-100 plan changes in one call, all or nothing: use it instead of repeated single-item calls whenever you change several Planned Workouts or Training Phases (for example a whole training block). Each operation has op (upsert_workout, upsert_phase, delete_workout or delete_phase) and the same fields as the matching single-item tool (id to update, omit it to create; userConfirmed as there). Every operation is checked first with the same rules as the single-item tools (AI label, the runner's own items need userConfirmed to be edited and can never be deleted by you); if any operation fails nothing is saved and the error lists each failing operation as {index, reason} (index counts from 0), so fix those and send the whole batch again. To create things that point at each other (a phase and its workouts) or to change an item right after creating it, give the creating upsert a ref of your choice (a unique short key, not an id) and use that ref as id in later operations of the same batch; a ref that is unknown or used before it is created fails the batch. Returns the created, updated and deleted ids per operation index, and refs mapping each ref to its new id.".into(),
+                "Create, update or delete several Planned Workouts, Training Phases and Run Types in one all-or-nothing call (1-100 operations); on any invalid operation nothing is saved and the error lists {index, reason}.",
                 json!({
                     "operations": {
                         "type": "array",
                         "minItems": 1,
-                        "maxItems": 100,
+                        "maxItems": MAX_BATCH_OPERATIONS,
                         "items": {
                             "type": "object",
                             "properties": {
-                                "op": {"type": "string", "enum": ["upsert_workout", "upsert_phase", "delete_workout", "delete_phase"]},
-                                "id": {"type": "string", "description": "Existing item id, or a ref created earlier in this batch, to update or delete; omit to create."},
-                                "ref": {"type": "string", "description": "Upserts that create: your key for the new item, for later operations in this batch to use as id."},
+                                "op": {"type": "string", "enum": ["upsert_workout", "upsert_phase", "upsert_run_type", "delete_workout", "delete_phase", "delete_run_type"]},
+                                "id": {"type": "string", "description": "Existing id (or an earlier ref) to update or delete; omit to create. upsert_run_type: id renames; no id reuses the name or creates. delete_run_type: id or name."},
+                                "runType": {"type": ["string", "null"], "description": "upsert_workout: Run Type name, any case; unknown names reject the batch. null clears."},
+                                "ref": {"type": "string", "description": "Upsert that creates: your key for the new item, usable as id later in this batch."},
                                 "date": {"type": "string", "description": "upsert_workout: YYYY-MM-DD."},
                                 "kind": {"type": "string", "enum": ["Run", "Strength", "Rest"], "description": "upsert_workout."},
-                                "slot": {"type": "string", "description": "upsert_workout: optional time of day label, at most 100 characters."},
+                                "slot": {"type": "string", "description": "upsert_workout: time of day, at most 100 characters."},
                                 "title": {"type": "string", "description": "upsert_workout: required, at most 200 characters."},
-                                "purpose": {"type": "string", "description": "upsert_workout: what this workout is for, a short phrase, at most 200 characters."},
+                                "purpose": {"type": "string", "description": "upsert_workout: at most 200 characters."},
                                 "targetDurationSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
                                 "targetDistanceMeters": {"type": "integer", "minimum": 1, "maximum": 1000000},
                                 "intensity": {"type": "string", "description": "upsert_workout: at most 100 characters."},
                                 "notes": {"type": "string", "description": "At most 2000 characters."},
                                 "completedManually": {"type": "boolean", "description": "upsert_workout: Strength only."},
-                                "name": {"type": "string", "description": "upsert_phase: required, at most 100 characters."},
+                                "name": {"type": "string", "description": "upsert_phase: required, at most 100 characters. upsert_run_type: at most 50."},
                                 "startDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD."},
                                 "endDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD, not before startDate."},
-                                "userConfirmed": {"type": "boolean", "description": "upserts only: true only when the runner explicitly confirmed in chat that you may change their own item."},
+                                "userConfirmed": {"type": "boolean", "description": "Upserts: true only when the runner confirmed in chat that you may change their own item."},
                             },
                             "required": ["op"],
                         },
@@ -868,33 +1302,51 @@ fn tools() -> Vec<(Tool, Value)> {
                 &["operations"],
             ),
             true,
+            false,
         ),
         writing(
             tool(
-                Tool::DeleteTrainingPhase,
-                "Delete a training phase",
-                "Delete a Training Phase you created (author AI). Phases written by the runner cannot be deleted by you; the call is refused.".into(),
-                json!({"id": {"type": "string", "description": "Phase id from get_plan."}}),
-                &["id"],
+                Tool::ApplyShoeChanges,
+                "Add or edit shoes, set which shoes an activity used, and set Default Shoes in one all-or-nothing call (1-100 operations); errors list {index, reason}.",
+                json!({
+                    "operations": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_BATCH_OPERATIONS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": ["upsert_shoe", "set_run_shoes", "set_default_shoe"]},
+                                "id": {"type": "string", "description": "upsert_shoe: existing shoe id to edit (omitted fields stay); omit to create."},
+                                "brand": {"type": "string", "description": "upsert_shoe: required to create, at most 100 characters."},
+                                "model": {"type": "string", "description": "upsert_shoe: required to create, at most 100 characters."},
+                                "nickname": {"type": ["string", "null"]},
+                                "size": {"type": ["string", "null"]},
+                                "startingDistanceMeters": {"type": "number", "minimum": 0},
+                                "retired": {"type": "boolean", "description": "Retiring removes the shoe from Default Shoes."},
+                                "activityId": {"type": "string", "description": "set_run_shoes: replaces every shoe of this activity."},
+                                "usages": {"type": "array", "items": {"type": "object", "properties": {"shoeId": {"type": "string"}, "distanceMeters": {"type": "number", "exclusiveMinimum": 0, "description": "Omit for the whole activity (then one shoe only)."}}, "required": ["shoeId"]}},
+                                "runType": {"type": ["string", "null"], "description": "set_default_shoe: Run Type name; omit or null for the general default."},
+                                "shoeId": {"type": ["string", "null"], "description": "set_default_shoe: required; null clears. Retired shoes are rejected."},
+                            },
+                            "required": ["op"],
+                        },
+                    },
+                }),
+                &["operations"],
             ),
             true,
+            false,
         ),
         writing(
             tool(
                 Tool::SyncGarmin,
-                "Pull new runs from Garmin",
-                "Pull the runner's new runs from Garmin now (incremental: continues from the last finished sync, or the last 30 days on the first sync, no date range, no history backfill). It uses the same job as the web app's Garmin button. Limited to one call per 5 minutes per account. It waits up to 30 seconds: if the sync finishes you get the Import Result counts (imported, duplicate, unsupported, failed); if not you get a jobId, then call get_sync_status with it instead of calling this again. Errors that mention Settings mean the runner must set or renew the Garmin API key there.".into(),
+                "Pull the runner's new runs from Garmin now (incremental, once per 5 minutes); if it returns a jobId, call get_sync_status instead of retrying.",
                 json!({}),
                 &[],
             ),
             false,
-        ),
-        tool(
-            Tool::GetSyncStatus,
-            "Get Garmin sync status",
-            "Get the state, Import Result counts (found, imported, duplicate, unsupported, failed) the failures list (garminActivityId plus a reason code such as DOWNLOAD_HTTP_403 or INVALID_FIT) and the skipped list (same shape; reason NOT_RUNNING_TYPE:<garmin typeKey> is final, any other code such as UNSUPPORTED_* is retried by the next sync or backfill that lists the activity) of a Garmin sync job, and when the last successful sync finished. Pass the jobId from sync_garmin; omit it for the latest job. state is queued, running, succeeded, partial or failed; poll again while it is queued or running.".into(),
-            json!({"jobId": {"type": "string", "description": "Job id from sync_garmin; omit for the latest job."}}),
-            &[],
+            true,
         ),
     ]
 }

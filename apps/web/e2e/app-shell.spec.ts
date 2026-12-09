@@ -10,12 +10,13 @@ const tabs = [
   { name: "Runs", path: "/history", url: /\/history/ },
   { name: "แผนซ้อม", path: "/calendar", url: /\/calendar/ },
   { name: "LT", path: "/lt", url: /\/lt$/ },
+  { name: "รองเท้า", path: "/shoes", url: /\/shoes$/ },
 ] as const;
 
 test.describe("phone shell", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("the four tabs navigate and exactly the current one is marked; Settings is not a tab", async ({ page }) => {
+  test("the five tabs navigate and exactly the current one is marked; Settings is not a tab", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "เมนูหลัก" });
@@ -161,7 +162,7 @@ test.describe("production build cascade", () => {
 test.describe("desktop shell", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("a top bar carries the four destinations and the gear at the right; no tab bar, content within ~1100px", async ({ page }) => {
+  test("a top bar carries the five destinations and the gear at the right; no tab bar, content within ~1100px", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
     const header = page.locator("header.site-header");

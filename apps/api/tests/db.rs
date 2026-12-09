@@ -393,7 +393,6 @@ async fn oauth_tables_and_indexes_exist() {
         let pool = db::connect(&url).await.expect("database should connect");
 
         for table in [
-            "oauth_clients",
             "oauth_login_requests",
             "oauth_authorization_codes",
             "oauth_access_tokens",

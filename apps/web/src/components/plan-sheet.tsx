@@ -3,7 +3,7 @@ import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { formatKm } from "../lib/formatters";
 import { useOffline } from "../lib/offline";
-import { AUTHOR_LABEL, savePhase, saveWorkout, setWorkoutMatch, type PlannedWorkout, type TrainingPhase, type WorkoutKind } from "../lib/plan-api";
+import { AUTHOR_LABEL, createRunType, listRunTypes, savePhase, saveWorkout, setWorkoutMatch, type PlannedWorkout, type RunType, type TrainingPhase, type WorkoutKind } from "../lib/plan-api";
 import { listRuns } from "../lib/runs-api";
 import type { RunSummary } from "../lib/runs-types";
 import { Sheet } from "./sheet";
@@ -50,6 +50,22 @@ function WorkoutForm({ workout: w, date, onClose, onSaved, onDelete }: { workout
   const [busy, setBusy] = useState(false);
   const { offline, reason } = useOffline();
 
+  const [types, setTypes] = useState<RunType[]>([]);
+  const [typeId, setTypeId] = useState(w?.runTypeId ?? "");
+  const [adding, setAdding] = useState(false);
+  const [newType, setNewType] = useState("");
+  useEffect(() => { listRunTypes().then(setTypes, () => setTypes([])); }, []);
+
+  async function addType() {
+    if (!newType.trim()) return;
+    setBusy(true); setError(null);
+    try {
+      const created = await createRunType(newType);
+      setTypes(list => [...list, created]); setTypeId(created.id); setAdding(false); setNewType("");
+    } catch (cause) { setError(failure(cause, "เพิ่มประเภทไม่สำเร็จ ลองใหม่อีกครั้ง")); }
+    finally { setBusy(false); }
+  }
+
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [pick, setPick] = useState("");
   useEffect(() => {
@@ -71,7 +87,7 @@ function WorkoutForm({ workout: w, date, onClose, onSaved, onDelete }: { workout
     setBusy(true); setError(null);
     try {
       await saveWorkout({
-        date: text("date"), kind, slot: blank(text("slot")), title: text("title"), purpose: blank(text("purpose")),
+        date: text("date"), kind, slot: blank(text("slot")), title: text("title"), purpose: blank(text("purpose")), runTypeId: kind === "Run" && typeId ? typeId : null,
         targetDurationSeconds: minutes ? Math.round(Number(minutes) * 60) : null,
         targetDistanceMeters: km ? Math.round(Number(km) * 1000) : null,
         intensity: blank(text("intensity")), notes: blank(text("notes")),
@@ -93,6 +109,20 @@ function WorkoutForm({ workout: w, date, onClose, onSaved, onDelete }: { workout
         <option value="Run">วิ่ง</option><option value="Strength">เวท</option><option value="Rest">พัก</option>
       </select>
     </label>
+    {kind === "Run" ? <div className="field-label">
+      <label className="field-label">ประเภทการวิ่ง
+        <select name="runType" value={adding ? "+" : typeId} onChange={e => { if (e.target.value === "+") setAdding(true); else { setAdding(false); setTypeId(e.target.value); } }}>
+          <option value="">ไม่ระบุ</option>
+          {types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          <option value="+">+ เพิ่มประเภท</option>
+        </select>
+      </label>
+      {adding ? <div className="dialog-actions">
+        <input aria-label="ชื่อประเภทใหม่" value={newType} maxLength={50} placeholder="เช่น Fartlek" onChange={e => setNewType(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void addType(); } }} />
+        <button className="secondary" type="button" disabled={busy || offline || !newType.trim()} title={reason} onClick={() => void addType()}>เพิ่ม</button>
+      </div> : null}
+    </div> : null}
     <label className="field-label">วันที่<input name="date" type="date" required defaultValue={w?.date ?? date} /></label>
     <label className="field-label">ระยะ (กม.)<input name="km" type="number" inputMode="decimal" min="0.001" step="any" defaultValue={w?.targetDistanceMeters ? w.targetDistanceMeters / 1000 : ""} /></label>
     <label className="field-label">เวลา (นาที)<input name="minutes" type="number" inputMode="decimal" min="1" step="any" defaultValue={w?.targetDurationSeconds ? w.targetDurationSeconds / 60 : ""} /></label>
