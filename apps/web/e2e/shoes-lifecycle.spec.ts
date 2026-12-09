@@ -46,7 +46,7 @@ test("shoe detail shows stats, retire moves the card, delete confirms the usage 
   await page.getByRole("button", { name: "เลิกใช้" }).click();
   await expect(page.getByRole("button", { name: "กลับมาใช้" })).toBeVisible();
   await page.getByRole("link", { name: "กลับไปรองเท้า" }).click();
-  await expect(page.getByTestId("active-shoes")).toHaveCount(0);
+  await expect(page.getByTestId("active-shoes").getByTestId("shoe-card")).toHaveCount(0);
   const retired = page.getByTestId("retired-shoes");
   await expect(retired.getByTestId("shoe-card")).toContainText("Hoka Clifton 9");
   expect(Number((await retired.getByTestId("shoe-total").innerText()).replace(/[^\d.]/g, ""))).toBeGreaterThan(10);
