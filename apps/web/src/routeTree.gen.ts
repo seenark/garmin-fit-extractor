@@ -17,6 +17,7 @@ import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated.history'
 import { Route as AuthenticatedLtRouteImport } from './routes/_authenticated.lt'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated.settings'
+import { Route as AuthenticatedShoesRouteImport } from './routes/_authenticated.shoes'
 import { Route as AuthenticatedExtractionsIdRouteImport } from './routes/_authenticated.extractions.$id'
 import { Route as AuthenticatedExtractionsIdShareRouteImport } from './routes/_authenticated.extractions_.$id.share'
 
@@ -59,6 +60,11 @@ const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedShoesRoute = AuthenticatedShoesRouteImport.update({
+  id: '/shoes',
+  path: '/shoes',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedExtractionsIdRoute =
   AuthenticatedExtractionsIdRouteImport.update({
     id: '/extractions/$id',
@@ -80,6 +86,7 @@ export interface FileRoutesByFullPath {
   '/history': typeof AuthenticatedHistoryRoute
   '/lt': typeof AuthenticatedLtRoute
   '/settings': typeof AuthenticatedSettingsRoute
+  '/shoes': typeof AuthenticatedShoesRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
 }
@@ -90,6 +97,7 @@ export interface FileRoutesByTo {
   '/history': typeof AuthenticatedHistoryRoute
   '/lt': typeof AuthenticatedLtRoute
   '/settings': typeof AuthenticatedSettingsRoute
+  '/shoes': typeof AuthenticatedShoesRoute
   '/': typeof AuthenticatedIndexRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
@@ -103,6 +111,7 @@ export interface FileRoutesById {
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
   '/_authenticated/lt': typeof AuthenticatedLtRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
+  '/_authenticated/shoes': typeof AuthenticatedShoesRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/extractions/$id': typeof AuthenticatedExtractionsIdRoute
   '/_authenticated/extractions_/$id/share': typeof AuthenticatedExtractionsIdShareRoute
@@ -117,6 +126,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/lt'
     | '/settings'
+    | '/shoes'
     | '/extractions/$id'
     | '/extractions/$id/share'
   fileRoutesByTo: FileRoutesByTo
@@ -127,6 +137,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/lt'
     | '/settings'
+    | '/shoes'
     | '/'
     | '/extractions/$id'
     | '/extractions/$id/share'
@@ -139,6 +150,7 @@ export interface FileRouteTypes {
     | '/_authenticated/history'
     | '/_authenticated/lt'
     | '/_authenticated/settings'
+    | '/_authenticated/shoes'
     | '/_authenticated/'
     | '/_authenticated/extractions/$id'
     | '/_authenticated/extractions_/$id/share'
@@ -208,6 +220,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/shoes': {
+      id: '/_authenticated/shoes'
+      path: '/shoes'
+      fullPath: '/shoes'
+      preLoaderRoute: typeof AuthenticatedShoesRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/extractions/$id': {
       id: '/_authenticated/extractions/$id'
       path: '/extractions/$id'
@@ -230,6 +249,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
   AuthenticatedLtRoute: typeof AuthenticatedLtRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
+  AuthenticatedShoesRoute: typeof AuthenticatedShoesRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedExtractionsIdRoute: typeof AuthenticatedExtractionsIdRoute
   AuthenticatedExtractionsIdShareRoute: typeof AuthenticatedExtractionsIdShareRoute
@@ -240,6 +260,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
   AuthenticatedLtRoute: AuthenticatedLtRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
+  AuthenticatedShoesRoute: AuthenticatedShoesRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedExtractionsIdRoute: AuthenticatedExtractionsIdRoute,
   AuthenticatedExtractionsIdShareRoute: AuthenticatedExtractionsIdShareRoute,

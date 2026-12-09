@@ -23,6 +23,7 @@ export function HistoryTable({ page, search, selectMode, selected, onSelect, onP
           <span className="list-row-main">
             <span className="list-row-title">{formatDateTime(item.startTime)}</span>
             <span className="list-row-sub">Pace {formatPaceTick(item.summary.averagePaceSecondsPerKm)} /กม. · HR {item.summary.averageHeartRateBpm === null ? "—" : formatNumber(item.summary.averageHeartRateBpm)}</span>
+            {item.runType ? <span className="list-row-sub" data-testid="run-type-label">{item.runType}</span> : null}
             {item.possibleDuplicate ? <span className="list-row-sub">อาจเป็นการวิ่งเดียวกัน · ยังเป็นกิจกรรมแยก</span> : null}
             {item.processing.status === "ready" ? null : <RunProcessingStatus processing={item.processing} />}
           </span>

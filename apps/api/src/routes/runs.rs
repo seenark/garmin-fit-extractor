@@ -180,6 +180,19 @@ pub async fn list_value(
             Ok::<_, ApiError>(value)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let mut items = items;
+    let ids: Vec<String> = items
+        .iter()
+        .filter_map(|i| i["id"].as_str().map(str::to_owned))
+        .collect();
+    let types = sqlx::query("SELECT p.matched_run_activity_id AS activity, rt.name FROM planned_workouts p JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id WHERE p.owner_id=$1 AND p.matched_run_activity_id = ANY($2)")
+        .bind(&owner).bind(&ids).fetch_all(pool).await.map_err(database)?;
+    for row in &types {
+        let activity: String = row.try_get("activity").map_err(database)?;
+        if let Some(item) = items.iter_mut().find(|i| i["id"] == activity.as_str()) {
+            item["runType"] = json!(row.try_get::<String, _>("name").map_err(database)?);
+        }
+    }
     Ok(json!({"items":items,"total":total,"limit":limit,"offset":offset}))
 }
 
@@ -281,13 +294,19 @@ async fn detail(
     let mut value = detail_value(&state.db, user_id, activity, false).await?;
     value["localDate"] = Value::Null;
     value["matchedWorkout"] = Value::Null;
+    value["runType"] = Value::Null;
     value["routeShape"] = Value::Null;
-    let share = sqlx::query("SELECT a.local_date::text AS local_date, (SELECT json_build_object('title',p.title,'kind',p.kind)::text FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2")
+    let share = sqlx::query("SELECT a.local_date::text AS local_date, (SELECT json_build_object('title',p.title,'kind',p.kind)::text FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout, (SELECT rt.name FROM planned_workouts p JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS run_type FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2")
         .bind(user_id.to_string()).bind(activity.to_string()).fetch_optional(&state.db).await.map_err(database)?;
     if let Some(share) = share {
         value["localDate"] = json!(
             share
                 .try_get::<Option<String>, _>("local_date")
+                .map_err(database)?
+        );
+        value["runType"] = json!(
+            share
+                .try_get::<Option<String>, _>("run_type")
                 .map_err(database)?
         );
         if let Some(workout) = share
@@ -298,6 +317,8 @@ async fn detail(
                 serde_json::from_str(&workout).map_err(|_| ApiError::database_error())?;
         }
     }
+    value["shoeUsages"] =
+        super::shoes::usages_json(&state.db, &user_id.to_string(), &activity.to_string()).await?;
     if let Some(manifest) = value["revisionId"].as_str().map(str::to_owned) {
         let (view, route_shape) = tokio::join!(
             load_view(&state.db, user_id, activity, &manifest),

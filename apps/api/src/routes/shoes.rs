@@ -1,0 +1,299 @@
+use crate::{app::AppState, auth::AuthenticatedUser, error::ApiError};
+use axum::{
+    Json, Router,
+    extract::{Path, State, rejection::JsonRejection},
+    http::StatusCode,
+    routing::{get, put},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v2/shoes", get(list).post(create))
+        .route("/api/v2/shoes/{id}", put(update))
+        .route("/api/v2/runs/{id}/shoes", put(set_usages))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, no-store"),
+        ))
+}
+
+const MAX_TEXT_CHARS: usize = 100;
+const MAX_SIZE_CHARS: usize = 50;
+const MAX_STARTING_METERS: f64 = 100_000_000.0;
+
+fn invalid(message: &'static str) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "INVALID_SHOE_REQUEST", message)
+}
+fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "Shoe was not found.")
+}
+fn database(_: sqlx::Error) -> ApiError {
+    ApiError::database_error()
+}
+fn body<T>(result: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
+    result
+        .map(|Json(value)| value)
+        .map_err(|_| invalid("Request body is not valid for a shoe."))
+}
+fn uuid(text: &str) -> Result<String, ApiError> {
+    Uuid::parse_str(text)
+        .map(|u| u.to_string())
+        .map_err(|_| not_found())
+}
+fn text(
+    value: Option<String>,
+    max: usize,
+    message: &'static str,
+) -> Result<Option<String>, ApiError> {
+    match value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+        Some(v) if v.chars().count() > max => Err(invalid(message)),
+        other => Ok(other),
+    }
+}
+
+const SHOE_SELECT: &str = "SELECT s.id, s.brand, s.model, s.nickname, s.size, s.starting_distance_meters, s.retired_at IS NOT NULL AS retired, \
+    s.starting_distance_meters + COALESCE(t.used,0) AS total, COALESCE(t.cnt,0) AS cnt, t.last_used \
+    FROM shoes s LEFT JOIN (SELECT u.shoe_id, \
+        sum(COALESCE(u.distance_meters,(a.summary->>'distanceMeters')::float8))::float8 AS used, count(*) AS cnt, max(a.local_date)::text AS last_used \
+        FROM shoe_usages u JOIN runs_activities a ON a.id=u.activity_id AND a.owner_id=u.owner_id \
+        WHERE u.owner_id=$1 AND NOT EXISTS(SELECT 1 FROM runs_tombstones x WHERE x.activity_id=a.id) GROUP BY u.shoe_id) t ON t.shoe_id=s.id \
+    WHERE s.owner_id=$1";
+
+/// What the runner sees on a chip: the nickname when set, else "brand model".
+fn display_name(brand: &str, model: &str, nickname: Option<&str>) -> String {
+    nickname.map_or_else(|| format!("{brand} {model}"), str::to_owned)
+}
+
+fn shoe_json(row: &sqlx::postgres::PgRow) -> Value {
+    let (brand, model) = (row.get::<String, _>("brand"), row.get::<String, _>("model"));
+    let nickname = row.get::<Option<String>, _>("nickname");
+    json!({
+        "id": row.get::<String, _>("id"),
+        "displayName": display_name(&brand, &model, nickname.as_deref()),
+        "brand": brand,
+        "model": model,
+        "nickname": nickname,
+        "size": row.get::<Option<String>, _>("size"),
+        "startingDistanceMeters": row.get::<f64, _>("starting_distance_meters"),
+        "retired": row.get::<bool, _>("retired"),
+        "totalDistanceMeters": row.get::<f64, _>("total"),
+        "activityCount": row.get::<i64, _>("cnt"),
+        "lastUsedDate": row.get::<Option<String>, _>("last_used"),
+    })
+}
+
+async fn fetch_shoe(pool: &sqlx::PgPool, owner: &str, id: &str) -> Result<Value, ApiError> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SHOE_SELECT} AND s.id=$2")))
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(database)?
+        .ok_or_else(not_found)?;
+    Ok(shoe_json(&row))
+}
+
+async fn list(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+) -> Result<Json<Value>, ApiError> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SHOE_SELECT} ORDER BY s.created_at, s.id"
+    )))
+    .bind(user_id.to_string())
+    .fetch_all(&state.db)
+    .await
+    .map_err(database)?;
+    Ok(Json(
+        json!({ "shoes": rows.iter().map(shoe_json).collect::<Vec<_>>() }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ShoeBody {
+    brand: String,
+    model: String,
+    nickname: Option<String>,
+    size: Option<String>,
+    starting_distance_meters: Option<f64>,
+}
+struct Shoe {
+    brand: String,
+    model: String,
+    nickname: Option<String>,
+    size: Option<String>,
+    starting: f64,
+}
+fn validate(b: ShoeBody) -> Result<Shoe, ApiError> {
+    let starting = b.starting_distance_meters.unwrap_or(0.0);
+    if !(0.0..=MAX_STARTING_METERS).contains(&starting) {
+        return Err(invalid("startingDistanceMeters must be 0–100000000."));
+    }
+    Ok(Shoe {
+        brand: text(
+            Some(b.brand),
+            MAX_TEXT_CHARS,
+            "brand is required, at most 100 characters.",
+        )?
+        .ok_or_else(|| invalid("brand is required, at most 100 characters."))?,
+        model: text(
+            Some(b.model),
+            MAX_TEXT_CHARS,
+            "model is required, at most 100 characters.",
+        )?
+        .ok_or_else(|| invalid("model is required, at most 100 characters."))?,
+        nickname: text(
+            b.nickname,
+            MAX_TEXT_CHARS,
+            "nickname is at most 100 characters.",
+        )?,
+        size: text(b.size, MAX_SIZE_CHARS, "size is at most 50 characters.")?,
+        starting,
+    })
+}
+
+async fn create(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    payload: Result<Json<ShoeBody>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let s = validate(body(payload)?)?;
+    let owner = user_id.to_string();
+    let id = Uuid::now_v7().to_string();
+    sqlx::query("INSERT INTO shoes(id,owner_id,brand,model,nickname,size,starting_distance_meters) VALUES($1,$2,$3,$4,$5,$6,$7)")
+        .bind(&id).bind(&owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting)
+        .execute(&state.db).await.map_err(database)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(fetch_shoe(&state.db, &owner, &id).await?),
+    ))
+}
+
+async fn update(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(id): Path<String>,
+    payload: Result<Json<ShoeBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let id = uuid(&id)?;
+    let s = validate(body(payload)?)?;
+    let owner = user_id.to_string();
+    let changed = sqlx::query("UPDATE shoes SET brand=$3,model=$4,nickname=$5,size=$6,starting_distance_meters=$7,updated_at=now() WHERE id=$1 AND owner_id=$2")
+        .bind(&id).bind(&owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting)
+        .execute(&state.db).await.map_err(database)?;
+    if changed.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    Ok(Json(fetch_shoe(&state.db, &owner, &id).await?))
+}
+
+/// Shoe Usages of one activity for the detail response: shoe, display name, distance (null = whole), source.
+pub async fn usages_json(
+    pool: &sqlx::PgPool,
+    owner: &str,
+    activity: &str,
+) -> Result<Value, ApiError> {
+    let rows = sqlx::query("SELECT s.id, s.brand, s.model, s.nickname, u.distance_meters, u.source FROM shoe_usages u JOIN shoes s ON s.id=u.shoe_id WHERE u.owner_id=$1 AND u.activity_id=$2 ORDER BY u.created_at, s.id")
+        .bind(owner).bind(activity).fetch_all(pool).await.map_err(database)?;
+    Ok(Value::Array(
+        rows.iter()
+            .map(|r| {
+                let nickname = r.get::<Option<String>, _>("nickname");
+                json!({
+                    "shoeId": r.get::<String, _>("id"),
+                    "displayName": display_name(&r.get::<String, _>("brand"), &r.get::<String, _>("model"), nickname.as_deref()),
+                    "distanceMeters": r.get::<Option<f64>, _>("distance_meters"),
+                    "source": r.get::<String, _>("source"),
+                })
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct UsagesBody {
+    usages: Vec<UsageBody>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct UsageBody {
+    shoe_id: String,
+    /// Absent or null = the whole activity.
+    distance_meters: Option<f64>,
+}
+
+/// Replace-all: the posted list becomes the activity's Shoe Usages, stored as Manual.
+async fn set_usages(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(activity): Path<String>,
+    payload: Result<Json<UsagesBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let activity = Uuid::parse_str(&activity)
+        .map_err(|_| ApiError::not_found())?
+        .to_string();
+    let usages = body(payload)?.usages;
+    let owner = user_id.to_string();
+    let shoe_ids = usages
+        .iter()
+        .map(|u| uuid(&u.shoe_id))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| invalid("shoeId must be one of your shoes."))?;
+    let mut seen = shoe_ids.clone();
+    seen.sort();
+    seen.dedup();
+    if seen.len() != shoe_ids.len() {
+        return Err(invalid("A shoe can be used at most once per activity."));
+    }
+    let whole = usages.iter().any(|u| u.distance_meters.is_none());
+    if whole && usages.len() > 1 {
+        return Err(invalid("A whole-activity shoe must be the only shoe."));
+    }
+    if usages.iter().any(|u| {
+        u.distance_meters
+            .is_some_and(|d| !d.is_finite() || d <= 0.0)
+    }) {
+        return Err(invalid("distanceMeters must be greater than 0."));
+    }
+    let mut tx = state.db.begin().await.map_err(database)?;
+    let distance: Option<f64> = sqlx::query_scalar("SELECT (a.summary->>'distanceMeters')::float8 FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id) FOR UPDATE")
+        .bind(&owner).bind(&activity).fetch_optional(&mut *tx).await.map_err(database)?
+        .ok_or_else(ApiError::not_found)?;
+    let fixed: f64 = usages.iter().filter_map(|u| u.distance_meters).sum();
+    if fixed > distance.unwrap_or(0.0) {
+        return Err(invalid(
+            "Shoe distances add up to more than the activity distance.",
+        ));
+    }
+    let owned: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM shoes WHERE owner_id=$1 AND id=ANY($2)")
+            .bind(&owner)
+            .bind(&shoe_ids)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(database)?;
+    if owned != shoe_ids.len() as i64 {
+        return Err(invalid("shoeId must be one of your shoes."));
+    }
+    sqlx::query("DELETE FROM shoe_usages WHERE owner_id=$1 AND activity_id=$2")
+        .bind(&owner)
+        .bind(&activity)
+        .execute(&mut *tx)
+        .await
+        .map_err(database)?;
+    for (shoe, usage) in shoe_ids.iter().zip(&usages) {
+        sqlx::query("INSERT INTO shoe_usages(owner_id,activity_id,shoe_id,distance_meters,source) VALUES($1,$2,$3,$4,'Manual')")
+            .bind(&owner).bind(&activity).bind(shoe).bind(usage.distance_meters)
+            .execute(&mut *tx).await.map_err(database)?;
+    }
+    tx.commit().await.map_err(database)?;
+    Ok(Json(
+        json!({ "shoeUsages": usages_json(&state.db, &owner, &activity).await? }),
+    ))
+}

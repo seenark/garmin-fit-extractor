@@ -12,6 +12,7 @@ import { RunLapChart } from "../components/run-lap-chart";
 import { HrZoneBar } from "../components/run-zone-charts";
 import { RunExportActions } from "../components/run-export-actions";
 import { RunProcessingStatus } from "../components/run-processing-status";
+import { RunShoes } from "../components/run-shoes";
 import { ApiError } from "../lib/api";
 import { useOffline } from "../lib/offline";
 import { deleteRun, getRun, reprocessRun, validateHistorySearch } from "../lib/runs-api";
@@ -85,9 +86,11 @@ function ExtractionDetailPage() {
     <section className="run-summary" aria-label="สรุปกิจกรรม">
       <RunProcessingStatus processing={detail.processing} sourceUnavailable={detail.sourceUnavailable} />
       {error ? <p className="error" role="alert">{error}</p> : null}
+      {detail.runType ? <p className="section-note" data-testid="run-type-label">ประเภท: {detail.runType}</p> : null}
       <dl className="runs-metrics">{metrics.map((metric, index) => <div key={metric.label} className={`card run-metric${index === 0 ? " run-metric-lead" : ""}`}><dt>{metric.label}</dt><dd>{metric.value} <span>{metric.unit}</span></dd></div>)}</dl>
     </section>
     {detail.view ? <RunCharts key={`${detail.id}:${detail.revisionId}`} view={detail.view} /> : <section className="card run-card"><h2>ข้อมูลกราฟ</h2><p>{detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน และไม่มีข้อมูลรายจุดให้ทำกราฟ ระบบจึงไม่สร้างกราฟหรือเดาข้อมูลที่ขาด" : processing ? "กราฟจะแสดงเมื่อประมวลผลกิจกรรมนี้เสร็จ" : "ยังไม่มีข้อมูลสำหรับทำกราฟของกิจกรรมนี้"}</p></section>}
+    <RunShoes activityId={detail.id} usages={detail.shoeUsages ?? []} />
     {detail.view ? <RunLapChart laps={detail.view.laps} /> : null}
     {detail.view ? <HrZoneBar zones={detail.hrZones} /> : null}
     {limitations.length ? <section className="run-limitations"><h2 className="section-label">ข้อจำกัดของข้อมูล</h2><ul className="card card-list">{limitations.map((text) => <li key={text} className="list-row">{text}</li>)}</ul></section> : null}

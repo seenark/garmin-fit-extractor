@@ -73,7 +73,7 @@ function AddToPlan() {
     setBusy(true); setMessage(null);
     try {
       await saveWorkout({
-        date, kind: "Run", slot: null, title: "LT Test Run", purpose: null, targetDurationSeconds: 55 * 60, targetDistanceMeters: null,
+        date, kind: "Run", slot: null, title: "LT Test Run", purpose: null, runTypeId: null, targetDurationSeconds: 55 * 60, targetDistanceMeters: null,
         intensity: "หนักแต่คุมได้", notes: WORKOUT_NOTE, completedManually: false,
       });
       setMessage({ ok: true, text: `เพิ่มลงแผนซ้อมวันที่ ${formatDate(date)} แล้ว` });

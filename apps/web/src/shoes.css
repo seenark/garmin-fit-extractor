@@ -1,0 +1,5 @@
+.shoe-list { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.shoe-card { display: grid; gap: var(--space-2xs); padding: var(--space-md); text-align: start; }
+.shoe-card h2 { font-size: var(--text-lg); margin: 0; overflow-wrap: anywhere; }
+.shoe-card p { color: var(--color-muted); margin: 0; }
+.shoe-total { color: var(--color-ink); font-family: var(--font-display); font-size: var(--text-lg); font-variant-numeric: tabular-nums; }

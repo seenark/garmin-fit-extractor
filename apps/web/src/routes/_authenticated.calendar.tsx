@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { PageHeader } from "../components/page-header";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
+import { RunTypesSheet } from "../components/run-types-sheet";
 import { WeeklyPlanChart } from "../components/weekly-plan-chart";
 import { EmptyCard, RunCard, WorkoutCard } from "../components/workout-card";
 import { ApiError } from "../lib/api";
@@ -67,6 +68,7 @@ function CalendarPage() {
   const [toggling, setToggling] = useState<string | null>(null);
   const [editing, setEditing] = useState<PlanEditing | null>(null);
   const [deleting, setDeleting] = useState<PlanEditing | null>(null);
+  const [managingTypes, setManagingTypes] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const [stripDir, setStripDir] = useState<-1 | 0 | 1>(0);
@@ -149,7 +151,7 @@ function CalendarPage() {
   async function toggleCompleted(w: PlannedWorkout) {
     setToggling(w.id);
     try {
-      await saveWorkout({ date: w.date, kind: w.kind, slot: w.slot, title: w.title, purpose: w.purpose, targetDurationSeconds: w.targetDurationSeconds, targetDistanceMeters: w.targetDistanceMeters, intensity: w.intensity, notes: w.notes, completedManually: !w.completedManually }, w.id);
+      await saveWorkout({ date: w.date, kind: w.kind, slot: w.slot, title: w.title, purpose: w.purpose, runTypeId: w.runTypeId, targetDurationSeconds: w.targetDurationSeconds, targetDistanceMeters: w.targetDistanceMeters, intensity: w.intensity, notes: w.notes, completedManually: !w.completedManually }, w.id);
       await load();
     } catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง"); }
     finally { setToggling(null); }
@@ -409,6 +411,7 @@ function CalendarPage() {
           {menu ? <div ref={menuEl} id="cal-add-menu" className="cal-menu">
             <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "workout", item: null, date: selected })}>เพิ่มรายการซ้อม</button>
             <button type="button" className="quiet cal-btn" onClick={() => openFromMenu({ type: "phase", item: null, date: selected })}>เพิ่มช่วงฝึก</button>
+            <button type="button" className="quiet cal-btn" onClick={() => { setMenu(false); plusEl.current?.focus(); setManagingTypes(true); }}>จัดการประเภท</button>
           </div> : null}
         </div>
       </>}
@@ -496,6 +499,7 @@ function CalendarPage() {
     </div>
 
     {editing ? <PlanSheet editing={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} onDelete={() => setDeleting(editing)} /> : null}
+    {managingTypes ? <RunTypesSheet onClose={() => setManagingTypes(false)} onChanged={() => void load()} /> : null}
     {deleting ? <ConfirmDeleteDialog title={deleting.type === "workout" ? "ลบรายการซ้อมนี้?" : "ลบช่วงฝึกนี้?"} description={deleting.type === "workout" ? (deleting.item as PlannedWorkout).title : (deleting.item as TrainingPhase).name} confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} />
       : null}
   </div>;

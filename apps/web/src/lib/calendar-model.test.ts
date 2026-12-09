@@ -72,7 +72,7 @@ describe("week dates", () => {
 
 describe("day markers", () => {
   const workout = (over: Partial<PlannedWorkout>): PlannedWorkout => ({
-    id: "w", date: "2026-12-02", kind: "Run", slot: null, title: "x", purpose: null, targetDurationSeconds: null, targetDistanceMeters: null,
+    id: "w", date: "2026-12-02", kind: "Run", slot: null, title: "x", purpose: null, runTypeId: null, runTypeName: null, targetDurationSeconds: null, targetDistanceMeters: null,
     intensity: null, notes: null, author: "User", completedManually: false, matchedRunActivityId: null, matchSource: "None", matchedActivity: null, ...over,
   });
   test("two slots sort morning first; markers go run, strength, rest; done follows the kind's rule", () => {
