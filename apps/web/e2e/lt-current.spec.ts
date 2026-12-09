@@ -45,8 +45,11 @@ test("a typed value is labelled กรอกเอง", async ({ page }) => {
   const state = { value: { current: latest, average: null } as LtCurrentState, puts: [] as unknown[] };
   await mock(page, state);
   await page.goto("/lt");
-  await page.getByLabel(/^LTHR/).fill("170");
-  await page.getByRole("button", { name: "บันทึกค่าที่กรอก" }).click();
+  await page.getByRole("button", { name: /กรอกค่าเอง/ }).click();
+  const sheet = page.getByRole("dialog", { name: "กรอกค่าเอง" });
+  await sheet.getByLabel(/^LTHR/).fill("170");
+  await sheet.getByRole("button", { name: "บันทึกค่าที่กรอก" }).click();
+  await expect(sheet).toHaveCount(0);
   await expect(page.getByTestId("lt-source")).toContainText("กรอกเอง");
   await expect(page.getByTestId("lt-current")).toContainText("170");
   expect(state.puts).toEqual([{ source: "manual", lthrBpm: 170 }]);
@@ -74,17 +77,17 @@ test("an AI-set value is labelled ตั้งค่าโดย AI on the page 
   await expect(page.getByTestId("lt-card")).toContainText("ตั้งค่าโดย AI");
 });
 
-test("page order: protocol, current value, zones, then history last", async ({ page }) => {
+test("page order: current value, zones, actions, then history last", async ({ page }) => {
   await mock(page, { value: { current: latest, average: null }, puts: [] });
   await page.route("**/api/v2/lt/zone-time*", (route) => route.fulfill({ status: 409, json: { error: { code: "LTHR_UNAVAILABLE", message: "x" } } }));
   await page.goto("/lt");
-  // Sections render after their data loads; read the headings only once the last one (history) is there.
-  await expect(page.getByRole("heading", { level: 2, name: /ประวัติเทสต์/ })).toBeVisible();
+  await expect(page.getByTestId("lt-current")).toContainText("165");
   const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
   const at = (text: string) => headings.findIndex((h) => h.includes(text));
-  expect(at("ค่าปัจจุบัน")).toBeGreaterThan(at("ตารางเวลาเทสต์"));
-  expect(at("โซนหัวใจจาก LTHR")).toBeGreaterThan(at("ค่าปัจจุบัน"));
+  expect(at("โซนของคุณ")).toBeGreaterThanOrEqual(0);
+  expect(at("เทสต์และค่า LT")).toBeGreaterThan(at("โซนของคุณ"));
   expect(at("ประวัติเทสต์")).toBe(headings.length - 1);
+  expect(at("ประวัติเทสต์")).toBeGreaterThan(at("เทสต์และค่า LT"));
 });
 
 test("deleting a test asks in the confirm dialog first and keeps the test on cancel", async ({ page }) => {

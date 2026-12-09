@@ -27,6 +27,7 @@ test("split a run across two shoes by lap, then over-distance km is rejected", a
   }
 
   await page.goto(runPath);
+  await page.getByTestId("run-shoe-cell").click();
   const section = page.getByTestId("run-shoes");
   await section.getByRole("radio", { name: "ตาม lap" }).click();
   const lapSelects = section.getByTestId("shoe-lap-list").getByRole("combobox");
@@ -36,6 +37,8 @@ test("split a run across two shoes by lap, then over-distance km is rejected", a
   await section.getByRole("button", { name: "บันทึกตาม lap" }).click();
   await expect(section.getByTestId("shoe-split-summary")).toContainText("Nike Alpha");
   await expect(section.getByTestId("shoe-split-summary")).toContainText("Asics Beta");
+  await section.getByRole("button", { name: "ปิด" }).click();
+  await expect(page.getByTestId("run-shoe-cell")).toContainText(/Nike Alpha \+1|Asics Beta \+1/);
 
   await page.goto("/shoes");
   for (const name of ["Nike Alpha", "Asics Beta"]) {
@@ -44,6 +47,7 @@ test("split a run across two shoes by lap, then over-distance km is rejected", a
   }
 
   await page.goto(runPath);
+  await page.getByTestId("run-shoe-cell").click();
   await page.getByTestId("run-shoes").getByRole("radio", { name: "พิมพ์ กม." }).click();
   const row = page.getByTestId("shoe-km-row").first();
   await row.getByRole("combobox").selectOption({ label: "Nike Alpha" });

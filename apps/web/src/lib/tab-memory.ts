@@ -74,3 +74,23 @@ export function parseTabMemory(raw: string | null | undefined): TabMemory {
   }
   return memory;
 }
+
+/** sessionStorage is unavailable in some private modes; memory then lives only until reload. */
+export function loadTabMemory(): TabMemory {
+  try {
+    return parseTabMemory(sessionStorage.getItem(TAB_MEMORY_STORAGE_KEY));
+  } catch {
+    return EMPTY_TAB_MEMORY;
+  }
+}
+
+export function recordTabLocation(location: TabLocation): void {
+  const before = loadTabMemory();
+  const after = remember(before, location);
+  if (after === before) return;
+  try {
+    sessionStorage.setItem(TAB_MEMORY_STORAGE_KEY, serializeTabMemory(after));
+  } catch {
+    // Remembering is best effort.
+  }
+}

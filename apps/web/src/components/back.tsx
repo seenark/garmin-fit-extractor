@@ -1,17 +1,18 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
-import { backAction, resolveParentPath } from "../lib/back";
+import { backAction, resolveParentPath, type ParentDecl } from "../lib/back";
 import { previousPath } from "../lib/nav-history";
 
 /** The one back control. It goes to the parent the route declares in its static data, labelled with the parent's title. */
-export function Back({ search }: { search?: object }) {
+export function Back({ search, parent: override }: { search?: object; parent?: ParentDecl }) {
   const router = useRouter();
-  const { parent, params } = useRouterState({
+  const { parent: declared, params } = useRouterState({
     select: state => {
       const leaf = state.matches.at(-1);
       return { parent: leaf?.staticData.parent, params: (leaf?.params ?? {}) as Record<string, string> };
     },
   });
+  const parent = override ?? declared;
   if (!parent) return null;
   const target = { to: parent.to, params, search } as never;
   const go = (event: MouseEvent) => {

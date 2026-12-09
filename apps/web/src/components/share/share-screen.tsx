@@ -5,17 +5,18 @@ import { SHARE_STYLE_MAP_CONTEXT } from "../../lib/share-card/styles";
 import { downloadPng } from "../../lib/share-card/raster";
 import { loadShareOptions, saveShareOptions } from "../../lib/share-card/storage";
 import type { RunDetail, RunOrder } from "../../lib/runs-types";
-import { Back } from "../back";
+import { ShareModal } from "./share-modal";
 import { ShareSaveMenu } from "./share-save-menu";
 import { ShareToolBar, ShareToolPanel, type ToolContext, type ToolId } from "./share-tools";
 import { useMapContext } from "./use-map-context";
 import { useSharePng } from "./use-share-png";
 import { ShareReplay } from "./share-replay";
 import { ShareLive } from "./share-live";
+import { useShareVideo } from "./use-share-video";
 
 interface Props {
   detail: RunDetail & { revisionId: string };
-  back: { offset: number; order: RunOrder };
+  back: { order: RunOrder };
 }
 
 /** Full-screen Share Card maker. The image is drawn from the revision pinned on open until the user asks for the latest. */
@@ -44,6 +45,20 @@ export function ShareScreen({ detail, back }: Props) {
   useEffect(() => () => photo?.close(), [photo]);
   const change = (patch: Partial<ShareOptions>) => { setStatus(""); setOptions((current) => ({ ...current, ...patch })); };
 
+  const file = useMemo(() => png ? new File([png.blob], "run-card.png", { type: "image/png" }) : null, [png]);
+  const canShare = file !== null && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+  const video = useShareVideo({ input, options, photo, disabled: rendering, onNote: onVideoNote });
+
+  async function share() {
+    if (!file) return;
+    setDownloadError(null);
+    try {
+      await navigator.share({ files: [file] });
+    } catch (failure) {
+      if (!(failure instanceof DOMException && failure.name === "AbortError")) setDownloadError("แชร์ไม่สำเร็จ ลองอีกครั้ง");
+    }
+  }
+
   function download() {
     if (!png) return;
     setDownloadError(null);
@@ -62,16 +77,19 @@ export function ShareScreen({ detail, back }: Props) {
     defaultTitle: pinned.matchedWorkout?.title.trim() || DEFAULT_TITLE,
     onPhoto: (next) => { setStatus(""); setPhoto(next); },
   };
-  return <div className="share-editor" data-testid="share-screen">
-    <div className="share-topbar">
-      <Back search={back} />
-      <button type="button" className="quiet share-play" aria-label="เล่น" disabled={!png} onClick={() => setPlayCount(playCount + 1)}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-      </button>
-      <ShareSaveMenu png={{ disabled: rendering || !png || Boolean(error), busy: rendering, onSave: download }} video={{ input, options, photo, disabled: rendering, onNote: onVideoNote }} />
-    </div>
-    {newer ? <p className="card share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
-    <div className="card share-stage" aria-busy={rendering}>
+  return <ShareModal
+    search={back}
+    testId="share-screen"
+    center={<button type="button" className="quiet share-play" disabled={!png} onClick={() => setPlayCount(playCount + 1)}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>Replay
+    </button>}
+    trailing={<ShareSaveMenu
+      png={{ disabled: rendering || !png || Boolean(error), busy: rendering, onSave: download }}
+      video={{ disabled: video.disabled, busy: video.busy, title: video.title, onSave: video.start }}
+      share={canShare ? { disabled: rendering || Boolean(error), onShare: () => void share() } : undefined} />}
+  >
+    {newer ? <p className="share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}
+    <div className="share-stage" aria-busy={rendering}>
       <ShareLive input={input} options={options} photo={photo} visible={!settled} />
       {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" hidden={!settled} /> : null}
       {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
@@ -82,5 +100,5 @@ export function ShareScreen({ detail, back }: Props) {
       <ShareToolPanel tool={tool} context={context} />
       <ShareToolBar value={tool} onChange={setTool} />
     </div>
-  </div>;
+  </ShareModal>;
 }

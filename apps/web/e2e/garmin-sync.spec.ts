@@ -60,7 +60,7 @@ test("a never-synced connected user syncs incrementally without a range or a she
   expect(posts).toEqual([{ kind: "incremental" }]);
   await expect(page.getByTestId("runs-sync-last")).toHaveText("ล่าสุด เมื่อสักครู่");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["เพิ่มไฟล์", "ดึงย้อนหลังจาก Garmin"]);
+  await expect(page.getByRole("dialog", { name: "เพิ่ม", exact: true }).getByRole("button").filter({ hasNotText: "ปิด" })).toHaveText(["เพิ่มไฟล์", "ดึงย้อนหลังจาก Garmin"]);
   await page.keyboard.press("Escape");
   await page.goto("/settings");
   await page.getByTestId("settings-garmin").click();

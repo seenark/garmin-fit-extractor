@@ -26,6 +26,7 @@ test("shoe detail shows stats, retire moves the card, delete confirms the usage 
   await expect(page.getByTestId("shoe-card")).toContainText("Hoka Clifton 9");
 
   await page.goto(runPath);
+  await page.getByTestId("run-shoe-cell").click();
   await page.getByTestId("run-shoes").getByRole("combobox").selectOption({ label: "Hoka Clifton 9" });
   await expect(page.getByTestId("run-shoes").getByRole("combobox")).not.toHaveValue("");
 
@@ -42,9 +43,13 @@ test("shoe detail shows stats, retire moves the card, delete confirms the usage 
   await expect(page).toHaveURL(/\/extractions\//);
   await page.goBack();
 
-  // Retire: the card leaves the active list for "เลิกใช้" and the total stays.
-  await page.getByRole("button", { name: "เลิกใช้" }).click();
-  await expect(page.getByRole("button", { name: "กลับมาใช้" })).toBeVisible();
+  // Retire from the ••• sheet: the card leaves the active list for "เลิกใช้แล้ว" and the total stays.
+  await page.getByRole("button", { name: "เพิ่มเติม" }).click();
+  await page.getByTestId("shoe-actions").getByRole("button", { name: "เลิกใช้", exact: true }).click();
+  await expect(page.getByText("เลิกใช้แล้ว")).toBeVisible();
+  await page.getByRole("button", { name: "เพิ่มเติม" }).click();
+  await expect(page.getByTestId("shoe-actions").getByRole("button", { name: "กลับมาใช้" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "กลับไปรองเท้า" }).click();
   await expect(page.getByTestId("active-shoes").getByTestId("shoe-card")).toHaveCount(0);
   const retired = page.getByTestId("retired-shoes");
@@ -53,14 +58,16 @@ test("shoe detail shows stats, retire moves the card, delete confirms the usage 
 
   // The run still names the retired shoe it was given.
   await page.goto(runPath);
-  await expect(page.getByTestId("run-shoes").getByRole("combobox")).not.toHaveValue("");
+  await expect(page.getByTestId("run-shoe-cell")).toContainText("Hoka Clifton 9");
 
   // Delete: the dialog states the usage count, then the shoe is gone.
   await page.goto("/shoes");
   await retired.getByTestId("shoe-card").click();
-  await page.getByRole("button", { name: "ลบรองเท้า" }).click();
+  await page.getByRole("button", { name: "เพิ่มเติม" }).click();
+  await page.getByTestId("shoe-actions").getByRole("button", { name: "ลบรองเท้า" }).click();
   const dialog = page.getByTestId("confirm-delete");
   await expect(dialog).toContainText("การใช้งานรองเท้า 1 รายการ");
+  await expect(dialog.getByRole("alertdialog")).toBeVisible();
   await dialog.getByRole("button", { name: "ลบรองเท้า" }).click();
   await expect(page).toHaveURL(/\/shoes$/);
   await expect(page.getByTestId("shoe-card")).toHaveCount(0);

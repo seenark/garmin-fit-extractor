@@ -125,7 +125,7 @@
   --emb-run-s: light-dark(#e6e4df, #2a2926);  --emb-run-a: light-dark(#bdb8ae, #5b574f);  --emb-run-b: light-dark(#928c80, #45423c);
 
   /* Type pairing: display, body, and one technical register */
-  --font-display: var(--font-body);
+  --font-display: "Kanit", var(--font-body);
   --font-body: "IBM Plex Sans Thai Looped", "Thonburi", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", "Anuphan", "SFMono-Regular", ui-monospace, monospace;
   --font-weight-regular: 400;

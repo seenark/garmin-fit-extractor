@@ -1,8 +1,13 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 async function mockApp(page: Page, status = "Approved") {
   await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0, workouts: [], phases: [], weeks: [], runs: [], boundariesBpm: null, source: "device", lthrBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "Runner", status }, isAdmin: false } }));
+}
+
+async function settledSheet(sheet: Locator) {
+  let previous = Number.NaN;
+  await expect.poll(async () => { const y = (await sheet.boundingBox())!.y; const still = y === previous; previous = y; await sheet.page().waitForTimeout(80); return still; }).toBe(true);
 }
 
 test.describe("phone", () => {
@@ -27,9 +32,8 @@ test.describe("phone", () => {
     await page.getByRole("link", { name: "ตั้งค่า" }).click();
     const sheet = page.getByTestId("settings-sheet");
     await expect(sheet).toBeVisible();
-    // The sheet rises for 0.38s; drag only once the grabber has stopped.
-    const grabberBox = () => sheet.locator(".sheet-grabber").boundingBox().then(box => box!.y);
-    await expect.poll(async () => { const first = await grabberBox(); await page.waitForTimeout(100); return (await grabberBox()) === first; }).toBe(true);
+    // The sheet springs up; drag only once the grabber has stopped.
+    await settledSheet(sheet);
     const grabber = (await sheet.locator(".sheet-grabber").boundingBox())!;
     const x = grabber.x + grabber.width / 2;
     await page.mouse.move(x, grabber.y + 2);
@@ -39,6 +43,60 @@ test.describe("phone", () => {
     await page.mouse.up();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(/\/calendar/);
+  });
+
+  test("tapping outside closes it; a short drag keeps it open", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/history");
+    const gear = page.getByRole("link", { name: "ตั้งค่า" });
+    await gear.click();
+    const sheet = page.getByTestId("settings-sheet");
+    await expect(sheet).toBeVisible();
+    await settledSheet(sheet);
+    const top = (await sheet.boundingBox())!.y;
+    const grabber = (await sheet.locator(".sheet-grabber").boundingBox())!;
+    const x = grabber.x + grabber.width / 2;
+    await page.mouse.move(x, grabber.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 4; i++) { await page.mouse.move(x, grabber.y + i * 8); await page.waitForTimeout(60); }
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await expect.poll(async () => (await sheet.boundingBox())!.y).toBeCloseTo(top, 0);
+    await page.mouse.click(195, 8);
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(/\/history/);
+  });
+
+  test("the body scrolls without closing the sheet; pulled down from its top it closes", async ({ page }) => {
+    await mockApp(page);
+    await page.goto("/history");
+    await page.getByRole("link", { name: "ตั้งค่า" }).click();
+    const sheet = page.getByTestId("settings-sheet");
+    await expect(sheet).toBeVisible();
+    await settledSheet(sheet);
+    const body = sheet.locator(".sheet-body");
+    expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    const box = (await body.boundingBox())!;
+    const x = box.x + 24;
+    const y = box.y + 40;
+    const top = (await sheet.boundingBox())!.y;
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 400);
+    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
+    // Pulling down while the body is scrolled scrolls it back; it must not move the sheet.
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) { await page.mouse.move(x, y + i * 60); await page.waitForTimeout(30); }
+    await page.mouse.up();
+    await expect(sheet).toBeVisible();
+    expect((await sheet.boundingBox())!.y).toBeCloseTo(top, 0);
+    await body.evaluate(el => { el.scrollTop = 0; });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) { await page.mouse.move(x, y + i * 60); await page.waitForTimeout(30); }
+    await page.mouse.up();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(/\/history/);
   });
 
   test("browser back closes it", async ({ page }) => {

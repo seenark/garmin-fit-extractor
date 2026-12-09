@@ -1,17 +1,9 @@
-.lt-zones .lt-card-body h3 { font-size: var(--text-base); margin: var(--space-sm) 0 0; }
-/* Reserved while the zones load so the sections below stay put. */
-.lt-zones-pending { block-size: 4rem; }
-.lt-zones-scroll { overflow-x: auto; }
-.lt-zones-table { border-collapse: collapse; width: 100%; }
-.lt-zones-table th, .lt-zones-table td { border-bottom: 0; border-top: var(--rule-thin) solid var(--color-rule); font-variant-numeric: tabular-nums; padding: var(--space-xs) var(--space-sm); text-align: left; }
-.lt-zones-table thead th { border-top: 0; color: var(--color-muted); font-size: var(--text-xs); }
+/* Zones: a coloured paper chip and the heart-rate range per row, then guidance and the 4-week share. */
+.lt-zones h3 { font-size: var(--text-base); margin: var(--space-md) 0 var(--space-2xs); }
+.lt-zone-chip { align-items: center; block-size: 2.5rem; border-radius: 0.625rem; box-shadow: var(--lift); color: #fff; display: grid; flex: none; font-family: var(--font-display); font-size: var(--text-base); font-weight: var(--font-weight-bold); inline-size: 2.5rem; place-items: center; text-shadow: 0 1px 1px rgb(0 0 0 / 0.25); }
+.lt-zones-note { font-size: var(--text-sm); margin: var(--space-2xs) 0 0; }
 .lt-zones-guidance { color: var(--color-ink-2); line-height: var(--leading-body); margin: 0; padding-left: var(--space-lg); }
-.lt-zones-share { display: grid; gap: var(--space-xs); list-style: none; margin: 0; padding: 0; }
+.lt-zones-share { display: grid; gap: var(--space-xs); list-style: none; margin: var(--space-xs) 0 0; padding: 0; }
 .lt-zones-share li { align-items: center; display: flex; font-variant-numeric: tabular-nums; gap: var(--space-sm); }
 .hr-zone-source { border: 0; display: grid; gap: var(--space-xs); margin: var(--space-md) 0; padding: 0; }
 .hr-zone-source legend { font-weight: 600; margin-bottom: var(--space-xs); padding: 0; }
-.lt-zones-table tbody { gap: 0; }
-.lt-zones-table tbody tr { background: none; border: 0; border-radius: 0; border-top: var(--rule-thin) solid var(--color-rule); box-shadow: none; gap: var(--space-sm); grid-template-columns: 3rem minmax(0, 1fr) minmax(0, 1fr); padding: var(--space-xs) 0; }
-.lt-zones-table tbody th, .lt-zones-table tbody td { border: 0; display: block; padding: 0; }
-.lt-zones-table tbody td::before { content: none; }
-.lt-zones-table tbody td:last-child { border: 0; margin: 0; padding: 0; }

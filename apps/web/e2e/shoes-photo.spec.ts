@@ -19,9 +19,8 @@ test("shoe photo: resized, EXIF-free, replaceable and removable", async ({ page 
   await expect(sheet.getByTestId("shoe-photo-preview")).toBeVisible();
   await sheet.getByRole("button", { name: "บันทึก" }).click();
 
-  const photo = page.getByTestId("shoe-card-photo");
+  const photo = page.getByTestId("shoe-card").locator(".emblem img");
   await expect(photo).toBeVisible();
-  await expect(photo).toHaveAttribute("alt", /Hoka Clifton 9/);
   const url = (await photo.getAttribute("src"))!;
 
   const stored = await page.request.get(url);
@@ -42,23 +41,25 @@ test("shoe photo: resized, EXIF-free, replaceable and removable", async ({ page 
   expect(Math.max(size.width, size.height)).toBeGreaterThan(0);
 
   // Replace: the URL changes so caches are busted.
-  await photo.click();
-  await page.getByRole("button", { name: "แก้ไข" }).click();
+  await page.getByTestId("shoe-card").click();
+  await page.getByRole("button", { name: "เพิ่มเติม" }).click();
+  await page.getByTestId("shoe-actions").getByRole("button", { name: "แก้ไข" }).click();
   await sheet.getByLabel("เลือกรูปรองเท้า").setInputFiles({ name: "shoe2.jpg", mimeType: "image/jpeg", buffer: original });
   await expect(sheet.getByTestId("shoe-photo-preview")).toBeVisible();
   await sheet.getByRole("button", { name: "บันทึก" }).click();
   await expect(sheet).toBeHidden();
   await page.goto("/shoes");
-  await expect(page.getByTestId("shoe-card-photo")).not.toHaveAttribute("src", url);
+  await expect(photo).not.toHaveAttribute("src", url);
 
   // Remove.
   await page.getByTestId("shoe-card").click();
-  await page.getByRole("button", { name: "แก้ไข" }).click();
+  await page.getByRole("button", { name: "เพิ่มเติม" }).click();
+  await page.getByTestId("shoe-actions").getByRole("button", { name: "แก้ไข" }).click();
   await sheet.getByRole("button", { name: "ลบรูป" }).click();
   await sheet.getByRole("button", { name: "บันทึก" }).click();
   await expect(sheet).toBeHidden();
   await page.goto("/shoes");
   await expect(page.getByTestId("shoe-card")).toBeVisible();
-  await expect(page.getByTestId("shoe-card-photo")).toHaveCount(0);
+  await expect(page.getByTestId("shoe-card").locator(".emblem img")).toHaveCount(0);
   expect((await page.request.get(url)).status()).toBe(404);
 });

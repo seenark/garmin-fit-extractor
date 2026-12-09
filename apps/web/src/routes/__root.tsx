@@ -5,11 +5,12 @@ import {
   createRootRoute,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { ApiError, getCurrentUser } from "../lib/api";
 import "../paper.css";
 import { GarminKeyBanner } from "../components/garmin-connection";
 import { GarminSheet } from "../components/garmin-sheet";
+import { EdgeSwipeBack } from "../components/edge-swipe-back";
 import { NavBarProvider } from "../components/nav-bar";
 import { Landscape } from "../components/landscape";
 import { SignInScreen } from "../components/sign-in-screen";
@@ -19,6 +20,7 @@ import { OfflineBanner } from "../lib/offline";
 import { getGarminConnection } from "../lib/garmin-api";
 import { settleSession, speculate } from "../lib/prefetch";
 import { useSignOut } from "../lib/sign-out";
+import { loadTabMemory, recordTabLocation, targetForTabTap, type TabRoot } from "../lib/tab-memory";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
 
@@ -118,6 +120,20 @@ function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: b
   const { busy, signOut } = useSignOut();
   const router = useRouter();
   const pathname = useRouterState({ select: s => s.location.pathname });
+  const searchStr = useRouterState({ select: s => s.location.searchStr });
+  useEffect(() => recordTabLocation({ pathname, searchStr }), [pathname, searchStr]);
+  // Plain clicks resume the tab (or pop / scroll up); modified clicks keep the browser's own link behaviour.
+  const onTabTap = (tab: TabRoot) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const target = targetForTabTap(loadTabMemory(), { pathname, searchStr }, tab);
+    if (target.kind === "scrollTop") {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollTo({ top: 0, behavior: reduced ? "instant" : "smooth" });
+    } else {
+      void router.navigate({ href: target.href });
+    }
+  };
   const isHome = pathname === "/";
   const navigating = useNavigationPending();
   // Only the signed-out landing page wears the paper-cut landscape; the sign-in, account status and consent screens bring their own.
@@ -149,6 +165,7 @@ function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: b
     <div className="nav-progress" data-testid="nav-progress" role="progressbar" aria-label="กำลังโหลดหน้า" hidden={!navigating} />
     <div className="app-shell">
       <NavBarProvider trailing={signedOutAction}>
+        <EdgeSwipeBack />
         {landscape ? <Landscape /> : null}
         <div className="shell">
           <main className="page" aria-busy={navigating}>
@@ -163,19 +180,19 @@ function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: b
         {/* Fixed bottom tab bar. Five destinations; Settings is the account button on each tab root. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
         {approved ? (
           <nav className="tab-bar" aria-label="เมนูหลัก">
-            <Link to="/" {...current(isHome)}>
+            <Link to="/" {...current(isHome)} onClick={onTabTap("/")}>
               <NavLabel icon={ICON_HOME} label="Home" />
             </Link>
-            <Link to="/history" search={{ offset: 0, order: "desc" }} {...current(under("/history") || under("/extractions"))}>
+            <Link to="/history" search={{ order: "desc" }} {...current(under("/history") || under("/extractions"))} onClick={onTabTap("/history")}>
               <NavLabel icon={ICON_RUNS} label="Runs" />
             </Link>
-            <Link to="/calendar" search={{}} {...current(under("/calendar"))}>
+            <Link to="/calendar" search={{}} {...current(under("/calendar"))} onClick={onTabTap("/calendar")}>
               <NavLabel icon={ICON_PLAN} label="แผนซ้อม" />
             </Link>
-            <Link to="/lt" {...current(under("/lt"))}>
+            <Link to="/lt" {...current(under("/lt"))} onClick={onTabTap("/lt")}>
               <NavLabel icon={ICON_LT} label="LT" />
             </Link>
-            <Link to="/shoes" {...current(under("/shoes"))}>
+            <Link to="/shoes" {...current(under("/shoes"))} onClick={onTabTap("/shoes")}>
               <NavLabel icon={ICON_SHOES} label="รองเท้า" />
             </Link>
           </nav>

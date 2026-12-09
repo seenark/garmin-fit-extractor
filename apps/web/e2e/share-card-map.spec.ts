@@ -51,11 +51,13 @@ async function previewPng(page: Page): Promise<Buffer> {
 
 async function downloadPng(page: Page): Promise<Buffer> {
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();
-  const item = page.getByRole("menuitem", { name: "บันทึกภาพ PNG" });
+  const item = page.getByRole("dialog", { name: "บันทึก" }).getByRole("button", { name: "บันทึกภาพ PNG" });
   await expect(item).toBeEnabled();
   const download = page.waitForEvent("download");
   await item.click();
-  return readFile((await (await download).path())!);
+  const file = await (await download).path();
+  await expect(page.getByRole("dialog", { name: "บันทึก" })).toHaveCount(0);
+  return readFile(file!);
 }
 
 /** Pixels whose colour differs between two PNGs of the same size. */

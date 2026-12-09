@@ -1,16 +1,15 @@
 /* The shared Sheet: paper bottom sheet, as wide as the app column. Raised paper with the soft lift. */
 @layer base, components;
 @layer components {
-.sheet-backdrop { align-items: end; padding: 0; animation: sheet-fade 0.25s ease-out; }
+/* The sheet itself is moved by springs in components/sheet.tsx; --sheet-p (0..1) fades the scrim with it. */
+.sheet-backdrop { align-items: end; background: color-mix(in srgb, var(--color-overlay) calc(var(--sheet-p, 1) * 100%), transparent); padding: 0; }
 .dialog-card.sheet {
   background: var(--color-paper); display: flex; flex-direction: column; margin: 0; max-height: calc(100dvh - 2.75rem - env(safe-area-inset-top, 0px)); max-width: var(--app-column); outline: none; overflow: hidden; padding: 0; width: 100%;
   border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
-  box-shadow: 0 -10px 30px -12px var(--lift-drop);
-  animation: sheet-rise 0.38s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
-  transition: transform 0.2s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  /* The second shadow is paper below the edge, so a spring overshoot or an upward rubber band never shows a gap. */
+  box-shadow: 0 -10px 30px -12px var(--lift-drop), 0 4rem 0 0 var(--color-paper);
   will-change: transform;
 }
-.dialog-card.sheet[data-dragging] { transition: none; }
 .dialog-card.sheet[data-size="full"] { height: calc(100dvh - 2.75rem - env(safe-area-inset-top, 0px)); max-width: var(--app-column); }
 .sheet-grip { flex: none; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .sheet-grabber { background: var(--color-rule-strong); border-radius: 0.1875rem; height: 0.3125rem; margin: 0.5rem auto 0; opacity: 0.55; width: 2.25rem; }
@@ -20,9 +19,13 @@
 .sheet-body { display: grid; gap: var(--space-md); align-content: start; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-xs) var(--space-md) max(var(--space-lg), env(safe-area-inset-bottom, 0px)); }
 .sheet-body > * { min-width: 0; }
 .dialog-card.sheet p { margin: 0; }
-@keyframes sheet-rise { from { transform: translateY(100%); } }
+/* Reduced transparency: the sheet is already solid paper; drop any blur behind it. */
+@media (prefers-reduced-transparency: reduce) {
+  .sheet-backdrop, .dialog-card.sheet { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 @keyframes sheet-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .sheet-backdrop, .dialog-card.sheet { animation: none; transition: none; }
+  /* Reduced motion: no slide, the sheet and scrim fade. */
+  .sheet-backdrop, .dialog-card.sheet { animation: sheet-fade 0.2s ease-out; }
 }
 }

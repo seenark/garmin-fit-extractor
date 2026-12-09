@@ -5,6 +5,8 @@ import { RunSelectionProvider } from "../components/run-selection";
 import type { UserStatus } from "../lib/api-types";
 import { ConsentScreen } from "../components/consent-screen";
 import { Landscape } from "../components/landscape";
+import { LargeTitle } from "../components/large-title";
+import { NavBar } from "../components/nav-bar";
 import { SignInScreen } from "../components/sign-in-screen";
 import { Route as RootRoute } from "./__root";
 
@@ -47,20 +49,19 @@ function AuthenticatedLayout() {
 
 function AccountStatusScreen({ status }: { status: Exclude<UserStatus, "Approved"> }) {
   const pending = status === "Pending";
+  const reason =
+    status === "Rejected" ? "คำขอใช้งานบัญชีนี้ไม่ได้รับการอนุมัติ" : "บัญชีนี้ถูกระงับการใช้งาน";
   return (
-    <div className="auth-shell" data-account-status>
-    <Landscape />
-    <section className="card auth-card" data-tone={pending ? "peach" : "pink"} aria-labelledby="account-status-title" data-testid="account-status">
-      <h1 id="account-status-title">{pending ? "รออนุมัติ" : "บัญชีนี้ใช้งานไม่ได้"}</h1>
-      <p className="auth-card-description">
-        {pending
-          ? "บัญชีของคุณอยู่ระหว่างรอผู้ดูแลอนุมัติ เมื่ออนุมัติแล้วจะเข้าใช้งานได้ทันที"
-          : status === "Rejected"
-            ? "คำขอใช้งานบัญชีนี้ไม่ได้รับการอนุมัติ"
-            : "บัญชีนี้ถูกระงับการใช้งาน"}{" "}
-        คุณสามารถออกจากระบบได้จากปุ่มด้านบน
-      </p>
-    </section>
+    <div className="auth-shell">
+      <NavBar title={pending ? "รออนุมัติ" : "บัญชีใช้งานไม่ได้"} />
+      <Landscape />
+      <div className="auth-body" data-testid="account-status">
+        <LargeTitle
+          title={pending ? "รออนุมัติ" : "บัญชีนี้ใช้งานไม่ได้"}
+          subtitle={`${pending ? "บัญชีของคุณอยู่ระหว่างรอผู้ดูแลอนุมัติ เมื่ออนุมัติแล้วจะเข้าใช้งานได้ทันที" : reason} คุณสามารถออกจากระบบได้จากปุ่มด้านบน`}
+          trailing={null}
+        />
+      </div>
     </div>
   );
 }

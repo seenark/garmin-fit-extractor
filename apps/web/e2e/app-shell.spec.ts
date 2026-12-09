@@ -79,12 +79,16 @@ test.describe("phone shell", () => {
     await expect(page.locator(".landscape")).toHaveCount(0);
   });
 
-  test("signed-in pages carry no scene or stick-figure art", async ({ page }) => {
+  test("signed-in pages carry no stick-figure art; only Home wears the paper-cut landscape, inside its week card", async ({ page }) => {
     await mockApp(page);
     for (const path of ["/", "/history", "/calendar", "/lt", "/settings"]) {
       await page.goto(path);
       await expect(page.locator(".app-shell")).toBeVisible();
-      await expect(page.locator(".scene, .landscape, [data-scene]")).toHaveCount(0);
+      await expect(page.locator(".scene, [data-scene], .runner, .stick-figure")).toHaveCount(0);
+      if (path === "/") {
+        await expect(page.locator(".landscape")).toHaveCount(1);
+        await expect(page.locator(".dash-hero > .landscape")).toHaveCount(1);
+      } else await expect(page.locator(".landscape")).toHaveCount(0);
     }
   });
 
@@ -146,7 +150,7 @@ test.describe("phone shell for signed-out and waiting accounts", () => {
     await mockApp(page);
     await page.goto("/");
     const header = (await page.locator("header.nav-bar").boundingBox())!;
-    const title = (await page.getByRole("heading", { level: 1, name: "Runner’s Garage" }).boundingBox())!;
+    const title = (await page.getByRole("heading", { level: 1, name: "วันนี้" }).boundingBox())!;
     expect(title.y - (header.y + header.height)).toBeLessThan(40);
   });
 });
@@ -156,10 +160,10 @@ test.describe("production build cascade", () => {
   test.skip(!prodBaseUrl, "PLAYWRIGHT_PROD_URL is unset; run through scripts/e2e.ts so the production build is served.");
   test.use({ baseURL: prodBaseUrl, viewport: { width: 390, height: 844 } });
 
-  test("a card is paper: no border and one soft lift, no hard offset layers", async ({ page }) => {
+  test("paper is lifted softly: no border and one soft lift, no hard offset layers", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
-    const style = await page.locator(".card").first().evaluate((el) => {
+    const style = await page.locator(".dash-hero").evaluate((el) => {
       const s = getComputedStyle(el);
       return { border: s.borderTopWidth, shadow: s.boxShadow };
     });

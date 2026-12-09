@@ -10,7 +10,7 @@ import { Route as RootRoute } from "./__root";
 
 export const Route = createFileRoute("/_authenticated/")({
   // Starts the cards' requests now; they join them when they render. Nothing is awaited, so the page never waits on data.
-  loader: ({ cause }) => { if (cause !== "stay") speculate(() => listRuns({ limit: 1 }), () => getPlan(weekStart(), datePlus(28)), getLtCurrent, getLatestSync); },
+  loader: ({ cause }) => { if (cause !== "stay") speculate(() => listRuns({ limit: 3 }), () => getPlan(weekStart(), datePlus(28)), getLtCurrent, getLatestSync); },
   component: HomeRoute,
 });
 

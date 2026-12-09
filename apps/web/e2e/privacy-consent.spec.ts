@@ -50,6 +50,21 @@ test("the Privacy Policy is public and complete", async ({ page }) => {
   await expect(policy).toContainText("6 ธันวาคม 2569");
 });
 
+test("the Privacy Policy goes back to Settings when opened from there, and Home when opened directly", async ({ page }) => {
+  await mockMe(page, { me: user(false) });
+  await mockData(page);
+  await page.goto("/settings");
+  await page.getByTestId("settings-privacy").click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  const back = page.locator("header.nav-bar").getByRole("link", { name: "กลับไปตั้งค่า" });
+  await back.click();
+  await expect(page).toHaveURL(/\/settings$/);
+
+  await page.goto("/privacy");
+  await page.locator("header.nav-bar").getByRole("link", { name: "กลับหน้าหลัก" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
 test("an account without current consent sees the consent screen, accepts, and reaches the app", async ({ page }) => {
   const state = { me: user(true) };
   await mockMe(page, state);

@@ -19,7 +19,7 @@ test.describe("share page on a phone", () => {
 
   test("detail ⋯ menu opens the share page and downloads a 1080×1920 PNG", async ({ page, context }) => {
     await page.goto(`/api/v1/auth/test-login?user=alice-share-${Date.now()}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Runner’s Garage" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toBeVisible();
     const imported = await context.request.post("/api/v2/runs/imports", {
       multipart: { files: { name: "activity.zip", mimeType: "application/zip", buffer: await readFile(activityArchive) } },
     });
@@ -35,6 +35,8 @@ test.describe("share page on a phone", () => {
     await expect(page.getByRole("button", { name: "ดาวน์โหลด PNG" })).toHaveCount(0);
     await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
     await expect(page.getByRole("menuitem", { name: "แชร์โซเชียล" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByRole("button", { name: "แชร์โซเชียล" }).click();
 
     await expect(page).toHaveURL(new RegExp(`/extractions/${activityId}/share`));

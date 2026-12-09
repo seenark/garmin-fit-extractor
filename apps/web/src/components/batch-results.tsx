@@ -63,7 +63,7 @@ export function BatchResults({ result }: { result: RunImportResult }) {
                   className="button secondary"
                   to="/extractions/$id"
                   params={{ id: activityId }}
-                  search={{ offset: 0, order: "desc" }}
+                  search={{ order: "desc" }}
                 >
                   ดูรายละเอียด
                 </Link>

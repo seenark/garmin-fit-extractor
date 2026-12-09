@@ -14,9 +14,9 @@ export async function responseOrError(response: Response): Promise<Response> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await responseOrError(await sharedGet(path, { ...init, credentials: "same-origin", cache: "no-store" }))).json() as Promise<T>;
 }
-export function validateHistorySearch(search: Record<string, unknown>): { offset: number; order: RunOrder } {
-  const offset = typeof search.offset === "number" ? search.offset : typeof search.offset === "string" ? Number(search.offset) : 0;
-  return { offset: Number.isSafeInteger(offset) && offset >= 0 ? offset : 0, order: search.order === "asc" ? "asc" : "desc" };
+/** The Runs URL keeps only the order; an `offset` from an old link is ignored. */
+export function validateHistorySearch(search: Record<string, unknown>): { order: RunOrder } {
+  return { order: search.order === "asc" ? "asc" : "desc" };
 }
 export function listRuns({ limit = 50, offset = 0, order = "desc" }: { limit?: number; offset?: number; order?: RunOrder } = {}): Promise<RunPage> {
   return request(`${BASE}?limit=${limit}&offset=${offset}&sort=startTime&order=${order}`);

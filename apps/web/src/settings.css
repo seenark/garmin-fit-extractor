@@ -20,3 +20,5 @@
 .sheet-body .list-row-value { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: end; }
 .settings-hr-form .actions { flex-wrap: wrap; gap: var(--space-sm); }
 .sheet-body > .ai-guide { padding: var(--space-md); }
+.settings-avatar { align-items: center; background: var(--color-fill); border-radius: 50%; color: var(--color-ink); display: inline-flex; flex: none; font-size: 1.375rem; font-weight: var(--font-weight-semibold); height: 3.5rem; justify-content: center; width: 3.5rem; }
+.sheet-body .list-row:has(.settings-avatar) { gap: var(--space-md); padding-block: var(--space-sm); }

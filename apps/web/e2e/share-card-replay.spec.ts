@@ -25,7 +25,7 @@ test("Replay stays still while editing, plays once from the play button and neve
   await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" })).toBeVisible();
   await expect(replay).toBeHidden();
 
-  const play = page.getByRole("button", { name: "เล่น", exact: true });
+  const play = page.getByRole("button", { name: "Replay", exact: true });
   for (let round = 0; round < 2; round += 1) {
     await play.click();
     await expect(replay).toBeVisible();

@@ -1,12 +1,23 @@
+import { useRouter } from "@tanstack/react-router";
 import { PRIVACY_CONTACT } from "../lib/privacy";
+import { previousPath } from "../lib/nav-history";
+import { Back } from "./back";
+import { LargeTitle } from "./large-title";
+import { NavBar } from "./nav-bar";
 import "../auth.css";
+
+const SETTINGS_PARENT = { to: "/settings", title: "ตั้งค่า", label: "กลับไปตั้งค่า" };
+const HOME_PARENT = { to: "/", title: "Home", label: "กลับหน้าหลัก" };
 
 /** The full Privacy Policy. Keep it true to what the API stores; bump PRIVACY_VERSION (web and API) when it changes. */
 export function PrivacyPolicy() {
+  const router = useRouter();
+  // Opened from Settings it goes back there (the history entry); opened directly it goes Home.
+  const parent = previousPath(router.history) === SETTINGS_PARENT.to ? SETTINGS_PARENT : HOME_PARENT;
   return (
-    <article className="card policy" data-testid="privacy-policy">
-      <h1>นโยบายความเป็นส่วนตัว</h1>
-      <p>Runner’s Garage โดยน้ำเน่ารันคลับ · มีผลบังคับใช้ 6 ธันวาคม 2569</p>
+    <article className="policy" data-testid="privacy-policy">
+      <NavBar title="นโยบายความเป็นส่วนตัว" leading={<Back parent={parent} />} />
+      <LargeTitle title="นโยบายความเป็นส่วนตัว" subtitle="Runner’s Garage โดยน้ำเน่ารันคลับ · มีผลบังคับใช้ 6 ธันวาคม 2569" trailing={null} />
       <p>
         การใช้บริการนี้ต้องยอมรับนโยบายความเป็นส่วนตัวฉบับนี้ทั้งฉบับ หากไม่ยอมรับ คุณจะใช้บริการไม่ได้
         และสามารถลบบัญชีของคุณได้ตลอดเวลา

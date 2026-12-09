@@ -31,7 +31,7 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await signedInAs(page, "alice");
   await page.goto("/history");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "เพิ่มไฟล์" }).click();
+  await page.getByRole("dialog", { name: "เพิ่ม", exact: true }).getByRole("button", { name: "เพิ่มไฟล์" }).click();
   const sheet = page.getByRole("dialog", { name: "เพิ่มไฟล์" });
   const activityBytes = await readFile(activityArchive);
   await sheet.getByLabel("เลือกไฟล์ FIT หรือ ZIP").setInputFiles([
@@ -56,7 +56,7 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await expect(page.locator('[data-testid="batch-result"][data-status="failed"]')).toHaveCount(2);
   await page.locator('[data-testid="batch-result"][data-status="imported"]').getByRole("link", { name: "ดูรายละเอียด" }).click();
   await expect(page).toHaveURL(/\/extractions\/[0-9a-f-]{36}(?:\?.*)?$/i);
-  await expect(page.getByRole("region", { name: "กราฟการวิ่ง", exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("region", { name: "กราฟ", exact: true })).toBeVisible({ timeout: 45_000 });
   const detailResponse = await context.request.get(`/api/v2/runs/${activityId}`);
   expect(detailResponse.ok()).toBe(true);
   const detail = await detailResponse.json();
@@ -66,7 +66,9 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     distanceMeters: 1000, timerTimeSeconds: 300, elapsedTimeSeconds: 360, movingTimeSeconds: null,
   });
   for (const [mode, label] of [["coach", "Coach"], ["full", "Full"]] as const) {
-    const section = page.getByRole("region", { name: `ส่งออก ${label} JSON`, exact: true });
+    await page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
+    await page.getByRole("menuitem", { name: mode === "coach" ? "AI-coach JSON" : "Full-data JSON" }).click();
+    const section = page.getByRole("dialog", { name: mode === "coach" ? "AI-coach JSON" : "Full-data JSON" });
     const preparedResponse = page.waitForResponse(response =>
       new URL(response.url()).pathname === "/api/v2/runs/exports" &&
       response.request().method() === "POST");
@@ -92,6 +94,7 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     await section.getByRole("button", { name: `Download ${label} JSON`, exact: true }).click();
     const path = await (await download).path();
     expect(await readFile(path!)).toEqual(serverBytes);
+    await section.getByRole("button", { name: "ปิด" }).click();
   }
 
   await page.getByRole("link", { name: "Runs", exact: true }).click();
@@ -101,12 +104,16 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
     has: page.locator(`a[href^="/extractions/${activityId}"]`),
   });
   await expect(successfulRow).toBeVisible();
-  await page.getByLabel("เรียงลำดับ").selectOption("asc");
+  await page.getByTestId("runs-sort").click();
+  await page.getByRole("radio", { name: "เก่าสุดก่อน" }).click();
   await expect(page).toHaveURL(/\/history\?.*order=asc/);
   await successfulRow.getByRole("link").click();
-  await expect(page).toHaveURL(/\/extractions\/[0-9a-f-]{36}\?.*order=asc/i);
+  await expect(page).toHaveURL(/\/extractions\/[0-9a-f-]{36}\?order=asc$/i);
   await page.getByRole("link", { name: "กลับไปประวัติ", exact: true }).click();
-  await expect(page.getByLabel("เรียงลำดับ")).toHaveValue("asc");
+  await expect(page).toHaveURL(/\/history\?order=asc$/);
+  await page.getByTestId("runs-sort").click();
+  await expect(page.getByRole("radio", { name: "เก่าสุดก่อน" })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
 
   await signOut(page);
   await expect(page.getByRole("button", { name: "เข้าสู่ระบบด้วย Google" })).toBeVisible();

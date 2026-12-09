@@ -22,9 +22,16 @@ test("shoe chip sets a shoe from Runs; the unassigned filter lists then drops th
   await sheet.getByRole("button", { name: "บันทึก" }).click();
   await expect(page.getByTestId("shoe-card")).toContainText("Asics Novablast 4");
 
+  // The "ยังไม่ระบุรองเท้า" row carries the count and opens the pushed list; back returns to "รองเท้า".
+  const badge = page.getByTestId("shoes-unassigned-count");
+  const before = Number(await badge.innerText());
+  expect(before).toBeGreaterThan(0);
+  await page.getByTestId("shoes-unassigned-link").click();
+  await expect(page).toHaveURL(/\/shoes\/unassigned/);
   const rows = page.getByTestId("unassigned-row");
-  await expect(rows.first()).toBeVisible();
-  const before = await rows.count();
+  await expect(rows).toHaveCount(before);
+  await page.getByRole("link", { name: "กลับไปรองเท้า" }).click();
+  await expect(page).toHaveURL(/\/shoes$/);
 
   // Chip on the Runs list: empty state, then one shoe for the whole activity.
   await page.goto("/history");
@@ -36,12 +43,15 @@ test("shoe chip sets a shoe from Runs; the unassigned filter lists then drops th
 
   // The assigned activity left the filter.
   await page.goto("/shoes");
-  await expect(page.getByTestId("unassigned-row")).toHaveCount(before - 1);
+  await expect(badge).toHaveText(String(before - 1));
 
-  // Assigning from the filter removes the row too.
+  // Picking a shoe for a run on the list drops the row and the count.
   if (before - 1 > 0) {
+    await page.getByTestId("shoes-unassigned-link").click();
     await page.getByTestId("unassigned-row").first().getByTestId("shoe-chip").click();
     await page.getByTestId("shoe-picker").getByRole("button", { name: "Asics Novablast 4" }).click();
     await expect(page.getByTestId("unassigned-row")).toHaveCount(before - 2);
+    await page.getByRole("link", { name: "กลับไปรองเท้า" }).click();
+    await expect(badge).toHaveText(String(before - 2));
   }
 });

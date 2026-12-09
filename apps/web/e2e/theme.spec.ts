@@ -141,7 +141,8 @@ for (const [name, viewport] of [["390px", { width: 390, height: 844 }]] as const
         await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "LT", "รองเท้า"]);
         await expect(nav.locator('[aria-current="page"]')).toHaveText(item ?? []);
         await expect(nav.getByRole("link", { name: "เพิ่มข้อมูลวิ่ง" })).toHaveCount(0);
-        await expect(page.locator(".scene, .landscape")).toHaveCount(0);
+        await expect(page.locator(".scene, [data-scene], .runner, .stick-figure")).toHaveCount(0);
+        await expect(page.locator(".landscape")).toHaveCount(path === "/" ? 1 : 0);
         if (name === "390px") {
           const bar = (await nav.boundingBox())!;
           expect(bar.y + bar.height).toBeCloseTo(844, 0);

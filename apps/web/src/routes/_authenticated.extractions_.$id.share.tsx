@@ -1,7 +1,7 @@
-import { Link, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import "../share.css";
-import { Back } from "../components/back";
+import { ShareModal } from "../components/share/share-modal";
 import { ShareScreen } from "../components/share/share-screen";
 import { getRun, validateHistorySearch } from "../lib/runs-api";
 
@@ -25,14 +25,12 @@ function ShareRoute() {
   }, [processing, router]);
 
   if (!detail.revisionId || detail.sourceUnavailable || !detail.view) {
-    return <div className="share-screen" data-testid="share-unavailable">
-      <Back search={search} />
-      <h1 className="title">แชร์โซเชียล</h1>
-      <section className="card share-notice">
+    return <ShareModal search={search} testId="share-unavailable" closeLabel="ปิด">
+      <section className="share-notice share-unavailable">
+        <h1>แชร์โซเชียล</h1>
         <p>{processing ? "สร้างภาพได้เมื่อประมวลผลกิจกรรมนี้เสร็จ" : detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน จึงสร้างภาพแชร์ไม่ได้" : "ยังไม่มีข้อมูลสำหรับสร้างภาพของกิจกรรมนี้"}</p>
-        <Link className="button quiet" to="/extractions/$id" params={{ id: detail.id }} search={search}>กลับไปกิจกรรม</Link>
       </section>
-    </div>;
+    </ShareModal>;
   }
   return <ShareScreen key={detail.id} detail={{ ...detail, revisionId: detail.revisionId }} back={search} />;
 }

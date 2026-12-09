@@ -1,32 +1,24 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { ShareVideoButton } from "./share-video-button";
+import { useState } from "react";
+import { Sheet } from "../sheet";
 
-interface Props {
+export interface SaveActions {
   png: { disabled: boolean; busy: boolean; onSave: () => void };
-  video: ComponentProps<typeof ShareVideoButton>;
+  video: { disabled: boolean; busy: boolean; title?: string; onSave: () => void };
+  /** Present only when the browser can share the PNG file (Web Share API with files). */
+  share?: { disabled: boolean; onShare: () => void };
 }
 
-/** "บันทึก" button and its menu. The menu is only hidden while closed, so the video item keeps its codec probe and notes. */
-export function ShareSaveMenu({ png, video }: Props) {
+/** The filled "บันทึก" button and its action sheet. The video render lives in the caller, so closing the sheet never stops it. */
+export function ShareSaveMenu({ png, video, share }: SaveActions) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    root.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-    const away = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { setOpen(false); trigger.current?.focus(); } };
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", escape); };
-  }, [open]);
-
-  return <div className="share-save" ref={root}>
-    <button ref={trigger} type="button" className="quiet share-save-trigger" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>บันทึก</button>
-    <div className="share-menu" role="menu" aria-label="บันทึก" hidden={!open} onClick={() => setOpen(false)}>
-      <button type="button" role="menuitem" className="quiet" disabled={png.disabled} aria-busy={png.busy} onClick={png.onSave}>บันทึกภาพ PNG</button>
-      <ShareVideoButton {...video} />
-    </div>
-  </div>;
+  return <>
+    <button type="button" className="share-save-trigger" aria-haspopup="dialog" onClick={() => setOpen(true)}>บันทึก</button>
+    {open ? <Sheet title="บันทึก" testId="share-save-sheet" onClose={() => setOpen(false)}>
+      {(close) => <div className="share-actions">
+        <button type="button" className="quiet" disabled={png.disabled} aria-busy={png.busy} onClick={() => { close(); png.onSave(); }}>บันทึกภาพ PNG</button>
+        <button type="button" className="quiet" disabled={video.disabled} aria-busy={video.busy} title={video.title} onClick={() => { close(); video.onSave(); }}>บันทึกวิดีโอ</button>
+        {share ? <button type="button" className="quiet" disabled={share.disabled} onClick={() => { close(); share.onShare(); }}>แชร์</button> : null}
+      </div>}
+    </Sheet> : null}
+  </>;
 }

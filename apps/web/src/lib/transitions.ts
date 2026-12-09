@@ -26,6 +26,12 @@ export function directionBetween(from: string, to: string): Direction | null {
   return delta > 0 ? "forward" : delta < 0 ? "back" : null;
 }
 
+let skipUntil = 0;
+/** A gesture that already moved the page (edge swipe back) asks that the navigation it triggers not animate again. */
+export function skipTransitionFor(ms: number): void {
+  skipUntil = performance.now() + ms;
+}
+
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The page snapshot is pinned to the viewport, so each side is shifted by where its page was scrolled. */
@@ -46,6 +52,7 @@ const isSettings = (pathname: string) => pathname === "/settings" || pathname.st
 export const pageTransition: ViewTransitionOptions = {
   types: ({ fromLocation, toLocation, pathChanged }) => {
     if (!fromLocation || !pathChanged) return false;
+    if (performance.now() < skipUntil) return false;
     if (isSettings(fromLocation.pathname) || isSettings(toLocation.pathname)) return false;
     const direction = directionBetween(fromLocation.pathname, toLocation.pathname);
     if (!direction) return false;

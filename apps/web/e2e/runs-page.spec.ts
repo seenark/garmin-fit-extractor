@@ -52,15 +52,38 @@ test("leaving Runs in select mode restores the tab bar", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toBeVisible();
 });
 
-test("the + menu offers add files and Garmin backfill", async ({ page }) => {
+test("the + sheet offers add files and Garmin backfill", async ({ page }) => {
   await mockRuns(page);
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["เพิ่มไฟล์", "ดึงย้อนหลังจาก Garmin"]);
-  await page.getByRole("menuitem", { name: "เพิ่มไฟล์" }).click();
+  const plus = page.getByRole("dialog", { name: "เพิ่ม", exact: true });
+  await expect(plus.getByRole("button").filter({ hasNotText: "ปิด" })).toHaveText(["เพิ่มไฟล์", "ดึงย้อนหลังจาก Garmin"]);
+  await plus.getByRole("button", { name: "เพิ่มไฟล์" }).click();
   await expect(page.getByRole("dialog", { name: "เพิ่มไฟล์" })).toBeVisible();
+  await expect(plus).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
+  await page.getByRole("dialog", { name: "เพิ่ม", exact: true }).getByRole("button", { name: "ดึงย้อนหลังจาก Garmin" }).click();
   await expect(page.getByTestId("backfill-sheet")).toBeVisible();
   await expect(page.getByTestId("garmin-sheet")).toHaveCount(0);
+});
+
+test("the nav bar holds เลือก on the left and sort, sync and + on the right, each at least 44px", async ({ page }) => {
+  await mockRuns(page);
+  const bar = page.locator("header.nav-bar");
+  for (const control of [bar.getByRole("button", { name: "เลือก", exact: true }), bar.getByTestId("runs-sort"), bar.getByTestId("runs-sync"), bar.getByRole("button", { name: "เพิ่ม", exact: true })]) {
+    const box = (await control.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(43.5);
+    expect(box.height).toBeGreaterThanOrEqual(43.5);
+  }
+  expect((await bar.getByRole("button", { name: "เลือก", exact: true }).boundingBox())!.x).toBeLessThan(120);
+  expect((await bar.getByTestId("runs-sort").boundingBox())!.x).toBeGreaterThan(200);
+});
+
+test("a row shows its Run Type or กิจกรรมวิ่ง, date, pace and distance", async ({ page }) => {
+  await mockRuns(page);
+  const row = page.getByTestId("history-table").getByRole("link").first();
+  await expect(row).toContainText("กิจกรรมวิ่ง");
+  await expect(row).toContainText("5:00 /กม.");
+  await expect(row).toContainText("5.00");
+  await expect(row.locator(".emblem")).toBeVisible();
 });

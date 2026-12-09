@@ -16,7 +16,9 @@ async function mockShell(page: Page) {
 }
 
 async function settled(sheet: Locator) {
-  await sheet.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  // The sheet springs on requestAnimationFrame, not CSS animations: wait until its top edge stops moving.
+  let previous = Number.NaN;
+  await expect.poll(async () => { const y = (await sheet.boundingBox())!.y; const still = y === previous; previous = y; await sheet.page().waitForTimeout(80); return still; }).toBe(true);
 }
 
 async function dragGrabber(page: Page, sheet: Locator, distance: number, steps: number) {
@@ -54,9 +56,36 @@ for (const { name, dialog, opener } of sheets) {
       const sheet = dialog(page);
       await settled(sheet);
       const before = (await sheet.boundingBox())!;
-      await dragGrabber(page, sheet, 20, 20);
+      const grabber = (await sheet.locator(".sheet-grabber").boundingBox())!;
+      const x = grabber.x + grabber.width / 2;
+      await page.mouse.move(x, grabber.y);
+      await page.mouse.down();
+      for (let i = 1; i <= 5; i++) { await page.mouse.move(x, grabber.y + i * 4); await page.waitForTimeout(60); }
+      await page.waitForTimeout(150);
+      await page.mouse.up();
       await expect(sheet).toBeVisible();
       await expect.poll(async () => (await sheet.boundingBox())!.y).toBeCloseTo(before.y, 0);
+    });
+
+    test("the เสร็จ-style close button closes it and focus returns to the opener", async ({ page }) => {
+      await dialog(page).getByRole("button", { name: "ปิด" }).click();
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(opener(page)).toBeFocused();
+    });
+
+    test("dragging past half the height closes it", async ({ page }) => {
+      const sheet = dialog(page);
+      await settled(sheet);
+      const box = (await sheet.boundingBox())!;
+      const grabber = (await sheet.locator(".sheet-grabber").boundingBox())!;
+      const x = grabber.x + grabber.width / 2;
+      await page.mouse.move(x, grabber.y);
+      await page.mouse.down();
+      const steps = 6;
+      for (let i = 1; i <= steps; i++) { await page.mouse.move(x, grabber.y + (box.height * 0.6 * i) / steps); await page.waitForTimeout(60); }
+      await page.waitForTimeout(150);
+      await page.mouse.up();
+      await expect(sheet).toHaveCount(0);
     });
 
     test("a quick flick closes it even when short", async ({ page }) => {

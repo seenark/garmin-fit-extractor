@@ -31,7 +31,7 @@ async function mockApp(page: Page, opts: { latestJob?: Record<string, unknown>; 
 
 async function openSheet(page: Page) {
   await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
-  await page.getByRole("menuitem", { name: "ดึงย้อนหลังจาก Garmin" }).click();
+  await page.getByRole("dialog", { name: "เพิ่ม", exact: true }).getByRole("button", { name: "ดึงย้อนหลังจาก Garmin" }).click();
   const sheet = page.getByTestId("backfill-sheet");
   await expect(sheet).toBeVisible();
   return sheet;

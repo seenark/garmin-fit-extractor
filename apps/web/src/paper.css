@@ -38,7 +38,7 @@ html:root, body { background: var(--color-paper); }
 }
 
 /* ---------- App shell: fixed nav bar, scrolling page, fixed tab bar ---------- */
-.app-shell { margin-inline: auto; max-width: var(--app-column); min-height: 100dvh; box-shadow: 0 0 0 var(--rule-thin) var(--color-rule); }
+.app-shell { display: flow-root; margin-inline: auto; max-width: var(--app-column); min-height: 100dvh; box-shadow: 0 0 0 var(--rule-thin) var(--color-rule); }
 /* The page scrolls as the document; it starts under the fixed nav bar and ends above the fixed tab bar. */
 .shell {
   background: var(--color-paper);
@@ -263,5 +263,11 @@ a.list-row:active, button.list-row:active:not(:disabled) { background: var(--col
 
 @media (prefers-reduced-motion: reduce) {
   .nav-bar::before, .navbar-title { transition: none; }
+}
+
+/* Reduced transparency: bars become solid paper, no blur. */
+@media (prefers-reduced-transparency: reduce) {
+  .nav-bar::before { background: var(--color-paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .tab-bar { background: var(--color-paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 }

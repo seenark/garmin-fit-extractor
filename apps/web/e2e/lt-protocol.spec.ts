@@ -22,29 +22,55 @@ async function mock(page: Page, tests: LtTest[], posts: Array<Record<string, unk
   });
 }
 
-test("protocol sections appear in order, benefits first, even before any test", async ({ page }) => {
+test("the test page lists its sections in order and backs out to LT", async ({ page }) => {
   await mock(page, []);
   await page.goto("/lt");
-  // The protocol renders after its data loads; read the headings only once the last section is there.
-  await expect(page.getByRole("heading", { level: 2, name: /ค่าปัจจุบัน/ })).toBeVisible();
+  await page.getByRole("link", { name: /วิธีเทสต์/ }).first().click();
+  await expect(page).toHaveURL(/\/lt\/protocol$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("วิธีเทสต์ LT");
   const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
-  const order = ["คุณจะได้อะไรจากเทสต์นี้", "ที่มาที่ไป", "เช็กลิสต์ก่อนวิ่ง", "ตารางเวลาเทสต์", "ข้อควรระวัง", "เพิ่มเข้าแผนซ้อม", "ค่าปัจจุบัน"];
+  const order = ["คุณจะได้อะไรจากเทสต์นี้", "ที่มาที่ไป", "เช็กลิสต์ก่อนวิ่ง", "ตารางเวลาเทสต์", "ข้อควรระวัง", "เพิ่มเข้าแผนซ้อม"];
   const positions = order.map((title) => headings.findIndex((h) => h.includes(title)));
   expect(positions.every((p) => p >= 0)).toBe(true);
   expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   await expect(page.getByText("ไม่ใช้ลู่วิ่ง").first()).toBeVisible();
-  await expect(page.getByRole("row", { name: /45:00–55:00.*คูลดาวน์ 10 นาที/ })).toBeVisible();
+  await expect(page.locator(".lt-timeline li").filter({ hasText: "45:00–55:00" })).toContainText("คูลดาวน์ 10 นาที");
   await expect(page.getByText("ห้ามหยุดวิ่งใน 20 นาทีหลัง")).toBeVisible();
-  await expect(page.getByTestId("lt-retest")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "กลับไปหน้า LT" }).click();
+  await expect(page).toHaveURL(/\/lt$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("LT");
+});
+
+test("the checklist items tick and untick", async ({ page }) => {
+  await mock(page, []);
+  await page.goto("/lt/protocol");
+  const items = page.getByRole("checkbox");
+  await expect(items).toHaveCount(6);
+  await items.first().click();
+  await expect(items.first()).toBeChecked();
+  await expect(items.nth(1)).not.toBeChecked();
+  await items.first().click();
+  await expect(items.first()).not.toBeChecked();
+});
+
+test("before any test, the LT page explains it and leads to the test page", async ({ page }) => {
+  await mock(page, []);
+  await page.goto("/lt");
+  await expect(page.getByRole("heading", { name: "ยังไม่มีผลเทสต์" })).toBeVisible();
+  await page.getByRole("link", { name: "ดูวิธีเทสต์" }).click();
+  await expect(page).toHaveURL(/\/lt\/protocol$/);
 });
 
 test("adding to the plan posts a run workout with the full steps", async ({ page }) => {
   const posts: Array<Record<string, unknown>> = [];
   await mock(page, [], posts);
   await page.goto("/lt");
-  await page.getByLabel("วันที่จะเทสต์").fill("2030-01-15");
-  await page.getByRole("button", { name: "เพิ่มลงแผนซ้อม" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "เพิ่มลงแผนซ้อมวันที่" })).toBeVisible();
+  await page.getByRole("button", { name: /เพิ่ม LT Test Run ลงแผน/ }).click();
+  const sheet = page.getByRole("dialog", { name: "เพิ่ม LT Test Run ลงแผน" });
+  await sheet.getByLabel("วันที่จะเทสต์").fill("2030-01-15");
+  await sheet.getByRole("button", { name: "เพิ่มลงแผนซ้อม" }).click();
+  await expect(sheet.getByRole("status")).toContainText("เพิ่มลงแผนซ้อมวันที่");
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ date: "2030-01-15", kind: "Run", title: "LT Test Run" });
   const notes = posts[0].notes as string;

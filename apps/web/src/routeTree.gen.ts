@@ -19,7 +19,9 @@ import { Route as AuthenticatedLtRouteImport } from './routes/_authenticated.lt'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated.settings'
 import { Route as AuthenticatedShoesRouteImport } from './routes/_authenticated.shoes'
 import { Route as AuthenticatedExtractionsIdRouteImport } from './routes/_authenticated.extractions.$id'
+import { Route as AuthenticatedLtProtocolRouteImport } from './routes/_authenticated.lt_.protocol'
 import { Route as AuthenticatedShoesIdRouteImport } from './routes/_authenticated.shoes_.$id'
+import { Route as AuthenticatedShoesUnassignedRouteImport } from './routes/_authenticated.shoes_.unassigned'
 import { Route as AuthenticatedExtractionsIdShareRouteImport } from './routes/_authenticated.extractions_.$id.share'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
@@ -72,11 +74,22 @@ const AuthenticatedExtractionsIdRoute =
     path: '/extractions/$id',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedLtProtocolRoute = AuthenticatedLtProtocolRouteImport.update({
+  id: '/lt_/protocol',
+  path: '/lt/protocol',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedShoesIdRoute = AuthenticatedShoesIdRouteImport.update({
   id: '/shoes_/$id',
   path: '/shoes/$id',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedShoesUnassignedRoute =
+  AuthenticatedShoesUnassignedRouteImport.update({
+    id: '/shoes_/unassigned',
+    path: '/shoes/unassigned',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedExtractionsIdShareRoute =
   AuthenticatedExtractionsIdShareRouteImport.update({
     id: '/extractions_/$id/share',
@@ -94,7 +107,9 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/shoes': typeof AuthenticatedShoesRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
+  '/lt/protocol': typeof AuthenticatedLtProtocolRoute
   '/shoes/$id': typeof AuthenticatedShoesIdRoute
+  '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
 }
 export interface FileRoutesByTo {
@@ -107,7 +122,9 @@ export interface FileRoutesByTo {
   '/shoes': typeof AuthenticatedShoesRoute
   '/': typeof AuthenticatedIndexRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
+  '/lt/protocol': typeof AuthenticatedLtProtocolRoute
   '/shoes/$id': typeof AuthenticatedShoesIdRoute
+  '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
 }
 export interface FileRoutesById {
@@ -122,7 +139,9 @@ export interface FileRoutesById {
   '/_authenticated/shoes': typeof AuthenticatedShoesRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/extractions/$id': typeof AuthenticatedExtractionsIdRoute
+  '/_authenticated/lt_/protocol': typeof AuthenticatedLtProtocolRoute
   '/_authenticated/shoes_/$id': typeof AuthenticatedShoesIdRoute
+  '/_authenticated/shoes_/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/_authenticated/extractions_/$id/share': typeof AuthenticatedExtractionsIdShareRoute
 }
 export interface FileRouteTypes {
@@ -137,7 +156,9 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shoes'
     | '/extractions/$id'
+    | '/lt/protocol'
     | '/shoes/$id'
+    | '/shoes/unassigned'
     | '/extractions/$id/share'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -150,7 +171,9 @@ export interface FileRouteTypes {
     | '/shoes'
     | '/'
     | '/extractions/$id'
+    | '/lt/protocol'
     | '/shoes/$id'
+    | '/shoes/unassigned'
     | '/extractions/$id/share'
   id:
     | '__root__'
@@ -164,7 +187,9 @@ export interface FileRouteTypes {
     | '/_authenticated/shoes'
     | '/_authenticated/'
     | '/_authenticated/extractions/$id'
+    | '/_authenticated/lt_/protocol'
     | '/_authenticated/shoes_/$id'
+    | '/_authenticated/shoes_/unassigned'
     | '/_authenticated/extractions_/$id/share'
   fileRoutesById: FileRoutesById
 }
@@ -246,11 +271,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedExtractionsIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/lt_/protocol': {
+      id: '/_authenticated/lt_/protocol'
+      path: '/lt/protocol'
+      fullPath: '/lt/protocol'
+      preLoaderRoute: typeof AuthenticatedLtProtocolRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/shoes_/$id': {
       id: '/_authenticated/shoes_/$id'
       path: '/shoes/$id'
       fullPath: '/shoes/$id'
       preLoaderRoute: typeof AuthenticatedShoesIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/shoes_/unassigned': {
+      id: '/_authenticated/shoes_/unassigned'
+      path: '/shoes/unassigned'
+      fullPath: '/shoes/unassigned'
+      preLoaderRoute: typeof AuthenticatedShoesUnassignedRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/extractions_/$id/share': {
@@ -271,7 +310,9 @@ interface AuthenticatedRouteChildren {
   AuthenticatedShoesRoute: typeof AuthenticatedShoesRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedExtractionsIdRoute: typeof AuthenticatedExtractionsIdRoute
+  AuthenticatedLtProtocolRoute: typeof AuthenticatedLtProtocolRoute
   AuthenticatedShoesIdRoute: typeof AuthenticatedShoesIdRoute
+  AuthenticatedShoesUnassignedRoute: typeof AuthenticatedShoesUnassignedRoute
   AuthenticatedExtractionsIdShareRoute: typeof AuthenticatedExtractionsIdShareRoute
 }
 
@@ -283,7 +324,9 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedShoesRoute: AuthenticatedShoesRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedExtractionsIdRoute: AuthenticatedExtractionsIdRoute,
+  AuthenticatedLtProtocolRoute: AuthenticatedLtProtocolRoute,
   AuthenticatedShoesIdRoute: AuthenticatedShoesIdRoute,
+  AuthenticatedShoesUnassignedRoute: AuthenticatedShoesUnassignedRoute,
   AuthenticatedExtractionsIdShareRoute: AuthenticatedExtractionsIdShareRoute,
 }
 

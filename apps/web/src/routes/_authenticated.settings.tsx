@@ -127,10 +127,12 @@ function AccountSection() {
   const { user } = RootRoute.useLoaderData();
   const { busy, signOut } = useSignOut();
   const [deleting, setDeleting] = useState(false);
+  const initial = [...(user?.displayName ?? user?.email ?? "")][0]?.toUpperCase() ?? "";
   return <section aria-labelledby="account-title">
     <h2 className="section-label" id="account-title">บัญชี</h2>
     <div className="card card-list">
       <div className="list-row">
+        <span className="settings-avatar" aria-hidden="true">{initial}</span>
         <span className="list-row-main">
           <span className="list-row-title" data-testid="account-name">{user ? user.displayName ?? user.email : ""}</span>
           {user?.displayName ? <span className="list-row-sub">{user.email}</span> : null}

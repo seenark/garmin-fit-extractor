@@ -1,18 +1,20 @@
-/* Signed-out sign-in and the account status screen: the paper-cut landscape, full width, with a paper card below it. */
+/* Sign-in, consent, account status and error screens: the paper-cut landscape edge to edge, a large title, one primary action. No boxes. */
 .auth-shell { padding-block: 0 var(--space-xl); }
 /* The landscape runs edge to edge and cancels the page's top padding so it meets the header. */
-.auth-shell > .landscape { margin: calc(var(--space-sm) * -1) calc(var(--space-md) * -1) var(--space-lg); }
-.auth-shell .auth-gate { gap: var(--space-lg); }
-.auth-shell .auth-eyebrow { color: var(--color-muted); font-family: var(--font-body); letter-spacing: 0.04em; text-transform: none; }
-.auth-shell .auth-context h1 { font-size: clamp(var(--text-2xl), 6vw, var(--text-3xl)); line-height: 1.4; max-width: 20ch; }
-.auth-shell .auth-card { margin-bottom: var(--space-md); max-width: 30rem; padding: var(--space-lg); }
-.auth-shell .auth-card h1, .auth-shell .auth-card h2 { font-size: var(--text-xl); line-height: 1.4; margin: var(--space-md) 0 0; }
-.auth-shell .auth-card[data-testid="account-status"] h1 { margin-top: 0; }
-.auth-shell .auth-actions button, .auth-shell .auth-actions .button { border-radius: 999px; }
-[data-account-status] .auth-card { margin-inline: auto; }
-.consent-check { align-items: flex-start; display: flex; gap: var(--space-sm); margin-block: var(--space-md); }
-.consent-check input { flex: none; height: 1.25rem; margin-top: 0.2rem; width: 1.25rem; }
-.consent-check a { text-decoration: underline; }
-.policy h2 { font-size: var(--text-xl); margin-top: var(--space-lg); }
-.policy p, .policy li { line-height: 1.8; }
+.auth-shell > .landscape { margin: calc(var(--space-sm) * -1) calc(var(--space-md) * -1) var(--space-md); }
+.auth-body { display: grid; gap: var(--space-md); min-width: 0; }
+.auth-body .titlewrap { padding-bottom: var(--space-3xs); }
+.auth-body .subtitle { color: var(--color-ink-2); font-size: 1rem; line-height: 1.6; margin-top: var(--space-xs); }
+.auth-body .error { margin: 0; }
+.auth-actions { display: grid; gap: var(--space-xs); margin-top: var(--space-xs); }
+.auth-actions > * { border-radius: 999px; min-height: 3.25rem; text-align: center; width: 100%; }
+.auth-actions .button { align-items: center; display: flex; justify-content: center; text-decoration: none; }
+.consent-check { align-items: flex-start; display: flex; gap: var(--space-sm); line-height: 1.6; margin-block: var(--space-xs); }
+.consent-check input { accent-color: var(--color-accent); flex: none; height: 1.375rem; margin-top: 0.15rem; width: 1.375rem; }
+.consent-check a { color: var(--color-accent-strong); text-decoration: underline; }
+/* Reading page: sections are a heading and text, nothing boxed. */
+.policy { padding-bottom: var(--space-xl); }
+.policy h2 { font-size: var(--text-lg); margin: var(--space-xl) 0 var(--space-2xs); }
+.policy p, .policy li { line-height: 1.8; margin-block: var(--space-xs) 0; }
 .policy ul { padding-left: 1.25rem; }
+.policy .titlewrap { padding-bottom: var(--space-xs); }

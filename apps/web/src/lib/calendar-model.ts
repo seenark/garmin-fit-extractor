@@ -49,12 +49,11 @@ export function shiftMonth(month: string, delta: number) {
   d.setUTCMonth(d.getUTCMonth() + delta);
   return iso(d).slice(0, 7);
 }
-/** Whole Monday-first weeks covering the month: leading and trailing days come from the neighbouring months. */
+/** Six Monday-first weeks (42 days) starting with the week holding the 1st, so the grid never changes height between months. */
+export const MONTH_GRID_DAYS = 42;
 export function monthGrid(month: string): string[] {
   const start = weekStart(`${month}-01`);
-  const last = addDays(`${shiftMonth(month, 1)}-01`, -1);
-  const weeks = Math.round((utc(weekStart(last)).getTime() - utc(start).getTime()) / (7 * 86_400_000)) + 1;
-  return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i));
+  return Array.from({ length: MONTH_GRID_DAYS }, (_, i) => addDays(start, i));
 }
 
 export interface PhaseSegment { phase: TrainingPhase; from: number; to: number; showName: boolean }

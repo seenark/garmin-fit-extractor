@@ -18,7 +18,7 @@ test("on a phone the editor fits the screen: preview, panel and tool bar are all
   await page.goto(`/extractions/${id}/share`);
 
   await expect(page.getByRole("button", { name: "บันทึก", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "เล่น", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Replay", exact: true })).toBeVisible();
   // The editor never scrolls: everything sits inside the window.
   expect(await page.evaluate(() => document.querySelector(".share-editor")!.getBoundingClientRect().height)).toBe(844);
   const inWindow = async (locator: ReturnType<typeof page.locator>) => {

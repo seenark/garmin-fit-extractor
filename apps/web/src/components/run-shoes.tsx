@@ -4,6 +4,7 @@ import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
 import type { RunLap } from "../lib/runs-types";
+import { Sheet } from "./sheet";
 import { listShoes, setRunShoes, type Shoe, type ShoeUsage } from "../lib/shoes-api";
 
 type Mode = "single" | "laps" | "km";
@@ -13,8 +14,22 @@ const modeLabels: Record<Mode, string> = { single: "คู่เดียว", l
 const km = (meters: number | null | undefined) => `${((meters ?? 0) / 1000).toFixed(2)} กม.`;
 const shoeError = (cause: unknown) => cause instanceof ApiError ? formatApiError(cause) : "บันทึกรองเท้าไม่สำเร็จ ลองใหม่อีกครั้ง";
 
-/** Shoe section of the run page: one shoe for the whole activity, or fixed distances split across shoes by Garmin Lap or km. */
+/** The shoe cell of the run's stat grid: the shoe's name ("name +N" for a split), and a tap opens the Shoe Usage editor in a sheet. */
 export function RunShoes({ activityId, usages, laps = [] }: { activityId: string; usages: ShoeUsage[]; laps?: readonly RunLap[] }) {
+  const [open, setOpen] = useState(false);
+  const first = usages.find(u => u.distanceMeters === null) ?? usages[0];
+  const label = first ? `${first.displayName}${usages.length > 1 ? ` +${usages.length - 1}` : ""}` : "เลือกรองเท้า";
+  return <>
+    <button type="button" className="rd-stat rd-stat-shoe" aria-haspopup="dialog" data-testid="run-shoe-cell" onClick={() => setOpen(true)}>
+      <span className="rd-stat-label">รองเท้า</span>
+      <span className="rd-stat-text" data-empty={first ? undefined : ""}>{label}</span>
+    </button>
+    {open ? <Sheet title="รองเท้า" testId="run-shoes" onClose={() => setOpen(false)}><ShoeUsageEditor activityId={activityId} usages={usages} laps={laps} /></Sheet> : null}
+  </>;
+}
+
+/** One shoe for the whole activity, or fixed distances split across shoes by Garmin Lap or km. */
+function ShoeUsageEditor({ activityId, usages, laps }: { activityId: string; usages: ShoeUsage[]; laps: readonly RunLap[] }) {
   const router = useRouter();
   const { offline, reason } = useOffline();
   const [shoes, setShoes] = useState<Shoe[]>([]);
@@ -51,8 +66,7 @@ export function RunShoes({ activityId, usages, laps = [] }: { activityId: string
 
   const options = pickable.map(s => <option key={s.id} value={s.id}>{s.displayName}</option>);
 
-  return <section className="card run-card run-shoes" aria-label="รองเท้า" data-testid="run-shoes">
-    <h2>รองเท้า</h2>
+  return <div className="run-shoes">
     <div role="radiogroup" aria-label="วิธีบันทึกรองเท้า" className="segmented">
       {(Object.keys(modeLabels) as Mode[]).map(m =>
         <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? "active" : ""} onClick={() => { setMode(m); setError(null); }}>{modeLabels[m]}</button>)}
@@ -68,7 +82,7 @@ export function RunShoes({ activityId, usages, laps = [] }: { activityId: string
       {whole?.source === "Auto" ? <p className="section-note">อัตโนมัติ</p> : null}
     </> : null}
     {mode === "laps" ? <>
-      {laps.length === 0 ? <p className="section-note">กิจกรรมนี้ไม่มีข้อมูล lap</p> : <ul className="card-list" data-testid="shoe-lap-list">
+      {laps.length === 0 ? <p className="section-note">กิจกรรมนี้ไม่มีข้อมูล lap</p> : <ul className="rd-sheet-list" data-testid="shoe-lap-list">
         {laps.map((lap, i) => <li key={lap.index} className="list-row">
           <label className="field-label">Lap {i + 1} · {km(lap.summary.distanceMeters)}
             <select value={lapShoes[i] ?? ""} disabled={disabled} title={reason} onChange={e => setLapShoes(prev => { const next = [...prev]; next[i] = e.target.value; return next; })}>
@@ -93,5 +107,5 @@ export function RunShoes({ activityId, usages, laps = [] }: { activityId: string
       <button type="button" className="button" disabled={disabled} title={reason} onClick={saveKm}>บันทึกระยะ</button>
     </> : null}
     {error ? <p className="error" role="alert">{error}</p> : null}
-  </section>;
+  </div>;
 }
