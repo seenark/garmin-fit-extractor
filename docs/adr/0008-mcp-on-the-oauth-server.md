@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; transport, `initialize` และ DCR ถูกแทนด้วย ADR 0014
 ---
 
 # MCP บน OAuth server เดิม: DCR + PKCE + resource binding

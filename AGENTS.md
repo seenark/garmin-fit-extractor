@@ -10,3 +10,7 @@ Every change runs these stages in order, one stage at a time:
 4. **implement**: build the approved tickets (`implement-spec` skill).
 
 Advance to the next stage only after the current stage's completion condition holds. Skip or merge a stage only when the user explicitly says so for that change.
+
+## Test seams
+
+The user accepts the agent's proposed test seams. In **to-spec**, choose the seams and record them in the spec's Testing Decisions; skip the seam confirmation question.
