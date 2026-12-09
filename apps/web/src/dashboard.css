@@ -23,7 +23,8 @@
   :root:not([data-theme="light"]) .strip i { background: var(--art-sun1); }
 }
 
-.dash-body { min-width: 0; }
+/* A formatting context of its own: the first section's top margin stays inside, so the loaded body starts exactly where the loading body did. */
+.dash-body { display: flow-root; min-width: 0; }
 /* First visit has no remembered height: reserve the viewport so the sections arriving never move what is at or above the fold. */
 .dash-body-loading { min-block-size: 100dvh; }
 .dash-section { margin-block-start: var(--space-lg); min-width: 0; }

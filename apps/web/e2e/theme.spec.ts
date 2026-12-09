@@ -19,7 +19,12 @@ const mockSettings = async (page: import("@playwright/test").Page) => {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/**", route => route.fulfill({ json: { boundariesBpm: null, source: "device", lthrBpm: null } }));
 };
-const themeAtMount = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __themeAtMount?: string }).__themeAtMount);
+// The pre-paint script sets data-theme long before React mounts, so wait for the probe to record before reading it.
+const themeAtMount = async (page: import("@playwright/test").Page) => {
+  const recorded = () => (window as unknown as { __themeAtMount?: string }).__themeAtMount;
+  await page.waitForFunction(() => (window as unknown as { __themeAtMount?: string }).__themeAtMount !== undefined);
+  return page.evaluate(recorded);
+};
 const themeColor = (page: import("@playwright/test").Page) => page.locator('meta[name="theme-color"]').getAttribute("content");
 
 test("auto follows the OS, a choice persists across reload and is set before React mounts", async ({ page }) => {
