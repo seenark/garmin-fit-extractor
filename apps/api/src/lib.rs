@@ -11,3 +11,4 @@ pub mod model;
 pub mod plan_match;
 pub mod routes;
 pub mod runs;
+pub mod shoe_auto;

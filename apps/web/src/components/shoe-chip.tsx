@@ -32,6 +32,7 @@ export function ShoeChip({ activityId, usages, onChanged }: { activityId: string
       {label}{usages.some(u => u.source === "Auto") ? <span className="shoe-chip-auto" data-testid="shoe-chip-auto"> · อัตโนมัติ</span> : null}
     </button>
     {open ? <Sheet title="เลือกรองเท้า" onClose={() => setOpen(false)} testId="shoe-picker">
+      {whole?.source === "Auto" ? <button type="button" data-testid="shoe-confirm" disabled={busy || offline} title={reason} onClick={() => { void choose(whole.shoeId); }}>ยืนยัน {whole.displayName}</button> : null}
       <ul className="shoe-picker-list">
         {shoes.filter(s => !s.retired || s.id === whole?.shoeId).map(s => <li key={s.id}>
           <button type="button" className={s.id === whole?.shoeId ? "" : "secondary"} disabled={busy || offline} title={reason} aria-pressed={s.id === whole?.shoeId} onClick={() => { void choose(s.id); }}>{s.displayName}</button>

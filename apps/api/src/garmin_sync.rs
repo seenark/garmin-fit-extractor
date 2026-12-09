@@ -658,6 +658,12 @@ async fn execute(
     to: NaiveDate,
 ) -> Result<(), JobError> {
     let user: Uuid = owner.parse().map_err(|_| JobError::Database)?;
+    let kind: String = sqlx::query_scalar("SELECT kind FROM garmin_sync_jobs WHERE id=$1")
+        .bind(id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| JobError::Database)?;
+    let kind = Kind::parse(&kind);
     let fatal = |e: GarminError| JobError::from(&e);
     let token = garmin::access_token(state, owner).await.map_err(fatal)?;
     let mut api = Garmin {
@@ -701,6 +707,15 @@ async fn execute(
                 .await
                 .map_err(fatal)?;
             record(state, owner, id, processed.outcome).await?;
+            // Backfill and file uploads never get an Auto Shoe Usage.
+            if let (Kind::Incremental, Outcome::Imported, Some(Some(run))) =
+                (kind, processed.outcome, &processed.new_receipt)
+            {
+                let mut conn = state.db.acquire().await.map_err(|_| JobError::Database)?;
+                crate::shoe_auto::on_sync_import(&mut conn, owner, run)
+                    .await
+                    .map_err(|_| JobError::Database)?;
+            }
             if let (Outcome::Failed, Some(reason)) = (processed.outcome, &processed.reason) {
                 tracing::warn!(garmin_activity_id = garmin_id, reason = %reason, "garmin activity failed to import");
             }

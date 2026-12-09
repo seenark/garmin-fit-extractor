@@ -36,3 +36,9 @@ export interface UnassignedPage { items: { id: string; startTime: string | null;
 /** Activities with no Shoe Usage at all, newest first. */
 export const listUnassigned = (offset: number, limit = 20) =>
   request<UnassignedPage>(`/api/v2/shoes/unassigned?limit=${limit}&offset=${offset}`);
+/** Default Shoe per Run Type id; general = no Run Type. */
+export interface ShoeDefaults { general: string | null; runTypes: Record<string, string> }
+export const getShoeDefaults = () => request<ShoeDefaults>("/api/v2/shoe-defaults");
+/** runTypeId null = general; shoeId null clears. */
+export const setShoeDefault = (runTypeId: string | null, shoeId: string | null) =>
+  request<{ runTypeId: string | null; shoeId: string | null }>("/api/v2/shoe-defaults", json("PUT", { runTypeId, shoeId }));

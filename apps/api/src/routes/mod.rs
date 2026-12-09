@@ -10,6 +10,7 @@ pub mod oauth;
 pub mod plan;
 pub mod run_types;
 pub mod runs;
+pub mod shoe_defaults;
 pub mod shoe_photos;
 pub mod shoes;
 pub mod shoes_unassigned;
@@ -30,6 +31,7 @@ pub fn router(state: crate::app::AppState) -> axum::Router<crate::app::AppState>
         .merge(runs::router())
         .merge(shoes::router())
         .merge(shoes_unassigned::router())
+        .merge(shoe_defaults::router())
         .merge(shoe_photos::router())
         // Keep unknown API paths out of the SPA fallback.
         .route("/api", axum::routing::any(not_found))

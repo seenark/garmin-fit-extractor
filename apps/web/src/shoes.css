@@ -10,3 +10,5 @@
 .shoes-unassigned-list li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-xs); justify-content: space-between; }
 .shoe-photo { aspect-ratio: 4 / 3; border-radius: var(--radius-md, 0.5rem); max-width: 100%; object-fit: cover; width: 100%; }
 .runs-row > .shoe-chip { align-self: center; flex: none; margin-inline: 0 var(--space-sm); max-width: 40%; }
+.shoe-default-row { align-items: center; display: flex; gap: var(--space-sm); justify-content: space-between; }
+.shoe-default-row select { max-width: 60%; }

@@ -2,6 +2,7 @@ import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import "../shoes.css";
 import { PageHeader } from "../components/page-header";
+import { ShoeDefaults } from "../components/shoe-defaults";
 import { ShoesUnassigned } from "../components/shoes-unassigned";
 import { ShoeSheet } from "../components/shoe-sheet";
 import { formatDate, formatKm } from "../lib/formatters";
@@ -32,6 +33,7 @@ function ShoesPage() {
         </Link>)}
       </div>
     </section>)}
+    <ShoeDefaults key={shoes.map(s => `${s.id}${s.retired}`).join()} shoes={shoes.filter(s => !s.retired)} />
     <ShoesUnassigned onChanged={() => { void router.invalidate(); }} />
     {editing ? <ShoeSheet shoe={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void router.invalidate(); }} /> : null}
   </div>;

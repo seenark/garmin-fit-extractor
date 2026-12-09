@@ -196,6 +196,9 @@ async fn update(
     if changed.rows_affected() == 0 {
         return Err(not_found());
     }
+    // A Retired Shoe cannot stay a default.
+    sqlx::query("DELETE FROM default_shoes WHERE shoe_id=$1 AND owner_id=$2 AND EXISTS(SELECT 1 FROM shoes WHERE id=$1 AND retired_at IS NOT NULL)")
+        .bind(&id).bind(&owner).execute(&state.db).await.map_err(database)?;
     Ok(Json(fetch_shoe(&state.db, &owner, &id).await?))
 }
 
@@ -357,6 +360,13 @@ async fn set_usages(
             .bind(&owner).bind(&activity).bind(shoe).bind(usage.distance_meters)
             .execute(&mut *tx).await.map_err(database)?;
     }
+    // Any Manual write (even clearing) ends Auto recomputation for this activity.
+    sqlx::query("UPDATE runs_activities SET auto_shoe_match=NULL WHERE owner_id=$1 AND id=$2")
+        .bind(&owner)
+        .bind(&activity)
+        .execute(&mut *tx)
+        .await
+        .map_err(database)?;
     tx.commit().await.map_err(database)?;
     Ok(Json(
         json!({ "shoeUsages": usages_json(&state.db, &owner, &activity).await? }),
