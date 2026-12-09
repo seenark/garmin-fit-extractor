@@ -20,6 +20,8 @@ const router = createRouter({
   defaultPreload: "intent",
   defaultViewTransition: pageTransition,
   scrollRestoration: true,
+  // The page sets `scroll-behavior: smooth`; restoring or resetting must not animate, or a quick back tap lands mid-glide.
+  scrollRestorationBehavior: "instant",
 });
 
 declare module "@tanstack/react-router" {
@@ -34,7 +36,7 @@ declare module "@tanstack/react-router" {
 
 installPressFeedback();
 installPageEasing();
-trackNavigation(router.history);
+trackNavigation(router);
 initTheme();
 
 const element = document.getElementById("app");

@@ -1,4 +1,4 @@
-import type { RouterHistory } from "@tanstack/react-router";
+import type { AnyRouter, RouterHistory } from "@tanstack/react-router";
 
 type Entry = { path: string; key: string };
 
@@ -10,17 +10,28 @@ let current: Entry | null = null;
 
 const indexOf = (state: { __TSR_index: number }) => state.__TSR_index;
 
-/** Starts recording where each history entry is. Returns the unsubscribe. */
-export function trackNavigation(history: RouterHistory): () => void {
+/**
+ * Starts recording where each history entry is. Returns the unsubscribe.
+ * Browsers deliver `scroll` a frame after the scroll happens, and both this module and the router's
+ * scroll restoration learn the position only from that event. A navigation that starts before it fires
+ * would leave the page unsaved and restore to the top, so the position is captured when the navigation begins.
+ */
+export function trackNavigation(router: AnyRouter): () => void {
+  const history: RouterHistory = router.history;
   const record = (location: RouterHistory["location"]) => {
     current = { path: location.pathname, key: location.state.__TSR_key ?? String(indexOf(location.state)) };
     entries.set(indexOf(location.state), current);
   };
-  const onScroll = () => { if (current) scrolls.set(current.key, window.scrollY); };
+  const save = () => { if (current) scrolls.set(current.key, window.scrollY); };
   record(history.location);
   const stop = history.subscribe(({ location }) => record(location));
-  window.addEventListener("scroll", onScroll, { passive: true });
-  return () => { stop(); window.removeEventListener("scroll", onScroll); };
+  const stopBefore = router.subscribe("onBeforeNavigate", () => {
+    save();
+    // The router snapshots only scroll targets it has seen scroll, at onBeforeLoad (right after this); announce the window so it is snapshotted now.
+    document.dispatchEvent(new Event("scroll"));
+  });
+  window.addEventListener("scroll", save, { passive: true });
+  return () => { stop(); stopBefore(); window.removeEventListener("scroll", save); };
 }
 
 /** Pathname of the entry before the current one, when this session saw it. */

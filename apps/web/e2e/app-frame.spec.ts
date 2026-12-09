@@ -83,7 +83,6 @@ test("back returns to the list at the scroll position it was left at", async ({ 
   await page.goto("/history");
   await tall(page);
   await scrollTo(page, 420);
-  await page.waitForTimeout(400);
   await page.evaluate(path => document.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)!.click(), runPath);
   const detail = new URL(runPath, "http://x").pathname;
   await expect(page).toHaveURL(url => url.pathname === detail);

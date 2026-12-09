@@ -208,7 +208,7 @@ export function Dashboard() {
     <NavBar title="วันนี้" />
     <LargeTitle title="วันนี้" eyebrow={todayLabel(now)} />
     <Hero plan={plan} monday={monday} now={now} />
-    <div ref={ref} style={style} className="dash-body">
+    <div ref={ref} style={style} className={settled ? "dash-body" : "dash-body dash-body-loading"}>
       {settled ? <>
         <LatestRuns runs={runs} />
         <NextWorkouts plan={plan} />

@@ -24,6 +24,8 @@
 }
 
 .dash-body { min-width: 0; }
+/* First visit has no remembered height: reserve the viewport so the sections arriving never move what is at or above the fold. */
+.dash-body-loading { min-block-size: 100dvh; }
 .dash-section { margin-block-start: var(--space-lg); min-width: 0; }
 .dash-section p { margin: 0; }
 .dash-head { align-items: baseline; border-block-start: var(--rule-thin) solid var(--color-rule); display: flex; justify-content: space-between; padding-block: var(--space-sm) var(--space-3xs); }
