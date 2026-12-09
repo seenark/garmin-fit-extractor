@@ -1,14 +1,32 @@
 //! Remote MCP server (Streamable HTTP, stateless JSON responses) for Claude connectors.
 //! Every request needs an OAuth access token bound to this resource; the owner is the token's user.
+use std::{
+    borrow::Cow,
+    sync::{Arc, LazyLock},
+};
+
 use axum::{
     Router,
-    body::Bytes,
-    extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    body::Body,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::post_service,
 };
 use chrono::NaiveDate;
+use rmcp::{
+    ErrorData as McpError, RoleServer, ServerHandler,
+    model::{
+        CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+        DiscoverResult, Implementation, InitializeRequestParams, InitializeResult, ListToolsResult,
+        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool as McpTool,
+    },
+    service::RequestContext,
+    transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
+    },
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -34,14 +52,33 @@ use crate::{
     },
 };
 
-const SUPPORTED_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+static SUPPORTED_VERSIONS: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28];
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+const DISCOVER_TTL_MS: u64 = 300_000;
+const TOOLS_TTL_MS: u64 = 60_000;
+const INSTRUCTIONS: &str = "Access to one runner's Run Activities, current Field-test Threshold (LTHR, pace, source, test date and the heart-rate zone edges from it) and training plan; there are no LT1/LT2 estimates. Depending on the granted scopes it can also write the plan (always labelled AI), save an LT Test Run as the Field-test Threshold, set the threshold with a reason (labelled AI-set on the web) and pull new runs from Garmin. Start with list_activities, read laps and segments from get_activity before asking for samples. When you change several plan items at once (a training block, a reshuffle), use apply_plan_changes: up to 100 operations, all or nothing, instead of many single-item calls. Never change or delete the owner's own plan items, and never set a threshold, unless the owner asked you to in this chat.";
 /// Claude drops tool results above roughly this many characters.
 const RESULT_CHAR_LIMIT: usize = 150_000;
 const READING_RULES: &str = "Reading rules: every value has provenance. A Recorded Metric is a value present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a threshold or setting the device wrote in the FIT; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the Field-test Threshold of an LT Test Run). The runner's current Field-test Threshold (LTHR and pace at lactate threshold) has a source: latest-test, average-of-two, manual (typed by the runner) or ai (set by an AI assistant through set_lt_threshold with a reason; the web labels it as AI-set and the runner can change or remove it). Anything else is unknown, so never present it as measured. State recorded facts first, then give coaching interpretation clearly labelled as your own.";
 
-pub fn router() -> Router<AppState> {
-    // Other methods get axum's 405: this server offers no GET stream and keeps no session.
-    Router::new().route("/mcp", post(handle))
+pub fn router(state: AppState) -> Router<AppState> {
+    let service = StreamableHttpService::new(
+        || Ok(RunnersGarage),
+        Arc::new(NeverSessionManager::default()),
+        StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_json_response(true)
+            .with_sse_keep_alive(None)
+            .with_stateless_protocol_metadata_required(true)
+            // Host and Origin are guarded by the ingress; rmcp's default allows loopback only.
+            .disable_allowed_hosts()
+            .with_max_request_body_bytes(MAX_BODY_BYTES),
+    );
+    // Other methods get axum's 405 before auth: this server offers no GET stream and keeps no session.
+    Router::new().route(
+        "/mcp",
+        post_service(service).route_layer(middleware::from_fn_with_state(state, gate)),
+    )
 }
 
 /// `scope` is what the client should request next: every supported scope on a 401, the grant plus the missing scope on a 403.
@@ -98,97 +135,165 @@ async fn authenticate(
         .ok_or_else(|| unauthorized(Some("invalid_token")))
 }
 
-fn rpc(id: &Value, result: Value) -> Response {
-    axum::Json(json!({"jsonrpc": "2.0", "id": id, "result": result})).into_response()
+/// What the gate hands to the rmcp handler through the request extensions.
+#[derive(Clone)]
+struct Caller {
+    state: AppState,
+    grant: OAuthGrant,
 }
 
-fn rpc_error(status: StatusCode, id: &Value, code: i32, message: &str) -> Response {
-    (
-        status,
-        axum::Json(
-            json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
-        ),
-    )
-        .into_response()
+/// A tool lists alternative scopes; any one grants the call.
+fn granted(scope: &str, needed: &[&str]) -> bool {
+    needed
+        .iter()
+        .any(|needed| scope.split(' ').any(|item| item == *needed))
 }
 
-async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+/// The tool a `tools/call` body names, if any.
+fn called_tool(body: &[u8]) -> Option<Tool> {
+    let message: Value = serde_json::from_slice(body).ok()?;
+    if message["method"] != "tools/call" {
+        return None;
+    }
+    Tool::from_name(message["params"]["name"].as_str()?)
+}
+
+/// Our auth in front of rmcp: bearer token, audience binding and the 403 scope challenge, for every request.
+async fn gate(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let Some(origin) = state.app_origin.as_deref() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let grant = match authenticate(&state, origin, &headers).await {
+    let grant = match authenticate(&state, origin, request.headers()).await {
         Ok(grant) => grant,
         Err(response) => return *response,
     };
-    let Ok(message) = serde_json::from_slice::<Value>(&body) else {
-        return rpc_error(StatusCode::BAD_REQUEST, &Value::Null, -32700, "Parse error");
+    let (mut parts, body) = request.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY_BYTES).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    if !message.is_object() {
-        return rpc_error(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            -32600,
-            "Send one JSON-RPC message per request.",
+    if let Some(tool) = called_tool(&bytes)
+        && !granted(&grant.scope, tool.scopes())
+    {
+        return denied(
+            StatusCode::FORBIDDEN,
+            origin,
+            Some("insufficient_scope"),
+            &format!("{} {}", grant.scope, tool.scopes().join(" ")),
         );
     }
-    let id = &message["id"];
-    // Notifications and client responses carry no request id; acknowledge them.
-    let Some(method) = message["method"].as_str().filter(|_| !id.is_null()) else {
-        return StatusCode::ACCEPTED.into_response();
-    };
-    let params = &message["params"];
-    // A tool lists alternative scopes; any one grants the call.
-    let granted = |needed: &[&str]| {
-        needed
-            .iter()
-            .any(|needed| grant.scope.split(' ').any(|item| item == *needed))
-    };
-    match method {
-        "initialize" => {
-            let requested = params["protocolVersion"].as_str().unwrap_or("");
-            let version = SUPPORTED_VERSIONS
-                .iter()
-                .find(|version| **version == requested)
-                .unwrap_or(&SUPPORTED_VERSIONS[0]);
-            rpc(
-                id,
-                json!({
-                    "protocolVersion": version,
-                    "capabilities": {"tools": {"listChanged": false}},
-                    "serverInfo": {"name": "runners-garage", "title": "Runner's Garage", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Access to one runner's Run Activities, current Field-test Threshold (LTHR, pace, source, test date and the heart-rate zone edges from it) and training plan; there are no LT1/LT2 estimates. Depending on the granted scopes it can also write the plan (always labelled AI), save an LT Test Run as the Field-test Threshold, set the threshold with a reason (labelled AI-set on the web) and pull new runs from Garmin. Start with list_activities, read laps and segments from get_activity before asking for samples. When you change several plan items at once (a training block, a reshuffle), use apply_plan_changes: up to 100 operations, all or nothing, instead of many single-item calls. Never change or delete the owner's own plan items, and never set a threshold, unless the owner asked you to in this chat.",
-                }),
+    parts.extensions.insert(Caller { state, grant });
+    next.run(Request::from_parts(parts, Body::from(bytes)))
+        .await
+}
+
+fn caller(context: &RequestContext<RoleServer>) -> Result<Caller, McpError> {
+    context
+        .extensions
+        .get::<Parts>()
+        .and_then(|parts| parts.extensions.get::<Caller>())
+        .cloned()
+        .ok_or_else(|| McpError::internal_error("Missing caller grant", None))
+}
+
+static DEFINITIONS: LazyLock<Vec<(Tool, McpTool)>> = LazyLock::new(|| {
+    tools()
+        .into_iter()
+        .map(|(tool, definition)| {
+            (
+                tool,
+                serde_json::from_value(definition).expect("tool definition is a valid MCP tool"),
             )
+        })
+        .collect()
+});
+
+#[derive(Clone)]
+struct RunnersGarage;
+
+impl ServerHandler for RunnersGarage {
+    fn get_info(&self) -> ServerConfig {
+        let mut server_info = Implementation::new("runners-garage", env!("CARGO_PKG_VERSION"));
+        server_info.title = Some("Runner's Garage".into());
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(server_info)
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(&SUPPORTED_VERSIONS)
+    }
+
+    /// There is no handshake: every request carries its own version.
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, McpError> {
+        Err(McpError::unsupported_protocol_version(
+            request.protocol_version,
+            &SUPPORTED_VERSIONS,
+        ))
+    }
+
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, McpError> {
+        Ok(
+            DiscoverResult::from_server_info(SUPPORTED_VERSIONS.to_vec(), self.get_info())
+                .with_ttl_ms(DISCOVER_TTL_MS)
+                .with_cache_scope(CacheScope::Private),
+        )
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let caller = caller(&context)?;
+        let tools = DEFINITIONS
+            .iter()
+            .filter(|(tool, _)| granted(&caller.grant.scope, tool.scopes()))
+            .map(|(_, definition)| definition.clone())
+            .collect();
+        Ok(ListToolsResult::with_all_items(tools)
+            .with_ttl_ms(TOOLS_TTL_MS)
+            .with_cache_scope(CacheScope::Private))
+    }
+
+    fn get_tool(&self, name: &str) -> Option<McpTool> {
+        DEFINITIONS
+            .iter()
+            .find(|(tool, _)| tool.name() == name)
+            .map(|(_, definition)| definition.clone())
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let caller = caller(&context)?;
+        let Some(tool) = Tool::from_name(&request.name) else {
+            return Err(McpError::invalid_params(
+                format!("Unknown tool: {}", request.name),
+                None,
+            ));
+        };
+        // The gate answers with the HTTP challenge; this guards any body shape it did not parse.
+        if !granted(&caller.grant.scope, tool.scopes()) {
+            return Err(McpError::invalid_params("Insufficient scope", None));
         }
-        "ping" => rpc(id, json!({})),
-        "tools/list" => rpc(
-            id,
-            json!({"tools": tools().into_iter().filter(|(tool, _)| granted(tool.scopes())).map(|(_, definition)| definition).collect::<Vec<_>>()}),
-        ),
-        "tools/call" => {
-            let name = params["name"].as_str().unwrap_or("");
-            let Some(tool) = Tool::from_name(name) else {
-                return rpc_error(StatusCode::OK, id, -32602, &format!("Unknown tool: {name}"));
-            };
-            if !granted(tool.scopes()) {
-                return denied(
-                    StatusCode::FORBIDDEN,
-                    origin,
-                    Some("insufficient_scope"),
-                    &format!("{} {}", grant.scope, tool.scopes().join(" ")),
-                );
-            }
-            let outcome = call(&state, grant.user_id, tool, &params["arguments"]).await;
-            rpc(id, tool_result(outcome))
-        }
-        _ => rpc_error(StatusCode::OK, id, -32601, "Method not found"),
+        let arguments = request.arguments.map_or(Value::Null, Value::Object);
+        let outcome = call(&caller.state, caller.grant.user_id, tool, &arguments).await;
+        Ok(tool_result(outcome).into())
     }
 }
 
 /// Success carries the JSON twice (text for the model, `structuredContent` for clients that use it).
-fn tool_result(outcome: Result<Value, String>) -> Value {
-    let failure =
-        |message: String| json!({"content": [{"type": "text", "text": message}], "isError": true});
+fn tool_result(outcome: Result<Value, String>) -> CallToolResult {
+    let failure = |message: String| CallToolResult::error(vec![ContentBlock::text(message)]);
     match outcome {
         Err(message) => failure(message),
         Ok(value) => {
@@ -198,7 +303,9 @@ fn tool_result(outcome: Result<Value, String>) -> Value {
                     "The result is larger than {RESULT_CHAR_LIMIT} characters. Narrow the request (a shorter date range, a smaller limit, or includeSamples=false) and call again."
                 ))
             } else {
-                json!({"content": [{"type": "text", "text": text}], "structuredContent": value, "isError": false})
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
+                result.structured_content = Some(value);
+                result
             }
         }
     }
@@ -715,7 +822,7 @@ fn tools() -> Vec<(Tool, Value)> {
         tool(
             Tool::GetActivity,
             "Get one run activity",
-            "Get the AI-coach JSON (schemaVersion 2.1.0) for one Run Activity: summary, laps, segments, quality, the current Field-test Threshold with zone edges, interval extremes, lap statistics, heart-rate zones, the matched Planned Workout and a provenance map. Read laps and segments first. Samples are omitted by default; set includeSamples=true only when laps and segments cannot answer the question. Samples are 30-second aggregated intervals, can be large, and a result over the size limit is refused.".into(),
+            "Get the AI-coach JSON (schemaVersion 2.2.0) for one Run Activity: summary, laps, segments, quality, the current Field-test Threshold with zone edges, interval extremes, lap statistics, heart-rate zones, the matched Planned Workout and a provenance map. Read laps and segments first. Samples are omitted by default; set includeSamples=true only when laps and segments cannot answer the question. Samples are 30-second aggregated intervals, can be large, and a result over the size limit is refused.".into(),
             json!({
                 "activityId": {"type": "string", "description": "Activity id from list_activities."},
                 "includeSamples": {"type": "boolean", "description": "Add 30-second sample intervals. Default false."},

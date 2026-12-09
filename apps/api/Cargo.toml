@@ -30,6 +30,7 @@ thiserror = "2"
 time = { version = "0.3", features = ["formatting", "macros"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "process", "io-util", "time", "fs"] }
 tower-http = { version = "0.6", features = ["fs", "set-header", "trace", "compression-gzip", "compression-br"] }
+rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"

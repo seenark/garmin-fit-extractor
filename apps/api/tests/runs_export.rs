@@ -671,7 +671,7 @@ async fn pinned_transport_rejects_revocation_releases_drop_guard_and_matches_cop
     )
     .unwrap();
     assert_eq!(coach_value["activities"], expected["activities"]);
-    assert_eq!(coach_value["schemaVersion"], "2.1.0");
+    assert_eq!(coach_value["schemaVersion"], "2.2.0");
     assert_eq!(
         coach_value["activities"][0]["plannedWorkout"]["title"],
         "Easy run"

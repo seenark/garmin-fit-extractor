@@ -296,7 +296,7 @@ async fn usages_replace_all_totals_and_rules() {
     // Rejected: over distance, duplicate shoe, whole mixed with others, foreign shoe, zero distance.
     let theirs = add(&app, &other, json!({"brand":"C","model":"Three"})).await;
     for bad in [
-        json!({"usages":[{"shoeId":a,"distanceMeters":metres},{"shoeId":b,"distanceMeters":1.0}]}),
+        json!({"usages":[{"shoeId":a,"distanceMeters":metres},{"shoeId":b,"distanceMeters":2.0}]}),
         json!({"usages":[{"shoeId":a},{"shoeId":a}]}),
         json!({"usages":[{"shoeId":a},{"shoeId":b,"distanceMeters":1.0}]}),
         json!({"usages":[{"shoeId":theirs["id"]}]}),

@@ -13,7 +13,7 @@ use uuid::Uuid;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v2/shoes", get(list).post(create))
-        .route("/api/v2/shoes/{id}", put(update))
+        .route("/api/v2/shoes/{id}", get(detail).put(update).delete(remove))
         .route("/api/v2/runs/{id}/shoes", put(set_usages))
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
             axum::http::header::CACHE_CONTROL,
@@ -56,6 +56,7 @@ fn text(
 }
 
 const SHOE_SELECT: &str = "SELECT s.id, s.brand, s.model, s.nickname, s.size, s.starting_distance_meters, s.retired_at IS NOT NULL AS retired, \
+    CASE WHEN s.photo IS NOT NULL THEN floor(extract(epoch FROM s.updated_at)*1000)::bigint END AS photo_ver, \
     s.starting_distance_meters + COALESCE(t.used,0) AS total, COALESCE(t.cnt,0) AS cnt, t.last_used \
     FROM shoes s LEFT JOIN (SELECT u.shoe_id, \
         sum(COALESCE(u.distance_meters,(a.summary->>'distanceMeters')::float8))::float8 AS used, count(*) AS cnt, max(a.local_date)::text AS last_used \
@@ -83,6 +84,7 @@ fn shoe_json(row: &sqlx::postgres::PgRow) -> Value {
         "totalDistanceMeters": row.get::<f64, _>("total"),
         "activityCount": row.get::<i64, _>("cnt"),
         "lastUsedDate": row.get::<Option<String>, _>("last_used"),
+        "photoUrl": row.get::<Option<i64>, _>("photo_ver").map(|v| format!("/api/v2/shoes/{}/photo?v={v}", row.get::<String, _>("id"))),
     })
 }
 
@@ -121,6 +123,8 @@ struct ShoeBody {
     nickname: Option<String>,
     size: Option<String>,
     starting_distance_meters: Option<f64>,
+    /// Absent leaves the Retired state alone.
+    retired: Option<bool>,
 }
 struct Shoe {
     brand: String,
@@ -181,15 +185,75 @@ async fn update(
     payload: Result<Json<ShoeBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let id = uuid(&id)?;
-    let s = validate(body(payload)?)?;
+    let b = body(payload)?;
+    let retired = b.retired;
+    let s = validate(b)?;
     let owner = user_id.to_string();
-    let changed = sqlx::query("UPDATE shoes SET brand=$3,model=$4,nickname=$5,size=$6,starting_distance_meters=$7,updated_at=now() WHERE id=$1 AND owner_id=$2")
-        .bind(&id).bind(&owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting)
+    // retired absent keeps the state; true stamps the time once; false clears it.
+    let changed = sqlx::query("UPDATE shoes SET brand=$3,model=$4,nickname=$5,size=$6,starting_distance_meters=$7,retired_at=CASE WHEN $8::bool IS NULL THEN retired_at WHEN $8 THEN COALESCE(retired_at,now()) END,updated_at=now() WHERE id=$1 AND owner_id=$2")
+        .bind(&id).bind(&owner).bind(s.brand).bind(s.model).bind(s.nickname).bind(s.size).bind(s.starting).bind(retired)
         .execute(&state.db).await.map_err(database)?;
     if changed.rows_affected() == 0 {
         return Err(not_found());
     }
     Ok(Json(fetch_shoe(&state.db, &owner, &id).await?))
+}
+
+/// The shoe with its stats and activities, newest first. `usageCount` is what deleting the shoe removes.
+async fn detail(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let id = uuid(&id)?;
+    let owner = user_id.to_string();
+    let mut shoe = fetch_shoe(&state.db, &owner, &id).await?;
+    let rows = sqlx::query("SELECT a.id, a.start_time, a.local_date::text AS local_date, \
+        jsonb_build_object('distanceMeters', a.summary->'distanceMeters', 'averagePaceSecondsPerKm', a.summary->'averagePaceSecondsPerKm', 'averageHeartRateBpm', a.summary->'averageHeartRateBpm')::text AS summary, \
+        COALESCE(u.distance_meters,(a.summary->>'distanceMeters')::float8) AS used \
+        FROM shoe_usages u JOIN runs_activities a ON a.id=u.activity_id AND a.owner_id=u.owner_id \
+        WHERE u.owner_id=$1 AND u.shoe_id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones x WHERE x.activity_id=a.id) \
+        ORDER BY a.start_order DESC, a.id DESC")
+        .bind(&owner).bind(&id).fetch_all(&state.db).await.map_err(database)?;
+    let activities = rows.iter().map(|r| json!({
+        "id": r.get::<String, _>("id"),
+        "startTime": r.get::<String, _>("start_time"),
+        "localDate": r.get::<Option<String>, _>("local_date"),
+        "summary": serde_json::from_str::<Value>(&r.get::<String, _>("summary")).unwrap_or(Value::Null),
+        "distanceMeters": r.get::<Option<f64>, _>("used"),
+    })).collect::<Vec<_>>();
+    shoe["usageCount"] = shoe["activityCount"].clone();
+    shoe["activities"] = Value::Array(activities);
+    Ok(Json(shoe))
+}
+
+/// Deletes the shoe; its Shoe Usages go with it (FK cascade). Reports how many were removed.
+async fn remove(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let id = uuid(&id)?;
+    let owner = user_id.to_string();
+    let mut tx = state.db.begin().await.map_err(database)?;
+    let removed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM shoe_usages WHERE owner_id=$1 AND shoe_id=$2")
+            .bind(&owner)
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(database)?;
+    let deleted = sqlx::query("DELETE FROM shoes WHERE id=$1 AND owner_id=$2")
+        .bind(&id)
+        .bind(&owner)
+        .execute(&mut *tx)
+        .await
+        .map_err(database)?;
+    if deleted.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    tx.commit().await.map_err(database)?;
+    Ok(Json(json!({ "removedUsages": removed })))
 }
 
 /// Shoe Usages of one activity for the detail response: shoe, display name, distance (null = whole), source.
@@ -266,7 +330,8 @@ async fn set_usages(
         .bind(&owner).bind(&activity).fetch_optional(&mut *tx).await.map_err(database)?
         .ok_or_else(ApiError::not_found)?;
     let fixed: f64 = usages.iter().filter_map(|u| u.distance_meters).sum();
-    if fixed > distance.unwrap_or(0.0) {
+    // Lap sums rounded in the browser may overshoot the recorded distance by a metre.
+    if fixed > distance.unwrap_or(0.0) + 1.0 {
         return Err(invalid(
             "Shoe distances add up to more than the activity distance.",
         ));

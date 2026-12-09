@@ -193,6 +193,11 @@ pub async fn list_value(
             item["runType"] = json!(row.try_get::<String, _>("name").map_err(database)?);
         }
     }
+    let mut usages = super::shoes_unassigned::usages_by_activity(pool, &owner, &ids).await?;
+    for item in &mut items {
+        let id = item["id"].as_str().unwrap_or_default().to_owned();
+        item["shoeUsages"] = json!(usages.remove(&id).unwrap_or_default());
+    }
     Ok(json!({"items":items,"total":total,"limit":limit,"offset":offset}))
 }
 

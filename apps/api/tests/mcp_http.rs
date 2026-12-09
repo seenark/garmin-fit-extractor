@@ -238,17 +238,44 @@ async fn connect_with(app: &axum::Router, who: &Runner, scope: &str) -> (String,
     (client_id, tokens)
 }
 
+const PROTOCOL: &str = "2026-07-28";
+
+/// Every request is a modern one: per-request `_meta` plus the standard headers.
+fn modern_request(access: &str, mut body: Value, version: &str) -> Request<Body> {
+    let method = body["method"].as_str().unwrap().to_owned();
+    let name = body["params"]["name"].as_str().map(str::to_owned);
+    if body["params"].is_null() {
+        body["params"] = json!({});
+    }
+    body["params"]["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": version,
+        "io.modelcontextprotocol/clientInfo": {"name": "claude-ai", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let mut request = Request::post("/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(header::HOST, "runner.test")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .header("MCP-Protocol-Version", version)
+        .header("Mcp-Method", method);
+    if let Some(name) = name {
+        request = request.header("Mcp-Name", name);
+    }
+    request.body(Body::from(body.to_string())).unwrap()
+}
+
 async fn rpc(app: &axum::Router, access: &str, body: Value) -> (StatusCode, HeaderMap, Value) {
-    let (status, headers, bytes) = send(
-        app,
-        Request::post("/mcp")
-            .header(header::AUTHORIZATION, format!("Bearer {access}"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::ACCEPT, "application/json, text/event-stream")
-            .body(Body::from(body.to_string()))
-            .unwrap(),
-    )
-    .await;
+    rpc_version(app, access, body, PROTOCOL).await
+}
+
+async fn rpc_version(
+    app: &axum::Router,
+    access: &str,
+    body: Value,
+    version: &str,
+) -> (StatusCode, HeaderMap, Value) {
+    let (status, headers, bytes) = send(app, modern_request(access, body, version)).await;
     (status, headers, json_of(&bytes))
 }
 
@@ -260,6 +287,7 @@ async fn call(app: &axum::Router, access: &str, name: &str, arguments: Value) ->
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["result"]["resultType"], "complete");
     body["result"].clone()
 }
 
@@ -631,10 +659,10 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         bob_tokens["access_token"].as_str().unwrap(),
     );
 
-    let (status, headers, init) = rpc(
+    let (status, headers, discovered) = rpc(
         &app,
         a,
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"claude-ai","version":"1"}}}),
+        json!({"jsonrpc":"2.0","id":1,"method":"server/discover"}),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -644,26 +672,11 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
             .unwrap()
             .starts_with("application/json")
     );
-    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
-    assert!(init["result"]["capabilities"]["tools"].is_object());
-    let (_, _, init) = rpc(
-        &app,
-        a,
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}),
-    )
-    .await;
-    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
-    let (status, _, empty) = send(
-        &app,
-        Request::post("/mcp")
-            .header(header::AUTHORIZATION, format!("Bearer {a}"))
-            .body(Body::from(
-                json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string(),
-            ))
-            .unwrap(),
-    )
-    .await;
-    assert_eq!((status, empty.len()), (StatusCode::ACCEPTED, 0));
+    assert_eq!(discovered["result"]["resultType"], "complete");
+    assert_eq!(discovered["result"]["supportedVersions"], json!([PROTOCOL]));
+    assert!(discovered["result"]["capabilities"]["tools"].is_object());
+    assert_eq!(discovered["result"]["cacheScope"], "private");
+    assert!(discovered["result"]["ttlMs"].is_u64());
 
     let (_, _, listed) = rpc(
         &app,
@@ -671,6 +684,9 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
     )
     .await;
+    assert_eq!(listed["result"]["resultType"], "complete");
+    assert_eq!(listed["result"]["cacheScope"], "private");
+    assert!(listed["result"]["ttlMs"].is_u64());
     let tools = listed["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
@@ -711,9 +727,9 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         true
     );
 
-    // get_activity: schema 2.1.0, samples only on request, never someone else's run.
+    // get_activity: schema 2.2.0, samples only on request, never someone else's run.
     let lean = payload(&call(&app, a, "get_activity", json!({"activityId":activity})).await);
-    assert_eq!(lean["schemaVersion"], "2.1.0");
+    assert_eq!(lean["schemaVersion"], "2.2.0");
     assert_eq!(lean["activities"][0]["id"], activity);
     assert!(lean["activities"][0].get("samples").is_none());
     assert!(lean["activities"][0]["laps"].is_array());
@@ -1354,7 +1370,7 @@ async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_sc
     let (_, _, init) = rpc(
         &app,
         rw,
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+        json!({"jsonrpc":"2.0","id":1,"method":"server/discover"}),
     )
     .await;
     assert!(
@@ -2319,4 +2335,82 @@ async fn lt_tools_share_the_web_rules_need_plan_scope_and_report_threshold_and_z
     assert_eq!(status, StatusCode::OK);
     assert!(full["activities"][0]["analysis"]["thresholds"].is_object());
     assert!(full["activities"][0]["historicalThresholds"].is_object());
+}
+
+#[tokio::test]
+async fn protocol_is_modern_only_and_discover_needs_a_token() {
+    let (app, pool) = app().await;
+    let alice = runner(&pool, "Approved").await;
+    let (_, tokens) = connect(&app, &alice).await;
+    let a = tokens["access_token"].as_str().unwrap();
+
+    // initialize is refused in every version, naming what is supported.
+    for version in [PROTOCOL, "2025-11-25"] {
+        let (_, _, init) = rpc_version(
+            &app,
+            a,
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":version,"capabilities":{},"clientInfo":{"name":"claude-ai","version":"1"}}}),
+            version,
+        )
+        .await;
+        assert_eq!(init["error"]["code"], -32022, "{init}");
+        assert_eq!(init["error"]["data"]["supported"], json!([PROTOCOL]));
+    }
+    // Any other version on a normal request is refused the same way.
+    let (_, _, wrong) = rpc_version(
+        &app,
+        a,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        "2025-11-25",
+    )
+    .await;
+    assert_eq!(wrong["error"]["code"], -32022, "{wrong}");
+    assert_eq!(wrong["error"]["data"]["supported"], json!([PROTOCOL]));
+    // A legacy request without per-request metadata is not served.
+    let (status, _, bytes) = send(
+        &app,
+        Request::post("/mcp")
+            .header(header::AUTHORIZATION, format!("Bearer {a}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .body(Body::from(
+                json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{}", json_of(&bytes));
+
+    // discover is answered from configuration, and only to a caller with a token.
+    let (status, _, discovered) = rpc(
+        &app,
+        a,
+        json!({"jsonrpc":"2.0","id":4,"method":"server/discover"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let result = &discovered["result"];
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(result["supportedVersions"], json!([PROTOCOL]));
+    assert!(
+        result["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("apply_plan_changes")
+    );
+    assert!(result["ttlMs"].is_u64());
+    assert_eq!(result["cacheScope"], "private");
+    assert!(result["capabilities"]["tools"].is_object());
+    assert_eq!(
+        result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "runners-garage"
+    );
+    let (status, headers, _) = rpc(
+        &app,
+        "nonsense",
+        json!({"jsonrpc":"2.0","id":5,"method":"server/discover"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(headers.contains_key(header::WWW_AUTHENTICATE));
 }

@@ -13,7 +13,7 @@ export interface RunMetrics {
   averageCadenceStepsPerMinute: number | null;
 }
 export interface RunProcessing { status: "queued" | "processing" | "ready" | "failed"; stale: boolean; updateFailed: boolean; errorCode: string | null; historyStatus?: "pending" | "ready" | "failed"; }
-export interface RunSummary { id: string; startTime: string | null; endTime: string | null; summary: RunMetrics; processing: RunProcessing; sourceUnavailable: boolean; revisionId: string | null; possibleDuplicate?: boolean; /** Run Type of the matched Planned Workout; read-only. */ runType?: string | null; }
+export interface RunSummary { id: string; startTime: string | null; endTime: string | null; summary: RunMetrics; processing: RunProcessing; sourceUnavailable: boolean; revisionId: string | null; possibleDuplicate?: boolean; /** Run Type of the matched Planned Workout; read-only. */ runType?: string | null; /** Shoe Usages of the activity; empty when none. */ shoeUsages?: ShoeUsage[]; }
 export interface RunPage { items: RunSummary[]; total: number; limit: number; offset: number; }
 /** One downsampled chart point; a missing reading is null, never 0. */
 export interface RunSeriesPoint { elapsedSeconds: number; distanceMeters: number | null; paceSecondsPerKm: number | null; heartRateBpm: number | null; powerWatts: number | null; cadenceStepsPerMinute: number | null; altitudeMeters: number | null; }

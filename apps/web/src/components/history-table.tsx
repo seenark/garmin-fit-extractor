@@ -1,7 +1,8 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import type { RunOrder, RunPage } from "../lib/runs-types";
 import { formatDateTime, formatNumber, formatPaceTick } from "../lib/formatters";
 import { Chevron } from "./chevron";
+import { ShoeChip } from "./shoe-chip";
 import { RunProcessingStatus } from "./run-processing-status";
 import "../runs.css";
 interface HistoryTableProps {
@@ -14,6 +15,7 @@ interface HistoryTableProps {
   onAddFiles: () => void;
 }
 export function HistoryTable({ page, search, selectMode, selected, onSelect, onPageChange, onAddFiles }: HistoryTableProps) {
+  const router = useRouter();
   if (page.items.length === 0 && page.offset === 0) return <section className="card empty-state"><h2>ยังไม่มีกิจกรรมวิ่ง</h2><p>เพิ่มไฟล์ FIT หรือ ZIP จาก Garmin หรือเชื่อม Garmin จากเมนู + ด้านบน แล้วกิจกรรมจะขึ้นที่นี่</p><button type="button" className="secondary" onClick={onAddFiles}>เพิ่มไฟล์</button></section>;
   return <section className="card card-list runs-history" aria-label="ประวัติกิจกรรมวิ่ง">
     <ul className="runs-list" data-testid="history-table">
@@ -30,6 +32,7 @@ export function HistoryTable({ page, search, selectMode, selected, onSelect, onP
           <span className="list-row-value">{item.summary.distanceMeters === null ? "—" : `${formatNumber(item.summary.distanceMeters / 1000)} กม.`}</span>
           <Chevron />
         </Link>
+        {item.sourceUnavailable ? null : <ShoeChip activityId={item.id} usages={item.shoeUsages ?? []} onChanged={() => { void router.invalidate(); }} />}
       </li>)}
     </ul>
     <div className="pagination"><button className="secondary" type="button" disabled={page.offset === 0} onClick={() => onPageChange(Math.max(0, page.offset - page.limit))}>ก่อนหน้า</button><span>{page.items.length ? page.offset + 1 : 0}–{Math.min(page.offset + page.items.length, page.total)} จาก {page.total}</span><button className="secondary" type="button" disabled={page.offset + page.limit >= page.total} onClick={() => onPageChange(page.offset + page.limit)}>ถัดไป</button></div>

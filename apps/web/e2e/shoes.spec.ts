@@ -33,8 +33,10 @@ test("add a shoe, pick it for a run, see its total on the Shoes tab", async ({ p
 
   // Nickname replaces "brand model" as the display name.
   await card.click();
+  await page.getByRole("button", { name: "แก้ไข" }).click();
   await page.getByTestId("shoe-sheet").getByLabel("ชื่อเล่น (ไม่บังคับ)").fill("คู่ซ้อม");
   await page.getByTestId("shoe-sheet").getByRole("button", { name: "บันทึก" }).click();
+  await page.goto("/shoes");
   await expect(card.locator("h2")).toHaveText("คู่ซ้อม");
 
   await page.goto(runPath);

@@ -90,7 +90,7 @@ function ExtractionDetailPage() {
       <dl className="runs-metrics">{metrics.map((metric, index) => <div key={metric.label} className={`card run-metric${index === 0 ? " run-metric-lead" : ""}`}><dt>{metric.label}</dt><dd>{metric.value} <span>{metric.unit}</span></dd></div>)}</dl>
     </section>
     {detail.view ? <RunCharts key={`${detail.id}:${detail.revisionId}`} view={detail.view} /> : <section className="card run-card"><h2>ข้อมูลกราฟ</h2><p>{detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน และไม่มีข้อมูลรายจุดให้ทำกราฟ ระบบจึงไม่สร้างกราฟหรือเดาข้อมูลที่ขาด" : processing ? "กราฟจะแสดงเมื่อประมวลผลกิจกรรมนี้เสร็จ" : "ยังไม่มีข้อมูลสำหรับทำกราฟของกิจกรรมนี้"}</p></section>}
-    <RunShoes activityId={detail.id} usages={detail.shoeUsages ?? []} />
+    <RunShoes activityId={detail.id} usages={detail.shoeUsages ?? []} laps={detail.view?.laps} />
     {detail.view ? <RunLapChart laps={detail.view.laps} /> : null}
     {detail.view ? <HrZoneBar zones={detail.hrZones} /> : null}
     {limitations.length ? <section className="run-limitations"><h2 className="section-label">ข้อจำกัดของข้อมูล</h2><ul className="card card-list">{limitations.map((text) => <li key={text} className="list-row">{text}</li>)}</ul></section> : null}
