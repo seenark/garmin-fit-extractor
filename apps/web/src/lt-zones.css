@@ -10,10 +10,8 @@
 .lt-zones-share li { align-items: center; display: flex; font-variant-numeric: tabular-nums; gap: var(--space-sm); }
 .hr-zone-source { border: 0; display: grid; gap: var(--space-xs); margin: var(--space-md) 0; padding: 0; }
 .hr-zone-source legend { font-weight: 600; margin-bottom: var(--space-xs); padding: 0; }
-@media (max-width: 60rem) {
-  .lt-zones-table tbody { gap: 0; }
-  .lt-zones-table tbody tr { background: none; border: 0; border-radius: 0; border-top: var(--rule-thin) solid var(--color-rule); box-shadow: none; gap: var(--space-sm); grid-template-columns: 3rem minmax(0, 1fr) minmax(0, 1fr); padding: var(--space-xs) 0; }
-  .lt-zones-table tbody th, .lt-zones-table tbody td { border: 0; display: block; padding: 0; }
-  .lt-zones-table tbody td::before { content: none; }
-  .lt-zones-table tbody td:last-child { border: 0; margin: 0; padding: 0; }
-}
+.lt-zones-table tbody { gap: 0; }
+.lt-zones-table tbody tr { background: none; border: 0; border-radius: 0; border-top: var(--rule-thin) solid var(--color-rule); box-shadow: none; gap: var(--space-sm); grid-template-columns: 3rem minmax(0, 1fr) minmax(0, 1fr); padding: var(--space-xs) 0; }
+.lt-zones-table tbody th, .lt-zones-table tbody td { border: 0; display: block; padding: 0; }
+.lt-zones-table tbody td::before { content: none; }
+.lt-zones-table tbody td:last-child { border: 0; margin: 0; padding: 0; }

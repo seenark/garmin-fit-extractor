@@ -134,8 +134,8 @@ test("points that share a distance across a break stay separately selectable by 
   await expect(page.locator(".runs-chart-readout")).toContainText("175 bpm");
 });
 
-for (const theme of ["latte", "mocha"]) {
-  for (const width of [390, 1280]) {
+for (const theme of ["light", "dark"]) {
+  for (const width of [390]) {
     test(`visual: chart in ${theme} at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await openRun(page, detail, theme);

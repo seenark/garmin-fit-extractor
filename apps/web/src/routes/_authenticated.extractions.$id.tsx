@@ -1,10 +1,9 @@
 import { Link, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import "../run-detail.css";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LtTestSheet } from "../components/lt-test-sheet";
 import { PageHeader } from "../components/page-header";
-import { useSceneElevation } from "../components/scene";
 import { ShareIconButton } from "../components/share-icon-button";
 import { RunActionsMenu } from "../components/run-actions-menu";
 import { RunCharts } from "../components/run-charts";
@@ -19,23 +18,12 @@ import { deleteRun, getRun, reprocessRun, validateHistorySearch } from "../lib/r
 import { formatApiError } from "../lib/copy";
 import { formatDateTime } from "../lib/formatters";
 import { limitationMessages } from "../lib/run-detail";
-import type { RunView } from "../lib/runs-types";
 import { metricView, type ShareMetric } from "../lib/share-card/metrics";
 export const Route = createFileRoute("/_authenticated/extractions/$id")({
   validateSearch: validateHistorySearch,
   loader: ({ params }) => getRun(params.id),
   component: ExtractionDetailPage,
 });
-const SCENE_POINTS = 36;
-
-/** The run's altitude, evenly downsampled for the hills scene. Null when the run recorded none. */
-function elevationProfile(view: RunView | null): number[] | null {
-  const altitudes = (view?.series.lines ?? []).flat().flatMap((p) => p.altitudeMeters !== null && Number.isFinite(p.altitudeMeters) ? [p.altitudeMeters] : []);
-  if (altitudes.length < 2) return null;
-  const count = Math.min(SCENE_POINTS, altitudes.length);
-  return Array.from({ length: count }, (_, i) => altitudes[Math.round((i * (altitudes.length - 1)) / (count - 1))]);
-}
-
 function ExtractionDetailPage() {
   const detail = Route.useLoaderData();
   const search = validateHistorySearch(useLocation().search);
@@ -46,8 +34,6 @@ function ExtractionDetailPage() {
   const [ltOpen, setLtOpen] = useState(false);
   const { offline, reason } = useOffline();
   const [error, setError] = useState<string | null>(null);
-  const profile = useMemo(() => elevationProfile(detail.view), [detail.view]);
-  useSceneElevation(profile);
   const processing = detail.processing.status === "queued" || detail.processing.status === "processing";
   useEffect(() => {
     if (!processing && detail.processing.historyStatus !== "pending") return;

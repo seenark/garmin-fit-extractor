@@ -62,7 +62,7 @@ test("an account without current consent sees the consent screen, accepts, and r
   await page.goto("/history");
   const screen = page.getByTestId("privacy-consent");
   await expect(screen).toBeVisible();
-  await expect(page.locator("[data-scene]")).toHaveCount(1);
+  await expect(page.locator(".landscape")).toHaveCount(1);
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" })).toHaveCount(0);
   const accept = screen.getByRole("button", { name: "ยอมรับและใช้งานต่อ" });
   await expect(accept).toBeDisabled();

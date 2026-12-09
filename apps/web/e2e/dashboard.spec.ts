@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const viewports = [{ name: "mobile", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }];
-const themes = ["latte", "mocha"] as const;
+const viewports = [{ name: "mobile", width: 390, height: 844 }];
+const themes = ["light", "dark"] as const;
 const RUN_ID = "33333333-3333-4333-8333-333333333333";
 
 const pad = (n: number) => String(n).padStart(2, "0");

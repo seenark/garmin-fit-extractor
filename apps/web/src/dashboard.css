@@ -47,12 +47,3 @@
 .dash-card button, .dash-card .button { justify-self: start; }
 .dash-card .list-row { justify-self: stretch; }
 
-@media (min-width: 60rem) {
-  .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-size-latest-run { min-block-size: 10rem; }
-  .dash-size-week { min-block-size: 13.6rem; }
-  .dash-size-next { min-block-size: 9.1rem; }
-  .dash-size-garmin { min-block-size: 9.4rem; }
-  .dash-size-ai { min-block-size: 6.2rem; }
-  .lt-card { min-block-size: 12.4rem; }
-}

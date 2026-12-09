@@ -3,7 +3,10 @@ import { createRoot } from "react-dom/client";
 
 import "./index.css";
 import "./transitions.css";
+import "./press.css";
 import { OfflineProvider } from "./lib/offline";
+import { installPressFeedback } from "./lib/press";
+import { initTheme } from "./lib/theme";
 import { pageTransition } from "./lib/transitions";
 import { routeTree } from "./routeTree.gen";
 
@@ -19,6 +22,9 @@ declare module "@tanstack/react-router" {
     router: typeof router;
   }
 }
+
+installPressFeedback();
+initTheme();
 
 const element = document.getElementById("app");
 if (!element) throw new Error("The application root is missing.");

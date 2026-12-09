@@ -1,0 +1,21 @@
+/* Paper-cut emblems: a small rounded tile that sits in a list like an app icon. Colours are --emb-* and --shoe-* tokens. */
+.emblem { --emb-dot: var(--art-dot); background: var(--emb-s, transparent); block-size: 2.875rem; border-radius: 0.6875rem; box-shadow: var(--lift); display: block; flex: none; inline-size: 2.875rem; overflow: hidden; }
+.emblem[data-size="lg"] { block-size: 3.75rem; border-radius: 0.875rem; inline-size: 3.75rem; }
+.emblem svg, .emblem img { block-size: 100%; display: block; inline-size: 100%; object-fit: cover; }
+.emblem-shade { fill: #1a1008; opacity: 0.3; }
+
+.emblem[data-kind="easy"] { --emb-s: var(--emb-easy-s); --emb-a: var(--emb-easy-a); --emb-b: var(--emb-easy-b); }
+.emblem[data-kind="recovery"] { --emb-s: var(--emb-recovery-s); --emb-a: var(--emb-recovery-a); --emb-b: var(--emb-recovery-b); }
+.emblem[data-kind="long"] { --emb-s: var(--emb-long-s); --emb-a: var(--emb-long-a); --emb-b: var(--emb-long-b); }
+.emblem[data-kind="tempo"] { --emb-s: var(--emb-tempo-s); --emb-a: var(--emb-tempo-a); --emb-b: var(--emb-tempo-b); }
+.emblem[data-kind="interval"] { --emb-s: var(--emb-interval-s); --emb-a: var(--emb-interval-a); --emb-b: var(--emb-interval-b); }
+.emblem[data-kind="hill"] { --emb-s: var(--emb-hill-s); --emb-a: var(--emb-hill-a); --emb-b: var(--emb-hill-b); }
+.emblem[data-kind="race"] { --emb-s: var(--emb-race-s); --emb-a: var(--emb-race-a); --emb-b: var(--emb-race-b); }
+.emblem[data-kind="strength"] { --emb-s: var(--emb-strength-s); --emb-a: var(--emb-strength-a); --emb-b: var(--emb-strength-b); }
+.emblem[data-kind="rest"] { --emb-s: var(--emb-rest-s); --emb-a: var(--emb-rest-a); --emb-b: var(--emb-rest-b); }
+.emblem[data-kind="lt"] { --emb-s: var(--emb-lt-s); --emb-a: var(--emb-lt-a); --emb-b: var(--emb-lt-b); }
+.emblem[data-kind="run"] { --emb-s: var(--emb-run-s); --emb-a: var(--emb-run-a); --emb-b: var(--emb-run-b); }
+
+/* A shoe tile is tinted from the pair's own colour: pale tile, full-strength cut-out. */
+.emblem[data-kind="shoe"] { --emb-ink: var(--shoe-tint); --emb-dot: var(--art-cloud); background: color-mix(in srgb, var(--shoe-tint) 18%, var(--color-surface)); }
+.emblem[data-kind="shoe-photo"] { background: var(--color-paper-2); }

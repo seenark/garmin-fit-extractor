@@ -129,7 +129,7 @@ test("no laps shows a short message instead of a chart", async ({ page }) => {
   await expect(page.locator(".lap-column-plot")).toHaveCount(0);
 });
 
-for (const width of [390, 1280]) {
+for (const width of [390]) {
   test(`the lap section is the same height for 9 and 22 laps at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await open(page, [], withLaps(manyLaps(9)));
@@ -144,8 +144,8 @@ for (const width of [390, 1280]) {
   });
 }
 
-for (const theme of ["latte", "mocha"]) {
-  for (const width of [390, 1280]) {
+for (const theme of ["light", "dark"]) {
+  for (const width of [390]) {
     test(`screenshot: run page in ${theme} at ${width}px`, async ({ page }) => {
       await page.addInitScript((value) => localStorage.setItem("rg-theme", value), theme);
       await page.setViewportSize({ width, height: 900 });
@@ -157,7 +157,7 @@ for (const theme of ["latte", "mocha"]) {
   }
 }
 
-for (const width of [390, 1280]) {
+for (const width of [390]) {
   test(`layout fits a ${width}px viewport`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await open(page);

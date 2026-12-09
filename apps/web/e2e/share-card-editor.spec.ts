@@ -11,7 +11,7 @@ const run: RunDetail = {
 };
 const TOOLS = ["สไตล์", "ธีม", "พื้นหลัง", "ขนาด", "ตัวเลข", "ชื่อ", "แผนที่", "แสดง"];
 
-for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["desktop", { width: 1280, height: 800 }]] as const) {
+for (const [name, viewport] of [["phone", { width: 390, height: 844 }]] as const) {
   for (const theme of ["latte", "mocha"] as const) {
     test(`editor keeps the preview large and the tool panel clear of it on a ${name} (${theme})`, async ({ page }) => {
       await page.setViewportSize(viewport);

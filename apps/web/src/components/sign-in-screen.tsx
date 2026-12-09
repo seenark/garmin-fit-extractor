@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { startGoogleLogin } from "../lib/api";
 import { ConsentCheckbox } from "./consent-checkbox";
-import { Scene } from "./scene";
+import { Landscape } from "./landscape";
 import "../auth.css";
 
 interface SignInScreenProps {
@@ -24,7 +24,7 @@ export function SignInScreen({
   const [consented, setConsented] = useState(false);
   return (
     <div className="auth-shell">
-      <Scene kind="landing" />
+      <Landscape />
       <div className="auth-gate">
         <div className="auth-context">
           <p className="auth-eyebrow">{eyebrow}</p>

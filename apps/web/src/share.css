@@ -1,15 +1,14 @@
-/* Share Card maker: a paper page with no scene. Chrome uses design tokens; the image itself never does (it is drawn from share-card/themes). */
+/* Share Card maker: a paper page with no landscape. Chrome uses design tokens; the image itself never does (it is drawn from share-card/themes). */
 .share-screen { display: grid; gap: var(--space-xs); margin-top: calc(var(--space-md) * -1); min-width: 0; }
 /* A tool page: a tighter large title so the preview, styles and themes fit above the action bar on a phone. */
 .share-screen .titlewrap { padding-block: 0 var(--space-2xs); }
 .share-screen .title { font-size: 1.75rem; }
-@media (min-width: 48rem) { .share-screen { margin-top: 0; } .share-screen .titlewrap { padding-top: var(--space-sm); } .share-screen .title { font-size: 2.25rem; } }
 .share-back { align-items: center; color: var(--color-accent); display: inline-flex; font-size: 1.0625rem; font-weight: var(--font-weight-medium); gap: var(--space-2xs); min-height: 2.75rem; min-width: 2.75rem; text-decoration: none; }
 .share-back:active { opacity: 0.55; }
 .share-notice { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); justify-content: space-between; margin: 0; padding: var(--space-xs) var(--space-md); }
 
 /* Editor: a full-viewport screen over the app shell (tab bar included). Top bar, preview, status, then one tool panel above the tool bar. */
-.share-editor { position: fixed; inset: 0; z-index: calc(var(--z-sticky) + 30); display: flex; flex-direction: column; gap: var(--space-xs); box-sizing: border-box; min-width: 0; padding: env(safe-area-inset-top, 0px) var(--space-sm) 0; background: var(--color-paper); }
+.share-editor { position: fixed; inset: 0 var(--column-gutter); z-index: calc(var(--z-sticky) + 30); display: flex; flex-direction: column; gap: var(--space-xs); box-sizing: border-box; min-width: 0; padding: env(safe-area-inset-top, 0px) var(--space-sm) 0; background: var(--color-paper); }
 .share-editor .card { margin: 0; }
 .share-topbar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 2.75rem; }
 .share-topbar .share-back { justify-self: start; }
@@ -17,7 +16,7 @@
 .share-play { min-width: 2.75rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--color-accent-strong); }
 .share-save { justify-self: end; position: relative; }
 .share-save-trigger { color: var(--color-accent); padding-inline: var(--space-sm); }
-.share-menu { position: absolute; inset-block-start: calc(100% + var(--space-3xs)); inset-inline-end: 0; z-index: 1; display: grid; min-width: 12rem; padding: var(--space-2xs); background: var(--color-paper); border: var(--rule-thin) solid var(--color-ink-2); border-radius: 0.875rem; box-shadow: 0 3px 0 var(--art-pink), 0 6px 0 var(--art-mauve); }
+.share-menu { position: absolute; inset-block-start: calc(100% + var(--space-3xs)); inset-inline-end: 0; z-index: 1; display: grid; min-width: 12rem; padding: var(--space-2xs); background: var(--color-surface-raised); border: 0; border-radius: 0.875rem; box-shadow: var(--lift-high); }
 .share-menu[hidden] { display: none; }
 .share-menu button { justify-content: flex-start; min-height: 2.75rem; margin: 0; text-align: start; }
 
@@ -25,14 +24,14 @@
 .share-stage { flex: 1 1 0; min-height: 0; background: var(--color-paper-2); overflow: hidden; position: relative; }
 .share-stage[aria-busy="true"] .share-preview { opacity: .6; }
 .share-stage > p { margin: 0; padding: var(--space-md); text-align: center; }
-.share-preview { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; filter: drop-shadow(0 .1875rem 0 var(--shadow-ink-20)); transition: opacity var(--dur-short) var(--ease-out); }
+.share-preview { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; filter: drop-shadow(0 .5rem .75rem var(--lift-drop)); transition: opacity var(--dur-short) var(--ease-out); }
 /* Replay covers the PNG with the same frame box; the stage colour hides a transparent card underneath. */
 .share-replay, .share-live { position: absolute; inset: 0; background: var(--color-paper-2); }
 .share-replay[hidden], .share-live[hidden] { display: none; }
 .share-replay > canvas, .share-replay > div, .share-live > canvas, .share-live > div { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; }
 /* Size the SVG box to the card itself: its overflow (contours) would otherwise show past the card edge. */
 .share-replay > div, .share-live > div { container-type: size; display: grid; place-items: center; }
-.share-live svg { filter: drop-shadow(0 .1875rem 0 var(--shadow-ink-20)); }
+.share-live svg { filter: drop-shadow(0 .5rem .75rem var(--lift-drop)); }
 .share-replay svg, .share-live svg { display: block; width: min(100cqw, 100cqh * var(--share-ratio)); height: auto; aspect-ratio: var(--share-ratio); overflow: hidden; }
 
 .share-status { flex: none; margin: 0; min-height: 1.25em; font-size: var(--text-sm); color: var(--color-ink-2); text-align: center; }
@@ -53,15 +52,15 @@
 /* The global button rule paints a hard accent edge and lifts on hover; chips opt out, so these selectors out-rank it. */
 .share-chip:not(.quiet):not(.secondary):not(.danger) { flex: none; display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 2.75rem; margin-bottom: 0; padding-inline: var(--space-md); border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: var(--color-ink-2); font-weight: var(--font-weight-medium); }
 .share-chip:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled), .share-chip:not(.quiet):not(.secondary):not(.danger):active:not(:disabled) { background: transparent; box-shadow: none; color: var(--color-ink); transform: none; }
-.share-chip:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"], .share-chip:not(.quiet):not(.secondary):not(.danger)[aria-pressed="true"], .share-chip:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"]:hover:not(:disabled), .share-chip:not(.quiet):not(.secondary):not(.danger)[aria-pressed="true"]:hover:not(:disabled) { background: var(--color-paper); box-shadow: 0 2px 0 var(--art-lav), 0 0 0 1px var(--color-rule); color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
+.share-chip:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"], .share-chip:not(.quiet):not(.secondary):not(.danger)[aria-pressed="true"], .share-chip:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"]:hover:not(:disabled), .share-chip:not(.quiet):not(.secondary):not(.danger)[aria-pressed="true"]:hover:not(:disabled) { background: var(--color-surface-raised); box-shadow: var(--lift); color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
 .share-style-picker { display: grid; gap: var(--space-2xs); }
 .share-swatch { width: 1rem; height: 1rem; border-radius: 50%; border: var(--rule-thin) solid var(--color-rule); }
 .share-background { display: grid; gap: var(--space-xs); }
 
 .share-styles { background: transparent; border-radius: 0; gap: .375rem; padding: var(--space-3xs) var(--space-3xs) var(--space-2xs); }
-.share-style:not(.quiet):not(.secondary):not(.danger) { flex: none; display: grid; justify-items: center; gap: var(--space-2xs); box-sizing: border-box; width: 4.5rem; margin-bottom: 0; padding: .25rem; border: 0; border-radius: var(--radius-md, .5rem); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
-.share-style:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled), .share-style:not(.quiet):not(.secondary):not(.danger):active:not(:disabled) { background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 0 var(--color-rule); color: var(--color-ink); transform: none; }
-.share-style:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"], .share-style:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"]:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--color-accent), 0 4px 0 var(--art-lav); color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
+.share-style:not(.quiet):not(.secondary):not(.danger) { flex: none; display: grid; justify-items: center; gap: var(--space-2xs); box-sizing: border-box; width: 4.5rem; margin-bottom: 0; padding: .25rem; border: 0; border-radius: var(--radius-md, .5rem); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
+.share-style:not(.quiet):not(.secondary):not(.danger):hover:not(:disabled), .share-style:not(.quiet):not(.secondary):not(.danger):active:not(:disabled) { background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule); color: var(--color-ink); transform: none; }
+.share-style:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"], .share-style:not(.quiet):not(.secondary):not(.danger)[aria-checked="true"]:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--color-accent); color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
 .share-style > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-thumb { display: block; position: relative; width: 100%; height: 4.5rem; background: var(--color-paper-2); border-radius: .25rem; overflow: hidden; }
 .share-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -93,4 +92,3 @@
 .share-panel .share-toggle-group { display: grid; }
 .share-panel .share-hint { margin: var(--space-2xs) 0 0; }
 .share-crop input[type="range"] { min-height: 2.75rem; }
-@media (min-width: 56rem) { .share-style:not(.quiet):not(.secondary):not(.danger) { width: 5.5rem; } }

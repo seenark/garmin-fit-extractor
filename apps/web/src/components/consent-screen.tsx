@@ -5,7 +5,7 @@ import { formatApiError } from "../lib/copy";
 import { useSignOut } from "../lib/sign-out";
 import { ConsentCheckbox } from "./consent-checkbox";
 import { DeleteAccountDialog } from "./delete-account-dialog";
-import { Scene } from "./scene";
+import { Landscape } from "./landscape";
 import "../auth.css";
 
 /** Shown instead of the app while the account has not accepted the current Privacy Policy. */
@@ -30,7 +30,7 @@ export function ConsentScreen({ email }: { email: string }) {
   }
   return (
     <div className="auth-shell" data-account-status>
-      <Scene kind="landing" />
+      <Landscape />
       <section className="card auth-card" data-tone="pink" aria-labelledby="consent-title" data-testid="privacy-consent">
         <h1 id="consent-title">นโยบายความเป็นส่วนตัว</h1>
         <p className="auth-card-description">

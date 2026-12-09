@@ -1,12 +1,10 @@
 /* LT page (prototype A): grouped paper cards under small labels. Also holds the metric pair the LT test sheet reuses. */
 .lt-page { gap: var(--space-2xs); }
 .lt-section { min-width: 0; margin-bottom: var(--space-md); }
-.lt-page > .lt-section:nth-of-type(3n + 2) > .card { --lc1: var(--art-pink); --lc2: var(--art-mauve); }
-.lt-page > .lt-section:nth-of-type(3n) > .card { --lc1: var(--art-teal); --lc2: var(--art-green); }
 .lt-card-body { display: grid; gap: var(--space-sm); margin: 0; min-width: 0; padding: var(--space-md); }
 .lt-card-body.card-list { gap: 0; padding: 0; }
 .lt-card-body > p, .lt-card-body > dl { margin: 0; }
-.lt-retest { --lc1: var(--art-peach); --lc2: var(--art-yellow); display: grid; gap: var(--space-xs); padding: var(--space-md); }
+.lt-retest { display: grid; gap: var(--space-xs); padding: var(--space-md); }
 .lt-retest p { margin: 0; }
 
 .lt-metrics { display: grid; gap: var(--space-sm); grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
@@ -22,6 +20,4 @@
 .lt-history li > a { font-weight: var(--font-weight-semibold); }
 .lt-history-note { flex-basis: 100%; }
 .lt-history-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-xs); margin-inline-start: auto; }
-@media (max-width: 30rem) {
-  .lt-history-actions { flex-basis: 100%; margin-inline-start: 0; }
-}
+.lt-history-actions { flex-basis: 100%; margin-inline-start: 0; }

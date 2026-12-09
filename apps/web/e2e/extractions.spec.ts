@@ -30,7 +30,8 @@ test("authenticates, imports ZIP members, exports pinned Runs v2 snapshots, and 
   await page.goto("/api/v1/auth/test-login?user=alice");
   await signedInAs(page, "alice");
   await page.goto("/history");
-  await page.getByRole("button", { name: "เพิ่มไฟล์" }).click();
+  await page.getByRole("button", { name: "เพิ่ม", exact: true }).click();
+  await page.getByRole("menuitem", { name: "เพิ่มไฟล์" }).click();
   const sheet = page.getByRole("dialog", { name: "เพิ่มไฟล์" });
   const activityBytes = await readFile(activityArchive);
   await sheet.getByLabel("เลือกไฟล์ FIT หรือ ZIP").setInputFiles([

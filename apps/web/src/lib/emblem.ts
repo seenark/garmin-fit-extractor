@@ -1,0 +1,48 @@
+import type { WorkoutKind } from "./plan-api";
+
+export type EmblemKind =
+  | "easy" | "recovery" | "long" | "tempo" | "interval" | "hill" | "race"
+  | "strength" | "rest" | "lt"
+  | "run";
+
+export const EMBLEM_KINDS: readonly EmblemKind[] = ["easy", "recovery", "long", "tempo", "interval", "hill", "race", "strength", "rest", "lt", "run"];
+
+export interface EmblemSource {
+  /** Kind of the Planned Workout. Strength and Rest decide the emblem; Run (or absent) defers to the Run Type. */
+  workoutKind?: WorkoutKind | null;
+  /** Run Type name, free text: the defaults are English (Easy, Long Run), runners and the AI add their own. */
+  runType?: string | null;
+  /** The activity or Planned Workout is a Field-test Threshold test. */
+  ltTest?: boolean;
+}
+
+// Order matters: the first rule that matches wins, so "Long Easy Run" is long and "LT test" is not easy.
+const RUN_TYPE_RULES: readonly [RegExp, EmblemKind][] = [
+  [/\blt\b|lthr|threshold|เทสต์\s*lt/, "lt"],
+  [/hill|เนิน|ขึ้นเขา/, "hill"],
+  [/interval|fartlek|repeat|อินเทอร์วัล|อินเตอร์วัล/, "interval"],
+  [/tempo|เทมโป/, "tempo"],
+  [/long|ยาว/, "long"],
+  [/recover|ฟื้น/, "recovery"],
+  [/easy|เบา|สบาย/, "easy"],
+  [/race|แข่ง/, "race"],
+];
+
+/** The emblem for a Planned Workout kind and Run Type. An unknown or missing Run Type gets the neutral run emblem. */
+export function emblemKind({ workoutKind, runType, ltTest }: EmblemSource): EmblemKind {
+  if (workoutKind === "Strength") return "strength";
+  if (workoutKind === "Rest") return "rest";
+  if (ltTest) return "lt";
+  const name = runType?.trim().toLowerCase();
+  if (!name) return "run";
+  return RUN_TYPE_RULES.find(([pattern]) => pattern.test(name))?.[1] ?? "run";
+}
+
+export const SHOE_TINTS = 8;
+
+/** Which of the SHOE_TINTS tinted cut-outs a shoe wears; stable for a shoe id, so a pair keeps its colour. */
+export function shoeTint(shoeId: string): number {
+  let hash = 0;
+  for (let i = 0; i < shoeId.length; i++) hash = (Math.imul(hash, 31) + shoeId.charCodeAt(i)) >>> 0;
+  return hash % SHOE_TINTS;
+}

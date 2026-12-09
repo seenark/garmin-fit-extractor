@@ -6,7 +6,6 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
 /** Pull past this fraction of the sheet height, or release faster than this (px/ms), and the sheet closes. */
 const DISMISS_FRACTION = 0.3;
 const DISMISS_VELOCITY = 0.6;
-const PHONE = "(max-width: 48rem)";
 
 interface SheetProps {
   title: string;
@@ -25,7 +24,7 @@ interface SheetProps {
 
 interface Drag { id: number; startY: number; lastY: number; lastT: number; velocity: number; dy: number }
 
-/** The one sheet: bottom sheet on phones, centred panel on wide screens. Labelled dialog in a portal, background inert, focus trapped and returned to the opener, dragged down, tapped outside or Escape to close. */
+/** The one sheet: bottom sheet. Labelled dialog in a portal, background inert, focus trapped and returned to the opener, dragged down, tapped outside or Escape to close. */
 export function Sheet({ title, onClose, children, testId, closeButton = true, closeLabel = "ปิด", size, header }: SheetProps) {
   const titleId = useId();
   const backdrop = useRef<HTMLDivElement>(null);
@@ -58,7 +57,7 @@ export function Sheet({ title, onClose, children, testId, closeButton = true, cl
   }
 
   function dragDown(event: PointerEvent<HTMLElement>) {
-    if (!window.matchMedia(PHONE).matches || (event.target as HTMLElement).closest("button,a,input,select,textarea")) return;
+    if ((event.target as HTMLElement).closest("button,a,input,select,textarea")) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { id: event.pointerId, startY: event.clientY, lastY: event.clientY, lastT: event.timeStamp, velocity: 0, dy: 0 };
     dialog.current?.setAttribute("data-dragging", "");

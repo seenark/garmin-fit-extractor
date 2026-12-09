@@ -299,8 +299,8 @@ test("offline disables editing a phase from the month grid", async ({ page, cont
   await context.setOffline(false);
 });
 
-for (const theme of ["latte", "mocha"]) {
-  for (const width of [390, 1280]) {
+for (const theme of ["light", "dark"]) {
+  for (const width of [390]) {
     test(`plan sheet at ${width} in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
@@ -316,8 +316,8 @@ for (const theme of ["latte", "mocha"]) {
   }
 }
 
-for (const theme of ["latte", "mocha"]) {
-  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }]) {
+for (const theme of ["light", "dark"]) {
+  for (const vp of [{ name: "phone", width: 390, height: 844 }]) {
     test(`calendar at ${vp.name} in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
@@ -571,8 +571,8 @@ test("with reduced motion the month and week crossfade without moving", async ({
   expect(await page.evaluate(() => (window as unknown as { __moved: boolean }).__moved)).toBe(false);
 });
 
-for (const theme of ["latte", "mocha"]) {
-  for (const vp of [{ name: "phone", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 900 }]) {
+for (const theme of ["light", "dark"]) {
+  for (const vp of [{ name: "phone", width: 390, height: 844 }]) {
     test(`month view at ${vp.name} in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);

@@ -10,7 +10,7 @@ import { ApiError, getCurrentUser } from "../lib/api";
 import "../paper.css";
 import { GarminKeyBanner } from "../components/garmin-connection";
 import { GarminSheet } from "../components/garmin-sheet";
-import { Scene, type SceneKind } from "../components/scene";
+import { Landscape } from "../components/landscape";
 import { SignInScreen } from "../components/sign-in-screen";
 import type { UserStatus } from "../lib/api-types";
 import { formatApiError } from "../lib/copy";
@@ -53,7 +53,7 @@ function RootError({ error }: { error: unknown }) {
   });
   const authRequired = error instanceof ApiError && error.code === "AUTH_REQUIRED";
   return (
-    <SiteShell user={authRequired ? null : loaded} sceneless={!authRequired}>
+    <SiteShell user={authRequired ? null : loaded} bare={!authRequired}>
       {authRequired ? (
         <SignInScreen />
       ) : (
@@ -117,29 +117,17 @@ function useNavigationPending(): boolean {
   return shown;
 }
 
-// Which paper-cut scene a route wears. Tool surfaces (share), signed-out screens other than the landing page and accounts
-// that are not Approved or still owe Privacy consent have none: the sign-in, account status and consent screens bring their own large scene.
-function sceneFor(pathname: string, user: ShellUser): SceneKind | null {
-  if (pathname === "/" && !user) return "landing";
-  if (!user || user.status !== "Approved" || user.privacyConsentRequired) return null;
-  if (pathname === "/") return "home";
-  if (pathname === "/history") return "runs";
-  if (pathname === "/calendar") return "plan";
-  if (pathname === "/lt") return "lt";
-  if (/^\/extractions\/[^/]+$/.test(pathname)) return "run-detail";
-  return null;
-}
-
 const SHARE_PATH = /^\/extractions\/[^/]+\/share$/;
 
-// Scene, header and page frame. Shared by the app and its error screens. Theme and sign-out live in Settings.
-function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sceneless?: boolean; children: ReactNode }) {
+// Header and page frame. Shared by the app and its error screens. Theme and sign-out live in Settings.
+function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: boolean; children: ReactNode }) {
   const { busy, signOut } = useSignOut();
   const router = useRouter();
   const pathname = useRouterState({ select: s => s.location.pathname });
   const isHome = pathname === "/";
   const navigating = useNavigationPending();
-  const scene = sceneless ? null : sceneFor(pathname, user);
+  // Only the signed-out landing page wears the paper-cut landscape; the sign-in, account status and consent screens bring their own.
+  const landscape = !bare && pathname === "/" && !user;
   // Until the Privacy Policy is accepted the API refuses every data call, so the account gets no tabs, only sign out.
   const approved = user?.status === "Approved" && !user.privacyConsentRequired;
   // Runs also owns its detail pages. One flag per item, so every route has exactly one aria-current.
@@ -156,12 +144,8 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
       <header className="site-header">
         <Link className="brand" to="/" aria-label="Runner’s Garage กลับหน้าหลัก">
           <img className="brand-mark" src="/favicon.png" alt="" width="32" height="32" />
-          <span className="brand-lockup">
-            <span className="brand-text">Runner’s Garage</span>
-            <span className="brand-byline">by น้ำเน่ารันคลับ</span>
-          </span>
         </Link>
-        {/* Top bar on desktop, fixed bottom tab bar on narrow screens. Five destinations; Settings is the gear. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
+        {/* Fixed bottom tab bar. Five destinations; Settings is the gear. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
         {approved ? (
           <nav aria-label="เมนูหลัก">
             <Link to="/" {...current(isHome)}>
@@ -186,7 +170,7 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
             <>
               {/* Settings is out of reach until the account is approved, so a waiting or blocked account signs out here. */}
               {approved ? (
-                /* Top bar item on desktop; a floating button at the top right of each tab page on a phone. */
+                /* A floating button at the top right of each tab page. */
                 <Link className="gear" to="/settings" aria-label="ตั้งค่า" data-tab-root={TAB_ROOTS.has(pathname) || undefined} {...current(under("/settings"))}>
                   {ICON_GEAR}
                 </Link>
@@ -207,7 +191,7 @@ function SiteShell({ user, sceneless = false, children }: { user: ShellUser; sce
           )}
         </div>
       </header>
-      {scene ? <Scene kind={scene} /> : null}
+      {landscape ? <Landscape /> : null}
       <div className="shell">
         <main className="page" aria-busy={navigating}>
           <div className="banner-stack">

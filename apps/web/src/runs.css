@@ -6,13 +6,13 @@
 .runs-header-actions .garmin-sync-control { flex: 0 1 auto; }
 .runs-header-actions .garmin-sync-button { align-content: center; min-block-size: 3.25rem; }
 .runs-header-actions .garmin-sync-button small:empty { display: none; }
-@media (max-width: 47.99rem) { .runs-header-actions .garmin-sync-control { flex: 1; } }
+.runs-header-actions .garmin-sync-control { flex: 1; }
 .runs-add-menu { flex: none; position: relative; }
 .runs-add-menu > button { font-size: 1.5rem; font-weight: var(--font-weight-regular); height: 100%; min-height: 2.75rem; min-width: 2.75rem; padding: 0; }
 .runs-add-list {
   background: var(--color-paper);
   border-radius: 0.875rem;
-  box-shadow: 0 3px 0 var(--art-lav), 0 6px 0 var(--art-blue);
+  box-shadow: var(--lift-high);
   display: grid;
   inset: calc(100% + var(--space-xs)) 0 auto auto;
   min-width: 14rem;
@@ -24,10 +24,8 @@
 .runs-add-list button + button { border-top: var(--rule-thin) solid var(--color-rule); }
 
 /* Large title trailing action: keep it clear of the floating Settings gear on a phone */
-@media (max-width: 47.99rem) {
-  .runs-page .navbar-actions { padding-inline-end: 3.25rem; }
-  body:has(.gear[data-tab-root]) .runs-page .navbar[data-collapsed] .navbar-actions { transform: none; }
-}
+.runs-page .navbar-actions { padding-inline-end: 3.25rem; }
+body:has(.gear[data-tab-root]) .runs-page .navbar[data-collapsed] .navbar-actions { transform: none; }
 .runs-page .navbar { justify-content: flex-end; }
 .runs-select-toggle { color: var(--color-accent); font-weight: var(--font-weight-semibold); min-width: 2.75rem; }
 
@@ -62,7 +60,7 @@
   background: var(--color-paper);
   border-radius: 1rem;
   bottom: var(--space-md);
-  box-shadow: 0 3px 0 var(--art-lav), 0 6px 0 var(--art-blue);
+  box-shadow: var(--lift);
   display: flex;
   gap: var(--space-md);
   justify-content: space-between;
@@ -72,16 +70,13 @@
 }
 .runs-export-count { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .run-export-sheet-body .run-export-modes { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 47.99rem) {
-  html[data-runs-select] .site-header nav { display: none; }
-  html[data-runs-select] .runs-page { padding-bottom: 5rem; }
-  .runs-export-bar {
-    border-radius: 1rem 1rem 0 0;
-    bottom: 0;
-    box-shadow: 0 -3px 0 var(--art-lav), 0 -6px 0 var(--art-blue);
-    left: 0;
-    padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
-    position: fixed;
-    right: 0;
-  }
+html[data-runs-select] .site-header nav { display: none; }
+html[data-runs-select] .runs-page { padding-bottom: 5rem; }
+.runs-export-bar {
+  border-radius: 1rem 1rem 0 0;
+  bottom: 0;
+  box-shadow: 0 -10px 30px -12px var(--lift-drop);
+  inset-inline: var(--column-gutter);
+  padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
+  position: fixed;
 }

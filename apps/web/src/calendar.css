@@ -25,7 +25,7 @@
 .cal-plus-wrap { position: relative; }
 .cal-root button.cal-plus { border-radius: 50%; font-size: var(--text-lg); line-height: 1; margin: 0; min-height: 2.75rem; min-width: 2.75rem; padding: 0 0 var(--space-3xs); }
 /* Previous / today / next as one paper strip; every target stays 44pt tall. */
-.cal-pager { background: var(--color-paper); border-radius: 0.875rem; box-shadow: 0 3px 0 var(--art-lav), 0 6px 0 var(--art-blue); display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) 3.5rem; margin-bottom: var(--space-2xs); }
+.cal-pager { background: var(--color-surface); border-radius: 0.875rem; box-shadow: var(--lift); display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) 3.5rem; margin-bottom: var(--space-2xs); }
 .cal-root .cal-pager button { background: transparent; border: 0; border-radius: 0.875rem; box-shadow: none; color: var(--color-accent-strong); margin: 0; min-height: 2.75rem; padding: 0; }
 .cal-root .cal-pager button:hover:not(:disabled) { background: var(--color-paper-2); box-shadow: none; transform: none; }
 .cal-root .cal-pager button:active:not(:disabled) { background: var(--color-paper-3); }
@@ -107,18 +107,16 @@
 .cal-cards { display: grid; gap: var(--space-lg); padding-bottom: var(--space-2xs); }
 .cal-root button.cal-add { min-height: 2.75rem; width: 100%; margin: 0; }
 
-/* ---- workout card: a paper card (global .card), emblem beside the title, hairlines between sections; the kind picks the paper-edge colours ---- */
+/* ---- workout card: a paper card (global .card), emblem beside the title, hairlines between sections; the kind picks the emblem colour ---- */
 .cal-card {
   --k: var(--color-pace);
-  --lc1: var(--art-peach); --lc2: var(--art-yellow);
   display: grid;
   min-width: 0;
   position: relative;
   margin: 0;
 }
-.cal-card[data-kind="Strength"] { --k: var(--color-power); --lc1: var(--art-pink); --lc2: var(--art-mauve); }
-.cal-card[data-kind="Rest"] { --k: var(--color-rule-strong); --lc1: var(--art-teal); --lc2: var(--art-blue); }
-.cal-card[data-done] { --lc1: var(--art-green); --lc2: var(--art-teal); }
+.cal-card[data-kind="Strength"] { --k: var(--color-power); }
+.cal-card[data-kind="Rest"] { --k: var(--color-rule-strong); }
 .cal-card[data-kind="Empty"] { --k: var(--color-muted); background: var(--color-paper-2); box-shadow: none; outline: 2px dashed var(--color-rule-strong); outline-offset: -2px; }
 .cal-card-head { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); min-width: 0; }
 .cal-card-emblem { flex: none; width: 3.5rem; }
@@ -247,7 +245,7 @@
 .cal-root button.cal-mphase:disabled { opacity: 1; cursor: default; }
 
 /* ---- the + menu ---- */
-.cal-menu { position: absolute; top: 100%; right: 0; z-index: 5; display: grid; min-width: 12rem; margin-top: var(--space-2xs); padding: var(--space-2xs); border: 0; border-radius: 0.875rem; background: var(--color-paper); box-shadow: 0 3px 0 var(--art-pink), 0 6px 0 var(--art-mauve); animation: cal-menu-in var(--dur-short) var(--ease-out); transform-origin: top right; }
+.cal-menu { position: absolute; top: 100%; right: 0; z-index: 5; display: grid; min-width: 12rem; margin-top: var(--space-2xs); padding: var(--space-2xs); border: 0; border-radius: 0.875rem; background: var(--color-surface-raised); box-shadow: var(--lift-high); animation: cal-menu-in var(--dur-short) var(--ease-out); transform-origin: top right; }
 .cal-root .cal-menu button.cal-btn { --bh: var(--color-paper-2); min-height: 2.75rem; padding: 0 var(--space-sm); justify-content: flex-start; text-align: left; }
 @keyframes cal-menu-in { from { opacity: 0; transform: translateY(-0.25rem); } }
 .cal-mrest { display: grid; gap: var(--space-md); min-width: 0; }
@@ -271,6 +269,3 @@
 .cal-root .weekly-plan { padding: var(--space-md); }
 .cal-root .weekly-plan h2 { font-size: var(--text-md); }
 
-@media (min-width: 48rem) {
-  .cal-root .navbar { justify-content: flex-end; }
-}

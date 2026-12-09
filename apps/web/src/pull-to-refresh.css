@@ -10,7 +10,7 @@ html:has(.ptr) { overscroll-behavior-y: contain; }
 
 .ptr-indicator {
   position: fixed;
-  inset-inline: 0;
+  inset-inline: var(--column-gutter);
   top: calc(var(--bar-height) + env(safe-area-inset-top, 0px));
   z-index: 1;
   display: grid;
@@ -23,15 +23,15 @@ html:has(.ptr) { overscroll-behavior-y: contain; }
 .ptr[data-live] .ptr-indicator { opacity: var(--ptr-progress); }
 .ptr[data-phase="settle"] .ptr-indicator { transition: transform var(--dur-short, 200ms) var(--ease-out, ease-out), opacity var(--dur-short, 200ms) ease-out; }
 
-/* A paper disc with a dashed rose ring; it turns with the finger, then spins while the refresh runs. */
+/* A paper disc with a dashed accent ring; it turns with the finger, then spins while the refresh runs. */
 .ptr-spinner {
   display: block;
   width: 2rem;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--art-snow);
-  box-shadow: 0 2px 0 var(--art-wood), 0 4px 8px oklch(0% 0 0 / 0.18);
-  border: 3px dashed var(--art-rose);
+  background: var(--color-surface);
+  box-shadow: var(--lift);
+  border: 3px dashed var(--color-accent);
   rotate: calc(var(--ptr-progress) * 270deg);
 }
 .ptr[data-phase="hold"] .ptr-spinner { animation: ptr-spin 0.9s linear infinite; }
@@ -39,7 +39,7 @@ html:has(.ptr) { overscroll-behavior-y: contain; }
 
 .ptr-note {
   position: fixed;
-  inset-inline: 0;
+  inset-inline: var(--column-gutter);
   top: calc(var(--bar-height) + env(safe-area-inset-top, 0px) + var(--space-xs));
   z-index: 1;
   margin: 0 auto;
@@ -47,9 +47,9 @@ html:has(.ptr) { overscroll-behavior-y: contain; }
   max-width: calc(100% - 2rem);
   padding: var(--space-3xs) var(--space-sm);
   border-radius: var(--radius-pill);
-  background: var(--art-snow);
+  background: var(--color-surface);
   color: var(--color-ink, inherit);
-  box-shadow: 0 2px 0 var(--art-wood);
+  box-shadow: var(--lift);
   pointer-events: none;
 }
 .ptr-note:empty { display: none; }

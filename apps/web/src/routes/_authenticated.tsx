@@ -4,7 +4,7 @@ import { RunSelectionProvider } from "../components/run-selection";
 
 import type { UserStatus } from "../lib/api-types";
 import { ConsentScreen } from "../components/consent-screen";
-import { Scene } from "../components/scene";
+import { Landscape } from "../components/landscape";
 import { SignInScreen } from "../components/sign-in-screen";
 import { Route as RootRoute } from "./__root";
 
@@ -49,7 +49,7 @@ function AccountStatusScreen({ status }: { status: Exclude<UserStatus, "Approved
   const pending = status === "Pending";
   return (
     <div className="auth-shell" data-account-status>
-    <Scene kind="landing" />
+    <Landscape />
     <section className="card auth-card" data-tone={pending ? "peach" : "pink"} aria-labelledby="account-status-title" data-testid="account-status">
       <h1 id="account-status-title">{pending ? "รออนุมัติ" : "บัญชีนี้ใช้งานไม่ได้"}</h1>
       <p className="auth-card-description">

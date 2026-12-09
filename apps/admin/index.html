@@ -16,7 +16,9 @@
       (function () {
         try {
           var t = localStorage.getItem("rg-theme");
-          if (t !== "latte" && t !== "mocha") t = matchMedia("(prefers-color-scheme: dark)").matches ? "mocha" : "latte";
+          if (t === "latte") t = "light";
+          else if (t === "mocha") t = "dark";
+          if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
           document.documentElement.dataset.theme = t;
         } catch (e) {}
       })();

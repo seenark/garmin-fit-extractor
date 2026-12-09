@@ -9,7 +9,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 test("the share page downloads an 8 s 1080×1920 H.264 MP4 and explains the transparent background", async ({ page, context }) => {
   test.setTimeout(180_000);
-  await page.goto("/api/v1/auth/test-login?user=alice-video");
+  await page.goto(`/api/v1/auth/test-login?user=alice-video-${Date.now()}`);
   await expect(page.getByRole("heading", { level: 1, name: "Runner’s Garage" })).toBeVisible();
   const imported = await context.request.post("/api/v2/runs/imports", {
     multipart: { files: { name: "activity.zip", mimeType: "application/zip", buffer: await readFile(activityArchive) } },

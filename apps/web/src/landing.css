@@ -34,8 +34,3 @@
 .lp-z4 { fill: var(--color-zone-orange); }
 .lp-z5 { fill: var(--color-zone-red); }
 
-@media (min-width: 48.01rem) {
-  .lp-feature { grid-template-columns: 1fr 1fr; }
-  .lp-feature:nth-child(even) .lp-mock { order: -1; justify-self: start; }
-  .lp-feature .lp-mock { justify-self: end; }
-}
