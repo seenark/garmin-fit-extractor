@@ -1,0 +1,990 @@
+<!doctype html>
+<html lang="th" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f4efe4">
+<title>Runner’s Garage — ต้นแบบ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Kanit:wght@500;600;700&display=swap">
+<style>
+:root {
+  --paper: #f4efe4; --paper-hi: #fbf8f1; --desk: #e9e2d3;
+  --ink: #2c2a31; --ink-2: #57535c; --muted: #8a8590; --chev: #c3bcb0;
+  --rule: rgba(60, 45, 30, 0.14); --press: rgba(70, 50, 25, .07); --fill: rgba(70, 50, 25, .08);
+  --accent: #2456c8; --accent-soft: #dde6f6; --on-accent: #fff; --danger: #c2413b; --success: #3f8a5a;
+  --lift: 0 0.5px 0 rgba(255,255,255,.7) inset, 0 1px 1.5px rgba(70,50,25,.12), 0 6px 14px -8px rgba(70,50,25,.28);
+  --grain-blend: multiply; --grain-opacity: .32;
+  /* Paper-cut art: day */
+  --sky1: #d6e3ee; --sky2: #eef0e6; --sun1: #f2c9a6; --sun2: #ecae8a; --cloud: #fbf8f1; --star: transparent;
+  --dot: #fbf8f1;
+  --far: #b9c9dc; --mid: #a9c7ad; --near: #87b090; --road: #efe6d2; --front: #6f9a7a; --art-ink: #1f2a38; --art-ink-2: #4a5a6c;
+  --z0: #9aa3ad; --z1: #5b8fd6; --z2: #6fae74; --z3: #e0b84f; --z4: #e0864f; --z5: #d45a50;
+  --bar: 44px; --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); --tab: calc(50px + var(--bottom));
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .18 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .09' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .4 0 0 0 0 .32 0 0 0 0 .2 0 0 0 .5 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+  color-scheme: light;
+}
+/* Night: the same paper under a lamp. Warm charcoal stock, art turns to a moonlit scene. */
+:root[data-theme="dark"] {
+  --paper: #1e1c19; --paper-hi: #292620; --desk: #151411;
+  --ink: #efe9de; --ink-2: #cbc3b6; --muted: #948c80; --chev: #5d574e;
+  --rule: rgba(255, 240, 220, .12); --press: rgba(255, 240, 220, .07); --fill: rgba(255, 240, 220, .09);
+  --accent: #86a9ff; --accent-soft: #263452; --on-accent: #0f1630; --danger: #ff7b72; --success: #7fcf98;
+  --lift: 0 0.5px 0 rgba(255,255,255,.06) inset, 0 1px 1.5px rgba(0,0,0,.4), 0 8px 18px -8px rgba(0,0,0,.6);
+  --grain-blend: overlay; --grain-opacity: .55;
+  --sky1: #18213a; --sky2: #2a2834; --sun1: #ece4c9; --sun2: #d9cfae; --cloud: #3a3e4c; --star: #f3ecd0;
+  --dot: #d9cfae;
+  --far: #2f3b57; --mid: #2a4438; --near: #233a2b; --road: #574f42; --front: #1a2d21; --art-ink: #f4efe4; --art-ink-2: #b8c0cc;
+  --z0: #737b86; --z1: #6f9ee3; --z2: #7cbf83; --z3: #e5c35e; --z4: #e99766; --z5: #e06a60;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); overflow: hidden; overscroll-behavior: none; }
+body { font: 400 16px/1.5 "IBM Plex Sans Thai", system-ui, sans-serif; -webkit-font-smoothing: antialiased; touch-action: manipulation; transition: background .3s, color .3s; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input { font: inherit; color: inherit; }
+.num { font-family: Kanit, "IBM Plex Sans Thai", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.grain { position: fixed; inset: 0; pointer-events: none; z-index: 95; background: var(--grain), var(--fibre); mix-blend-mode: var(--grain-blend); opacity: var(--grain-opacity); }
+
+/* ---------- Screens ---------- */
+.screen { position: fixed; inset: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; background: var(--paper); will-change: transform; transition: background .3s; }
+/* Padding lives inside: browsers disagree on whether sticky offsets count the scroller's own padding */
+.content { padding: calc(var(--top) + var(--bar)) 0 calc(var(--tab) + 32px); }
+.screen[hidden] { display: none; }
+.screen.under::after { content: ""; position: fixed; inset: 0; background: rgba(20,15,10,var(--dim,0)); pointer-events: none; }
+.underlay { position: fixed; inset: 0; background: var(--paper); z-index: 0; }
+.edge-shadow { box-shadow: -10px 0 24px -12px rgba(30,20,10,.45); }
+
+/* ---------- Nav bar ---------- */
+.nav { position: fixed; top: 0; left: 0; right: 0; z-index: 50; height: calc(var(--top) + var(--bar)); padding: var(--top) 8px 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.nav::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--paper) 82%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); opacity: var(--solid, 0); transition: opacity .2s ease-out; }
+.nav::after { content: ""; position: absolute; left: 0; right: 0; bottom: -10px; height: 10px; background: linear-gradient(rgba(30,20,10,.12), transparent); opacity: var(--solid, 0); pointer-events: none; transition: opacity .2s ease-out; }
+.nav-back { grid-column: 1; justify-self: start; display: inline-flex; align-items: center; gap: 2px; height: 44px; padding: 0 8px 0 2px; color: var(--accent); font-size: 17px; font-weight: 500; }
+.nav-back svg { width: 13px; height: 21px; flex: none; }
+.nav-back[hidden] { display: none; }
+.nav-title { grid-column: 2; font-weight: 600; font-size: 17px; opacity: var(--title, 0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52vw; transition: opacity .15s; }
+.nav-actions { grid-column: 3; justify-self: end; display: flex; gap: 2px; }
+.icon-btn { min-width: 44px; height: 44px; display: grid; place-items: center; color: var(--accent); border-radius: 22px; }
+.icon-btn svg { width: 24px; height: 24px; }
+.text-btn { height: 44px; padding: 0 10px; color: var(--accent); font-size: 17px; font-weight: 500; }
+.icon-btn:active, .text-btn:active, .nav-back:active { opacity: .45; }
+.icon-btn.spin svg { animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Large title ---------- */
+.head { padding: 4px 20px 14px; display: flex; align-items: flex-end; gap: 12px; }
+.head-text { flex: 1; min-width: 0; }
+.eyebrow { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .02em; margin: 0; }
+h1 { font: 700 34px/1.25 Kanit, sans-serif; letter-spacing: -0.015em; margin: 0; padding-top: 2px; }
+.sub { color: var(--ink-2); font-size: 15px; margin: 0; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--paper-hi); box-shadow: var(--lift); color: var(--ink-2); font: 600 15px Kanit; transition: transform .1s; }
+.avatar:active { transform: scale(.92); }
+.prose { padding: 0 20px; color: var(--ink-2); font-size: 15px; }
+.prose p { margin: 0 0 10px; }
+
+/* ---------- Sections and rows ---------- */
+.section { margin-top: 22px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; border-top: 0.5px solid var(--rule); margin: 0 20px; padding: 14px 0 4px; }
+.section-head h2 { font: 600 21px/1.3 Kanit, sans-serif; margin: 0; letter-spacing: -0.005em; }
+.section-head .more { color: var(--accent); font-size: 16px; }
+.section-head .sub { font-size: 14px; color: var(--muted); }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; align-items: center; gap: 14px; padding: 0 20px; min-height: 64px; position: relative; width: 100%; text-align: left; transition: background .12s; }
+button.row:active, a.row:active { background: var(--press); transition: none; }
+.row-body { flex: 1; min-width: 0; padding: 10px 0; border-bottom: 0.5px solid var(--rule); align-self: stretch; display: flex; align-items: center; gap: 10px; }
+.rows > li:last-child .row-body { border-bottom: 0; }
+.row-text { flex: 1; min-width: 0; }
+.row-title { display: block; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { display: block; color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-value { font: 600 19px Kanit, sans-serif; white-space: nowrap; }
+.row-value small { font: 500 13px "IBM Plex Sans Thai"; color: var(--muted); margin-left: 2px; }
+.row-meta { color: var(--muted); font-size: 15px; white-space: nowrap; }
+.row.dim { opacity: .55; }
+.badge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font: 600 13px/22px Kanit; text-align: center; }
+.check { width: 24px; height: 24px; flex: none; color: var(--success); }
+.chev { width: 8px; height: 14px; color: var(--chev); flex: none; }
+.danger { color: var(--danger) !important; }
+
+/* Paper-cut emblem */
+.emblem { width: 46px; height: 46px; border-radius: 11px; flex: none; overflow: hidden; box-shadow: var(--lift); }
+.emblem svg { display: block; width: 100%; height: 100%; }
+.emblem.lg { width: 60px; height: 60px; border-radius: 14px; }
+.e-easy { --s: #dfe9df; --a: #9cc4a3; --b: #6f9f7d; }
+.e-long { --s: #dbe5f0; --a: #9fb8d8; --b: #6c8db8; }
+.e-interval { --s: #f3e2d6; --a: #e9a98a; --b: #c9735a; }
+.e-tempo { --s: #f2ebd2; --a: #e3c977; --b: #c3a24a; }
+.e-strength { --s: #e8e3dc; --a: #b7aa98; --b: #8a7c69; }
+.e-rest { --s: #e3e1ee; --a: #b9b4d2; --b: #8f89b3; }
+.e-lt { --s: #f1dede; --a: #e39a92; --b: #c0605a; }
+:root[data-theme="dark"] .e-easy { --s: #22302a; --a: #3f6b4b; --b: #2d5038; }
+:root[data-theme="dark"] .e-long { --s: #1f2838; --a: #3e5a82; --b: #2c4467; }
+:root[data-theme="dark"] .e-interval { --s: #352620; --a: #8a4d38; --b: #6a3626; }
+:root[data-theme="dark"] .e-tempo { --s: #332d1c; --a: #82703a; --b: #635428; }
+:root[data-theme="dark"] .e-strength { --s: #2c2822; --a: #5f5546; --b: #463e33; }
+:root[data-theme="dark"] .e-rest { --s: #26243a; --a: #4f4a78; --b: #3a365c; }
+:root[data-theme="dark"] .e-lt { --s: #352224; --a: #864443; --b: #683130; }
+
+/* Month header */
+.month { position: sticky; top: calc(var(--top) + var(--bar)); z-index: 5; display: flex; justify-content: space-between; align-items: baseline; padding: 10px 20px 6px; background: color-mix(in srgb, var(--paper) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.month h2 { font: 600 17px Kanit; margin: 0; }
+.month span { color: var(--muted); font-size: 13.5px; }
+.loading { text-align: center; color: var(--muted); padding: 18px; font-size: 14px; }
+
+/* ---------- Home hero ---------- */
+.hero { margin: 6px 16px 0; border-radius: 18px; overflow: hidden; position: relative; box-shadow: var(--lift); }
+.hero svg { display: block; width: 100%; height: auto; }
+.hero-copy { position: absolute; left: 20px; right: 20px; top: 16px; }
+.hero-copy .eyebrow { color: var(--art-ink-2); }
+.hero-km { font: 700 52px/1 Kanit; letter-spacing: -0.02em; color: var(--art-ink); margin-top: 4px; }
+.hero-km small { font: 500 18px "IBM Plex Sans Thai"; margin-left: 4px; color: var(--art-ink-2); }
+.hero-plan { margin-top: 6px; font-size: 14px; color: var(--art-ink-2); }
+.strip { position: relative; height: 10px; border-radius: 5px; background: var(--fill); overflow: hidden; box-shadow: inset 0 1px 1.5px rgba(30,20,10,.18); }
+.strip i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--accent); box-shadow: 0 1px 1.5px rgba(30,20,10,.25); }
+.hero .strip { margin-top: 10px; background: rgba(255,255,255,.45); }
+:root[data-theme="dark"] .hero .strip { background: rgba(255,255,255,.14); }
+:root[data-theme="dark"] .hero .strip i { background: var(--sun1); }
+.hero .strip i { background: var(--cloud); }
+
+/* ---------- Big numbers and stat grid ---------- */
+.big { padding: 0 20px; }
+.big .num { font-size: 64px; font-weight: 700; line-height: 1.05; letter-spacing: -0.025em; }
+.big .unit { font-size: 22px; color: var(--muted); margin-left: 6px; font-weight: 500; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px; }
+.pair .num { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.pair .unit { font-size: 16px; color: var(--muted); margin-left: 4px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; margin: 14px 20px 0; border-top: 0.5px solid var(--rule); }
+.stat { padding: 12px 0; border-bottom: 0.5px solid var(--rule); min-width: 0; }
+.stat:nth-child(odd) { padding-right: 12px; border-right: 0.5px solid var(--rule); }
+.stat:nth-child(even) { padding-left: 16px; }
+.stat-label { color: var(--muted); font-size: 13px; }
+.stat-value { font: 600 24px/1.3 Kanit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-value small { font: 500 13px "IBM Plex Sans Thai"; color: var(--muted); margin-left: 3px; }
+.stat-value.text { font: 600 17px/1.75 "IBM Plex Sans Thai"; }
+
+/* ---------- Segmented control ---------- */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 4px 20px 12px; padding: 2px; border-radius: 9px; background: var(--fill); position: relative; }
+.seg button { height: 32px; font-size: 14px; font-weight: 500; position: relative; z-index: 1; border-radius: 7px; }
+.seg button[aria-pressed="true"] { font-weight: 600; }
+.seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; border-radius: 7px; background: var(--paper-hi); box-shadow: var(--lift); transition: transform .32s cubic-bezier(.32,.72,0,1); }
+:root[data-theme="dark"] .seg-thumb { background: #45403a; }
+.chart { margin: 0 20px; }
+.chart svg { width: 100%; height: 170px; display: block; overflow: visible; }
+.chart-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.lap-bar { height: 8px; border-radius: 4px; background: var(--accent-soft); flex: 0 0 34%; position: relative; overflow: hidden; }
+.lap-bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 4px; }
+.zones { display: flex; height: 26px; margin: 8px 20px 6px; border-radius: 7px; overflow: hidden; box-shadow: var(--lift); }
+.zones i { display: block; height: 100%; }
+.zone-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 20px; color: var(--ink-2); font-size: 13px; }
+.zone-legend b { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+.zone-chip { width: 46px; height: 46px; border-radius: 11px; flex: none; box-shadow: var(--lift); display: grid; place-items: center; font: 700 17px Kanit; color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.25); }
+
+/* ---------- Plan: week strip and month grid ---------- */
+.week-wrap { overflow: hidden; touch-action: pan-y; margin-top: 2px; }
+.week-track { display: flex; width: 300%; transform: translateX(-33.3333%); will-change: transform; }
+.week { width: 33.3333%; display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 8px; }
+.day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0 8px; }
+.day-name { font-size: 12px; color: var(--muted); font-weight: 600; }
+.day-num { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font: 600 18px Kanit; transition: background .2s, color .2s, transform .1s; }
+.day:active .day-num { transform: scale(.9); }
+.day.today .day-num { color: var(--accent); }
+.day[aria-pressed="true"] .day-num { background: var(--ink); color: var(--paper); }
+.day.today[aria-pressed="true"] .day-num { background: var(--accent); color: var(--on-accent); }
+.dots { display: flex; gap: 3px; height: 6px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.dots i.plan { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.week-sum { display: flex; align-items: center; gap: 12px; padding: 6px 20px 0; font-size: 14px; color: var(--ink-2); }
+.week-sum .strip { flex: 1; height: 8px; }
+.month-grid { display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 8px; row-gap: 2px; }
+.month-grid .day-num { width: 36px; height: 36px; font-size: 16px; }
+.month-grid .out .day-num { color: var(--muted); opacity: .5; }
+.month-nav { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 4px 20px; }
+.month-nav span { display: flex; }
+.month-nav .icon-btn { font-size: 28px; line-height: 1; }
+.month-nav h2 { font: 600 19px Kanit; margin: 0; }
+
+/* ---------- LT timeline ---------- */
+.time { width: 64px; flex: none; font: 600 15px Kanit; color: var(--accent); align-self: flex-start; padding-top: 12px; }
+.row.tall { align-items: stretch; }
+.row.tall .row-title, .row.tall .row-sub { white-space: normal; }
+.tick { width: 26px; height: 26px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.5px var(--chev); display: grid; place-items: center; color: transparent; transition: background .15s, box-shadow .15s, transform .2s cubic-bezier(.3,1.6,.5,1); }
+.tick svg { width: 14px; height: 14px; }
+[aria-checked="true"] .tick { background: var(--success); box-shadow: none; color: #fff; transform: scale(1.08); }
+
+/* ---------- Shoes ---------- */
+.life { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.life .strip { flex: 1; height: 6px; }
+.life span { font-size: 12px; color: var(--muted); }
+.strip.warn i { background: #d9893f; }
+
+/* ---------- Grouped (Settings, forms) ---------- */
+.group { margin: 0 16px 22px; border-radius: 12px; background: var(--paper-hi); box-shadow: var(--lift); overflow: hidden; }
+.group .row { padding: 0 16px; min-height: 52px; }
+.group .row-body { padding: 8px 0; }
+.group-label { margin: 0 32px 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.group .seg { margin: 12px 16px; }
+.field { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; min-height: 52px; border-bottom: 0.5px solid var(--rule); }
+.field:last-child { border-bottom: 0; }
+.field input { border: 0; background: none; text-align: right; outline: none; width: 50%; font: 600 17px Kanit; color: var(--accent); }
+
+/* ---------- Tab bar ---------- */
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: var(--tab); padding-bottom: var(--bottom); display: grid; grid-template-columns: repeat(5, 1fr); background: color-mix(in srgb, var(--paper) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 -0.5px 0 var(--rule); user-select: none; -webkit-user-select: none; }
+.tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10.5px; font-weight: 500; color: var(--muted); }
+.tabs button svg { width: 26px; height: 26px; transition: transform .15s; }
+.tabs button[aria-current] { color: var(--accent); }
+.tabs button:active svg { transform: scale(.88); }
+
+/* ---------- Sheet ---------- */
+.scrim { position: fixed; inset: 0; z-index: 70; background: rgba(20,15,10,.36); opacity: 0; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 71; background: var(--paper-hi); border-radius: 14px 14px 0 0; padding: 0 0 calc(var(--bottom) + 16px); box-shadow: 0 -2px 30px rgba(20,15,10,.3); display: flex; flex-direction: column; max-height: calc(100% - var(--top) - 12px); }
+.sheet.tall { height: calc(100% - var(--top) - 12px); background: var(--paper); padding-bottom: 0; }
+.sheet-top { touch-action: none; flex: none; }
+.sheet-grab { height: 22px; display: grid; place-items: center; }
+.sheet-grab::before { content: ""; width: 36px; height: 5px; border-radius: 3px; background: var(--chev); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 6px 20px; min-height: 44px; }
+.sheet h3 { font: 600 20px Kanit; margin: 0; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; flex: 1; min-height: 0; padding-top: 4px; }
+.sheet.tall .sheet-body { padding-bottom: calc(var(--bottom) + 24px); }
+.sheet p.note { margin: 0 20px 12px; color: var(--ink-2); font-size: 14.5px; }
+.btn { display: block; margin: 10px 20px 0; width: calc(100% - 40px); height: 50px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 16px; transition: transform .1s; }
+.btn.ghost { background: var(--fill); color: var(--accent); }
+.btn:active { transform: scale(.97); transition: none; }
+.toast { position: fixed; left: 50%; bottom: calc(var(--tab) + 14px); transform: translateX(-50%); z-index: 99; background: rgba(30,28,25,.94); color: #f4efe4; font-size: 14px; padding: 9px 16px; border-radius: 20px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+.toast.show { opacity: 1; }
+
+/* ---------- Share editor: full-screen modal, the card is a print on the desk ---------- */
+.share { position: fixed; inset: 0; z-index: 60; background: var(--desk); display: flex; flex-direction: column; padding-top: var(--top); will-change: transform; }
+.share-top { flex: none; height: var(--bar); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 8px; }
+.share-top .text-btn:first-child { justify-self: start; }
+.share-top .save { justify-self: end; height: 34px; padding: 0 16px; border-radius: 17px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 15px; transition: transform .1s; }
+.share-top .save:active { transform: scale(.94); }
+.share-stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; position: relative; }
+.share-print { width: 360px; transform-origin: center; transition: transform .4s cubic-bezier(.32,.72,0,1); }
+.share-panel { flex: none; height: 132px; position: relative; overflow: hidden; }
+.share-pane { position: absolute; inset: 0; display: flex; align-items: center; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 0 20px; transition: opacity .2s, transform .28s cubic-bezier(.32,.72,0,1); }
+.share-pane::-webkit-scrollbar { display: none; }
+.share-pane[hidden] { display: flex; opacity: 0; transform: translateY(10px); pointer-events: none; }
+.share-tools { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 0 calc(var(--bottom) + 6px); box-shadow: 0 -0.5px 0 var(--rule); background: var(--paper); }
+.share-tools button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 500; color: var(--muted); height: 50px; justify-content: center; }
+.share-tools button svg { width: 24px; height: 24px; }
+.share-tools button[aria-pressed="true"] { color: var(--accent); }
+.thumb { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.thumb-frame { width: 64px; height: 92px; border-radius: 8px; overflow: hidden; position: relative; box-shadow: var(--lift); transition: box-shadow .15s, transform .1s; }
+.thumb:active .thumb-frame { transform: scale(.95); }
+.thumb[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
+.thumb[aria-pressed="true"] .thumb-frame { box-shadow: 0 0 0 2.5px var(--accent), var(--lift); }
+.thumb-frame .sc { position: absolute; left: 0; top: 0; transform: scale(.1778); transform-origin: 0 0; pointer-events: none; }
+.swatch { flex: none; width: 52px; height: 52px; border-radius: 50%; box-shadow: var(--lift); position: relative; transition: transform .1s; }
+.swatch:active { transform: scale(.92); }
+.swatch[aria-pressed="true"]::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; box-shadow: 0 0 0 2.5px var(--accent); }
+.chip { flex: none; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--paper-hi); box-shadow: var(--lift); font-size: 14.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; transition: transform .1s; }
+.chip:active { transform: scale(.95); }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.chip .ratio { border: 1.5px solid currentColor; border-radius: 3px; }
+
+/* Share card styles (rendered at 360 wide, scaled to fit) */
+.sc { width: 360px; position: relative; overflow: hidden; border-radius: 22px; font-family: Kanit, sans-serif; display: flex; flex-direction: column; padding: 26px 24px 20px; transition: height .4s cubic-bezier(.32,.72,0,1); box-shadow: 0 2px 3px rgba(20,15,10,.2), 0 20px 40px -18px rgba(20,15,10,.45); }
+.sc > * { position: relative; }
+.sc-bg { position: absolute !important; inset: 0; }
+.sc-bg svg { width: 100%; height: 100%; display: block; }
+.sc-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; letter-spacing: .06em; }
+.sc-badge { padding: 4px 10px; border-radius: 6px; }
+.sc-title { font-size: 26px; font-weight: 600; margin-top: 14px; line-height: 1.2; }
+.sc-hero { margin-top: 6px; line-height: .95; }
+.sc-hero b { font-size: 96px; font-weight: 700; letter-spacing: -0.035em; }
+.sc-hero span { font-size: 22px; margin-left: 6px; opacity: .7; }
+.sc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; }
+.sc-tile { padding: 10px 12px; border-radius: 12px; }
+.sc-tile small { display: block; font: 600 11px "IBM Plex Sans Thai"; letter-spacing: .06em; opacity: .7; text-transform: uppercase; }
+.sc-tile b { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+.sc-tile span { font-size: 13px; opacity: .7; margin-left: 3px; }
+.sc-foot { margin-top: 14px; font: 500 11.5px "IBM Plex Sans Thai"; opacity: .65; text-align: center; }
+.sc.s-glass { color: #101a33; background: linear-gradient(165deg, color-mix(in srgb, var(--t) 38%, #fff), color-mix(in srgb, var(--t) 10%, #fff)); }
+.sc.s-glass .sc-badge { background: var(--t); color: #fff; }
+.sc.s-glass .sc-tile { background: rgba(255,255,255,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.8), 0 4px 14px -6px rgba(16,26,51,.25); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.sc.s-hud { color: #e8efff; background: radial-gradient(120% 70% at 80% 0%, color-mix(in srgb, var(--t) 45%, #0b0e14), #0b0e14 70%); }
+.sc.s-hud .sc-badge { box-shadow: inset 0 0 0 1px var(--t); color: color-mix(in srgb, var(--t) 60%, #fff); }
+.sc.s-hud .sc-tile { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t) 55%, transparent); background: color-mix(in srgb, var(--t) 8%, transparent); }
+.sc.s-hud .sc-hero b { color: color-mix(in srgb, var(--t) 35%, #fff); }
+.sc.s-paper { color: #2c2a31; background: #f4efe4; }
+.sc.s-paper::before { content: ""; position: absolute; inset: 0; background: var(--grain), var(--fibre); mix-blend-mode: multiply; opacity: .35; z-index: 1; pointer-events: none; }
+.sc.s-paper .sc-badge { background: var(--t); color: #fff; box-shadow: 0 1px 1.5px rgba(30,20,10,.3); }
+.sc.s-paper .sc-tile { background: #fbf8f1; box-shadow: 0 1px 1.5px rgba(70,50,25,.15), 0 6px 12px -8px rgba(70,50,25,.35); }
+.sc.s-minimal { color: #111; background: #fff; }
+.sc.s-minimal .sc-badge { padding: 0; color: var(--t); }
+.sc.s-minimal .sc-tile { padding: 10px 0; border-radius: 0; border-top: 1px solid #e6e6e6; }
+.sc.s-minimal .sc-hero b { color: var(--t); }
+.sc.bg-clear { background: repeating-conic-gradient(#d9d4ca 0 25%, #f4f1ea 0 50%) 0 0 / 20px 20px !important; box-shadow: none; }
+.sc.bg-photo { color: #fff !important; }
+.sc.bg-photo .sc-tile { background: rgba(10,12,18,.38) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.sc.bg-photo .sc-hero b { color: #fff !important; }
+.sc.bg-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.05) 35%, rgba(0,0,0,.55)); }
+
+@media (prefers-reduced-transparency: reduce) {
+  .nav::before, .tabs, .month { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) { .seg-thumb, .share-print, .sc, .share-pane { transition: none; } }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <!-- One shared filter set: a filter inside a hidden screen would stop drawing every shape that points at it -->
+  <filter id="cut" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.4" flood-color="#1a1008" flood-opacity=".34"/></filter>
+  <filter id="e-cut" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy="1" stdDeviation=".9" flood-color="#1a1008" flood-opacity=".32"/></filter>
+</defs></svg>
+<div class="underlay" hidden></div>
+<header class="nav" id="nav">
+  <button class="nav-back" id="back" hidden><svg viewBox="0 0 13 21" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 2.5 2.5 10.5l8 8"/></svg><span id="back-label"></span></button>
+  <span class="nav-title" id="nav-title"></span>
+  <div class="nav-actions" id="nav-actions"></div>
+</header>
+<main id="stage"></main>
+<nav class="tabs" id="tabs" aria-label="เมนูหลัก"></nav>
+<div class="toast" id="toast" role="status"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<script>
+// ================= Sample data (prototype only) =================
+const TYPE = { easy: "วิ่งเบา", long: "วิ่งยาว", interval: "อินเทอร์วัล", tempo: "เทมโป", strength: "เวท", rest: "พัก", lt: "เทสต์ LT" };
+const SHOES = [
+  { id: 0, name: "Pegasus 41", color: "#4f7fd0", since: "12 มิ.ย. 2569", goal: 700, retired: false },
+  { id: 1, name: "Adios Pro 3", color: "#e0764f", since: "3 ส.ค. 2569", goal: 400, retired: false },
+  { id: 2, name: "Novablast 4", color: "#3f8a5a", since: "20 ก.ค. 2569", goal: 700, retired: false },
+  { id: 3, name: "Clifton 9", color: "#9a8f80", since: "5 ม.ค. 2569", goal: 700, retired: true },
+];
+const MONTHS = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+const MONTHS_LONG = ["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
+const DAYS = ["อา.","จ.","อ.","พ.","พฤ.","ศ.","ส."];
+const DAY_ONE = ["อา","จ","อ","พ","พฤ","ศ","ส"];
+const TODAY = new Date(2026, 11, 9);
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const runs = [];
+for (let i = 0, d = new Date(2026, 11, 8, 6, 10); i < 140; i++) {
+  const type = ["easy","easy","tempo","easy","interval","easy","long"][i % 7];
+  const km = type === "long" ? 16 + rnd() * 8 : type === "interval" ? 7 + rnd() * 3 : type === "tempo" ? 8 + rnd() * 4 : 5 + rnd() * 5;
+  const pace = (type === "easy" ? 345 : type === "long" ? 335 : type === "tempo" ? 290 : 275) + rnd() * 25;
+  runs.push({ id: i, type, km, pace, hr: Math.round(type === "easy" ? 138 + rnd() * 8 : 150 + rnd() * 14), date: new Date(d), shoe: i % 9 === 4 ? null : type === "interval" || type === "tempo" ? 1 : i % 3 === 0 ? 2 : 0, gain: Math.round(km * (4 + rnd() * 9)), cad: Math.round(170 + rnd() * 12) });
+  d.setDate(d.getDate() - (i % 7 === 6 ? 2 : 1)); d.setHours(5 + Math.floor(rnd() * 3), Math.floor(rnd() * 60));
+}
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const mondayOf = d => addDays(new Date(d.getFullYear(), d.getMonth(), d.getDate()), -((d.getDay() + 6) % 7));
+// Plan: weekly pattern ahead of today; past days show what was run
+const PATTERN = [["rest", 0, "พักเต็มวัน"], ["interval", 9, "6×800 ม. @ 4:05"], ["easy", 6, "โซน 2"], ["tempo", 8, "4:50 /กม. · โซน 3–4"], ["easy", 6, "โซน 2"], ["strength", 0, "ขา + core 40 นาที"], ["long", 20, "5:40 /กม. · โซน 2"]];
+function planFor(d) {
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  if (day < TODAY) {
+    const done = runs.filter(r => sameDay(r.date, day));
+    return done.map(r => ({ type: r.type, title: `${TYPE[r.type]} ${r.km.toFixed(1)} กม.`, sub: `${fmtPace(r.pace)} /กม. · HR ${r.hr}`, done: true, run: r.id }));
+  }
+  if (sameDay(day, new Date(2026, 11, 16))) return [{ type: "lt", title: "เทสต์ LT", sub: "30 นาทีเต็มแรง · ดูวิธีในหน้า LT", done: false, km: 10 }];
+  const [type, km, sub] = PATTERN[(day.getDay() + 6) % 7];
+  return [{ type, title: km ? `${TYPE[type]} ${km} กม.` : TYPE[type], sub, done: false, km }];
+}
+const fmtPace = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.round(s % 60); return `${h ? h + ":" : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(x).padStart(2, "0")}`; };
+const fmtDate = d => `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+const fmtClock = d => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const shoeKm = s => runs.filter(r => r.shoe === s.id).reduce((a, r) => a + r.km, 0) + (s.retired ? 712 : 0);
+const LT = { pace: 271, hr: 168, date: "2 พ.ย. 2569" };
+const ZONES = [["Z1", "ฟื้นตัว", "< 136", "> 6:20"], ["Z2", "แอโรบิก", "136–150", "5:35–6:20"], ["Z3", "เทมโป", "151–160", "4:58–5:35"], ["Z4", "เกณฑ์ LT", "161–170", "4:31–4:58"], ["Z5", "สูงสุด", "> 170", "< 4:31"]];
+
+// ================= Paper-cut art =================
+const EMBLEM_SHAPES = {
+  easy: `<path d="M-2 34 Q12 22 24 30 T50 26 V50 H-2Z" style="fill:var(--a)" filter="url(#e-cut)"/><path d="M-2 40 Q16 32 30 38 T50 36 V50 H-2Z" style="fill:var(--b)" filter="url(#e-cut)"/>`,
+  long: `<path d="M-2 36 L10 22 L20 30 L32 16 L50 34 V50 H-2Z" style="fill:var(--a)" filter="url(#e-cut)"/><path d="M-2 42 Q22 30 50 40 V50 H-2Z" style="fill:var(--b)" filter="url(#e-cut)"/>`,
+  interval: `<path d="M-2 40 L8 24 L14 40 L22 18 L30 40 L38 24 L50 40 V50 H-2Z" style="fill:var(--a)" filter="url(#e-cut)"/><path d="M-2 44 H50 V50 H-2Z" style="fill:var(--b)" filter="url(#e-cut)"/>`,
+  tempo: `<path d="M-2 40 Q24 14 50 30 V50 H-2Z" style="fill:var(--a)" filter="url(#e-cut)"/><path d="M-2 44 Q26 30 50 42 V50 H-2Z" style="fill:var(--b)" filter="url(#e-cut)"/>`,
+  strength: `<rect x="9" y="27" width="28" height="7" rx="2" style="fill:var(--a)" filter="url(#e-cut)"/><rect x="6" y="22" width="6" height="17" rx="2" style="fill:var(--b)" filter="url(#e-cut)"/><rect x="34" y="22" width="6" height="17" rx="2" style="fill:var(--b)" filter="url(#e-cut)"/>`,
+  rest: `<path d="M-2 40 Q24 32 50 40 V50 H-2Z" style="fill:var(--b)" filter="url(#e-cut)"/>`,
+  lt: `<path d="M-2 30 L10 30 L15 20 L23 40 L28 28 L50 28 V50 H-2Z" style="fill:var(--a)" filter="url(#e-cut)"/><path d="M-2 44 H50 V50 H-2Z" style="fill:var(--b)" filter="url(#e-cut)"/>`,
+};
+const emblem = (type, lg = "") => `<span class="emblem e-${type} ${lg}"><svg viewBox="0 0 46 46" aria-hidden="true"><rect width="46" height="46" style="fill:var(--s)"/>${type === "rest" ? `<path d="M30 9a8 8 0 1 0 6 13 7 7 0 1 1-6-13Z" style="fill:var(--dot)" filter="url(#e-cut)"/>` : `<circle cx="33" cy="14" r="5" style="fill:var(--dot)" filter="url(#e-cut)"/>`}${EMBLEM_SHAPES[type]}</svg></span>`;
+const shoeEmblem = (s, lg = "") => `<span class="emblem ${lg}" style="background:color-mix(in srgb, ${s.color} 18%, var(--paper-hi))"><svg viewBox="0 0 46 46" aria-hidden="true"><path d="M6 31V18l8 2.5c2 3.5 5 4.5 8.5 4.5l9 2c4.5 1 8 3 8.5 7H6Z" fill="${s.color}" filter="url(#e-cut)"/><path d="M5 34h36v4.5H5Z" style="fill:var(--cloud)" filter="url(#e-cut)"/></svg></span>`;
+const heroArt = (id = "h") => `<svg viewBox="0 0 390 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="sky-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sky1)"/><stop offset="1" style="stop-color:var(--sky2)"/></linearGradient></defs>
+<rect width="390" height="250" fill="url(#sky-${id})"/>
+<g style="fill:var(--star)"><circle cx="40" cy="30" r="1.3"/><circle cx="120" cy="18" r="1"/><circle cx="200" cy="42" r="1.4"/><circle cx="250" cy="20" r="1"/><circle cx="372" cy="100" r="1.2"/><circle cx="160" cy="70" r="1"/></g>
+<circle cx="318" cy="56" r="26" style="fill:var(--sun1)" filter="url(#cut)"/><circle cx="318" cy="56" r="17" style="fill:var(--sun2)" filter="url(#cut)"/>
+<path d="M240 92 q10-14 26-8 q8-12 24-4 q16-2 16 12 Z" style="fill:var(--cloud)" filter="url(#cut)"/>
+<path d="M0 168 L46 130 L84 152 L140 104 L196 146 L246 118 L300 150 L352 122 L390 140 V250 H0Z" style="fill:var(--far)" filter="url(#cut)"/>
+<path d="M0 186 Q60 150 120 172 T250 164 T390 170 V250 H0Z" style="fill:var(--mid)" filter="url(#cut)"/>
+<path d="M0 206 Q90 178 180 196 T390 192 V250 H0Z" style="fill:var(--near)" filter="url(#cut)"/>
+<path d="M150 250 C176 226 210 214 236 206 C258 200 276 198 300 196 L306 200 C284 204 262 208 244 216 C220 226 198 240 184 250Z" style="fill:var(--road)" filter="url(#cut)"/>
+<path d="M0 230 Q100 212 200 226 T390 222 V250 H0Z" style="fill:var(--front)" filter="url(#cut)"/></svg>`;
+
+// ================= Icons =================
+const I = {
+  home: `<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 11.5 13 4l9 7.5V22h-6v-6h-6v6H4Z"/></svg>`,
+  runs: `<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l5.5-6 4 3.5L22 7"/><path d="M4 22h18"/></svg>`,
+  plan: `<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="5.5" width="18" height="16.5" rx="3"/><path d="M4 10.5h18M9 3.5v4M17 3.5v4"/></svg>`,
+  lt: `<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h4.5l2.5-6 4.5 12 3-8H23"/></svg>`,
+  shoes: `<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 18.5V8l5 1.5c1 2 3 3 5 3l6 1.5c2 .5 3 2 3 4.5H3.5Z"/><path d="M3.5 21h19"/></svg>`,
+  sort: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/></svg>`,
+  sync: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.2h-4.2M5.5 21v-4.2h4.2"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  share: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg>`,
+  more: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.5" cy="12" r="1.9"/></svg>`,
+  month: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01" stroke-width="2.4" stroke-linecap="round"/></svg>`,
+  chev: `<svg class="chev" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m1.5 1.5 5 5.5-5 5.5"/></svg>`,
+  check: `<svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`,
+  tick: `<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7.5 2.6 2.6L11 4.5"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5Z"/></svg>`,
+  tStyle: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>`,
+  tTheme: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5Z" fill="currentColor"/></svg>`,
+  tBg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="m3.5 16 5-5 4 4 3-3 5 5"/><circle cx="15.5" cy="9" r="1.5"/></svg>`,
+  tSize: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 3v14h14M3 7h14v14"/></svg>`,
+  tNum: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3.5 15h16"/></svg>`,
+};
+
+// ================= Motion: springs with Apple's damping + response =================
+function spring({ from, to, velocity = 0, damping = 1, response = 0.35, onUpdate, onDone }) {
+  const k = (2 * Math.PI / response) ** 2, c = 4 * Math.PI * damping / response, span = Math.max(1, Math.abs(to - from));
+  let x = from, v = velocity, last = performance.now(), id;
+  const step = now => {
+    const dt = Math.min(0.032, (now - last) / 1000); last = now;
+    for (let i = 0; i < 4; i++) { const h = dt / 4; v += (-k * (x - to) - c * v) * h; x += v * h; }
+    if (Math.abs(v) < 0.02 * span && Math.abs(x - to) < 0.002 * span) { onUpdate(to); onDone?.(); return; }
+    onUpdate(x); id = requestAnimationFrame(step);
+  };
+  id = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(id);
+}
+const project = (v, d = 0.998) => (v / 1000) * d / (1 - d);
+const rubber = (o, dim, c = 0.55) => (o * dim * c) / (dim + c * Math.abs(o));
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const velocityOf = hist => { const [[a, t1]] = hist, [b, t2] = hist.at(-1); return t2 > t1 ? (b - a) / (t2 - t1) * 1000 : 0; };
+
+// ================= Screens =================
+const avatarBtn = `<button class="avatar" data-act="settings" aria-label="ตั้งค่า">ณ</button>`;
+const row = ({ lead = "", title, sub = "", trail = "", chev = true, attrs = "", tag = "button", cls = "" }) =>
+  `<li><${tag} class="row ${cls}" ${attrs}>${lead}<span class="row-body"><span class="row-text"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span>${trail}${chev ? I.chev : ""}</span></${tag}></li>`;
+const runRow = r => row({ lead: emblem(r.type), title: TYPE[r.type], sub: `${fmtDate(r.date)} · ${fmtPace(r.pace)} /กม.`, trail: `<span class="row-value num">${r.km.toFixed(2)}<small>กม.</small></span>`, attrs: `data-push="run:${r.id}"` });
+const section = (title, body, more = "") => `<section class="section"><div class="section-head"><h2>${title}</h2>${more}</div>${body}</section>`;
+
+function screenHome() {
+  const week = runs.filter(r => r.date >= mondayOf(TODAY));
+  const km = week.reduce((s, r) => s + r.km, 0);
+  return {
+    title: "วันนี้", actions: [],
+    html: `<div class="head"><div class="head-text"><p class="eyebrow">พุธ 9 ธันวาคม</p><h1>วันนี้</h1></div>${avatarBtn}</div>
+    <div class="hero">${heroArt()}<div class="hero-copy"><p class="eyebrow">สัปดาห์นี้</p><div class="hero-km num">${km.toFixed(1)}<small>กม.</small></div><div class="hero-plan">จากแผน 49 กม. · เหลือ 5 วัน</div><div class="strip"><i style="width:${Math.min(100, km / 49 * 100)}%"></i></div></div></div>
+    ${section("Run ล่าสุด", `<ul class="rows">${runs.slice(0, 3).map(runRow).join("")}</ul>`, `<button class="more" data-tab="runs">ดูทั้งหมด</button>`)}
+    ${section("แผนซ้อมถัดไป", `<ul class="rows">${[0, 1, 2].map(i => { const d = addDays(TODAY, i), [p] = planFor(d); return row({ lead: emblem(p.type), title: p.title, sub: `${i ? fmtDate(d) : "วันนี้"} · ${p.sub}`, attrs: `data-act="plan-item" data-date="${+d}"` }); }).join("")}</ul>`, `<button class="more" data-tab="plan">แผนซ้อม</button>`)}
+    ${section("LT ของคุณ", `<ul class="rows">${row({ lead: emblem("lt"), title: `${fmtPace(LT.pace)} /กม. · ${LT.hr} bpm`, sub: `เทสต์ ${LT.date} · ครบ 6 สัปดาห์ 14 ธ.ค.`, attrs: `data-tab="lt"` })}</ul>`)}`,
+  };
+}
+
+let order = "desc";
+function screenRuns() {
+  let loaded = 0;
+  return {
+    title: "Runs", actions: [["sort", "เรียงลำดับ"], ["sync", "ซิงก์ Garmin"], ["plus", "เพิ่มไฟล์"]],
+    html: `<div class="head"><div class="head-text"><h1>Runs</h1><p class="sub">${runs.length} กิจกรรม · ${runs.reduce((s, r) => s + r.km, 0).toFixed(0)} กม.</p></div>${avatarBtn}</div><div id="run-list"></div><div class="loading" id="more">กำลังโหลด…</div>`,
+    mount(el) {
+      const list = el.querySelector("#run-list"), more = el.querySelector("#more");
+      let ul = null, key = null;
+      const append = () => {
+        const sorted = order === "desc" ? runs : [...runs].reverse();
+        const next = sorted.slice(loaded, loaded + 25); loaded += next.length;
+        for (const r of next) {
+          const k = `${r.date.getFullYear()}-${r.date.getMonth()}`;
+          if (k !== key) {
+            const inMonth = runs.filter(x => x.date.getFullYear() === r.date.getFullYear() && x.date.getMonth() === r.date.getMonth());
+            list.insertAdjacentHTML("beforeend", `<section><div class="month"><h2>${MONTHS_LONG[r.date.getMonth()]} ${r.date.getFullYear() + 543}</h2><span>${inMonth.length} ครั้ง · ${inMonth.reduce((s, x) => s + x.km, 0).toFixed(0)} กม.</span></div><ul class="rows"></ul></section>`);
+            ul = list.lastElementChild.querySelector(".rows"); key = k;
+          }
+          ul.insertAdjacentHTML("beforeend", runRow(r));
+        }
+        more.textContent = loaded >= runs.length ? "ครบทุกกิจกรรมแล้ว" : "กำลังโหลด…";
+      };
+      append();
+      el.reload = () => { loaded = 0; key = null; list.innerHTML = ""; append(); };
+      new IntersectionObserver(([e]) => { if (e.isIntersecting && loaded < runs.length) setTimeout(append, 250); }, { root: el, rootMargin: "600px" }).observe(more);
+    },
+  };
+}
+
+function screenRun(id, back) {
+  const r = runs.find(x => x.id === +id), t = r.km * r.pace, shoe = SHOES[r.shoe];
+  const laps = Array.from({ length: Math.ceil(r.km) }, (_, i) => ({ pace: r.pace + Math.sin(i * 1.7 + r.id) * 12 + (r.type === "interval" && i % 2 ? -35 : 0), hr: r.hr + Math.round(Math.sin(i * .9) * 6) }));
+  const fastest = Math.min(...laps.map(l => l.pace)), slowest = Math.max(...laps.map(l => l.pace));
+  const zones = [4, 22, 41, 23, 8, 2];
+  return {
+    title: TYPE[r.type], back, actions: [["share", "แชร์"], ["more", "เพิ่มเติม"]], run: r.id,
+    html: `<div class="head"><div class="head-text"><p class="eyebrow">${fmtDate(r.date)} · ${fmtClock(r.date)}</p><h1>${TYPE[r.type]}</h1></div>${emblem(r.type, "lg")}</div>
+    <div class="big"><span class="num">${r.km.toFixed(2)}</span><span class="unit">กม.</span></div>
+    <div class="stats">
+      <div class="stat"><div class="stat-label">เวลา</div><div class="stat-value num">${fmtTime(t)}</div></div>
+      <div class="stat"><div class="stat-label">เพซเฉลี่ย</div><div class="stat-value num">${fmtPace(r.pace)}<small>/กม.</small></div></div>
+      <div class="stat"><div class="stat-label">หัวใจเฉลี่ย</div><div class="stat-value num">${r.hr}<small>bpm</small></div></div>
+      <div class="stat"><div class="stat-label">ความสูงที่ขึ้น</div><div class="stat-value num">${r.gain}<small>ม.</small></div></div>
+      <div class="stat"><div class="stat-label">รอบขา</div><div class="stat-value num">${r.cad}<small>spm</small></div></div>
+      <button class="stat" style="text-align:left" data-act="pick-shoe" data-run="${r.id}"><div class="stat-label">รองเท้า</div><div class="stat-value text" style="color:${shoe ? "inherit" : "var(--accent)"}">${shoe ? shoe.name : "เลือกรองเท้า"}</div></button>
+    </div>
+    ${section("กราฟ", `<div class="seg" data-seg="series"><span class="seg-thumb"></span><button data-v="pace">Pace</button><button data-v="hr">HR</button><button data-v="cad">Cadence</button><button data-v="ele">ความสูง</button></div><div class="chart"></div>`)}
+    ${section("Lap", `<ul class="rows">${laps.map((l, i) => `<li><div class="row" style="min-height:52px"><span class="row-body"><span class="num" style="width:22px;color:var(--muted)">${i + 1}</span><span class="row-text"><span class="row-title num" style="font-size:17px">${fmtPace(l.pace)} <small style="font:400 13px 'IBM Plex Sans Thai';color:var(--muted)">/กม. · HR ${l.hr}</small></span></span><span class="lap-bar"><i style="width:${30 + 70 * (slowest - l.pace) / Math.max(1, slowest - fastest)}%"></i></span></span></div></li>`).join("")}</ul>`, `<span class="sub">${laps.length} lap</span>`)}
+    ${section("เวลาใน HR Zone", `<div class="zones">${zones.map((p, i) => `<i style="background:var(--z${i});width:${p}%"></i>`).join("")}</div><div class="zone-legend">${zones.map((p, i) => `<span><b style="background:var(--z${i})"></b>Z${i} ${p}%</span>`).join("")}</div>`)}`,
+    mount(el) {
+      const chart = el.querySelector(".chart");
+      segmented(el.querySelector('[data-seg="series"]'), "pace", name => {
+        const n = 80, base = { pace: r.pace, hr: r.hr, cad: r.cad, ele: 20 }[name], amp = { pace: 18, hr: 9, cad: 4, ele: 14 }[name];
+        const ys = Array.from({ length: n }, (_, k) => base + Math.sin(k / 6 + r.id) * amp + Math.sin(k / 2.3) * amp * .35 + (name === "hr" ? k / n * 10 : 0));
+        const lo = Math.min(...ys), hi = Math.max(...ys), color = { pace: "var(--accent)", hr: "var(--z5)", cad: "#2a9d93", ele: "var(--z2)" }[name];
+        const d = ys.map((y, k) => `${k ? "L" : "M"}${(k / (n - 1) * 350).toFixed(1)} ${(10 + (name === "pace" ? y - lo : hi - y) / (hi - lo) * 150).toFixed(1)}`).join("");
+        chart.innerHTML = `<svg viewBox="0 0 350 170" preserveAspectRatio="none"><defs><linearGradient id="fill-${r.id}-${name}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:${color}" stop-opacity=".25"/><stop offset="1" style="stop-color:${color}" stop-opacity="0"/></linearGradient></defs><path d="${d}L350 170L0 170Z" fill="url(#fill-${r.id}-${name})"/><path d="${d}" fill="none" style="stroke:${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><div class="chart-axis"><span>0</span><span>${(r.km / 2).toFixed(1)}</span><span>${r.km.toFixed(1)} กม.</span></div>`;
+      });
+    },
+  };
+}
+
+// ---------- Plan ----------
+function screenPlan() {
+  let monday = mondayOf(TODAY), selected = new Date(TODAY), mode = "week";
+  return {
+    title: "แผนซ้อม", actions: [["month", "ดูทั้งเดือน"], ["plus", "เพิ่มรายการ"]],
+    html: `<div class="head"><div class="head-text"><p class="eyebrow" id="plan-eyebrow"></p><h1 id="plan-title"></h1></div>${avatarBtn}</div>
+      <div id="cal"></div>
+      <div class="week-sum"><span id="week-km"></span><span class="strip"><i id="week-strip"></i></span></div>
+      <section class="section"><div class="section-head"><h2 id="day-title"></h2><span class="sub" id="day-sub"></span></div><ul class="rows" id="day-rows"></ul></section>`,
+    mount(el) {
+      const cal = el.querySelector("#cal");
+      const weekHTML = start => `<div class="week">${Array.from({ length: 7 }, (_, i) => { const d = addDays(start, i), items = planFor(d).filter(p => p.type !== "rest"); return `<button class="day ${sameDay(d, TODAY) ? "today" : ""}" data-day="${+d}" aria-pressed="${sameDay(d, selected)}"><span class="day-name">${DAY_ONE[d.getDay()]}</span><span class="day-num num">${d.getDate()}</span><span class="dots">${items.map(p => `<i class="${p.done ? "" : "plan"}"></i>`).join("")}</span></button>`; }).join("")}</div>`;
+      const paintHeader = () => {
+        const end = addDays(monday, 6);
+        el.querySelector("#plan-eyebrow").textContent = mode === "week" ? `สัปดาห์ ${monday.getDate()} ${MONTHS[monday.getMonth()]} – ${end.getDate()} ${MONTHS[end.getMonth()]}` : "ทั้งเดือน";
+        el.querySelector("#plan-title").textContent = `${MONTHS_LONG[selected.getMonth()]} ${selected.getFullYear() + 543}`;
+        const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+        const done = days.flatMap(planFor).filter(p => p.done).reduce((s, p) => s + runs[p.run].km, 0);
+        const plan = days.filter(d => d >= TODAY).flatMap(planFor).reduce((s, p) => s + (p.km || 0), 0) + done;
+        el.querySelector("#week-km").innerHTML = `<b class="num">${done.toFixed(1)}</b> / ${plan.toFixed(0)} กม.`;
+        el.querySelector("#week-strip").style.width = `${Math.min(100, done / Math.max(1, plan) * 100)}%`;
+      };
+      const paintDay = () => {
+        el.querySelector("#day-title").textContent = sameDay(selected, TODAY) ? "วันนี้" : `${DAYS[selected.getDay()]} ${selected.getDate()} ${MONTHS[selected.getMonth()]}`;
+        const items = planFor(selected);
+        el.querySelector("#day-sub").textContent = items.length ? (items.every(p => p.done) ? "ทำแล้ว" : "ตามแผน") : "";
+        el.querySelector("#day-rows").innerHTML = items.length
+          ? items.map(p => row({ lead: emblem(p.type), title: p.title, sub: p.sub, trail: p.done ? I.check : "", attrs: p.done ? `data-push="run:${p.run}"` : `data-act="plan-item" data-date="${+selected}"` })).join("")
+          : row({ title: "วันนี้ยังว่าง", sub: "พักเต็มวัน หรือเพิ่มการซ้อมเองก็ได้", trail: `<span style="color:var(--accent);font-weight:600">เพิ่ม</span>`, chev: false, attrs: `data-act="plus"` });
+      };
+      const paintWeek = () => {
+        cal.innerHTML = `<div class="week-wrap"><div class="week-track">${weekHTML(addDays(monday, -7))}${weekHTML(monday)}${weekHTML(addDays(monday, 7))}</div></div>`;
+        const wrap = cal.firstElementChild, track = wrap.firstElementChild;
+        // Swipe weeks: 1:1 tracking, then project the flick and snap to the nearest week
+        let drag = null;
+        wrap.addEventListener("pointerdown", e => { drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, hist: [[e.clientX, e.timeStamp]], live: false }; });
+        wrap.addEventListener("pointermove", e => {
+          if (!drag || e.pointerId !== drag.id) return;
+          const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+          if (!drag.live) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } if (Math.abs(dx) < 10) return; drag.live = true; drag.x0 = e.clientX; wrap.setPointerCapture(e.pointerId); }
+          drag.hist.push([e.clientX, e.timeStamp]); if (drag.hist.length > 5) drag.hist.shift();
+          track.style.transform = `translateX(calc(-33.3333% + ${e.clientX - drag.x0}px))`;
+        });
+        const end = e => {
+          if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; if (!d.live) return;
+          cal.dragged = true; setTimeout(() => cal.dragged = false);
+          const w = wrap.offsetWidth, x = e.clientX - d.x0, v = velocityOf(d.hist), target = Math.max(-1, Math.min(1, Math.round((x + project(v, 0.99)) / w)));
+          spring({ from: x, to: target * w, velocity: v, damping: 1, response: 0.32, onUpdate: p => track.style.transform = `translateX(calc(-33.3333% + ${p}px))`, onDone: () => {
+            if (target) { monday = addDays(monday, -7 * target); selected = addDays(monday, (selected.getDay() + 6) % 7); paintWeek(); paintHeader(); paintDay(); }
+          } });
+        };
+        wrap.addEventListener("pointerup", end); wrap.addEventListener("pointercancel", end);
+      };
+      const paintMonth = () => {
+        const first = new Date(selected.getFullYear(), selected.getMonth(), 1), start = mondayOf(first);
+        cal.innerHTML = `<div class="month-nav"><h2>${MONTHS_LONG[first.getMonth()]}</h2><span><button class="icon-btn" data-month="-1" aria-label="เดือนก่อน">‹</button><button class="icon-btn" data-month="1" aria-label="เดือนถัดไป">›</button></span></div><div class="month-grid">${DAY_ONE.slice(1).concat(DAY_ONE[0]).map(n => `<span class="day-name" style="text-align:center">${n}</span>`).join("")}${Array.from({ length: 42 }, (_, i) => { const d = addDays(start, i), items = planFor(d).filter(p => p.type !== "rest"); return `<button class="day ${d.getMonth() !== first.getMonth() ? "out" : ""} ${sameDay(d, TODAY) ? "today" : ""}" data-day="${+d}" aria-pressed="${sameDay(d, selected)}"><span class="day-num num">${d.getDate()}</span><span class="dots">${items.map(p => `<i class="${p.done ? "" : "plan"}"></i>`).join("")}</span></button>`; }).join("")}</div>`;
+      };
+      cal.addEventListener("click", e => {
+        if (cal.dragged) return; // the release of a week swipe is not a tap on a day
+        const m = e.target.closest("[data-month]");
+        if (m) { selected = new Date(selected.getFullYear(), selected.getMonth() + +m.dataset.month, 1); monday = mondayOf(selected); paintMonth(); paintHeader(); paintDay(); return; }
+        const b = e.target.closest("[data-day]"); if (!b) return;
+        selected = new Date(+b.dataset.day); monday = mondayOf(selected);
+        if (mode === "month") { mode = "week"; fade(cal, paintWeek); } else cal.querySelectorAll(".day").forEach(x => x.setAttribute("aria-pressed", x === b));
+        paintHeader(); paintDay();
+      });
+      el.toggleMonth = () => { mode = mode === "week" ? "month" : "week"; fade(cal, mode === "week" ? paintWeek : paintMonth); paintHeader(); };
+      paintWeek(); paintHeader(); paintDay();
+    },
+  };
+}
+function fade(el, paint) { if (reduced) return paint(); el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120 }).onfinish = () => { paint(); el.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(.32,.72,0,1)" }); }; }
+
+// ---------- LT ----------
+function screenLT() {
+  return {
+    title: "LT", actions: [],
+    html: `<div class="head"><div class="head-text"><p class="eyebrow">เทสต์ล่าสุด ${LT.date}</p><h1>LT</h1></div>${avatarBtn}</div>
+    <div class="pair"><div><div class="stat-label">เพซที่ LT</div><span class="num">${fmtPace(LT.pace)}</span><span class="unit">/กม.</span></div><div><div class="stat-label">หัวใจที่ LT</div><span class="num">${LT.hr}</span><span class="unit">bpm</span></div></div>
+    <p class="prose" style="margin-top:10px">เกณฑ์ความเหนื่อยที่ร่างกายเริ่มสะสมกรดแลคติกเร็วกว่ากำจัดออก ใช้คำนวณโซนหัวใจและเพซทั้งแอป</p>
+    ${section("โซนของคุณ", `<ul class="rows">${ZONES.map(([z, name, hr, pace], i) => row({ lead: `<span class="zone-chip" style="background:var(--z${i + 1})">${i + 1}</span>`, title: `${name}`, sub: `${hr} bpm`, trail: `<span class="row-meta num">${pace}</span>`, chev: false, tag: "div" })).join("")}</ul>`, `<span class="sub">เพซ /กม.</span>`)}
+    ${section("เทสต์ใหม่", `<ul class="rows">
+      ${row({ lead: emblem("lt"), title: "วิธีเทสต์ 30 นาที", sub: "เช็กลิสต์ ตารางเวลา และข้อควรระวัง", attrs: `data-push="protocol"` })}
+      ${row({ lead: emblem("tempo"), title: "เพิ่มเทสต์ลงแผนซ้อม", sub: "แนะนำ อ. 16 ธ.ค. · ครบ 6 สัปดาห์", attrs: `data-act="lt-plan"` })}
+      ${row({ lead: emblem("strength"), title: "กรอกค่าเอง", sub: "ถ้ามีผลจากแล็บหรือนาฬิกา", attrs: `data-act="lt-manual"` })}
+    </ul>`)}
+    ${section("ประวัติ", `<ul class="rows">${[["2 พ.ย. 2569", 271, 168], ["14 ก.ย. 2569", 278, 166], ["20 ก.ค. 2569", 286, 165]].map(([d, p, h], i) => row({ title: d, sub: i ? "ก่อนหน้า" : "ปัจจุบัน", trail: `<span class="row-meta num">${fmtPace(p)} · ${h}</span>`, chev: false, tag: "div" })).join("")}</ul>`)}`,
+  };
+}
+function screenProtocol() {
+  const steps = [["0:00", "เริ่มจับเวลา", "วอร์มอัพเบา ๆ คุยได้สบาย"], ["12:00", "เร่งขึ้นทีละนิด", "ค่อย ๆ เร่งจนถึงเพซที่คิดว่าจะคุมได้ 30 นาที"], ["15:00", "กด Lap ครั้งที่ 1", "เริ่มวิ่งเต็มแรงแบบคงที่ 30 นาที"], ["25:00", "กด Lap ครั้งที่ 2", "20 นาทีที่ใช้คำนวณเริ่มที่นี่"], ["45:00", "กด Lap ครั้งที่ 3", "จบช่วงเต็มแรง"], ["55:00", "คูลดาวน์แล้วหยุด", "เดินหรือวิ่งเบา 10 นาที แล้ว Save"]];
+  const checks = ["พักเพียงพอ 1–2 วันก่อนเทสต์", "ไม่ป่วย ไม่เจ็บ และนอนพอ", "เลือกถนนเรียบ ไม่มีไฟแดง 45 นาที", "นาฬิกาเปิด HR และ GPS แล้ว", "ทานอาหารเบา ๆ ก่อน 1.5–2 ชั่วโมง"];
+  return {
+    title: "เทสต์ LT", back: "LT", actions: [],
+    html: `<div class="head"><div class="head-text"><p class="eyebrow">ประมาณ 55–60 นาที</p><h1>เทสต์ LT</h1></div>${emblem("lt", "lg")}</div>
+    <p class="prose">วิ่งเต็มแรงแบบคงที่ 30 นาที แอปใช้ค่าเฉลี่ย 20 นาทีหลังเป็นเกณฑ์ ผลแม่นพอสำหรับวางแผนซ้อม แต่ไม่ใช่ผลจากแล็บ</p>
+    ${section("ก่อนวิ่ง", `<ul class="rows">${checks.map(c => `<li><button class="row" role="checkbox" aria-checked="false" data-act="tick" style="min-height:52px"><span class="tick">${I.tick}</span><span class="row-body"><span class="row-text"><span class="row-title" style="font-weight:500">${c}</span></span></span></button></li>`).join("")}</ul>`)}
+    ${section("ตารางเวลา", `<ul class="rows">${steps.map(([t, title, sub]) => `<li><div class="row tall"><span class="time num">${t}</span><span class="row-body"><span class="row-text"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span></span></div></li>`).join("")}</ul>`)}
+    ${section("ข้อควรระวัง", `<div class="prose"><p>อย่าออกตัวเร็วเกินไป ช่วงแรกให้รู้สึกว่ายังเหลือแรง</p><p>รู้สึกเวียนหัว เจ็บหน้าอก หรือหายใจไม่ทัน ให้หยุดทันที</p><p>ทำซ้ำทุก 6–8 สัปดาห์ เพื่อให้โซนตรงกับร่างกายตอนนี้</p></div>`)}
+    <button class="btn" data-act="lt-plan">เพิ่มลงแผนซ้อม</button>`,
+  };
+}
+
+// ---------- Shoes ----------
+const DEFAULTS = { "ทั่วไป": 0, "วิ่งเบา": 2, "วิ่งยาว": 0, "เทมโป": 1, "อินเทอร์วัล": 1, "แข่ง": 1 };
+function shoeRow(s) {
+  const km = shoeKm(s), pct = Math.min(100, km / s.goal * 100);
+  return `<li><button class="row ${s.retired ? "dim" : ""}" data-push="shoe:${s.id}">${shoeEmblem(s)}<span class="row-body"><span class="row-text"><span class="row-title">${s.name}</span>${s.retired ? `<span class="row-sub">เลิกใช้แล้ว · ${km.toFixed(0)} กม.</span>` : `<span class="life"><span class="strip ${pct > 85 ? "warn" : ""}"><i style="width:${pct}%"></i></span><span class="num">${km.toFixed(0)}/${s.goal}</span></span>`}</span>${I.chev}</span></button></li>`;
+}
+function screenShoes() {
+  const unassigned = runs.filter(r => r.shoe === null).length;
+  return {
+    title: "รองเท้า", actions: [["plus", "เพิ่มรองเท้า"]],
+    html: `<div class="head"><div class="head-text"><h1>รองเท้า</h1><p class="sub">3 คู่ใช้งาน · 1 คู่เลิกใช้</p></div>${avatarBtn}</div>
+    <ul class="rows">${row({ title: "ยังไม่ระบุรองเท้า", sub: "เลือกคู่ให้กิจกรรมที่ยังไม่มี", trail: `<span class="badge">${unassigned}</span>`, attrs: `data-push="unassigned"` })}</ul>
+    ${section("ใช้งานอยู่", `<ul class="rows">${SHOES.filter(s => !s.retired).map(shoeRow).join("")}</ul>`, `<span class="sub">กม. / เป้า</span>`)}
+    ${section("คู่ประจำ", `<p class="prose" style="margin:0 0 4px">กิจกรรมใหม่จาก Garmin ได้คู่นี้อัตโนมัติ ตามประเภทของแผน</p><ul class="rows">${Object.entries(DEFAULTS).map(([k, v]) => row({ title: k, trail: `<span class="row-meta">${SHOES[v].name}</span>`, attrs: `data-act="default-shoe" data-kind="${k}"` })).join("")}</ul>`)}
+    ${section("เลิกใช้แล้ว", `<ul class="rows">${SHOES.filter(s => s.retired).map(shoeRow).join("")}</ul>`)}`,
+  };
+}
+function screenShoe(id) {
+  const s = SHOES[+id], mine = runs.filter(r => r.shoe === s.id), km = shoeKm(s);
+  return {
+    title: s.name, back: "รองเท้า", actions: [["more", "เพิ่มเติม"]],
+    html: `<div class="head"><div class="head-text"><p class="eyebrow">เริ่มใช้ ${s.since}</p><h1>${s.name}</h1></div>${shoeEmblem(s, "lg")}</div>
+    <div class="big"><span class="num">${km.toFixed(0)}</span><span class="unit">/ ${s.goal} กม.</span></div>
+    <div style="padding:8px 20px 0"><span class="strip ${km / s.goal > .85 ? "warn" : ""}" style="display:block"><i style="width:${Math.min(100, km / s.goal * 100)}%"></i></span></div>
+    <div class="stats">
+      <div class="stat"><div class="stat-label">ใช้ไปแล้ว</div><div class="stat-value num">${mine.length}<small>ครั้ง</small></div></div>
+      <div class="stat"><div class="stat-label">ระยะเฉลี่ย</div><div class="stat-value num">${(mine.length ? km / mine.length : 0).toFixed(1)}<small>กม.</small></div></div>
+      <div class="stat"><div class="stat-label">เพซเฉลี่ย</div><div class="stat-value num">${mine.length ? fmtPace(mine.reduce((a, r) => a + r.pace, 0) / mine.length) : "–"}<small>/กม.</small></div></div>
+      <div class="stat"><div class="stat-label">ใช้ล่าสุด</div><div class="stat-value text">${mine[0] ? fmtDate(mine[0].date) : "–"}</div></div>
+    </div>
+    ${section("Run กับคู่นี้", `<ul class="rows">${mine.slice(0, 8).map(runRow).join("")}</ul>`, `<span class="sub">${mine.length} ครั้ง</span>`)}`,
+  };
+}
+function screenUnassigned() {
+  const list = runs.filter(r => r.shoe === null);
+  return {
+    title: "ยังไม่ระบุรองเท้า", back: "รองเท้า", actions: [],
+    html: `<div class="head"><div class="head-text"><h1>ยังไม่ระบุ</h1><p class="sub">${list.length} กิจกรรม · แตะเพื่อเลือกคู่</p></div></div>
+    <ul class="rows">${list.map(r => row({ lead: emblem(r.type), title: TYPE[r.type], sub: `${fmtDate(r.date)} · ${r.km.toFixed(1)} กม.`, trail: `<span style="color:var(--accent);font-weight:600">เลือก</span>`, chev: false, attrs: `data-act="pick-shoe" data-run="${r.id}"` })).join("")}</ul>`,
+  };
+}
+
+// ================= Navigation: one stack per tab =================
+const nav = document.getElementById("nav"), stage = document.getElementById("stage");
+const backBtn = document.getElementById("back"), backLabel = document.getElementById("back-label");
+const navTitle = document.getElementById("nav-title"), navActions = document.getElementById("nav-actions");
+const TAB_LIST = [["home", "Home", I.home, screenHome], ["runs", "Runs", I.runs, screenRuns], ["plan", "แผนซ้อม", I.plan, screenPlan], ["lt", "LT", I.lt, screenLT], ["shoes", "รองเท้า", I.shoes, screenShoes]];
+const TAB_NAME = Object.fromEntries(TAB_LIST.map(([id, label]) => [id, label]));
+const stacks = {};
+let tab = null, busy = false;
+const current = () => stacks[tab].at(-1);
+
+function build(def) {
+  const el = document.createElement("section");
+  el.className = "screen"; el.innerHTML = `<div class="content">${def.html}</div>`; el.def = def;
+  stage.append(el); def.mount?.(el);
+  el.addEventListener("scroll", () => el === current() && syncNav(el), { passive: true });
+  return el;
+}
+function syncNav(el) {
+  const h1 = el.querySelector("h1");
+  const collapsed = h1 ? h1.getBoundingClientRect().bottom < nav.getBoundingClientRect().bottom : true;
+  nav.style.setProperty("--solid", el.scrollTop > 2 ? 1 : 0);
+  nav.style.setProperty("--title", collapsed ? 1 : 0);
+}
+function paintNav(def) {
+  navTitle.textContent = def.title;
+  backBtn.hidden = !def.back; backLabel.textContent = def.back ?? "";
+  navActions.innerHTML = def.actions.map(([icon, label]) => `<button class="icon-btn" data-act="${icon}" aria-label="${label}">${I[icon]}</button>`).join("");
+}
+function showTab(name) {
+  if (name === tab) {
+    if (stacks[tab].length > 1) return pop();
+    return current().scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  }
+  if (busy) return;
+  if (tab) stacks[tab].forEach(el => el.hidden = true);
+  tab = name;
+  stacks[tab] ??= [build(TAB_LIST.find(t => t[0] === name)[3]())];
+  stacks[tab].forEach((el, i, a) => el.hidden = i !== a.length - 1);
+  paintNav(current().def); syncNav(current()); paintTabs();
+}
+function paintTabs() {
+  document.getElementById("tabs").innerHTML = TAB_LIST.map(([id, label, icon]) => `<button data-tab="${id}" ${id === tab ? 'aria-current="page"' : ""}>${icon}<span>${label}</span></button>`).join("");
+}
+function transition(from, to, forward, done, startP = 0, velocity = 0) {
+  const w = innerWidth, moving = forward ? to : from, still = forward ? from : to;
+  moving.classList.add("edge-shadow"); still.classList.add("under");
+  const apply = p => {
+    const q = forward ? p : 1 - p;
+    moving.style.transform = `translateX(${(1 - q) * w}px)`;
+    still.style.transform = `translateX(${-0.3 * w * q}px)`;
+    still.style.setProperty("--dim", (0.12 * q).toFixed(3));
+    navTitle.style.opacity = backLabel.style.opacity = Math.abs(p - 0.5) * 2;
+  };
+  const finish = () => { moving.classList.remove("edge-shadow"); still.classList.remove("under"); [from, to].forEach(el => { el.style.transform = ""; el.style.removeProperty("--dim"); }); navTitle.style.opacity = backLabel.style.opacity = ""; done(); };
+  if (reduced) { paintNav(to.def); return finish(); }
+  let swapped = false;
+  spring({ from: startP, to: 1, velocity, damping: 1, response: 0.38, onUpdate: p => { apply(p); if (!swapped && p > 0.5) { swapped = true; paintNav(to.def); } }, onDone: () => { if (!swapped) paintNav(to.def); finish(); } });
+}
+function push(def) {
+  if (busy) return; busy = true;
+  const from = current(), to = build(def);
+  stacks[tab].push(to); syncNav(to);
+  transition(from, to, true, () => { from.hidden = true; busy = false; });
+}
+function pop() {
+  if (busy || stacks[tab].length < 2) return; busy = true;
+  const from = stacks[tab].pop(), to = current();
+  to.hidden = false; syncNav(to);
+  transition(from, to, false, () => { from.remove(); busy = false; });
+}
+
+// Edge swipe back. Faithful to the plan: under the page is blank paper, not the live parent page.
+let swipe = null;
+const underlay = document.querySelector(".underlay");
+addEventListener("pointerdown", e => {
+  if (busy || !tab || stacks[tab].length < 2 || e.clientX > 24 || e.target.closest(".sheet, .tabs, .nav, .share")) return;
+  swipe = { id: e.pointerId, x0: e.clientX, y0: e.clientY, hist: [[e.clientX, e.timeStamp]], live: false };
+});
+addEventListener("pointermove", e => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const dx = e.clientX - swipe.x0, dy = e.clientY - swipe.y0;
+  if (!swipe.live) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
+    if (dx < 10) return;
+    swipe.live = true; underlay.hidden = false; current().classList.add("edge-shadow"); swipe.x0 = e.clientX;
+  }
+  swipe.hist.push([e.clientX, e.timeStamp]); if (swipe.hist.length > 5) swipe.hist.shift();
+  const x = Math.max(0, e.clientX - swipe.x0);
+  current().style.transform = `translateX(${x}px)`;
+  navTitle.style.opacity = backLabel.style.opacity = Math.max(0, 1 - x / innerWidth * 2.2);
+}, { passive: true });
+const endSwipe = e => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const s = swipe; swipe = null; if (!s.live) return;
+  const el = current(), w = innerWidth, x = Math.max(0, e.clientX - s.x0), v = velocityOf(s.hist);
+  const commit = (v > 0 && x + project(v) > w / 2) || (v >= 0 && x > w / 2);
+  busy = true;
+  spring({ from: x, to: commit ? w : 0, velocity: v, damping: 1, response: 0.32, onUpdate: p => { el.style.transform = `translateX(${p}px)`; navTitle.style.opacity = backLabel.style.opacity = Math.max(0, 1 - p / w * 2.2); }, onDone: () => {
+    el.classList.remove("edge-shadow"); underlay.hidden = true; el.style.transform = ""; navTitle.style.opacity = backLabel.style.opacity = "";
+    if (commit) { stacks[tab].pop().remove(); current().hidden = false; paintNav(current().def); syncNav(current()); }
+    busy = false;
+  } });
+};
+addEventListener("pointerup", endSwipe); addEventListener("pointercancel", endSwipe);
+
+// ================= Segmented control =================
+function segmented(seg, initial, onChange) {
+  const buttons = [...seg.querySelectorAll("button")], thumb = seg.querySelector(".seg-thumb");
+  thumb.style.width = `calc((100% - 4px) / ${buttons.length})`;
+  const pick = v => { const i = buttons.findIndex(b => b.dataset.v === v); thumb.style.transform = `translateX(${i * 100}%)`; buttons.forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); onChange(v); };
+  seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) pick(b.dataset.v); });
+  pick(initial);
+}
+
+// ================= Sheet: drag 1:1, rubber-band past the top, release with velocity =================
+function sheet(title, body, { tall = false, done = "" } = {}) {
+  const scrim = Object.assign(document.createElement("div"), { className: "scrim" });
+  const el = Object.assign(document.createElement("div"), { className: `sheet ${tall ? "tall" : ""}`, innerHTML: `<div class="sheet-top"><div class="sheet-grab"></div><div class="sheet-head"><h3>${title}</h3>${done ? `<button class="text-btn" data-close style="font-weight:600">${done}</button>` : ""}</div></div><div class="sheet-body">${body}</div>` });
+  el.setAttribute("role", "dialog"); el.setAttribute("aria-label", title);
+  document.body.append(scrim, el);
+  const h = el.offsetHeight;
+  let y = h, stop;
+  const set = v => { y = v; el.style.transform = `translateY(${v >= 0 ? v : rubber(v, h)}px)`; scrim.style.opacity = Math.max(0, 1 - Math.max(0, v) / h); };
+  const go = (to, velocity = 0, then) => { stop?.(); stop = spring({ from: y, to, velocity, damping: to ? 1 : 0.86, response: 0.34, onUpdate: set, onDone: then }); };
+  const close = (v = 0) => go(h, v, () => { el.remove(); scrim.remove(); });
+  set(h); go(0);
+  el.close = close;
+  scrim.onclick = () => close();
+  const top = el.querySelector(".sheet-top"), body_ = el.querySelector(".sheet-body");
+  let drag = null;
+  // Short sheets drag from anywhere; tall ones from the header, or from the body once it is scrolled to the top and pulled down
+  el.addEventListener("pointerdown", e => {
+    if (e.target.closest("button, input, .seg")) return;
+    if (tall && !top.contains(e.target) && body_.scrollTop > 0) return;
+    drag = { id: e.pointerId, y0: e.clientY, start: y, hist: [[e.clientY, e.timeStamp]], live: false };
+  });
+  el.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y0;
+    if (!drag.live) { if (Math.abs(dy) < 6) return; if (tall && !top.contains(e.target) && dy < 0) { drag = null; return; } drag.live = true; stop?.(); el.setPointerCapture(e.pointerId); }
+    drag.hist.push([e.clientY, e.timeStamp]); if (drag.hist.length > 5) drag.hist.shift();
+    set(drag.start + dy);
+  });
+  const end = e => { if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; if (!d.live) return; const v = velocityOf(d.hist); y + project(v) > h / 2 ? close(v) : go(0, v); };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  el.addEventListener("click", e => { if (e.target.closest("[data-close]")) close(); });
+  return el;
+}
+const sheetRows = items => `<ul class="rows">${items.map(([label, sub, attrs = "", cls = ""]) => row({ title: `<span class="${cls}">${label}</span>`, sub, chev: false, attrs })).join("")}</ul>`;
+
+// ---------- Settings ----------
+let themePref = "auto";
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const dark = themePref === "dark" || (themePref === "auto" && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#1e1c19" : "#f4efe4";
+}
+darkQuery.addEventListener("change", applyTheme);
+function openSettings() {
+  const s = sheet("ตั้งค่า", `
+    <div class="group"><ul class="rows">${row({ lead: `<span class="avatar" style="width:56px;height:56px;font-size:22px">ณ</span>`, title: "ณัฐ วิ่งดี", sub: "nat@example.com", attrs: `data-act="todo"` })}</ul></div>
+    <p class="group-label">ธีม</p>
+    <div class="group"><div class="seg" data-seg="theme"><span class="seg-thumb"></span><button data-v="auto">อัตโนมัติ</button><button data-v="light">สว่าง</button><button data-v="dark">มืด</button></div></div>
+    <p class="group-label">การเชื่อมต่อ</p>
+    <div class="group"><ul class="rows">
+      ${row({ title: "Garmin Connect", sub: "เชื่อมต่อแล้ว · ซิงก์ล่าสุด 06:42", attrs: `data-act="todo"` })}
+      ${row({ title: "เชื่อมกับ AI", sub: "ให้ Claude อ่านการวิ่งผ่าน MCP", attrs: `data-act="todo"` })}
+    </ul></div>
+    <p class="group-label">HR Zone</p>
+    <div class="group"><ul class="rows">
+      ${row({ title: "แหล่งโซนในหน้า Run", trail: `<span class="row-meta">จาก LT</span>`, attrs: `data-act="todo"` })}
+      ${row({ title: "ขอบเขตกำหนดเอง", trail: `<span class="row-meta">ไม่ได้ตั้ง</span>`, attrs: `data-act="todo"` })}
+    </ul></div>
+    <div class="group"><ul class="rows">${row({ title: "นโยบายความเป็นส่วนตัว", attrs: `data-act="todo"` })}</ul></div>
+    <div class="group"><ul class="rows">
+      ${row({ title: `<span class="danger">ออกจากระบบ</span>`, chev: false, attrs: `data-act="todo"` })}
+      ${row({ title: `<span class="danger">ลบบัญชี</span>`, chev: false, attrs: `data-act="todo"` })}
+    </ul></div>`, { tall: true, done: "เสร็จ" });
+  segmented(s.querySelector('[data-seg="theme"]'), themePref, v => { themePref = v; applyTheme(); });
+}
+
+// ================= Share editor =================
+const SHARE_STYLES = [["glass", "Glass"], ["paper", "Paper"], ["hud", "HUD"], ["minimal", "Minimal"]];
+const SHARE_THEMES = [["#2456c8", "น้ำเงิน"], ["#e0764f", "พระอาทิตย์"], ["#3f8a5a", "ป่า"], ["#c04a6e", "ชมพู"], ["#2c2a31", "หมึก"]];
+const SHARE_SIZES = [["story", "สตอรี่ 9:16", 640, 9, 16], ["post", "โพสต์ 4:5", 450, 4, 5], ["square", "จัตุรัส 1:1", 360, 1, 1]];
+const SHARE_METRICS = [["time", "เวลา"], ["pace", "เพซ"], ["hr", "HR"], ["gain", "ความสูง"], ["cad", "รอบขา"]];
+function shareCard(r, s) {
+  const H = SHARE_SIZES.find(x => x[0] === s.size)[2];
+  const val = { time: [fmtTime(r.km * r.pace), ""], pace: [fmtPace(r.pace), "/กม."], hr: [r.hr, "bpm"], gain: [r.gain, "ม."], cad: [r.cad, "spm"] };
+  const label = Object.fromEntries(SHARE_METRICS);
+  const tiles = s.metrics.slice(0, s.size === "square" ? 2 : 4);
+  const bg = s.bg === "photo" ? `<div class="sc-bg">${heroArt("sc" + s.style)}</div>` : s.style === "paper" && s.bg === "theme" ? `<div class="sc-bg" style="top:auto;height:42%;opacity:.95">${paperHills(s.theme)}</div>` : "";
+  return `<div class="sc s-${s.style} bg-${s.bg}" style="--t:${s.theme};height:${H}px">${bg}
+    <div class="sc-top"><span class="sc-badge">RUN</span><span>${r.date.getDate()} ${MONTHS[r.date.getMonth()]} ${r.date.getFullYear() + 543}</span></div>
+    <div class="sc-title">${TYPE[r.type]}</div>
+    <div class="sc-hero"><b data-count="${r.km.toFixed(2)}">${r.km.toFixed(2)}</b><span>กม.</span></div>
+    <div class="sc-grid">${tiles.map(k => `<div class="sc-tile"><small>${label[k]}</small><b>${val[k][0]}</b><span>${val[k][1]}</span></div>`).join("")}</div>
+    <div class="sc-foot">Runner’s Garage · น้ำเน่ารันคลับ</div></div>`;
+}
+const paperHills = c => `<svg viewBox="0 0 360 260" preserveAspectRatio="none"><path d="M0 90 Q90 40 180 80 T360 60 V260 H0Z" style="fill:color-mix(in srgb, ${c} 30%, #f4efe4)" filter="url(#cut)"/><path d="M0 140 Q120 90 240 130 T360 120 V260 H0Z" style="fill:color-mix(in srgb, ${c} 55%, #f4efe4)" filter="url(#cut)"/><path d="M0 200 Q100 160 200 190 T360 180 V260 H0Z" style="fill:color-mix(in srgb, ${c} 80%, #2c2a31)" filter="url(#cut)"/></svg>`;
+
+function openShare(runId) {
+  const r = runs.find(x => x.id === runId);
+  const s = { style: "paper", theme: SHARE_THEMES[0][0], bg: "theme", size: "story", metrics: ["time", "pace", "hr", "gain"], tool: "style" };
+  const el = document.createElement("div");
+  el.className = "share"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "แชร์โซเชียล");
+  el.innerHTML = `<div class="share-top"><button class="text-btn" data-share="cancel">ยกเลิก</button><button class="icon-btn" data-share="play" aria-label="เล่น">${I.play}</button><button class="save" data-share="save">บันทึก</button></div>
+    <div class="share-stage"><div class="share-print"></div></div>
+    <div class="share-panel">
+      <div class="share-pane" data-pane="style"></div>
+      <div class="share-pane" data-pane="theme" hidden></div>
+      <div class="share-pane" data-pane="bg" hidden></div>
+      <div class="share-pane" data-pane="size" hidden></div>
+      <div class="share-pane" data-pane="num" hidden></div>
+    </div>
+    <div class="share-tools">${[["style", "สไตล์", I.tStyle], ["theme", "ธีม", I.tTheme], ["bg", "พื้นหลัง", I.tBg], ["size", "ขนาด", I.tSize], ["num", "ตัวเลข", I.tNum]].map(([k, l, i]) => `<button data-tool="${k}" aria-pressed="${k === "style"}">${i}<span>${l}</span></button>`).join("")}</div>`;
+  document.body.append(el);
+  const print = el.querySelector(".share-print"), stageEl = el.querySelector(".share-stage");
+  const fit = () => { const H = SHARE_SIZES.find(x => x[0] === s.size)[2]; const k = Math.min((stageEl.clientWidth - 32) / 360, (stageEl.clientHeight - 24) / H); print.style.transform = `scale(${k})`; };
+  const paint = () => {
+    print.innerHTML = shareCard(r, s); fit();
+    el.querySelector('[data-pane="style"]').innerHTML = SHARE_STYLES.map(([k, l]) => `<button class="thumb" data-style="${k}" aria-pressed="${s.style === k}"><span class="thumb-frame">${shareCard(r, { ...s, style: k, size: "story" })}</span>${l}</button>`).join("");
+    el.querySelector('[data-pane="theme"]').innerHTML = SHARE_THEMES.map(([c, l]) => `<button class="swatch" data-theme-color="${c}" aria-label="${l}" aria-pressed="${s.theme === c}" style="background:${c}"></button>`).join("");
+    el.querySelector('[data-pane="bg"]').innerHTML = [["theme", "สีของธีม"], ["photo", "ภาพถ่าย"], ["clear", "โปร่งใส"]].map(([k, l]) => `<button class="chip" data-bg="${k}" aria-pressed="${s.bg === k}">${l}</button>`).join("");
+    el.querySelector('[data-pane="size"]').innerHTML = SHARE_SIZES.map(([k, l, , w, h]) => `<button class="chip" data-size="${k}" aria-pressed="${s.size === k}"><span class="ratio" style="width:${w / h * 16}px;height:16px"></span>${l}</button>`).join("");
+    el.querySelector('[data-pane="num"]').innerHTML = SHARE_METRICS.map(([k, l]) => `<button class="chip" data-metric="${k}" aria-pressed="${s.metrics.includes(k)}">${l}</button>`).join("");
+  };
+  paint();
+  addEventListener("resize", fit);
+  // Slide up like an iOS modal; leave the way it came
+  let y = innerHeight;
+  const set = v => { y = v; el.style.transform = `translateY(${v}px)`; };
+  set(y); spring({ from: y, to: 0, damping: 1, response: 0.4, onUpdate: set });
+  const close = () => spring({ from: y, to: innerHeight, damping: 1, response: 0.36, onUpdate: set, onDone: () => { el.remove(); removeEventListener("resize", fit); } });
+  el.addEventListener("click", e => {
+    const t = e.target.closest("button"); if (!t) return;
+    const d = t.dataset;
+    if (d.share === "cancel") return close();
+    if (d.share === "save") return sheet("บันทึก", sheetRows([["บันทึกรูปภาพ", "PNG ขนาดเต็ม", `data-sheet-toast="บันทึกรูปลงเครื่องแล้ว"`], ["บันทึกวิดีโอ", "ตัวเลขนับขึ้น 3 วินาที", `data-sheet-toast="ต้นแบบ: ยังไม่สร้างวิดีโอจริง"`], ["แชร์…", "ส่งต่อไปยังแอปอื่น", `data-sheet-toast="ต้นแบบ: เปิดเมนูแชร์ของเครื่อง"`]]));
+    if (d.share === "play") return countUp(print);
+    if (d.tool) { s.tool = d.tool; el.querySelectorAll("[data-tool]").forEach(b => b.setAttribute("aria-pressed", b === t)); el.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== s.tool); return; }
+    if (d.style) s.style = d.style;
+    if (d.themeColor) s.theme = d.themeColor;
+    if (d.bg) { s.bg = d.bg; if (d.bg === "photo") toast("ต้นแบบ: ใช้ภาพกระดาษตัดแทนรูปถ่าย"); }
+    if (d.size) s.size = d.size;
+    if (d.metric) { s.metrics = s.metrics.includes(d.metric) ? s.metrics.filter(m => m !== d.metric) : [...s.metrics, d.metric].slice(-4); }
+    const scroll = el.querySelector(`[data-pane="${s.tool}"]`).scrollLeft;
+    paint(); el.querySelector(`[data-pane="${s.tool}"]`).scrollLeft = scroll;
+  });
+}
+function countUp(root) {
+  const b = root.querySelector("[data-count]"), to = +b.dataset.count;
+  if (reduced) return;
+  root.querySelectorAll(".sc-tile").forEach((t, i) => t.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 500 + i * 90, easing: "cubic-bezier(.32,.72,0,1)", fill: "backwards" }));
+  const t0 = performance.now();
+  const step = now => { const p = Math.min(1, (now - t0) / 1100), e = 1 - (1 - p) ** 3; b.textContent = (to * e).toFixed(2); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+// ================= Actions =================
+let toastTimer;
+function toast(text) { const t = document.getElementById("toast"); t.textContent = text; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1700); }
+const closeSheet = node => node.closest(".sheet")?.close();
+document.addEventListener("touchstart", () => {}, { passive: true }); // iOS Safari only shows :active with a touch listener
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-tab],[data-push],[data-act],[data-sheet-toast],[data-sort],[data-shoe-pick],#back");
+  if (!t) return;
+  const d = t.dataset;
+  if (t.id === "back") return pop();
+  if (d.sheetToast) { closeSheet(t); return toast(d.sheetToast); }
+  if (d.sort) { order = d.sort; closeSheet(t); return stacks.runs?.[0].reload?.(); }
+  if (d.shoePick) { const [run, shoe] = d.shoePick.split(":").map(Number); closeSheet(t); if (!isNaN(run)) runs[run].shoe = shoe; return toast(`เลือก ${SHOES[shoe].name} แล้ว`); }
+  if (d.tab) return showTab(d.tab);
+  if (d.push) {
+    const [kind, id] = d.push.split(":");
+    return push(kind === "run" ? screenRun(id, current().def.title) : kind === "shoe" ? screenShoe(id) : kind === "protocol" ? screenProtocol() : screenUnassigned());
+  }
+  switch (d.act) {
+    case "settings": return openSettings();
+    case "sync": t.classList.add("spin"); return setTimeout(() => { t.classList.remove("spin"); toast("ซิงก์แล้ว ไม่มีกิจกรรมใหม่"); }, 1400);
+    case "sort": return sheet("เรียงลำดับ", sheetRows([["desc", "ใหม่สุดก่อน"], ["asc", "เก่าสุดก่อน"]].map(([k, l]) => [`${l}${order === k ? " ✓" : ""}`, "", `data-sort="${k}"`])));
+    case "plus":
+      if (tab === "runs") return sheet("เพิ่มไฟล์", `<p class="note">เลือกไฟล์ FIT หรือ ZIP จากเครื่อง ได้ครั้งละหลายไฟล์</p><button class="btn" data-sheet-toast="ต้นแบบ: ยังไม่อัปโหลดจริง">เลือกไฟล์</button>`);
+      if (tab === "shoes") return sheet("เพิ่มรองเท้า", `<div class="group" style="margin-top:4px"><label class="field">ชื่อ<input value="" placeholder="เช่น Pegasus 42"></label><label class="field">เป้าระยะ (กม.)<input value="700" inputmode="numeric"></label></div><button class="btn" data-sheet-toast="ต้นแบบ: ยังไม่บันทึกจริง">เพิ่ม</button>`);
+      return sheet("เพิ่มรายการซ้อม", `<ul class="rows">${["easy", "long", "tempo", "interval", "strength", "rest"].map(k => row({ lead: emblem(k), title: TYPE[k], chev: false, attrs: `data-sheet-toast="ต้นแบบ: เพิ่ม${TYPE[k]}แล้ว"` })).join("")}</ul>`);
+    case "month": current().toggleMonth?.(); return;
+    case "plan-item": { const day = new Date(+d.date), [p] = planFor(day); return sheet(p.title, `<p class="note">${fmtDate(day)} · ${p.sub}</p>${p.type === "interval" ? `<div class="group"><ul class="rows">${[["วอร์มอัพ", "15 นาที โซน 2"], ["6 × 800 ม.", "@ 4:05 /กม. พัก 400 ม. วิ่งเบา"], ["คูลดาวน์", "10 นาที"]].map(([a, b]) => row({ title: a, sub: b, chev: false, tag: "div" })).join("")}</ul></div>` : ""}<button class="btn" data-sheet-toast="ต้นแบบ: เปิดหน้าแก้ไข">แก้ไข</button><button class="btn ghost" data-sheet-toast="ต้นแบบ: ลบแล้ว">ลบรายการ</button>`); }
+    case "more":
+      if (current().def.run !== undefined) return sheet("กิจกรรมนี้", sheetRows([["ส่งออก Coach JSON", "สรุปสำหรับ AI coach", `data-sheet-toast="คัดลอก Coach JSON แล้ว"`], ["ส่งออก Full JSON", "ข้อมูลทุกจุดจากไฟล์ FIT", `data-sheet-toast="ต้นแบบ: ยังไม่ส่งออกจริง"`], ["ลบกิจกรรม", "", `data-sheet-toast="ต้นแบบ: ยังไม่ลบจริง"`, "danger"]]));
+      return sheet("รองเท้าคู่นี้", sheetRows([["เปลี่ยนชื่อ", "", `data-sheet-toast="ต้นแบบ"`], ["ตั้งเป้าระยะ", "", `data-sheet-toast="ต้นแบบ"`], ["เลิกใช้", "ย้ายไปอยู่ในเลิกใช้แล้ว", `data-sheet-toast="ต้นแบบ: เลิกใช้แล้ว"`, "danger"]]));
+    case "share": return openShare(current().def.run);
+    case "pick-shoe": return sheet("เลือกรองเท้า", `<ul class="rows">${SHOES.filter(s => !s.retired).map(s => row({ lead: shoeEmblem(s), title: s.name, sub: `${shoeKm(s).toFixed(0)} กม.`, trail: runs[+d.run].shoe === s.id ? I.check : "", chev: false, attrs: `data-shoe-pick="${d.run}:${s.id}"` })).join("")}</ul>`);
+    case "default-shoe": return sheet(`คู่ประจำ: ${d.kind}`, `<ul class="rows">${SHOES.filter(s => !s.retired).map(s => row({ lead: shoeEmblem(s), title: s.name, trail: DEFAULTS[d.kind] === s.id ? I.check : "", chev: false, attrs: `data-shoe-pick="x:${s.id}"` })).join("")}</ul>`);
+    case "lt-plan": return sheet("เพิ่มเทสต์ลงแผนซ้อม", `<p class="note">แนะนำวันที่พักมาแล้ว 1–2 วัน</p><div class="group"><label class="field">วันที่<input type="date" value="2026-12-16"></label></div><button class="btn" data-sheet-toast="ต้นแบบ: เพิ่มลงแผนซ้อมแล้ว">เพิ่ม</button>`);
+    case "lt-manual": return sheet("กรอกค่า LT เอง", `<div class="group" style="margin-top:4px"><label class="field">หัวใจที่ LT (bpm)<input value="168" inputmode="numeric"></label><label class="field">เพซที่ LT (/กม.)<input value="4:31"></label></div><button class="btn" data-sheet-toast="ต้นแบบ: บันทึกแล้ว">บันทึก</button>`);
+    case "tick": { const on = t.getAttribute("aria-checked") !== "true"; t.setAttribute("aria-checked", on); return; }
+    default: return toast("ต้นแบบ: ยังไม่มีหน้านี้");
+  }
+});
+
+applyTheme(); paintTabs(); showTab("home");
+</script>
+</body>
+</html>
