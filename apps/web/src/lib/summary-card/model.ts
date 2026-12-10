@@ -59,7 +59,7 @@ const thaiDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
 function headerFor({ from, to }: SummaryRange, days: number): string {
   if (days === 7 && weekStart(from) === from) return "WEEK";
   if (from.endsWith("-01") && addDays(`${shiftMonth(from.slice(0, 7), 1)}-01`, -1) === to) return "MONTH";
-  return `${days} DAYS`;
+  return days === 1 ? "1 DAY" : `${days} DAYS`;
 }
 
 function bucketsFor({ from, to }: SummaryRange, days: number, rows: readonly SummaryRow[]): Pick<SummaryModel, "bucketKind" | "buckets"> {

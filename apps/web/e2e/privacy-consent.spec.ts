@@ -47,7 +47,7 @@ test("the Privacy Policy is public and complete", async ({ page }) => {
     await expect(policy.getByRole("heading", { name: new RegExp(heading) })).toBeVisible();
   }
   await expect(policy).toContainText("atiwat.seenark.19@gmail.com");
-  await expect(policy).toContainText("6 ธันวาคม 2569");
+  await expect(policy).toContainText("10 ธันวาคม 2569");
 });
 
 test("the Privacy Policy goes back to Settings when opened from there, and Home when opened directly", async ({ page }) => {

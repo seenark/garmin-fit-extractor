@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { downloadMp4, renderShareVideo, shareVideoSupport } from "../../lib/share-card/video-file";
 import type { FrameSource } from "./frame-source";
 
-interface Props { source: FrameSource; disabled?: boolean; onNote: (text: string | null, alert: boolean) => void }
+interface Props { source: FrameSource; disabled?: boolean; filename?: string; onNote: (text: string | null, alert: boolean) => void }
 
 /** Share Video state: renders the video client-side and downloads it. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
-export function useShareVideo({ source, disabled = false, onNote }: Props) {
+export function useShareVideo({ source, disabled = false, filename, onNote }: Props) {
   const { width, height } = source;
   const [codec, setCodec] = useState<string | null | undefined>(undefined);
   const [progress, setProgress] = useState<number | null>(null);
@@ -35,7 +35,7 @@ export function useShareVideo({ source, disabled = false, onNote }: Props) {
     try {
       const renderer = await source.load();
       const blob = await renderShareVideo((progress) => renderer.frame(progress, true), width, height, source.photo, codec, (fraction) => { if (!controller.signal.aborted) setProgress(fraction); }, controller.signal);
-      if (!controller.signal.aborted) downloadMp4(blob);
+      if (!controller.signal.aborted) downloadMp4(blob, filename);
     } catch {
       if (!controller.signal.aborted) setFailed(true);
     } finally {

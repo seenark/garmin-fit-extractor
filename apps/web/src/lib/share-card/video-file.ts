@@ -78,12 +78,12 @@ export async function renderShareVideo(
   return new Blob([buffer], { type: "video/mp4" });
 }
 
-export function downloadMp4(blob: Blob): void {
+export function downloadMp4(blob: Blob, filename = "run-card.mp4"): void {
   if (blob.type !== "video/mp4") throw new Error("ไฟล์ที่สร้างไม่ใช่ MP4");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "run-card.mp4";
+  link.download = filename;
   document.body.append(link);
   try { link.click(); } finally {
     link.remove();

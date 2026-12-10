@@ -123,7 +123,7 @@ function SummaryEditor({ model, options, photo, back, dock }: EditorProps) {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [videoNote, setVideoNote] = useState<{ text: string; alert: boolean } | null>(null);
   const onVideoNote = useCallback((text: string | null, alert: boolean) => setVideoNote(text === null ? null : { text, alert }), []);
-  const video = useShareVideo({ source, disabled: rendering || mapsLoading, onNote: onVideoNote });
+  const video = useShareVideo({ source, disabled: rendering || mapsLoading, filename: "summary-card.mp4", onNote: onVideoNote });
 
   const file = useMemo(() => png ? new File([png.blob], "summary-card.png", { type: "image/png" }) : null, [png]);
   const canShare = file !== null && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });

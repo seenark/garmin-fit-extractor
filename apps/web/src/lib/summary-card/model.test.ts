@@ -49,6 +49,7 @@ test("weekday labels exist only for 7-day ranges", () => {
 test("header is WEEK, MONTH or N DAYS; label is Thai", () => {
   expect(buildSummaryModel([], week).header).toBe("WEEK");
   expect(buildSummaryModel([], { from: "2026-12-06", to: "2026-12-12" }).header).toBe("7 DAYS");
+  expect(buildSummaryModel([], { from: "2026-12-06", to: "2026-12-06" }).header).toBe("1 DAY");
   expect(buildSummaryModel([], { from: "2026-02-01", to: "2026-02-28" }).header).toBe("MONTH");
   expect(buildSummaryModel([], { from: "2026-12-01", to: "2026-12-20" }).header).toBe("20 DAYS");
   expect(buildSummaryModel([], week).dateLabel).toBe("7 ธ.ค. – 13 ธ.ค.");

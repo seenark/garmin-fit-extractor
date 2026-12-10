@@ -17,7 +17,7 @@ export function PrivacyPolicy() {
   return (
     <article className="policy" data-testid="privacy-policy">
       <NavBar title="นโยบายความเป็นส่วนตัว" leading={<Back parent={parent} />} />
-      <LargeTitle title="นโยบายความเป็นส่วนตัว" subtitle="Runner’s Garage โดยน้ำเน่ารันคลับ · มีผลบังคับใช้ 6 ธันวาคม 2569" trailing={null} />
+      <LargeTitle title="นโยบายความเป็นส่วนตัว" subtitle="Runner’s Garage โดยน้ำเน่ารันคลับ · มีผลบังคับใช้ 10 ธันวาคม 2569" trailing={null} />
       <p>
         การใช้บริการนี้ต้องยอมรับนโยบายความเป็นส่วนตัวฉบับนี้ทั้งฉบับ หากไม่ยอมรับ คุณจะใช้บริการไม่ได้
         และสามารถลบบัญชีของคุณได้ตลอดเวลา
@@ -94,7 +94,7 @@ export function PrivacyPolicy() {
       </p>
 
       <h2>9. วันที่มีผล</h2>
-      <p>นโยบายฉบับนี้มีผลตั้งแต่ 6 ธันวาคม 2569</p>
+      <p>นโยบายฉบับนี้มีผลตั้งแต่ 10 ธันวาคม 2569</p>
     </article>
   );
 }
