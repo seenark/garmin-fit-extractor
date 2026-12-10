@@ -8,7 +8,7 @@ import "./index.css";
 import "./transitions.css";
 import "./press.css";
 import type { ParentDecl } from "./lib/back";
-import { trackNavigation } from "./lib/nav-history";
+import { mayRestoreScroll, trackNavigation } from "./lib/nav-history";
 import { OfflineProvider } from "./lib/offline";
 import { installPressFeedback } from "./lib/press";
 import { initTheme } from "./lib/theme";
@@ -19,7 +19,7 @@ const router = createRouter({
   routeTree,
   defaultPreload: "intent",
   defaultViewTransition: pageTransition,
-  scrollRestoration: true,
+  scrollRestoration: mayRestoreScroll,
   // The page sets `scroll-behavior: smooth`; restoring or resetting must not animate, or a quick back tap lands mid-glide.
   scrollRestorationBehavior: "instant",
 });

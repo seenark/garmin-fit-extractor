@@ -7,6 +7,7 @@ type Entry = { path: string; key: string };
 const entries = new Map<number, Entry>();
 const scrolls = new Map<string, number>();
 let current: Entry | null = null;
+let firstRenderDone = false;
 
 const indexOf = (state: { __TSR_index: number }) => state.__TSR_index;
 
@@ -32,6 +33,18 @@ export function trackNavigation(router: AnyRouter): () => void {
   });
   window.addEventListener("scroll", save, { passive: true });
   return () => { stop(); stopBefore(); window.removeEventListener("scroll", save); };
+}
+
+/**
+ * Whether the router may move the window when a render completes. It renders the first load a moment after it resolves
+ * (longer on a slow device). A reader who scrolled in that gap, or tapped a run so a navigation is already pending, has not
+ * been anywhere yet: resetting them to the top would erase the position before the navigation could snapshot it.
+ * Every later render belongs to a navigation, which the router owns.
+ */
+export function mayRestoreScroll(): boolean {
+  const first = !firstRenderDone;
+  firstRenderDone = true;
+  return !first || window.scrollY === 0;
 }
 
 /** Pathname of the entry before the current one, when this session saw it. */
