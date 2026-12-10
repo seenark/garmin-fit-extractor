@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const VERSION = "2026-12-06";
+const VERSION = "2026-12-10";
 const user = (privacyConsentRequired: boolean) => ({ id: "r", email: "Runner@example.test", displayName: "Runner", status: "Approved", privacyVersion: privacyConsentRequired ? null : VERSION, privacyConsentRequired });
 
 async function mockMe(page: Page, state: { me: ReturnType<typeof user> | null }) {

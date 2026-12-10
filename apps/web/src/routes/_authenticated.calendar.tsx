@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { NavBar } from "../components/nav-bar";
+import { ShareIconButton } from "../components/share-icon-button";
 import { LargeTitle } from "../components/large-title";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
@@ -182,10 +183,16 @@ function CalendarPage() {
   const weekKm = (meters: number) => (meters / 1000).toFixed(1);
   const monthItems = ready ? plan.workouts.filter(w => monthOf(w.date) === month && w.kind !== "Rest") : [];
   const title = monthTitle(month);
+  // Share the shown week (Monday to Sunday) or month; there is nothing to summarize without a run in exactly that range.
+  const [shareFrom, shareTo] = monthView ? [`${month}-01`, addDays(`${shiftMonth(month, 1)}-01`, -1)] : [start, addDays(start, 6)];
+  const shareRuns = plan ? plan.runs.filter(r => shareFrom <= r.localDate && r.localDate <= shareTo).length : 0;
+  const shareButton = <ShareIconButton disabled={!ready || shareRuns === 0} title={ready && shareRuns === 0 ? "ไม่มีการวิ่งในช่วงนี้" : undefined}
+    onClick={() => void navigate({ to: "/summary", search: { from: shareFrom, to: shareTo } })} />;
 
   return <div className="page-stack calendar-page cal-root">
     <LargeTitle title={title} eyebrow={monthView ? "ทั้งเดือน" : weekTitle(start)} />
     <NavBar title={title} actions={<>
+      {shareButton}
       {selected !== today ? <button type="button" className="cal-text-btn" onClick={goToday}>วันนี้</button> : null}
       <button type="button" className="cal-icon-btn" aria-label={monthView ? "ดูทีละสัปดาห์" : "ดูทั้งเดือน"} onClick={() => goDay(selected, monthView ? "week" : "month")}>
         {monthView

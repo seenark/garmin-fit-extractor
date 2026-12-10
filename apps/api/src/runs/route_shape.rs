@@ -73,8 +73,8 @@ pub fn shape(points: &[(f64, f64)]) -> Option<RouteShape> {
     outline(points).map(|(shape, _)| shape)
 }
 
-/// Version of the icon route derivation; a change re-runs the icon backfill for every run.
-pub const ICON_VERSION: &str = "icon-route-1";
+/// Version of the icon route and Summary Card projection derivation; a change re-runs the icon backfill for every run.
+pub const ICON_VERSION: &str = "icon-route-2";
 /// Points an icon route carries.
 pub const ICON_POINTS: usize = 32;
 

@@ -11,6 +11,7 @@ pub mod oauth;
 pub mod plan;
 pub mod run_types;
 pub mod runs;
+pub mod runs_summary;
 pub mod shoe_defaults;
 pub mod shoe_photos;
 pub mod shoes;

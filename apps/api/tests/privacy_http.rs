@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const VERSION: &str = "2026-12-06";
+const VERSION: &str = "2026-12-10";
 
 async fn app() -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");

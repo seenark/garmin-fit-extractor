@@ -1,0 +1,8 @@
+/* Summary Card maker: reuses the Share Card maker's chrome (share.css); only the range picker and the empty stage are its own. */
+.summary-range { display: grid; gap: var(--space-xs); min-width: 0; }
+.summary-dates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+.summary-dates label { display: grid; gap: var(--space-3xs); min-width: 0; font-size: var(--text-sm); color: var(--color-muted); }
+.summary-dates input[type="date"] { min-height: 2.75rem; min-width: 0; box-sizing: border-box; padding: var(--space-xs) var(--space-sm); background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); color: var(--color-ink); font-family: var(--font-body); }
+.summary-dates input[aria-invalid="true"] { border-color: var(--color-danger, currentColor); }
+.summary-empty { display: grid; place-items: center; }
+.summary-empty > p { color: var(--color-ink-2); }

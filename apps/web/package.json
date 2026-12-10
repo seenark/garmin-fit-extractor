@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc --noEmit",
-    "test": "bun test src/lib/*.test.ts src/lib/share-card/*.test.ts src/components/*.test.tsx"
+    "test": "bun test src/lib/*.test.ts src/lib/share-card/*.test.ts src/lib/summary-card/*.test.ts src/components/*.test.tsx"
   },
   "dependencies": {
     "@fontsource/kanit": "^5.3.0",

@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { loadShareFonts } from "../../lib/share-card/fonts";
-import type { ShareInput } from "../../lib/share-card/model";
-import { SHARE_SIZES, type ShareOptions } from "../../lib/share-card/options";
-import { loadShareStyle } from "../../lib/share-card/styles";
 import { downloadMp4, renderShareVideo, shareVideoSupport } from "../../lib/share-card/video-file";
+import type { FrameSource } from "./frame-source";
 
-
-interface Props { input: ShareInput; options: ShareOptions; photo: ImageBitmap | null; disabled?: boolean; onNote: (text: string | null, alert: boolean) => void }
+interface Props { source: FrameSource; disabled?: boolean; onNote: (text: string | null, alert: boolean) => void }
 
 /** Share Video state: renders the video client-side and downloads it. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
-export function useShareVideo({ input, options, photo, disabled = false, onNote }: Props) {
-  const { width, height } = SHARE_SIZES[options.size];
+export function useShareVideo({ source, disabled = false, onNote }: Props) {
+  const { width, height } = source;
   const [codec, setCodec] = useState<string | null | undefined>(undefined);
   const [progress, setProgress] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -23,12 +19,12 @@ export function useShareVideo({ input, options, photo, disabled = false, onNote 
     return () => { active = false; };
   }, [width, height]);
 
-  // A render belongs to one input/options/photo; any change or unmount discards it.
+  // A render belongs to one source; any change or unmount discards it.
   useEffect(() => () => {
     running.current?.abort();
     running.current = null;
     setProgress(null);
-  }, [input, options, photo]);
+  }, [source]);
 
   async function start() {
     if (!codec) return;
@@ -37,9 +33,8 @@ export function useShareVideo({ input, options, photo, disabled = false, onNote 
     setFailed(false);
     setProgress(0);
     try {
-      const [ctx] = await Promise.all([loadShareFonts(), loadShareStyle(options.style)]);
-      const raster = photo && options.background === "photo" ? { bitmap: photo, cropX: options.cropX, cropY: options.cropY } : null;
-      const blob = await renderShareVideo(input, options, ctx, raster, codec, (fraction) => { if (!controller.signal.aborted) setProgress(fraction); }, controller.signal);
+      const renderer = await source.load();
+      const blob = await renderShareVideo((progress) => renderer.frame(progress, true), width, height, source.photo, codec, (fraction) => { if (!controller.signal.aborted) setProgress(fraction); }, controller.signal);
       if (!controller.signal.aborted) downloadMp4(blob);
     } catch {
       if (!controller.signal.aborted) setFailed(true);
@@ -56,7 +51,7 @@ export function useShareVideo({ input, options, photo, disabled = false, onNote 
   const note = failed ? { text: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true }
     : rendering ? { text: `กำลังสร้างวิดีโอ ${Math.floor(progress * 100)}%`, alert: false }
     : unsupported ? { text: "เบราว์เซอร์นี้สร้างวิดีโอไม่ได้", alert: false }
-    : options.background === "transparent" ? { text: "วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้", alert: false }
+    : source.transparent ? { text: "วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้", alert: false }
     : null;
   const noteText = note?.text ?? null;
   const noteAlert = note?.alert ?? false;

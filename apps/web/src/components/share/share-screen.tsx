@@ -8,6 +8,7 @@ import type { RunDetail, RunOrder } from "../../lib/runs-types";
 import { ShareModal } from "./share-modal";
 import { ShareSaveMenu } from "./share-save-menu";
 import { ShareToolBar, ShareToolPanel, type ToolContext, type ToolId } from "./share-tools";
+import { useShareCardSource } from "./use-share-card-source";
 import { useMapContext } from "./use-map-context";
 import { useSharePng } from "./use-share-png";
 import { ShareReplay } from "./share-replay";
@@ -31,9 +32,10 @@ export function ShareScreen({ detail, back }: Props) {
   const wantsMap = options.mapContext && options.showRoute && SHARE_STYLE_MAP_CONTEXT[options.style] && pinned.routeShape !== null;
   const map = useMapContext(detail.id, pinned.revisionId, wantsMap);
   const input = useMemo(() => map.image ? { ...pinned, mapImage: map.image } : pinned, [pinned, map.image]);
-  const { png, rendering, error } = useSharePng(input, options, attempt, photo);
+  const source = useShareCardSource(input, options, photo);
+  const { png, rendering, error } = useSharePng(source, attempt);
   // The PNG is the preview only while it was drawn from exactly what is chosen now; until then the live SVG shows.
-  const settled = png !== null && png.input === input && png.options === options && png.photo === photo;
+  const settled = png !== null && png.source === source;
   const [playCount, setPlayCount] = useState(0);
   const [tool, setTool] = useState<ToolId>("style");
   const [videoNote, setVideoNote] = useState<{ text: string; alert: boolean } | null>(null);
@@ -47,7 +49,7 @@ export function ShareScreen({ detail, back }: Props) {
 
   const file = useMemo(() => png ? new File([png.blob], "run-card.png", { type: "image/png" }) : null, [png]);
   const canShare = file !== null && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
-  const video = useShareVideo({ input, options, photo, disabled: rendering, onNote: onVideoNote });
+  const video = useShareVideo({ source, disabled: rendering, onNote: onVideoNote });
 
   async function share() {
     if (!file) return;
@@ -93,7 +95,7 @@ export function ShareScreen({ detail, back }: Props) {
       <ShareLive input={input} options={options} photo={photo} visible={!settled} />
       {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" hidden={!settled} /> : null}
       {rendering && !png ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
-      {png ? <ShareReplay input={input} options={options} photo={photo} playCount={playCount} /> : null}
+      {png ? <ShareReplay source={source} playCount={playCount} /> : null}
     </div>
     <p className="share-status" role={error || downloadError || videoNote?.alert ? "alert" : "status"}>{message}{error ? <> <button type="button" className="quiet" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></> : null}</p>
     <div className="share-dock">

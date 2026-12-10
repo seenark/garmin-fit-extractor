@@ -31,7 +31,7 @@ type GoogleClient = CoreClient<
 >;
 
 /// Bump with the web's PRIVACY_VERSION (apps/web/src/lib/privacy.ts) and the policy text; every user must then re-accept.
-pub const PRIVACY_VERSION: &str = "2026-12-06";
+pub const PRIVACY_VERSION: &str = "2026-12-10";
 pub const SESSION_COOKIE: &str = "garmin_fit_session";
 pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 
