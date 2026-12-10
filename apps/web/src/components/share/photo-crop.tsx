@@ -1,8 +1,10 @@
 import type { ShareOptions } from "../../lib/share-card/options";
 
+type Crop = Pick<ShareOptions, "cropX" | "cropY">;
+
 interface Props {
-  options: ShareOptions;
-  onChange: (patch: Partial<ShareOptions>) => void;
+  options: Crop;
+  onChange: (patch: Partial<Crop>) => void;
 }
 
 /** Drawer section: where the photo is cropped. Only meaningful while a photo is the background. */

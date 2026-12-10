@@ -12,6 +12,7 @@ pub mod process;
 pub mod route_shape;
 pub mod store;
 pub mod stream;
+pub mod summary;
 pub mod thresholds;
 pub mod view;
 pub mod zones;

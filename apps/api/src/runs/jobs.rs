@@ -914,11 +914,14 @@ async fn execute(
     }
     let validation = json!({"status":"validated","inputHash":input_hash,"projectionVersion":crate::runs::thresholds::PROJECTION_VERSION,"normalizedRevisionId":normalized_id,"normalizedDocumentHash":normalized_hash,"methodVersion":crate::runs::thresholds::METHOD_VERSION,"configurationHash":config});
     // A side projection of the pinned decoded archive: a run still publishes without an icon.
-    let icon = icon_route(pool, &job.owner, &decoded_id)
+    let projections = projections(pool, &job.owner, &decoded_id, &normalized_id)
         .await
-        .ok()
-        .flatten()
-        .map(|value| value.to_string());
+        .ok();
+    let icon = projections
+        .as_ref()
+        .and_then(|p| p.icon.as_ref())
+        .map(Value::to_string);
+    let summary = projections.as_ref().map(|p| p.summary.to_string());
     let mut tx = pool.begin().await.map_err(store::database_error)?;
     store::owner_lock(&mut tx, &job.owner)
         .await
@@ -939,8 +942,8 @@ async fn execute(
         .bind(&manifest).bind(&job.owner).bind(&job.activity).bind(&decoded_id).bind(&normalized_id).bind(analysis_id).bind(job.generation).bind(store::versions().to_string()).execute(&mut *tx).await.map_err(store::database_error)?;
     let (fingerprint, group, evidence) =
         store::observation_identity(&mut tx, &job.owner, &job.activity, &metadata).await?;
-    let changed=sqlx::query("UPDATE runs_activities SET current_manifest_id=$3,summary=$4::jsonb,start_time=$5,end_time=$6,start_order=$5::timestamptz,end_order=$6::timestamptz,subtype=$7,observation_fingerprint=$8,observation_group_id=$9,duplicate_evidence=$10::jsonb,icon_route=$11::jsonb,processing_status='ready',error_code=NULL WHERE id=$1 AND desired_generation=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones WHERE activity_id=$1)")
-        .bind(&job.activity).bind(job.generation).bind(manifest).bind(metadata["summary"].to_string()).bind(metadata["startTime"].as_str()).bind(metadata["endTime"].as_str()).bind(metadata["subtype"].as_str()).bind(fingerprint).bind(group).bind(evidence.to_string()).bind(icon).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
+    let changed=sqlx::query("UPDATE runs_activities SET current_manifest_id=$3,summary=$4::jsonb,start_time=$5,end_time=$6,start_order=$5::timestamptz,end_order=$6::timestamptz,subtype=$7,observation_fingerprint=$8,observation_group_id=$9,duplicate_evidence=$10::jsonb,icon_route=$11::jsonb,summary_projection=$12::jsonb,processing_status='ready',error_code=NULL WHERE id=$1 AND desired_generation=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones WHERE activity_id=$1)")
+        .bind(&job.activity).bind(job.generation).bind(manifest).bind(metadata["summary"].to_string()).bind(metadata["startTime"].as_str()).bind(metadata["endTime"].as_str()).bind(metadata["subtype"].as_str()).bind(fingerprint).bind(group).bind(evidence.to_string()).bind(icon).bind(summary).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
     if changed != 1 {
         return Err(lost());
     }
@@ -958,30 +961,29 @@ async fn execute(
     }
     tx.commit().await.map_err(store::database_error)
 }
-/// The coordinate-free icon outline of a run from its decoded archive revision. `None` when the
-/// run has no usable GPS track.
-async fn icon_route(
+/// The icon outline and Summary Card projection of a run from its pinned archive revisions. The
+/// decoded archive must be readable; an unreadable normalized one only leaves elevation null.
+async fn projections(
     pool: &PgPool,
     owner: &str,
     decoded_revision: &str,
-) -> Result<Option<Value>, ApiError> {
+    normalized_revision: &str,
+) -> Result<super::summary::Projections, ApiError> {
+    let decoded = archive_bytes(pool, owner, decoded_revision).await?;
+    let normalized = archive_bytes(pool, owner, normalized_revision).await.ok();
+    tokio::task::spawn_blocking(move || super::summary::project(&decoded, normalized.as_deref()))
+        .await
+        .map_err(|_| store::invalid())
+}
+async fn archive_bytes(pool: &PgPool, owner: &str, revision: &str) -> Result<Vec<u8>, ApiError> {
     let document: String = sqlx::query_scalar("SELECT (payload->'documents'->'archive')::text FROM runs_revisions WHERE id=$1 AND owner_id=$2")
-        .bind(decoded_revision).bind(owner).fetch_optional(pool).await.map_err(store::database_error)?.ok_or_else(lost)?;
-    let bytes =
-        crate::routes::runs::read_archive_chunks(pool, owner, decoded_revision, &document).await?;
-    tokio::task::spawn_blocking(move || {
-        super::route_shape::positions(&bytes)
-            .ok()
-            .and_then(|points| super::route_shape::icon(&points))
-            .map(|points| json!(points))
-    })
-    .await
-    .map_err(|_| store::invalid())
+        .bind(revision).bind(owner).fetch_optional(pool).await.map_err(store::database_error)?.ok_or_else(lost)?;
+    crate::routes::runs::read_archive_chunks(pool, owner, revision, &document).await
 }
 /// Backfills one run's icon route from its current manifest. Publishing is fenced like every
 /// other job, and recomputing from the same archive yields the same value, so reruns are safe.
 async fn execute_icon(pool: &PgPool, job: &Job) -> Result<(), ApiError> {
-    let row=sqlx::query("SELECT a.current_manifest_id,m.decoded_revision_id FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id WHERE a.id=$1 AND a.desired_generation=$2")
+    let row=sqlx::query("SELECT a.current_manifest_id,m.decoded_revision_id,m.normalized_revision_id FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id WHERE a.id=$1 AND a.desired_generation=$2")
         .bind(&job.activity).bind(job.generation).fetch_optional(pool).await.map_err(store::database_error)?.ok_or_else(lost)?;
     let manifest: String = row
         .try_get("current_manifest_id")
@@ -989,14 +991,17 @@ async fn execute_icon(pool: &PgPool, job: &Job) -> Result<(), ApiError> {
     let decoded: String = row
         .try_get("decoded_revision_id")
         .map_err(store::database_error)?;
-    let icon = icon_route(pool, &job.owner, &decoded).await?;
+    let normalized: String = row
+        .try_get("normalized_revision_id")
+        .map_err(store::database_error)?;
+    let projections = projections(pool, &job.owner, &decoded, &normalized).await?;
     let mut tx = pool.begin().await.map_err(store::database_error)?;
     store::owner_lock(&mut tx, &job.owner)
         .await
         .map_err(store::database_error)?;
     fence(&mut tx, job).await?;
-    let changed = sqlx::query("UPDATE runs_activities SET icon_route=$4::jsonb WHERE id=$1 AND owner_id=$2 AND desired_generation=$3 AND current_manifest_id=$5")
-        .bind(&job.activity).bind(&job.owner).bind(job.generation).bind(icon.map(|value| value.to_string())).bind(&manifest)
+    let changed = sqlx::query("UPDATE runs_activities SET icon_route=$4::jsonb,summary_projection=$6::jsonb WHERE id=$1 AND owner_id=$2 AND desired_generation=$3 AND current_manifest_id=$5")
+        .bind(&job.activity).bind(&job.owner).bind(job.generation).bind(projections.icon.map(|value| value.to_string())).bind(&manifest).bind(projections.summary.to_string())
         .execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
     let completed=sqlx::query("UPDATE runs_jobs SET status='ready',error_code=NULL,lease_owner=NULL,lease_until=NULL WHERE id=$1 AND lease_owner=$2 AND status='processing'")
         .bind(&job.id).bind(&job.holder).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();

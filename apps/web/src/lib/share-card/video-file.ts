@@ -1,9 +1,5 @@
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output } from "mediabunny";
-import type { ShareInput } from "./model";
-import { SHARE_SIZES, type ShareOptions } from "./options";
 import { rasterizeShareSvg, type RasterPhoto } from "./raster";
-import type { ShareRenderContext } from "./styles";
-import { renderShareSvg } from "./svg";
 
 /** Share Video timeline: the draw-in animation, then the finished card held still. */
 export const SHARE_VIDEO = { drawSeconds: 6, holdSeconds: 2, fps: 30 } as const;
@@ -26,27 +22,24 @@ export async function shareVideoSupport(width: number, height: number): Promise<
 }
 
 /**
- * Pinned input + options -> an 8 s MP4. H.264 has no alpha, so a transparent card gets the theme background.
+ * Frame SVGs -> an 8 s MP4 at width x height. `frameSvg(progress)` must already be opaque, as H.264 has no alpha.
  * `onProgress` receives 0..1; `signal` abort rejects and discards the partial file.
  */
 export async function renderShareVideo(
-  input: ShareInput,
-  options: ShareOptions,
-  ctx: ShareRenderContext,
+  frameSvg: (progress: number) => string,
+  width: number,
+  height: number,
   photo: RasterPhoto | null,
   codec: string,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  const opaque: ShareOptions = options.background === "transparent" ? { ...options, background: "theme" } : options;
-  const framePhoto = opaque.background === "photo" ? photo : null;
   const { fps, drawSeconds, holdSeconds } = SHARE_VIDEO;
   const drawFrames = drawSeconds * fps;
   const holdFrames = holdSeconds * fps;
   const total = drawFrames + holdFrames;
-  const rasterize = (progress: number, width: number, height: number) => rasterizeShareSvg(renderShareSvg(input, opaque, { ...ctx, progress }), width, height, framePhoto);
+  const rasterize = (progress: number, width: number, height: number) => rasterizeShareSvg(frameSvg(progress), width, height, photo);
 
-  const { width, height } = SHARE_SIZES[opaque.size];
   const first = await rasterize(0, width, height);
   // One canvas the encoder reads from; each rasterized frame is copied in.
   const canvas = document.createElement("canvas");
@@ -85,12 +78,12 @@ export async function renderShareVideo(
   return new Blob([buffer], { type: "video/mp4" });
 }
 
-export function downloadMp4(blob: Blob): void {
+export function downloadMp4(blob: Blob, filename = "run-card.mp4"): void {
   if (blob.type !== "video/mp4") throw new Error("ไฟล์ที่สร้างไม่ใช่ MP4");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "run-card.mp4";
+  link.download = filename;
   document.body.append(link);
   try { link.click(); } finally {
     link.remove();

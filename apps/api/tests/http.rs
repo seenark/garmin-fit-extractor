@@ -516,7 +516,7 @@ async fn auth_failures_do_not_expose_provider_details() {
         let login = app
             .clone()
             .oneshot(
-                Request::get("/api/v1/auth/login?consent=2026-12-06")
+                Request::get("/api/v1/auth/login?consent=2026-12-10")
                     .body(Body::empty())
                     .expect("login request"),
             )
