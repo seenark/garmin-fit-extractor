@@ -16,7 +16,7 @@ const result = (distance: number | null, seconds: number | null) =>
 
 function Body({ workout: w, sub, done }: { workout: PlannedWorkout; sub: string; done: boolean }) {
   return <>
-    <WorkoutKindEmblem source={{ workoutKind: w.kind, runType: w.runTypeName, title: w.title }} />
+    <WorkoutKindEmblem source={{ workoutKind: w.kind, runType: w.runTypeName, title: w.title }} tint={w.runTypeColor} />
     <span className="cal-row-text">
       <span className="cal-row-title">{w.title}{w.author === "AI" ? <span className="cal-ai" data-testid="ai-badge">AI</span> : null}</span>
       <span className="cal-row-sub">{sub}</span>

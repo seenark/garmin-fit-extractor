@@ -42,10 +42,10 @@ test("header, huge distance, two-column stat grid, chart, laps, one zone strip, 
   await open(page);
   await expect(page.locator(".eyebrow")).toContainText("2569");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("กิจกรรมวิ่ง");
-  await expect(page.locator(".titlewrap .emblem")).toHaveCount(1);
+  await expect(page.locator(".titlewrap").getByTestId("run-icon")).toHaveCount(1);
   await expect(page.getByTestId("run-distance")).toContainText("5");
   const stats = page.locator(".rd-stats > .rd-stat");
-  await expect(stats).toHaveCount(6);
+  await expect(stats).toHaveCount(7);
   await expect(page.locator(".rd-stats")).toContainText("Timer Time");
   await expect(page.locator(".rd-stats")).toContainText("0:25:00");
   await expect(page.locator(".rd-stats")).toContainText("148");

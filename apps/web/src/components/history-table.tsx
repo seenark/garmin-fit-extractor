@@ -4,7 +4,7 @@ import type { RunOrder, RunSummary } from "../lib/runs-types";
 import { formatPaceTick } from "../lib/formatters";
 import { groupByMonth, type RunsList } from "../lib/runs-list";
 import { Chevron } from "./chevron";
-import { WorkoutKindEmblem } from "./emblem";
+import { RunIcon } from "./run-icon";
 import { ShoeChip } from "./shoe-chip";
 import { RunProcessingStatus } from "./run-processing-status";
 import "../runs.css";
@@ -40,7 +40,7 @@ const RunRow = memo(function RunRow({ run, order, selectMode, checked, onSelect,
     <div className="runs-row-line">
       {selectMode ? <label className="runs-check"><input type="checkbox" aria-label={`เลือกกิจกรรม ${run.id}`} checked={checked} onChange={event => onSelect(run.id, event.target.checked)} /><span className="runs-circle" aria-hidden="true" /></label> : null}
       <Link className="runs-row-link" to="/extractions/$id" params={{ id: run.id }} search={{ order }}>
-        <WorkoutKindEmblem source={{ runType: run.runType }} />
+        <RunIcon run={run} />
         <span className="runs-row-body">
           <span className="runs-row-text">
             <strong className="runs-row-title" data-testid={run.runType ? "run-type-label" : undefined}>{run.runType || "กิจกรรมวิ่ง"}</strong>

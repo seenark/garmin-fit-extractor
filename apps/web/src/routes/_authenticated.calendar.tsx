@@ -6,13 +6,14 @@ import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
 import { RunTypesSheet } from "../components/run-types-sheet";
 import { Sheet } from "../components/sheet";
-import { WeekStrip } from "../components/week-strip";
+import { WeekStrip, type WeekStripHandle } from "../components/week-strip";
 import { WeeklyPlanChart } from "../components/weekly-plan-chart";
 import { RunRow, WorkoutRow } from "../components/workout-row";
 import { ApiError } from "../lib/api";
 import { WEEKDAYS, addDays, dayInfo, dayLabel, isDay, isDone, longDate, monthGrid, monthOf, monthTitle, phaseSegments, shiftMonth, todayIso, weekStart, weekTitle, type DayInfo } from "../lib/calendar-model";
 import { dragAxis, pageTarget } from "../lib/calendar-swipe";
 import { formatApiError } from "../lib/copy";
+import { PLAN_TODAY_EVENT } from "../lib/tab-memory";
 import { VelocityTracker } from "../lib/motion";
 import { useOffline } from "../lib/offline";
 import { deletePhase, deleteWorkout, getPlan, saveWorkout, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
@@ -108,6 +109,21 @@ function CalendarPage() {
     if (day === selected && next === view) return;
     void navigate({ search: { date: toDate(day), view: next === "month" ? "month" : undefined } });
   };
+  // วันนี้: the week strip turns its page with the spring first when today is in another week, then the URL returns to the default.
+  const strip = useRef<WeekStripHandle>(null);
+  const goToday = () => {
+    if (selected === today) return;
+    const here = weekStart(today);
+    if (monthView || here === start || !strip.current) { goDay(today); return; }
+    strip.current.slide(here < start ? -1 : 1, () => goDay(today));
+  };
+  const goTodayRef = useRef(goToday);
+  goTodayRef.current = goToday;
+  useEffect(() => {
+    const on = () => goTodayRef.current();
+    window.addEventListener(PLAN_TODAY_EVENT, on);
+    return () => window.removeEventListener(PLAN_TODAY_EVENT, on);
+  }, []);
   const stepMonth = (delta: -1 | 1) => {
     const next = shiftMonth(month, delta);
     goDay(monthOf(today) === next ? today : `${next}-01`, "month");
@@ -170,6 +186,7 @@ function CalendarPage() {
   return <div className="page-stack calendar-page cal-root">
     <LargeTitle title={title} eyebrow={monthView ? "ทั้งเดือน" : weekTitle(start)} />
     <NavBar title={title} actions={<>
+      {selected !== today ? <button type="button" className="cal-text-btn" onClick={goToday}>วันนี้</button> : null}
       <button type="button" className="cal-icon-btn" aria-label={monthView ? "ดูทีละสัปดาห์" : "ดูทั้งเดือน"} onClick={() => goDay(selected, monthView ? "week" : "month")}>
         {monthView
           ? <Icon><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 14.5h8" /></Icon>
@@ -183,7 +200,6 @@ function CalendarPage() {
       <div className="cal-month-nav">
         <h2>{title}</h2>
         <span>
-          {selected !== today ? <button type="button" className="cal-text-btn" onClick={() => goDay(today, "month")}>วันนี้</button> : null}
           <button type="button" className="cal-icon-btn" aria-label="เดือนก่อนหน้า" onClick={() => stepMonth(-1)}><Icon><path d="M15 5l-7 7 7 7" /></Icon></button>
           <button type="button" className="cal-icon-btn" aria-label="เดือนถัดไป" onClick={() => stepMonth(1)}><Icon><path d="M9 5l7 7-7 7" /></Icon></button>
         </span>
@@ -217,7 +233,7 @@ function CalendarPage() {
       <p className="cal-month-sum">{ready ? (monthItems.length ? `ทำแล้ว ${monthItems.filter(isDone).length} จาก ${monthItems.length} รายการ` : "เดือนนี้ยังไม่มีแผน") : "\u00a0"}</p>
       {ready ? <WeeklyPlanChart weeks={plan.weeks} /> : null}
     </section> : <section key="week" className="cal-fade" aria-label="สัปดาห์">
-      <WeekStrip start={start} selected={selected} today={today} info={infoOf} onSelect={goDay} onPage={delta => goDay(addDays(selected, 7 * delta))} />
+      <WeekStrip ref={strip} start={start} selected={selected} today={today} info={infoOf} onSelect={goDay} onPage={delta => goDay(addDays(selected, 7 * delta))} />
       <div className="cal-summary" aria-live="polite">
         <p className="cal-sum-line">
           <span className="cal-sum-km">{week
@@ -234,9 +250,7 @@ function CalendarPage() {
       <section className="cal-day" aria-busy={!ready}>
         <div className="cal-head">
           <h2>{longDate(selected)}</h2>
-          {selected !== today
-            ? <button type="button" className="cal-text-btn" onClick={() => goDay(today)}>วันนี้</button>
-            : <span className="cal-head-note">วันนี้</span>}
+          {selected === today ? <span className="cal-head-note">วันนี้</span> : null}
         </div>
         {!ready ? <div className="cal-rows-wait">{error ? null : <p className="cal-soft">กำลังโหลดตารางซ้อม…</p>}</div> : <div key={selected} className="cal-list">
           <p className="cal-daysub">{total === 0 ? "ยังไม่มีรายการ" : `${total} รายการ${countable.length ? ` · ทำแล้ว ${countable.filter(m => m.done).length}/${countable.length}` : ""}`}</p>

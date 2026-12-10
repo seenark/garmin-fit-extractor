@@ -1,11 +1,11 @@
 import "../lt-zones.css";
 import "../run-detail.css";
 import { formatDuration } from "../lib/formatters";
+import { zoneColor as zoneColorFor } from "../lib/run-detail";
 import type { LtZonesLoad } from "../lib/lt-zones";
 import { LtSection } from "./lt-section";
 
-const ZONE_COLORS = ["var(--color-zone-gray)", "var(--color-zone-blue)", "var(--color-zone-green)", "var(--color-zone-orange)", "var(--color-zone-red)"];
-const zoneColor = (zone: number) => ZONE_COLORS[Math.min(zone, ZONE_COLORS.length) - 1];
+const zoneColor = (zone: number, count: number) => zoneColorFor(zone - 1, count);
 
 const range = (lower: number | null, upper: number | null) => lower === null ? `ต่ำกว่า ${upper}` : upper === null ? `${lower} ขึ้นไป` : `${lower}–${upper - 1}`;
 
@@ -26,7 +26,7 @@ export function LtZones({ zones }: { zones: LtZonesLoad }) {
   return <LtSection id="lt-zones" title={TITLE} className="lt-zones">
     <div className="lt-rows lt-zone-rows" role="list">{data.zones.map((zone) => {
       return <div className="list-row" role="listitem" key={zone.zone}>
-        <span className="lt-zone-chip" style={{ background: zoneColor(zone.zone) }}>Z{zone.zone}</span>
+        <span className="lt-zone-chip" style={{ background: zoneColor(zone.zone, data.zones.length) }}>Z{zone.zone}</span>
         <span className="list-row-main">
           <span className="list-row-title">{percentRange(zone.lowerBpm, zone.upperBpmExclusive, data.lthrBpm)}</span>
           <span className="list-row-sub">{range(zone.lowerBpm, zone.upperBpmExclusive)} bpm</span>
@@ -43,10 +43,10 @@ export function LtZones({ zones }: { zones: LtZonesLoad }) {
     <h3>สัดส่วนเวลาในแต่ละโซน {data.windowDays} วันที่ผ่านมา</h3>
     {total > 0 ? <>
       <div className="zone-bar" role="img" aria-label={data.zones.filter((z) => z.seconds > 0).map((z) => `Z${z.zone} ${Math.round((z.seconds / total) * 100)}%`).join(", ")}>
-        {data.zones.filter((zone) => zone.seconds > 0).map((zone) => <span key={zone.zone} className="zone-bar-segment" style={{ background: zoneColor(zone.zone), flexGrow: zone.seconds }} />)}
+        {data.zones.filter((zone) => zone.seconds > 0).map((zone) => <span key={zone.zone} className="zone-bar-segment" style={{ background: zoneColor(zone.zone, data.zones.length), flexGrow: zone.seconds }} />)}
       </div>
       <ul className="lt-zones-share">{data.zones.map((zone) => <li key={zone.zone}>
-        <span className="zone-swatch" style={{ background: zoneColor(zone.zone) }} aria-hidden="true" />
+        <span className="zone-swatch" style={{ background: zoneColor(zone.zone, data.zones.length) }} aria-hidden="true" />
         <span>Z{zone.zone}</span><span>{Math.round((zone.seconds / total) * 100)}%</span><span className="muted">{formatDuration(zone.seconds)}</span>
       </li>)}</ul>
     </> : <p className="muted">ยังไม่มีเวลาในโซนจาก run ช่วง {data.windowDays} วันที่ผ่านมา</p>}

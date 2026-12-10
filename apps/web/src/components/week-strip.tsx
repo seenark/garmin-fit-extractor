@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 import { WEEKDAYS, addDays, dayLabel, weekDays, type DayInfo } from "../lib/calendar-model";
 import { dragAxis, pageTarget } from "../lib/calendar-swipe";
 import { VelocityTracker, spring } from "../lib/motion";
@@ -10,7 +10,14 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 
 interface Drag { id: number; x0: number; y0: number; live: boolean; tracker: VelocityTracker; lastT: number }
 
+/** Lets the page play the strip's page turn for a jump it decides itself, such as วันนี้. */
+export interface WeekStripHandle {
+  /** Spring to the next (+1) or previous (-1) week, then run `commit` in place of onPage. */
+  slide: (delta: -1 | 1, commit: () => void) => void;
+}
+
 interface WeekStripProps {
+  ref?: Ref<WeekStripHandle>;
   /** Monday of the week shown in the middle. */
   start: string;
   selected: string;
@@ -25,7 +32,7 @@ interface WeekStripProps {
  * Three weeks side by side (previous, shown, next) in a track one screen wide. A sideways drag moves the track 1:1 once it passes 10px;
  * on release the flick is projected and the track springs to the nearest week. The release of a drag is never a tap on a day.
  */
-export function WeekStrip({ start, selected, today, info, onSelect, onPage }: WeekStripProps) {
+export function WeekStrip({ ref, start, selected, today, info, onSelect, onPage }: WeekStripProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const x = useRef(0);
@@ -42,14 +49,21 @@ export function WeekStrip({ start, selected, today, info, onSelect, onPage }: We
   useLayoutEffect(() => { stop.current(); settling.current = false; paint(0); }, [start]);
   useLayoutEffect(() => () => stop.current(), []);
 
-  function settle(target: -1 | 0 | 1, velocity: number) {
+  function settle(target: -1 | 0 | 1, velocity: number, commit?: () => void) {
     const width = wrap.current?.offsetWidth ?? 0;
     const to = -target * width;
-    const done = () => { if (target === 0) { settling.current = false; paint(0); } else onPage(target); };
+    const done = () => { if (target === 0) { settling.current = false; paint(0); } else (commit ?? (() => onPage(target as -1 | 1)))(); };
     settling.current = true;
     if (reducedMotion()) { paint(to); done(); return; }
     stop.current = spring({ from: x.current, to, velocity, damping: 1, response: 0.32, onUpdate: paint, onDone: done });
   }
+
+  useImperativeHandle(ref, () => ({
+    slide: (delta, commit) => {
+      if (settling.current) { stop.current(); settling.current = false; }
+      settle(delta, 0, commit);
+    },
+  }));
 
   const down = (event: PointerEvent) => {
     if (settling.current || (event.pointerType === "mouse" && event.button !== 0)) return;

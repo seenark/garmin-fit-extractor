@@ -20,7 +20,7 @@ import { OfflineBanner } from "../lib/offline";
 import { getGarminConnection } from "../lib/garmin-api";
 import { settleSession, speculate } from "../lib/prefetch";
 import { useSignOut } from "../lib/sign-out";
-import { loadTabMemory, recordTabLocation, targetForTabTap, type TabRoot } from "../lib/tab-memory";
+import { PLAN_TODAY_EVENT, loadTabMemory, recordTabLocation, targetForTabTap, type TabRoot } from "../lib/tab-memory";
 
 type RootSearch = { authError?: "AUTH_FAILED" };
 
@@ -127,7 +127,9 @@ function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: b
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const target = targetForTabTap(loadTabMemory(), { pathname, searchStr }, tab);
-    if (target.kind === "scrollTop") {
+    if (target.kind === "today") {
+      window.dispatchEvent(new Event(PLAN_TODAY_EVENT));
+    } else if (target.kind === "scrollTop") {
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       window.scrollTo({ top: 0, behavior: reduced ? "instant" : "smooth" });
     } else {

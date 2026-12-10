@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { runTypeStyleVars } from "../lib/run-type-style";
 import { emblemKind, shoeTint, type EmblemKind, type EmblemSource } from "../lib/emblem";
 import "../emblem.css";
 
@@ -31,9 +32,9 @@ const MOON = "M30 9a8 8 0 1 0 6 13 7 7 0 1 1-6-13Z";
 type Size = "md" | "lg";
 
 /** Paper-cut emblem for a Planned Workout kind or Run Type, sized like an app icon. Decorative. */
-export function Emblem({ kind, size = "md" }: { kind: EmblemKind; size?: Size }) {
+export function Emblem({ kind, size = "md", tint }: { kind: EmblemKind; size?: Size; tint?: string | null }) {
   return (
-    <span className="emblem" data-kind={kind} data-size={size} aria-hidden="true">
+    <span className="emblem" data-kind={kind} data-size={size} data-tint={tint ?? undefined} style={tint ? runTypeStyleVars(tint) : undefined} aria-hidden="true">
       <svg viewBox="0 0 46 46" focusable="false">
         <rect width="46" height="46" style={{ fill: "var(--emb-s)" }} />
         {kind === "rest" ? <Cut tone="dot" d={MOON} /> : <Cut tone="dot" d="" circle={[33, 14, 5]} />}
@@ -43,9 +44,9 @@ export function Emblem({ kind, size = "md" }: { kind: EmblemKind; size?: Size })
   );
 }
 
-/** The emblem a Planned Workout or activity wears, from its kind and Run Type. */
-export function WorkoutKindEmblem({ source, size }: { source: EmblemSource; size?: Size }) {
-  return <Emblem kind={emblemKind(source)} size={size} />;
+/** The emblem a Planned Workout wears, from its kind and Run Type; `tint` (a Run Type colour key) recolours it. */
+export function WorkoutKindEmblem({ source, size, tint }: { source: EmblemSource; size?: Size; tint?: string | null }) {
+  return <Emblem kind={emblemKind(source)} size={size} tint={tint} />;
 }
 
 /** A shoe: its photo when it has one, else a cut-out shoe tinted for this pair. Decorative. */

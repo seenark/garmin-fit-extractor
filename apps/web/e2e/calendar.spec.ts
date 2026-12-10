@@ -130,6 +130,35 @@ test("วันนี้ comes back from another week", async ({ page }) => {
   await expect(row(page, /Tempo 4 รอบ/)).toBeVisible();
 });
 
+test("วันนี้ shows only away from today, in the nav bar; back and refresh keep the place", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  const todayBtn = page.getByRole("button", { name: "วันนี้", exact: true });
+  await expect(todayBtn).toHaveCount(0);
+  await swipe(page, -300, { flick: true });
+  await expect(page).toHaveURL(/date=2026-12-09/);
+  await expect(todayBtn).toBeVisible();
+  await page.reload();
+  await expect(todayBtn).toBeVisible();
+  await todayBtn.click();
+  await expect(page).not.toHaveURL(/date=/);
+  await expect(page.getByText("30 พ.ย. – 6 ธ.ค. 2569")).toBeVisible();
+  await expect(todayBtn).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/date=2026-12-09/);
+  await expect(todayBtn).toBeVisible();
+});
+
+test("re-tapping the plan tab away from today returns to today", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar?date=2026-12-09");
+  await expect(page.getByText("7–13 ธันวาคม 2569")).toBeVisible();
+  await page.locator("nav.tab-bar").getByRole("link", { name: "แผนซ้อม" }).click();
+  await expect(page).not.toHaveURL(/date=/);
+  await expect(page.getByText("30 พ.ย. – 6 ธ.ค. 2569")).toBeVisible();
+  await expect(page.getByRole("button", { name: "วันนี้", exact: true })).toHaveCount(0);
+});
+
 test("rest day, free-text intensity, unplanned run and empty day", async ({ page }) => {
   await mock(page);
   await page.goto("/calendar?date=2026-11-30");

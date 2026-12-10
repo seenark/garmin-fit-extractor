@@ -43,3 +43,12 @@ test("a tab resumes where it was left; re-tap pops to the root, then scrolls to 
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page).toHaveURL(/\/history(\?|$)/);
 });
+
+test("re-tapping the plan tab away from today returns to today instead of scrolling", async ({ page }) => {
+  await signIn(page, `tab-memory-plan-${Date.now()}`);
+  await page.goto("/calendar?date=2020-03-11");
+  await expect(page.getByRole("button", { name: "วันนี้", exact: true })).toBeVisible();
+  await tab(page, "แผนซ้อม").click();
+  await expect(page).toHaveURL(/\/calendar$/);
+  await expect(page.getByRole("button", { name: "วันนี้", exact: true })).toHaveCount(0);
+});

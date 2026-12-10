@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react";
 import type { RunHrZoneBucket, RunSeriesPoint } from "./runs-types";
 
 const finite = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value);
@@ -33,10 +32,17 @@ export function zoneSegments(buckets: readonly RunHrZoneBucket[]): ZoneSegment[]
     : []);
 }
 
-/** Light-to-strong ramp of the HR colour (zone `index` of `count`), so zones read in order without new colour tokens. */
-export const zoneShade = (index: number, count: number): CSSProperties => ({
-  backgroundColor: `color-mix(in oklch, var(--color-hr) ${count > 1 ? Math.round(25 + (75 * index) / (count - 1)) : 100}%, var(--color-paper))`,
-});
+const ZONE_RAMP = ["blue", "green", "yellow", "orange", "red"] as const;
+
+/** Zone palette token for bucket `index` of `count`. Up to 5 buckets run blue to red; with more, the first (below Z1) is gray, the last (above the top zone) purple and the ones between spread across blue to red. */
+export function zoneColor(index: number, count: number): string {
+  const edges = count > ZONE_RAMP.length;
+  if (edges && index === 0) return "var(--color-zone-gray)";
+  if (edges && index === count - 1) return "var(--color-zone-purple)";
+  const [position, span] = edges ? [index - 1, count - 2] : [index, count];
+  const step = span > 1 ? Math.round((position * (ZONE_RAMP.length - 1)) / (span - 1)) : 0;
+  return `var(--color-zone-${ZONE_RAMP[step]})`;
+}
 
 const LIMITATIONS: Record<string, string> = {
   LEGACY_SOURCE_UNAVAILABLE: "กิจกรรมนี้นำเข้าจากข้อมูลเดิมที่ไม่มีไฟล์ FIT ต้นฉบับ จึงมีกราฟและการประมวลผลใหม่ไม่ได้",

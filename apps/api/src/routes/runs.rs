@@ -197,14 +197,7 @@ pub async fn list_value(
         .iter()
         .filter_map(|i| i["id"].as_str().map(str::to_owned))
         .collect();
-    let types = sqlx::query("SELECT p.matched_run_activity_id AS activity, rt.name FROM planned_workouts p JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id WHERE p.owner_id=$1 AND p.matched_run_activity_id = ANY($2)")
-        .bind(&owner).bind(&ids).fetch_all(pool).await.map_err(database)?;
-    for row in &types {
-        let activity: String = row.try_get("activity").map_err(database)?;
-        if let Some(item) = items.iter_mut().find(|i| i["id"] == activity.as_str()) {
-            item["runType"] = json!(row.try_get::<String, _>("name").map_err(database)?);
-        }
-    }
+    add_run_icons(pool, &owner, &mut items).await?;
     let mut usages = super::shoes::usages_by_activity(pool, &owner, &ids).await?;
     for item in &mut items {
         let id = item["id"].as_str().unwrap_or_default().to_owned();
@@ -311,19 +304,13 @@ async fn detail(
     let mut value = detail_value(&state.db, user_id, activity, false).await?;
     value["localDate"] = Value::Null;
     value["matchedWorkout"] = Value::Null;
-    value["runType"] = Value::Null;
     value["routeShape"] = Value::Null;
-    let share = sqlx::query("SELECT a.local_date::text AS local_date, (SELECT json_build_object('title',p.title,'kind',p.kind)::text FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout, (SELECT rt.name FROM planned_workouts p JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS run_type FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2")
+    let share = sqlx::query("SELECT a.local_date::text AS local_date, (SELECT json_build_object('title',p.title,'kind',p.kind)::text FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2")
         .bind(user_id.to_string()).bind(activity.to_string()).fetch_optional(&state.db).await.map_err(database)?;
     if let Some(share) = share {
         value["localDate"] = json!(
             share
                 .try_get::<Option<String>, _>("local_date")
-                .map_err(database)?
-        );
-        value["runType"] = json!(
-            share
-                .try_get::<Option<String>, _>("run_type")
                 .map_err(database)?
         );
         if let Some(workout) = share
@@ -334,8 +321,11 @@ async fn detail(
                 serde_json::from_str(&workout).map_err(|_| ApiError::database_error())?;
         }
     }
+    let owner = user_id.to_string();
+    value["id"] = json!(activity.to_string());
+    add_run_icons(&state.db, &owner, std::slice::from_mut(&mut value)).await?;
     value["shoeUsages"] =
-        super::shoes::usages_json(&state.db, &user_id.to_string(), &activity.to_string()).await?;
+        super::shoes::usages_json(&state.db, &owner, &activity.to_string()).await?;
     if let Some(manifest) = value["revisionId"].as_str().map(str::to_owned) {
         let (view, route_shape) = tokio::join!(
             load_view(&state.db, user_id, activity, &manifest),
@@ -444,8 +434,20 @@ async fn load_document(
         .map_err(database)?
         .ok_or_else(ApiError::not_found)?;
     let document: String = row.try_get("document").map_err(database)?;
+    let revision: String = row.try_get("id").map_err(database)?;
+    read_archive_chunks(pool, &owner.to_string(), &revision, &document).await
+}
+
+/// Reads one revision's `archive` document from its chunks and verifies size and hash against the
+/// document descriptor (`(payload->'documents'->'archive')::text`).
+pub(crate) async fn read_archive_chunks(
+    pool: &sqlx::PgPool,
+    owner: &str,
+    revision: &str,
+    document: &str,
+) -> Result<Vec<u8>, ApiError> {
     let document: Value =
-        serde_json::from_str(&document).map_err(|_| ApiError::processing_error())?;
+        serde_json::from_str(document).map_err(|_| ApiError::processing_error())?;
     let expected_bytes = document["byteLength"]
         .as_u64()
         .filter(|size| *size > 0 && *size <= 512 * 1024 * 1024)
@@ -458,9 +460,8 @@ async fn load_document(
         .as_str()
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(ApiError::processing_error)?;
-    let revision: String = row.try_get("id").map_err(database)?;
     let chunks=sqlx::query_scalar::<_,Vec<u8>>("SELECT payload FROM runs_revision_chunks WHERE owner_id=$1 AND revision_id=$2 AND document='archive' AND position<$3 ORDER BY position")
-        .bind(owner.to_string()).bind(&revision).bind(chunk_count as i64).fetch_all(pool).await.map_err(store::database_error)?;
+        .bind(owner).bind(revision).bind(chunk_count as i64).fetch_all(pool).await.map_err(store::database_error)?;
     // (owner, revision, document, position) is unique, so a full count means positions 0..n-1.
     if chunks.len() as u64 != chunk_count
         || chunks
@@ -575,4 +576,39 @@ async fn serve_export_head(
     Path(token): Path<String>,
 ) -> Result<Response, ApiError> {
     export::serve_head(&state.db, user_id, &token).await
+}
+
+/// Adds what a run icon needs to each activity object (by `id`): the effective Run Type with its pattern
+/// and colour, and `iconRoute` (null without GPS or before its backfill). Two owner-scoped queries for the whole page.
+pub async fn add_run_icons(
+    pool: &sqlx::PgPool,
+    owner: &str,
+    items: &mut [Value],
+) -> Result<(), ApiError> {
+    let ids: Vec<String> = items
+        .iter()
+        .filter_map(|i| i["id"].as_str().map(str::to_owned))
+        .collect();
+    let mut types = super::activity_run_type::effective_for(pool, owner, &ids).await?;
+    let icons = sqlx::query("SELECT id,icon_route::text AS icon_route FROM runs_activities WHERE owner_id=$1 AND id = ANY($2)")
+        .bind(owner).bind(&ids).fetch_all(pool).await.map_err(database)?;
+    let mut icons: std::collections::HashMap<String, Option<String>> = icons
+        .iter()
+        .map(|row| {
+            Ok((
+                row.try_get("id").map_err(database)?,
+                row.try_get("icon_route").map_err(database)?,
+            ))
+        })
+        .collect::<Result<_, ApiError>>()?;
+    for item in items {
+        let id = item["id"].as_str().unwrap_or_default().to_owned();
+        super::activity_run_type::Effective::write(item, types.remove(&id).as_ref());
+        item["iconRoute"] = icons
+            .remove(&id)
+            .flatten()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null);
+    }
+    Ok(())
 }

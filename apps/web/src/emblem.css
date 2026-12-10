@@ -19,3 +19,7 @@
 /* A shoe tile is tinted from the pair's own colour: pale tile, full-strength cut-out. */
 .emblem[data-kind="shoe"] { --emb-ink: var(--shoe-tint); --emb-dot: var(--art-cloud); background: color-mix(in srgb, var(--shoe-tint) 18%, var(--color-surface)); }
 .emblem[data-kind="shoe-photo"] { background: var(--color-paper-2); }
+
+/* A tinted emblem keeps its shape and takes the Run Type colour. */
+.emblem[data-tint] { --rt-tile: var(--rt-tile-light); --rt-layer: var(--rt-layer-light); --rt-ink: var(--rt-ink-light); --emb-s: var(--rt-tile); --emb-a: var(--rt-layer); --emb-b: color-mix(in srgb, var(--rt-layer) 55%, var(--rt-ink)); --emb-dot: var(--rt-ink); }
+:root[data-theme="dark"] .emblem[data-tint] { --rt-tile: var(--rt-tile-dark); --rt-layer: var(--rt-layer-dark); --rt-ink: var(--rt-ink-dark); }

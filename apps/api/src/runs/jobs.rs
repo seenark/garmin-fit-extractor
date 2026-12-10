@@ -601,7 +601,7 @@ async fn recover(pool: &PgPool, lease: &SlotLease) -> Result<(), ApiError> {
     let mut tx = pool.begin().await.map_err(store::database_error)?;
     sqlx::query("UPDATE runs_jobs SET status=CASE WHEN attempts<3 THEN 'queued' ELSE 'failed' END,error_code='WORKER_LEASE_EXPIRED',lease_owner=NULL,lease_until=NULL,next_attempt_at=now()+make_interval(secs=>least(30,attempts*attempts)) WHERE status='processing' AND lease_until<now()")
         .execute(&mut *tx).await.map_err(store::database_error)?;
-    sqlx::query("UPDATE runs_activities a SET processing_status='failed',error_code='WORKER_LEASE_EXPIRED' WHERE EXISTS(SELECT 1 FROM runs_jobs j WHERE j.activity_id=a.id AND j.desired_generation=a.desired_generation AND j.stage<>'history' AND j.status='failed' AND j.error_code='WORKER_LEASE_EXPIRED')")
+    sqlx::query("UPDATE runs_activities a SET processing_status='failed',error_code='WORKER_LEASE_EXPIRED' WHERE EXISTS(SELECT 1 FROM runs_jobs j WHERE j.activity_id=a.id AND j.desired_generation=a.desired_generation AND j.stage NOT IN ('history','icon') AND j.status='failed' AND j.error_code='WORKER_LEASE_EXPIRED')")
         .execute(&mut *tx).await.map_err(store::database_error)?;
     tx.commit().await.map_err(store::database_error)
 }
@@ -624,7 +624,7 @@ async fn claim(pool: &PgPool, holder: &str) -> Result<Option<Job>, ApiError> {
     };
     sqlx::query("UPDATE runs_jobs SET status='processing',attempts=attempts+1,lease_owner=$2,lease_until=now()+interval '90 seconds',heartbeat_at=now(),error_code=NULL WHERE id=$1")
         .bind(&job.id).bind(holder).execute(&mut *tx).await.map_err(store::database_error)?;
-    if job.stage != "history" {
+    if !matches!(job.stage.as_str(), "history" | "icon") {
         sqlx::query("UPDATE runs_activities SET processing_status='processing' WHERE id=$1 AND desired_generation=$2").bind(&job.activity).bind(job.generation).execute(&mut *tx).await.map_err(store::database_error)?;
     }
     tx.commit().await.map_err(store::database_error)?;
@@ -722,7 +722,7 @@ async fn finish(pool: &PgPool, job: &Job, error: Option<&ApiError>) -> Result<()
     let mut tx = pool.begin().await.map_err(store::database_error)?;
     let changed=sqlx::query("UPDATE runs_jobs SET status=$3,error_code=$4,lease_owner=NULL,lease_until=NULL,next_attempt_at=now()+make_interval(secs=>$5) WHERE id=$1 AND lease_owner=$2 AND status='processing'")
         .bind(&job.id).bind(&job.holder).bind(state).bind(error.map(ApiError::code)).bind(f64::from(job.attempts*job.attempts)).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
-    if changed == 1 && job.stage != "history" && error.is_some() {
+    if changed == 1 && !matches!(job.stage.as_str(), "history" | "icon") && error.is_some() {
         sqlx::query("UPDATE runs_activities SET processing_status=$3,error_code=$4 WHERE id=$1 AND desired_generation=$2")
         .bind(&job.activity).bind(job.generation).bind(state).bind(error.map(ApiError::code)).execute(&mut *tx).await.map_err(store::database_error)?;
     }
@@ -734,6 +734,9 @@ async fn execute(
     lease: &std::sync::Arc<SlotLease>,
     cancellation: &mut tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), ApiError> {
+    if job.stage == "icon" {
+        return execute_icon(pool, job).await;
+    }
     if job.stage == "history" {
         let owner = Uuid::parse_str(&job.owner).map_err(|_| lost())?;
         let activity = Uuid::parse_str(&job.activity).map_err(|_| lost())?;
@@ -910,6 +913,12 @@ async fn execute(
         }
     }
     let validation = json!({"status":"validated","inputHash":input_hash,"projectionVersion":crate::runs::thresholds::PROJECTION_VERSION,"normalizedRevisionId":normalized_id,"normalizedDocumentHash":normalized_hash,"methodVersion":crate::runs::thresholds::METHOD_VERSION,"configurationHash":config});
+    // A side projection of the pinned decoded archive: a run still publishes without an icon.
+    let icon = icon_route(pool, &job.owner, &decoded_id)
+        .await
+        .ok()
+        .flatten()
+        .map(|value| value.to_string());
     let mut tx = pool.begin().await.map_err(store::database_error)?;
     store::owner_lock(&mut tx, &job.owner)
         .await
@@ -930,8 +939,8 @@ async fn execute(
         .bind(&manifest).bind(&job.owner).bind(&job.activity).bind(&decoded_id).bind(&normalized_id).bind(analysis_id).bind(job.generation).bind(store::versions().to_string()).execute(&mut *tx).await.map_err(store::database_error)?;
     let (fingerprint, group, evidence) =
         store::observation_identity(&mut tx, &job.owner, &job.activity, &metadata).await?;
-    let changed=sqlx::query("UPDATE runs_activities SET current_manifest_id=$3,summary=$4::jsonb,start_time=$5,end_time=$6,start_order=$5::timestamptz,end_order=$6::timestamptz,subtype=$7,observation_fingerprint=$8,observation_group_id=$9,duplicate_evidence=$10::jsonb,processing_status='ready',error_code=NULL WHERE id=$1 AND desired_generation=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones WHERE activity_id=$1)")
-        .bind(&job.activity).bind(job.generation).bind(manifest).bind(metadata["summary"].to_string()).bind(metadata["startTime"].as_str()).bind(metadata["endTime"].as_str()).bind(metadata["subtype"].as_str()).bind(fingerprint).bind(group).bind(evidence.to_string()).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
+    let changed=sqlx::query("UPDATE runs_activities SET current_manifest_id=$3,summary=$4::jsonb,start_time=$5,end_time=$6,start_order=$5::timestamptz,end_order=$6::timestamptz,subtype=$7,observation_fingerprint=$8,observation_group_id=$9,duplicate_evidence=$10::jsonb,icon_route=$11::jsonb,processing_status='ready',error_code=NULL WHERE id=$1 AND desired_generation=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones WHERE activity_id=$1)")
+        .bind(&job.activity).bind(job.generation).bind(manifest).bind(metadata["summary"].to_string()).bind(metadata["startTime"].as_str()).bind(metadata["endTime"].as_str()).bind(metadata["subtype"].as_str()).bind(fingerprint).bind(group).bind(evidence.to_string()).bind(icon).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
     if changed != 1 {
         return Err(lost());
     }
@@ -945,6 +954,53 @@ async fn execute(
     let completed=sqlx::query("UPDATE runs_jobs j SET status='ready',error_code=NULL,lease_owner=NULL,lease_until=NULL WHERE j.id=$1 AND j.lease_owner=$2 AND j.status='processing' AND j.lease_until>clock_timestamp() AND EXISTS(SELECT 1 FROM runs_activities a WHERE a.id=j.activity_id AND a.desired_generation=j.desired_generation) AND EXISTS(SELECT 1 FROM runs_slots s WHERE s.stage='worker' AND s.lease_owner=$2 AND s.lease_until>clock_timestamp()) AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=j.activity_id)")
         .bind(&job.id).bind(&job.holder).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
     if completed != 1 || job.cancelled.load(Ordering::Acquire) {
+        return Err(lost());
+    }
+    tx.commit().await.map_err(store::database_error)
+}
+/// The coordinate-free icon outline of a run from its decoded archive revision. `None` when the
+/// run has no usable GPS track.
+async fn icon_route(
+    pool: &PgPool,
+    owner: &str,
+    decoded_revision: &str,
+) -> Result<Option<Value>, ApiError> {
+    let document: String = sqlx::query_scalar("SELECT (payload->'documents'->'archive')::text FROM runs_revisions WHERE id=$1 AND owner_id=$2")
+        .bind(decoded_revision).bind(owner).fetch_optional(pool).await.map_err(store::database_error)?.ok_or_else(lost)?;
+    let bytes =
+        crate::routes::runs::read_archive_chunks(pool, owner, decoded_revision, &document).await?;
+    tokio::task::spawn_blocking(move || {
+        super::route_shape::positions(&bytes)
+            .ok()
+            .and_then(|points| super::route_shape::icon(&points))
+            .map(|points| json!(points))
+    })
+    .await
+    .map_err(|_| store::invalid())
+}
+/// Backfills one run's icon route from its current manifest. Publishing is fenced like every
+/// other job, and recomputing from the same archive yields the same value, so reruns are safe.
+async fn execute_icon(pool: &PgPool, job: &Job) -> Result<(), ApiError> {
+    let row=sqlx::query("SELECT a.current_manifest_id,m.decoded_revision_id FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id WHERE a.id=$1 AND a.desired_generation=$2")
+        .bind(&job.activity).bind(job.generation).fetch_optional(pool).await.map_err(store::database_error)?.ok_or_else(lost)?;
+    let manifest: String = row
+        .try_get("current_manifest_id")
+        .map_err(store::database_error)?;
+    let decoded: String = row
+        .try_get("decoded_revision_id")
+        .map_err(store::database_error)?;
+    let icon = icon_route(pool, &job.owner, &decoded).await?;
+    let mut tx = pool.begin().await.map_err(store::database_error)?;
+    store::owner_lock(&mut tx, &job.owner)
+        .await
+        .map_err(store::database_error)?;
+    fence(&mut tx, job).await?;
+    let changed = sqlx::query("UPDATE runs_activities SET icon_route=$4::jsonb WHERE id=$1 AND owner_id=$2 AND desired_generation=$3 AND current_manifest_id=$5")
+        .bind(&job.activity).bind(&job.owner).bind(job.generation).bind(icon.map(|value| value.to_string())).bind(&manifest)
+        .execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
+    let completed=sqlx::query("UPDATE runs_jobs SET status='ready',error_code=NULL,lease_owner=NULL,lease_until=NULL WHERE id=$1 AND lease_owner=$2 AND status='processing'")
+        .bind(&job.id).bind(&job.holder).execute(&mut *tx).await.map_err(store::database_error)?.rows_affected();
+    if changed != 1 || completed != 1 || job.cancelled.load(Ordering::Acquire) {
         return Err(lost());
     }
     tx.commit().await.map_err(store::database_error)
@@ -1028,15 +1084,28 @@ pub async fn scan_versions(pool: &PgPool) -> Result<(), ApiError> {
                 .all(|key| old[*key] == desired[*key]);
         let history_only = desired.as_object().is_some_and(|versions| {
             versions.iter().all(|(key, value)| {
-                key == "history" || key == "historySourceHash" || old[key] == *value
+                matches!(key.as_str(), "history" | "historySourceHash" | "iconRoute")
+                    || old[key] == *value
             })
         });
         if history_only {
-            let generation=sqlx::query_scalar::<_,i64>("UPDATE runs_activities SET desired_versions=$2::jsonb,history_generation=history_generation+1 WHERE id=$1 RETURNING history_generation")
-                .bind(&id).bind(desired.to_string()).fetch_one(&mut *tx).await.map_err(store::database_error)?;
-            sqlx::query("UPDATE runs_jobs SET status='cancelled',lease_owner=NULL,lease_until=NULL WHERE activity_id=$1 AND stage='history' AND status IN ('queued','processing')").bind(&id).execute(&mut *tx).await.map_err(store::database_error)?;
-            if manifest.is_some() {
-                store::enqueue(&mut tx, &owner, &id, "history", generation, &json!([]))
+            let history_changed = ["history", "historySourceHash"]
+                .iter()
+                .any(|key| old[*key] != desired[*key]);
+            let icon_changed = old["iconRoute"] != desired["iconRoute"];
+            let desired_generation = current.get::<i64, _>("desired_generation");
+            let generation=sqlx::query_scalar::<_,i64>("UPDATE runs_activities SET desired_versions=$2::jsonb,history_generation=history_generation+$3 WHERE id=$1 RETURNING history_generation")
+                .bind(&id).bind(desired.to_string()).bind(i64::from(history_changed)).fetch_one(&mut *tx).await.map_err(store::database_error)?;
+            if history_changed {
+                sqlx::query("UPDATE runs_jobs SET status='cancelled',lease_owner=NULL,lease_until=NULL WHERE activity_id=$1 AND stage='history' AND status IN ('queued','processing')").bind(&id).execute(&mut *tx).await.map_err(store::database_error)?;
+                if manifest.is_some() {
+                    store::enqueue(&mut tx, &owner, &id, "history", generation, &json!([]))
+                        .await
+                        .map_err(store::database_error)?;
+                }
+            }
+            if icon_changed && manifest.is_some() {
+                store::enqueue(&mut tx, &owner, &id, "icon", desired_generation, &json!([]))
                     .await
                     .map_err(store::database_error)?;
             }

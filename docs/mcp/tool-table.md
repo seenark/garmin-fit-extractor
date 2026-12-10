@@ -8,8 +8,8 @@ Reference for the tools `POST /mcp` serves (garmin-fit-extractor-878, garmin-fit
 
 | Tool | Use | Input (required in **bold**) | Scope | Annotations |
 |---|---|---|---|---|
-| `list_activities` | Run Activity summaries, newest first | from, to (`YYYY-MM-DD`), limit (1-50, default 10), offset | `activities:read` | T/F/T/F |
-| `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity, including its Shoe Usage (`shoeUsages` with `shoeId`, for `set_run_shoes`; the export `shoes` key is omitted) | **activityId** | `activities:read` | T/F/T/F |
+| `list_activities` | Run Activity summaries, newest first | from, to (`YYYY-MM-DD`), limit (1-50, default 10), offset, missingRunType (only runs with no Run Type; rows carry `runType` and `runTypeSource` user/ai/plan) | `activities:read` | T/F/T/F |
+| `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity, including its effective Run Type (`runType`, `runTypeId`, `runTypeSource`) and its Shoe Usage (`shoeUsages` with `shoeId`, for `set_run_shoes`; the export `shoes` key is omitted) | **activityId** | `activities:read` | T/F/T/F |
 | `get_activity_samples` | Raw time-series rows for one narrow window | **activityId**, **fromElapsed**, **toElapsed**, **resolutionSeconds** (1, 5, 10, 30), metrics | `activities:read` | T/F/T/F |
 | `get_thresholds` | Current Field-test Threshold and zone edges | none | `activities:read` | T/F/T/F |
 | `get_plan` | Planned Workouts, Training Phases, weekly sums and Run Types for at most 400 days | **from**, **to** | `activities:read` | T/F/T/F |
@@ -19,12 +19,14 @@ Reference for the tools `POST /mcp` serves (garmin-fit-extractor-878, garmin-fit
 | `set_lt_threshold` | Set the Field-test Threshold by hand (source `ai`) | lthrBpm, ltPaceSecondsPerKm, **reason** | `plan:write` | F/F/F/F |
 | `apply_plan_changes` | Planned Workouts, Training Phases and Run Types in one all-or-nothing call | **operations** (1-100) | `plan:write` | F/T/F/F |
 | `apply_shoe_changes` | Shoes, which shoes an activity used, and Default Shoes in one all-or-nothing call | **operations** (1-100) | `plan:write` | F/T/F/F |
+| `set_run_types` | Run Type of several past Run Activities, stored as source `ai`; per-item result, not all-or-nothing | **items** (1-100 of **activityId**, **runType** id or name, confirm) | `plan:write` | F/F/F/F |
 | `sync_garmin` | Pull new runs from Garmin now | none | `garmin:sync` | F/F/F/T |
 
 Operations:
 
 * `apply_plan_changes`: `upsert_workout`, `upsert_phase`, `upsert_run_type`, `delete_workout`, `delete_phase`, `delete_run_type`. A workout op takes `runType` (Run Type name, any case; `null` clears; an unknown name rejects the batch). A `ref` on a creating upsert can be used as `id` later in the same batch. Any invalid operation saves nothing and the error lists `{index, reason}`. Edits to an item the runner wrote need `userConfirmed=true`; AI-created items are labelled AI.
 * `apply_shoe_changes`: `upsert_shoe` (brand and model to create; nickname, size, `startingDistanceMeters`, `retired`; no photo), `set_run_shoes` (replaces every Shoe Usage of one activity; a usage without `distanceMeters` is the whole activity and then only one shoe is allowed; stored as Manual Shoe Usage), `set_default_shoe` (general Default Shoe when `runType` is omitted or null, otherwise per Run Type; `shoeId: null` clears; a Retired Shoe is rejected). There is no delete-shoe operation.
+* `set_run_types`: an item whose Run Type the runner set (source `user`) is refused with a reason unless it has `confirm=true`; the other items still save. Result `{set, refused: [{index, reason}]}`. A value with source `ai` or none is overwritten freely. The app shows an AI badge until the runner re-selects or changes the type.
 * Nothing in MCP deletes activities, shoes or the account.
 
 ## Scopes
@@ -32,7 +34,7 @@ Operations:
 | Scope | Tools |
 |---|---|
 | `activities:read` | `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, `get_sync_status`, `list_shoes` |
-| `plan:write` | `set_lt_test_run`, `set_lt_threshold`, `apply_plan_changes`, `apply_shoe_changes` |
+| `plan:write` | `set_lt_test_run`, `set_lt_threshold`, `apply_plan_changes`, `apply_shoe_changes`, `set_run_types` |
 | `garmin:sync` | `sync_garmin`, `get_sync_status` |
 
 A `tools/call` for a tool outside the token's scopes gets HTTP 403 with a `WWW-Authenticate` `insufficient_scope` challenge.

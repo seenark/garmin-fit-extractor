@@ -85,5 +85,5 @@ test("a row shows its Run Type or กิจกรรมวิ่ง, date, pace 
   await expect(row).toContainText("กิจกรรมวิ่ง");
   await expect(row).toContainText("5:00 /กม.");
   await expect(row).toContainText("5.00");
-  await expect(row.locator(".emblem")).toBeVisible();
+  await expect(row.getByTestId("run-icon")).toBeVisible();
 });

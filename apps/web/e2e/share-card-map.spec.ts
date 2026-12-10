@@ -158,3 +158,32 @@ test("a style without Map Context disables the switch with the reason", async ({
   await expect(page.getByRole("switch", { name: "แสดงแผนที่ด้านหลังเส้นทาง" })).toBeDisabled();
   await expect(page.getByText("สไตล์นี้ยังไม่รองรับแผนที่")).toBeVisible();
 });
+
+test("the route backdrop dial shows only over a photo or transparent card and changes the exported PNG", async ({ page }) => {
+  await open(page, available);
+  const preview = page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" });
+  const dial = page.getByRole("slider", { name: "พื้นหลังเส้นทาง" });
+  await expect(dial).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "พื้นหลัง" }).click();
+  await page.getByRole("radio", { name: "โปร่งใส" }).click();
+  await page.getByRole("tab", { name: "แผนที่" }).click();
+  await expect(dial).toHaveAttribute("aria-valuenow", "0");
+  const plain = await downloadPng(page);
+
+  const before = await preview.getAttribute("src");
+  await dial.press("End");
+  await expect(dial).toHaveAttribute("aria-valuenow", "100");
+  await expect(preview).not.toHaveAttribute("src", before!);
+  expect(await differingPixels(page, plain, await downloadPng(page))).toBeGreaterThan(500);
+
+  await page.reload();
+  await expect(preview).toBeVisible();
+  await page.getByRole("tab", { name: "แผนที่" }).click();
+  await expect(dial).toHaveAttribute("aria-valuenow", "100");
+
+  await page.getByRole("tab", { name: "พื้นหลัง" }).click();
+  await page.getByRole("radio", { name: "ธีม" }).click();
+  await page.getByRole("tab", { name: "แผนที่" }).click();
+  await expect(dial).toHaveCount(0);
+});

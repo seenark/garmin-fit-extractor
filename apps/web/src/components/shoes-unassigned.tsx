@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Emblem } from "./emblem";
+import { RunIcon } from "./run-icon";
 import { ShoePickerSheet } from "./shoe-chip";
 import { formatDateTime, formatKm } from "../lib/formatters";
 import type { UnassignedPage } from "../lib/shoes-api";
@@ -14,7 +14,7 @@ export function ShoesUnassigned({ page, onChanged }: { page: UnassignedPage; onC
     {page.total === 0 ? <p className="shoe-empty">ทุกกิจกรรมมีรองเท้าแล้ว</p> : <ul className="shoe-rows">
       {page.items.map(item => <li key={item.id} data-testid="unassigned-row">
         <button type="button" className="shoe-row" data-testid="shoe-chip" onClick={() => setPicking(item)}>
-          <Emblem kind="run" />
+          <RunIcon run={item} />
           <span className="shoe-row-body">
             <span className="shoe-row-text">
               <span className="shoe-row-title">{item.startTime ? formatDateTime(item.startTime) : "—"}</span>

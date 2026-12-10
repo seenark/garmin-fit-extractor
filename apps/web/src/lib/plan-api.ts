@@ -5,7 +5,7 @@ export type WorkoutKind = "Run" | "Strength" | "Rest";
 export type Author = "User" | "AI";
 export const AUTHOR_LABEL: Record<Author, string> = { User: "ผู้ใช้", AI: "AI" };
 export interface PlannedWorkout {
-  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string; purpose: string | null; runTypeId: string | null; runTypeName: string | null;
+  id: string; date: string; kind: WorkoutKind; slot: string | null; title: string; purpose: string | null; runTypeId: string | null; runTypeName: string | null; /** Colour key of the Run Type; tints the kind emblem. */ runTypeColor?: string | null;
   targetDurationSeconds: number | null; targetDistanceMeters: number | null;
   intensity: string | null; notes: string | null; author: Author; completedManually: boolean;
   matchedRunActivityId: string | null; matchSource: "Auto" | "Manual" | "None";
@@ -41,8 +41,10 @@ export const savePhase = (input: PhaseInput, id?: string) =>
   request<TrainingPhase>(id ? `${BASE}/phases/${id}` : `${BASE}/phases`, json(id ? "PUT" : "POST", input));
 export const deletePhase = (id: string) => request<void>(`${BASE}/phases/${id}`, { method: "DELETE" });
 
-export interface RunType { id: string; name: string; position: number }
+export interface RunType { id: string; name: string; position: number; pattern: string; color: string }
+/** Fields left out keep their stored value; a new Run Type without a style gets the first pair no other type uses. */
+export type RunTypeStyleInput = { pattern?: string; color?: string };
 export const listRunTypes = () => request<{ items: RunType[] }>("/api/v2/run-types").then(r => r.items);
-export const createRunType = (name: string) => request<RunType>("/api/v2/run-types", json("POST", { name }));
-export const renameRunType = (id: string, name: string) => request<RunType>(`/api/v2/run-types/${id}`, json("PUT", { name }));
+export const createRunType = (name: string, style: RunTypeStyleInput = {}) => request<RunType>("/api/v2/run-types", json("POST", { name, ...style }));
+export const updateRunType = (id: string, changes: { name?: string } & RunTypeStyleInput) => request<RunType>(`/api/v2/run-types/${id}`, json("PUT", changes));
 export const deleteRunType = (id: string) => request<void>(`/api/v2/run-types/${id}`, { method: "DELETE" });

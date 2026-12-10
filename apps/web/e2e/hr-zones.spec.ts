@@ -39,3 +39,32 @@ test("without device or user zones the page says unknown and shows no zone numbe
   await expect(zones.getByTestId("hr-zones-unknown")).toContainText("ไม่ทราบ");
   await expect(zones.locator("svg, table")).toHaveCount(0);
 });
+
+const fiveZones: RunHrZones = { source: "device", boundariesBpm: [120, 140, 160, 180], basis: "derivedFromRecords", buckets: [
+  { index: 0, lowerBpm: null, upperBpmExclusive: 120, seconds: 60, deviceSeconds: 60 },
+  { index: 1, lowerBpm: 120, upperBpmExclusive: 140, seconds: 240, deviceSeconds: 240 },
+  { index: 2, lowerBpm: 140, upperBpmExclusive: 160, seconds: 300, deviceSeconds: 300 },
+  { index: 3, lowerBpm: 160, upperBpmExclusive: 180, seconds: 120, deviceSeconds: 120 },
+  { index: 4, lowerBpm: 180, upperBpmExclusive: null, seconds: 60, deviceSeconds: 60 }] };
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`${scheme}: every zone segment has its own colour, the same as its LT chip`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.route("**/api/v2/lt/tests", (route) => route.fulfill({ json: { items: [] } }));
+    await page.route("**/api/v2/lt/current", (route) => route.fulfill({ json: { current: null } }));
+    await page.route("**/api/v2/lt/zone-time", (route) => route.fulfill({ json: { lthrBpm: 160, windowDays: 28, runCount: 1, zones: [
+      { zone: 1, lowerBpm: null, upperBpmExclusive: 136, seconds: 10 }, { zone: 2, lowerBpm: 136, upperBpmExclusive: 144, seconds: 10 },
+      { zone: 3, lowerBpm: 144, upperBpmExclusive: 152, seconds: 10 }, { zone: 4, lowerBpm: 152, upperBpmExclusive: 160, seconds: 10 },
+      { zone: 5, lowerBpm: 160, upperBpmExclusive: null, seconds: 10 }] } }));
+    await open(page, fiveZones);
+    const segments = page.locator(".runs-hr-zones .zone-bar-segment");
+    await expect(segments).toHaveCount(5);
+    const colours = (locator: typeof segments) => locator.evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor));
+    const bar = await colours(segments);
+    expect(new Set(bar).size).toBe(5);
+    await page.goto("/lt");
+    const chips = page.locator(".lt-zone-chip");
+    await expect(chips).toHaveCount(5);
+    expect(await colours(chips)).toEqual(bar);
+  });
+}

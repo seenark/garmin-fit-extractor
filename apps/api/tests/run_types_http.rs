@@ -351,3 +351,127 @@ async fn matched_activity_shows_the_run_type_name() {
         .unwrap();
     assert_eq!(row["runType"], "Tempo");
 }
+
+#[tokio::test]
+async fn starter_types_have_name_defaults_and_new_types_get_the_first_unused_pair() {
+    let (app, pool) = app().await;
+    let me = runner(&pool).await;
+    let items = types(&app, &me).await;
+    let style: Vec<(&str, &str)> = items
+        .iter()
+        .map(|t| (t["pattern"].as_str().unwrap(), t["color"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        style,
+        [
+            ("hills", "sage"),
+            ("waves", "plum"),
+            ("peaks", "sky"),
+            ("dunes", "sand"),
+            ("zigzag", "clay"),
+            ("peaks", "moss"),
+            ("steps", "sun"),
+        ]
+    );
+
+    // hills/sage and peaks/sky are taken, so the first free pair of the sequence is waves/sand.
+    let (status, created) = send(
+        &app,
+        "POST",
+        "/api/v2/run-types",
+        &me,
+        Some(json!({"name": "A"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(
+        (created["pattern"].as_str(), created["color"].as_str()),
+        (Some("waves"), Some("sand"))
+    );
+    let (_, second) = send(
+        &app,
+        "POST",
+        "/api/v2/run-types",
+        &me,
+        Some(json!({"name": "B"})),
+    )
+    .await;
+    assert_ne!(
+        (&second["pattern"], &second["color"]),
+        (&created["pattern"], &created["color"])
+    );
+
+    // An explicit style is kept; a half style is completed by the server.
+    let (_, styled) = send(
+        &app,
+        "POST",
+        "/api/v2/run-types",
+        &me,
+        Some(json!({"name": "C", "pattern": "track", "color": "ink"})),
+    )
+    .await;
+    assert_eq!(
+        (styled["pattern"].as_str(), styled["color"].as_str()),
+        (Some("track"), Some("ink"))
+    );
+    let (_, half) = send(
+        &app,
+        "POST",
+        "/api/v2/run-types",
+        &me,
+        Some(json!({"name": "D", "color": "rose"})),
+    )
+    .await;
+    assert_eq!(half["color"], "rose");
+    assert!(half["pattern"].is_string());
+}
+
+#[tokio::test]
+async fn styles_outside_the_sets_are_rejected_and_updates_change_only_what_is_sent() {
+    let (app, pool) = app().await;
+    let me = runner(&pool).await;
+    for bad in [
+        json!({"name": "X", "pattern": "spiral"}),
+        json!({"name": "X", "color": "neon"}),
+    ] {
+        let (status, body) = send(&app, "POST", "/api/v2/run-types", &me, Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["code"], "INVALID_RUN_TYPE");
+    }
+    let easy = types(&app, &me).await[0].clone();
+    let path = format!("/api/v2/run-types/{}", easy["id"].as_str().unwrap());
+    for bad in [
+        json!({"pattern": "spiral"}),
+        json!({"color": "neon"}),
+        json!({}),
+    ] {
+        let (status, body) = send(&app, "PUT", &path, &me, Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (status, updated) = send(&app, "PUT", &path, &me, Some(json!({"pattern": "cloud"}))).await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(
+        (
+            updated["name"].as_str(),
+            updated["pattern"].as_str(),
+            updated["color"].as_str()
+        ),
+        (Some("Easy"), Some("cloud"), Some("sage"))
+    );
+    let (_, renamed) = send(
+        &app,
+        "PUT",
+        &path,
+        &me,
+        Some(json!({"name": "Jog", "color": "sun"})),
+    )
+    .await;
+    assert_eq!(
+        (
+            renamed["name"].as_str(),
+            renamed["pattern"].as_str(),
+            renamed["color"].as_str()
+        ),
+        (Some("Jog"), Some("cloud"), Some("sun"))
+    );
+}

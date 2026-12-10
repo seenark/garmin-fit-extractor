@@ -1,5 +1,5 @@
 import { routeHead, routeStroke } from "../../video";
-import { mapElements, type MapLayer, type RouteTransform } from "./map";
+import { mapElements, plateElement, type MapLayer, type RouteTransform } from "./map";
 
 export interface RouteBox { x: number; y: number; width: number; height: number }
 export interface RouteColors { line: string; start: string; end: string; /** Optional outline drawn around both dots. */ rim?: string }
@@ -57,7 +57,7 @@ export const MAP_ROUTE_PADDING = .12;
 
 /** The box a route is fitted in when drawn over `map`: `box` itself without a map, else `box` inset on every side so some map shows around the run. */
 export function mapRouteBox(box: RouteBox, map: MapLayer | undefined): RouteBox {
-  if (!map) return box;
+  if (!map?.image) return box;
   const pad = MAP_ROUTE_PADDING * Math.min(box.width, box.height);
   return { x: box.x + pad, y: box.y + pad, width: box.width - 2 * pad, height: box.height - 2 * pad };
 }
@@ -68,6 +68,8 @@ export function mapRouteBox(box: RouteBox, map: MapLayer | undefined): RouteBox 
  */
 export function routeMap(points: RoutePoints, box: RouteBox, strokeWidth: number, map: MapLayer | undefined, inset = strokeWidth * 2): string {
   if (!map || points.length === 0) return "";
+  const plate = map.plate ? plateElement(map.plate, box) : "";
+  if (!map.image) return plate;
   const transform = routeTransform(points, mapRouteBox(box, map), inset);
-  return transform.scale > 0 ? mapElements(map, box, transform) : "";
+  return transform.scale > 0 ? plate + mapElements({ ...map, image: map.image }, box, transform) : plate;
 }

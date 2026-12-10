@@ -10,6 +10,9 @@
 .cal-text-btn { font-size: var(--text-base); font-weight: var(--font-weight-semibold); padding-inline: var(--space-xs); }
 .cal-icon-btn:hover:not(:disabled), .cal-text-btn:hover:not(:disabled) { background: transparent; box-shadow: none; transform: none; }
 .cal-icon-btn:active:not(:disabled), .cal-text-btn:active:not(:disabled) { opacity: 0.55; transform: none; }
+/* The plan's actions (วันนี้, view, add) are wider than a side column; the trailing slot takes its own width and the title centres in what is left. */
+.app-shell:has(.cal-root) .nav-bar { grid-template-columns: auto minmax(0, 1fr) auto; }
+.app-shell:has(.cal-root) .nav-title { justify-content: center; }
 .cal-icon-btn:disabled, .cal-text-btn:disabled { opacity: 0.4; }
 
 /* ---- week strip: three weeks side by side, one screen wide, bleeding to the screen edge ---- */

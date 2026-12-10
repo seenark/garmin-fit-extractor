@@ -1,0 +1,27 @@
+/* A Run Type tile: pattern art on a paper-coloured square. Colours come from the --rt-* vars of runTypeStyleVars. */
+.pattern-tile, .rt-swatch { --rt-tile: var(--rt-tile-light); --rt-layer: var(--rt-layer-light); --rt-ink: var(--rt-ink-light); }
+.pattern-tile { background: var(--rt-tile); block-size: 3rem; border-radius: 0.75rem; box-shadow: var(--lift); display: block; flex: none; inline-size: 3rem; overflow: hidden; }
+.pattern-tile[data-size="lg"] { block-size: 4.5rem; border-radius: 1rem; inline-size: 4.5rem; }
+.pattern-tile[data-size="sm"] { block-size: 2.25rem; border-radius: 0.5rem; inline-size: 2.25rem; }
+.pattern-tile svg { block-size: 100%; display: block; inline-size: 100%; }
+:root[data-theme="dark"] .pattern-tile, :root[data-theme="dark"] .rt-swatch { --rt-tile: var(--rt-tile-dark); --rt-layer: var(--rt-layer-dark); --rt-ink: var(--rt-ink-dark); }
+
+.rt-style { display: grid; gap: var(--space-xs); }
+.rt-patterns { display: grid; gap: var(--space-xs); grid-template-columns: repeat(4, 1fr); }
+.rt-pattern { align-items: center; background: none; border: 0; color: var(--color-muted); display: flex; flex-direction: column; font-size: var(--text-sm); gap: var(--space-2xs); padding: var(--space-2xs); }
+.rt-pattern[aria-pressed="true"] { color: var(--color-accent-strong); font-weight: 600; }
+.rt-pattern[aria-pressed="true"] .pattern-tile { box-shadow: 0 0 0 2.5px var(--color-accent), var(--lift); }
+.rt-swatches { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.rt-swatch { background: var(--rt-layer); block-size: 2.5rem; border: 0; border-radius: 50%; box-shadow: var(--lift); inline-size: 2.5rem; padding: 0; position: relative; }
+.rt-swatch[aria-pressed="true"]::after { border-radius: 50%; box-shadow: 0 0 0 2.5px var(--color-accent); content: ""; inset: -5px; position: absolute; }
+.rt-row { align-items: center; display: flex; gap: var(--space-sm); }
+.rt-row > input { flex: 1; min-inline-size: 0; }
+.rt-edit { background: var(--color-paper-2); border-radius: var(--radius-control); display: grid; gap: var(--space-sm); padding: var(--space-sm); }
+.rt-edit-item { display: grid; gap: var(--space-xs); }
+.rt-tile-button { background: none; border: 0; flex: none; padding: 0; }
+.rt-list { gap: var(--space-md); list-style: none; margin: 0; padding: 0; }
+.rt-actions { display: flex; gap: var(--space-sm); justify-content: flex-end; }
+
+/* A run icon is as large as the kind emblem it replaces, so swapping it never moves a row. */
+.pattern-tile.run-icon { block-size: 2.875rem; border-radius: 0.6875rem; inline-size: 2.875rem; }
+.pattern-tile.run-icon[data-size="lg"] { block-size: 3.75rem; border-radius: 0.875rem; inline-size: 3.75rem; }

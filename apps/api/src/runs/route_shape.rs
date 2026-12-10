@@ -73,6 +73,75 @@ pub fn shape(points: &[(f64, f64)]) -> Option<RouteShape> {
     outline(points).map(|(shape, _)| shape)
 }
 
+/// Version of the icon route derivation; a change re-runs the icon backfill for every run.
+pub const ICON_VERSION: &str = "icon-route-1";
+/// Points an icon route carries.
+pub const ICON_POINTS: usize = 32;
+
+/// The Route Shape resampled for a run icon: [`ICON_POINTS`] points evenly spaced along the
+/// path, refitted so the larger span is exactly 0..1 and the shorter axis is centred. Like the
+/// shape it carries no coordinates, scale or start location. `None` when there is no shape.
+pub fn icon(points: &[(f64, f64)]) -> Option<Vec<[f64; 2]>> {
+    let shape = shape(points)?.points;
+    let mut cumulative = vec![0.0];
+    for pair in shape.windows(2) {
+        let last = *cumulative.last().unwrap();
+        cumulative.push(last + (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]));
+    }
+    let total = *cumulative.last().unwrap();
+    if !(total.is_finite() && total > 0.0) {
+        return None;
+    }
+    let mut segment = 0;
+    let resampled: Vec<[f64; 2]> = (0..ICON_POINTS)
+        .map(|i| {
+            let target = total * i as f64 / (ICON_POINTS - 1) as f64;
+            while segment + 2 < cumulative.len() && cumulative[segment + 1] < target {
+                segment += 1;
+            }
+            let (from, to) = (shape[segment], shape[segment + 1]);
+            let length = cumulative[segment + 1] - cumulative[segment];
+            let t = if length > 0.0 {
+                ((target - cumulative[segment]) / length).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            [
+                from[0] + (to[0] - from[0]) * t,
+                from[1] + (to[1] - from[1]) * t,
+            ]
+        })
+        .collect();
+    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in &resampled {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(p[axis]);
+            max[axis] = max[axis].max(p[axis]);
+        }
+    }
+    let span = [max[0] - min[0], max[1] - min[1]];
+    let largest = span[0].max(span[1]);
+    if largest <= 0.0 {
+        return None;
+    }
+    let margin = [
+        (1.0 - span[0] / largest) / 2.0,
+        (1.0 - span[1] / largest) / 2.0,
+    ];
+    let round = |v: f64| (v * 1_000.0).round() / 1_000.0;
+    Some(
+        resampled
+            .iter()
+            .map(|p| {
+                [
+                    round((p[0] - min[0]) / largest + margin[0]),
+                    round((p[1] - min[1]) / largest + margin[1]),
+                ]
+            })
+            .collect(),
+    )
+}
+
 /// Thailand, the area the self-hosted map tiles cover (west, south, east, north in degrees).
 /// The tile build script uses the same box.
 pub const COVERAGE: [f64; 4] = [97.3, 5.6, 105.7, 20.5];
@@ -373,5 +442,23 @@ mod tests {
         assert!(within_coverage(&[(13.7, 100.5), (18.8, 98.9)]));
         assert!(!within_coverage(&[(13.7, 100.5), (1.35, 103.8)]));
         assert!(!within_coverage(&[(13.7, 100.5), (f64::NAN, 100.0)]));
+    }
+
+    #[test]
+    fn icon_has_fixed_point_count_and_fills_the_unit_square() {
+        let n = 2000;
+        let looped: Vec<(f64, f64)> = (0..n)
+            .map(|i| {
+                let t = i as f64 / (n - 1) as f64 * std::f64::consts::TAU;
+                (13.7 + 0.01 * t.sin(), 100.5 + 0.02 * t.cos())
+            })
+            .collect();
+        let points = icon(&looped).unwrap();
+        assert_eq!(points.len(), ICON_POINTS);
+        let max = |axis: usize| points.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
+        let min = |axis: usize| points.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
+        assert_eq!((min(0), max(0)), (0.0, 1.0));
+        assert!(points.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+        assert_eq!(icon(&[(1.0, 2.0)]), None);
     }
 }

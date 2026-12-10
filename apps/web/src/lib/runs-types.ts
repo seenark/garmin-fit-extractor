@@ -1,5 +1,6 @@
 import type { WorkoutKind } from "./plan-api";
 import type { ShoeUsage } from "./shoes-api";
+export type RunTypeSource = "user" | "ai" | "plan";
 export type RunOrder = "asc" | "desc";
 export interface RunMetrics {
   distanceMeters: number | null;
@@ -13,7 +14,7 @@ export interface RunMetrics {
   averageCadenceStepsPerMinute: number | null;
 }
 export interface RunProcessing { status: "queued" | "processing" | "ready" | "failed"; stale: boolean; updateFailed: boolean; errorCode: string | null; historyStatus?: "pending" | "ready" | "failed"; }
-export interface RunSummary { id: string; startTime: string | null; endTime: string | null; summary: RunMetrics; processing: RunProcessing; sourceUnavailable: boolean; revisionId: string | null; possibleDuplicate?: boolean; /** Run Type of the matched Planned Workout; read-only. */ runType?: string | null; /** Shoe Usages of the activity; empty when none. */ shoeUsages?: ShoeUsage[]; }
+export interface RunSummary { id: string; startTime: string | null; endTime: string | null; summary: RunMetrics; processing: RunProcessing; sourceUnavailable: boolean; revisionId: string | null; possibleDuplicate?: boolean; /** The effective Run Type: the run's own, else the matched Planned Workout's. */ runType?: string | null; runTypeId?: string | null; /** Pattern and colour keys of the effective Run Type; null when there is none. */ runTypePattern?: string | null; runTypeColor?: string | null; /** Where the effective Run Type came from; null when there is none. */ runTypeSource?: RunTypeSource | null; /** Shoe Usages of the activity; empty when none. */ shoeUsages?: ShoeUsage[]; /** Coordinate-free outline (~32 [x,y] points in the unit square); null without GPS or before its backfill. */ iconRoute?: [number, number][] | null; }
 export interface RunPage { items: RunSummary[]; total: number; limit: number; offset: number; }
 /** One downsampled chart point; a missing reading is null, never 0. */
 export interface RunSeriesPoint { elapsedSeconds: number; distanceMeters: number | null; paceSecondsPerKm: number | null; heartRateBpm: number | null; powerWatts: number | null; cadenceStepsPerMinute: number | null; altitudeMeters: number | null; }

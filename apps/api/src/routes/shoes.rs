@@ -249,13 +249,14 @@ async fn detail(
         WHERE u.owner_id=$1 AND u.shoe_id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones x WHERE x.activity_id=a.id) \
         ORDER BY a.start_order DESC, a.id DESC")))
         .bind(&owner).bind(&id).fetch_all(&state.db).await.map_err(database)?;
-    let activities = rows.iter().map(|r| json!({
+    let mut activities = rows.iter().map(|r| json!({
         "id": r.get::<String, _>("id"),
         "startTime": r.get::<String, _>("start_time"),
         "localDate": r.get::<Option<String>, _>("local_date"),
         "summary": serde_json::from_str::<Value>(&r.get::<String, _>("summary")).unwrap_or(Value::Null),
         "distanceMeters": r.get::<Option<f64>, _>("used"),
     })).collect::<Vec<_>>();
+    super::runs::add_run_icons(&state.db, &owner, &mut activities).await?;
     shoe["usageCount"] = shoe["activityCount"].clone();
     shoe["activities"] = Value::Array(activities);
     Ok(Json(shoe))

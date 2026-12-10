@@ -24,7 +24,9 @@ export const setRunShoes = (activityId: string, usages: { shoeId: string; distan
 const photoRequest = async (id: string, init: RequestInit) => { await responseOrError(await fetch(`/api/v2/shoes/${id}/photo`, { ...init, credentials: "same-origin" })); };
 export const putShoePhoto = (id: string, photo: Blob) => photoRequest(id, { method: "PUT", headers: { "Content-Type": photo.type }, body: photo });
 export const deleteShoePhoto = (id: string) => photoRequest(id, { method: "DELETE" });
-export interface ShoeActivity {
+/** What RunIcon draws; the API adds these to every list that shows a run. */
+export interface RunIconFields { runTypePattern?: string | null; runTypeColor?: string | null; iconRoute?: [number, number][] | null }
+export interface ShoeActivity extends RunIconFields {
   id: string; startTime: string; localDate: string | null; distanceMeters: number | null;
   summary: { distanceMeters: number | null; averagePaceSecondsPerKm: number | null; averageHeartRateBpm: number | null };
 }
@@ -32,7 +34,7 @@ export interface ShoeActivity {
 export interface ShoeDetail extends Shoe { usageCount: number; activities: ShoeActivity[] }
 export const getShoe = (id: string) => request<ShoeDetail>(`/api/v2/shoes/${id}`);
 export const deleteShoe = (id: string) => request<{ removedUsages: number }>(`/api/v2/shoes/${id}`, { method: "DELETE" });
-export interface UnassignedPage { items: { id: string; startTime: string | null; summary: { distanceMeters: number | null }; shoeUsages: ShoeUsage[] }[]; total: number; limit: number; offset: number }
+export interface UnassignedPage { items: (RunIconFields & { id: string; startTime: string | null; summary: { distanceMeters: number | null }; shoeUsages: ShoeUsage[] })[]; total: number; limit: number; offset: number }
 /** Activities with no Shoe Usage at all, newest first. */
 export const listUnassigned = (offset: number, limit = 20) =>
   request<UnassignedPage>(`/api/v2/shoes/unassigned?limit=${limit}&offset=${offset}`);

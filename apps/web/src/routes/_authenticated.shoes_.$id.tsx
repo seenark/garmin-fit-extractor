@@ -2,7 +2,8 @@ import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import "../shoes.css";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
-import { Emblem, ShoeEmblem } from "../components/emblem";
+import { ShoeEmblem } from "../components/emblem";
+import { RunIcon } from "../components/run-icon";
 import { NavBar } from "../components/nav-bar";
 import { LargeTitle } from "../components/large-title";
 import { Sheet } from "../components/sheet";
@@ -63,7 +64,7 @@ function ShoeDetailPage() {
       {shoe.activities.length === 0 ? <p className="shoe-empty">ยังไม่มีกิจกรรมที่ใช้รองเท้าคู่นี้</p> : <ul className="shoe-rows" data-testid="shoe-activities">
         {shoe.activities.map(a => <li key={a.id}>
           <Link className="shoe-row" to="/extractions/$id" params={{ id: a.id }} search={{ order: "desc" }}>
-            <Emblem kind="run" />
+            <RunIcon run={a} />
             <span className="shoe-row-body">
               <span className="shoe-row-text">
                 <span className="shoe-row-title">{a.localDate ? formatDate(a.localDate) : a.startTime}</span>

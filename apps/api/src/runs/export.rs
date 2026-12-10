@@ -236,6 +236,10 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     for id in ids.iter() {
         shoes.push(shoe_rows(&mut transaction, &owner, id).await?);
     }
+    let mut run_types = Vec::new();
+    for id in ids.iter() {
+        run_types.push(run_type_value(&mut transaction, &owner, id).await?);
+    }
     let snapshot_token = token.clone();
     let snapshot_generated = generated.clone();
     let cancel = monitor_creation(pool.clone(), owner.clone(), ids.clone());
@@ -250,8 +254,11 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
             &pins,
             &request,
             &snapshot_generated,
-            &contexts,
-            &shoes,
+            &PerRun {
+                contexts: &contexts,
+                shoes: &shoes,
+                run_types: &run_types,
+            },
         )?;
         writer.inner.write_all(b"\n").map_err(|_| internal())?;
         writer.inner.flush().map_err(|_| internal())?;
@@ -575,6 +582,7 @@ pub fn snapshot(
         }
         omissions.extend(removed.as_array().ok_or_else(internal)?.iter().cloned());
         safe["shoes"] = activity.get("shoes").cloned().unwrap_or_else(|| json!([]));
+        safe["runType"] = activity.get("runType").cloned().unwrap_or(Value::Null);
         if request.mode == ExportMode::Full {
             output.push(safe);
         } else {
@@ -589,7 +597,7 @@ pub fn snapshot(
                 &activity["fieldTestThreshold"],
                 &activity["plannedWorkout"],
             );
-            let mut coach = json!({"id":id,"startTime":normalized["startTime"],"endTime":normalized["endTime"],"subtype":normalized["subtype"],"summary":normalized["summary"],"laps":normalized["laps"],"segments":analysis["segments"],"samples":samples,"quality":analysis["quality"],"shoes":safe["shoes"],"transformations":analysis["transformations"].as_array().cloned().unwrap_or_default()});
+            let mut coach = json!({"id":id,"startTime":normalized["startTime"],"endTime":normalized["endTime"],"subtype":normalized["subtype"],"summary":normalized["summary"],"laps":normalized["laps"],"segments":analysis["segments"],"samples":samples,"quality":analysis["quality"],"shoes":safe["shoes"],"runType":safe["runType"],"transformations":analysis["transformations"].as_array().cloned().unwrap_or_default()});
             coach["transformations"]
                 .as_array_mut()
                 .unwrap()
@@ -1301,6 +1309,26 @@ async fn coach_context(
 
 const COACH_FORMAT_VERSION: &str = "2.2.0";
 
+/// The effective Run Type of one activity and who set it: {"name","source"} with source user, ai or plan; null when none.
+async fn run_type_value(
+    transaction: &mut Transaction<'static, Postgres>,
+    owner: &str,
+    activity: &str,
+) -> Result<Value, ApiError> {
+    let row = sqlx::query("SELECT COALESCE(own.name,pt.name) AS name, CASE WHEN own.id IS NOT NULL THEN a.run_type_source WHEN pt.id IS NOT NULL THEN 'plan' END AS source FROM runs_activities a LEFT JOIN run_types own ON own.id=a.run_type_id AND own.owner_id=a.owner_id LEFT JOIN LATERAL (SELECT rt.id,rt.name FROM planned_workouts p JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) pt ON true WHERE a.owner_id=$1 AND a.id=$2")
+        .bind(owner).bind(activity).fetch_optional(&mut **transaction).await.map_err(|_| internal())?;
+    let Some(row) = row else {
+        return Ok(Value::Null);
+    };
+    let name = row
+        .try_get::<Option<String>, _>("name")
+        .map_err(|_| internal())?;
+    let source = row
+        .try_get::<Option<String>, _>("source")
+        .map_err(|_| internal())?;
+    Ok(name.map_or(Value::Null, |name| json!({"name":name,"source":source})))
+}
+
 /// Shoes worn on one activity: (brand/model/nickname, distance; None = whole activity).
 async fn shoe_rows(
     transaction: &mut Transaction<'static, Postgres>,
@@ -1818,14 +1846,19 @@ fn write_archive<W: Write>(
     projection.into_inner().finish_checked()
 }
 
+struct PerRun<'a> {
+    contexts: &'a [CoachContext],
+    shoes: &'a [Vec<(Value, Option<f64>, String)>],
+    run_types: &'a [Value],
+}
+
 fn write_snapshot(
     writer: &mut PrettyWriter<SnapshotWriter>,
     owner: &str,
     pins: &[Pin],
     request: &ExportRequest,
     generated: &str,
-    contexts: &[CoachContext],
-    shoes: &[Vec<(Value, Option<f64>, String)>],
+    per_run: &PerRun,
 ) -> Result<Value, ApiError> {
     let transaction = writer.inner.transaction.clone();
     let cancel = writer.inner.cancel.clone();
@@ -1899,7 +1932,7 @@ fn write_snapshot(
                 super::thresholds::export_projection(&safe["analysis"]["thresholds"]);
         }
         let shoes = resolve_shoes(
-            &shoes[index],
+            &per_run.shoes[index],
             normalized["summary"]["distanceMeters"].as_f64(),
         );
         if index > 0 {
@@ -1936,11 +1969,13 @@ fn write_snapshot(
                 Some(&source),
             )?;
             merge_omissions(&mut omissions, removed)?;
+            literal(writer, b",\"runType\":")?;
+            encoded(writer, &per_run.run_types[index])?;
             literal(writer, b",\"shoes\":")?;
             encoded(writer, &shoes)?;
             literal(writer, b"}")?;
         } else {
-            let context = &contexts[index];
+            let context = &per_run.contexts[index];
             let transformation = write_coach(
                 writer,
                 owner,
@@ -1952,6 +1987,7 @@ fn write_snapshot(
                     plan: &context.plan,
                     field_test: &context.field_test,
                     shoes: &shoes,
+                    run_type: &per_run.run_types[index],
                 },
                 &mut omissions,
                 Projection::with_source(Document::Normalized, policy, &source),
@@ -1996,6 +2032,7 @@ struct CoachInput<'a> {
     plan: &'a Value,
     field_test: &'a Value,
     shoes: &'a Value,
+    run_type: &'a Value,
 }
 
 fn write_coach(
@@ -2013,6 +2050,7 @@ fn write_coach(
         plan,
         field_test,
         shoes,
+        run_type,
     } = input;
     let root = projection
         .try_value(
@@ -2112,6 +2150,8 @@ fn write_coach(
         literal(writer, b":")?;
         encoded(writer, value)?;
     }
+    literal(writer, b",\"runType\":")?;
+    encoded(writer, run_type)?;
     literal(writer, b",\"segments\":")?;
     encoded(writer, &safe["analysis"]["segments"])?;
     literal(writer, b",\"shoes\":")?;

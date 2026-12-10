@@ -122,6 +122,8 @@ export interface ShareCardModel {
   moment: Moment;
   /** Set only when Map Context is on, the style supports it, there is a route and the map image is ready. */
   map: { image: MapContextImage; fade: number; roundness: number } | null;
+  /** Translucent plate under the route (and its Map Context), set only over a photo or transparent background with a route and a value above 0. */
+  plate: { opacity: number; roundness: number } | null;
 }
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -161,5 +163,6 @@ export function buildShareCardModel(input: ShareInput, options: ShareOptions): S
     map: options.mapContext && SHARE_STYLE_MAP_CONTEXT[options.style] && input.mapImage && input.routeShape && options.showRoute
       ? { image: input.mapImage, fade: options.mapFade, roundness: options.mapRoundness }
       : null,
+    plate: options.showRoute && options.background !== "theme" && options.routeBackdrop > 0 ? { opacity: options.routeBackdrop, roundness: options.mapRoundness } : null,
   };
 }
