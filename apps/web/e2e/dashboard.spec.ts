@@ -57,6 +57,17 @@ async function mock(page: Page, data: Mock) {
   return { seen, failed };
 }
 
+test("a week past its plan says by how much and fills the strip", async ({ page }) => {
+  await mock(page, { ...full, plan: { ...full.plan, weeks: [{ ...week, plannedDistanceMeters: 10500, actualDistanceMeters: 11600 }] } });
+  await page.goto("/");
+  const hero = page.getByTestId("dash-week");
+  await expect(hero).toContainText("จากแผน 10.5 กม. · เกินแผน 1.1 กม.");
+  const strip = hero.getByRole("progressbar");
+  await expect(strip).toHaveAttribute("aria-valuenow", "10500");
+  const [track, fill] = await strip.evaluate((el) => [el.getBoundingClientRect().width, el.firstElementChild!.getBoundingClientRect().width]);
+  expect(fill).toBeCloseTo(track, 0);
+});
+
 test("home shows today, week vs plan, latest runs, next three workouts, LT and Garmin status without fetching run detail", async ({ page }) => {
   const { seen, failed } = await mock(page, full);
   await page.goto("/");
