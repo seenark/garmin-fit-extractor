@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runner’s Garage · ต้นแบบ Summary Card</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;800&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; font-family: Kanit, system-ui, sans-serif; background: #f4efe4; color: #1e1c19; }
+  .wrap { max-width: 430px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 28px; margin: 8px 0 2px; }
+  .sub { color: #6b645a; margin: 0 0 12px; font-size: 14px; }
+  .stage { display: flex; justify-content: center; margin: 12px 0; }
+  .stage svg { width: 100%; height: auto; border-radius: 14px; box-shadow: 0 10px 30px rgba(40,30,10,.18); }
+  h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #6b645a; margin: 18px 0 6px; border-bottom: 1px solid #d9d0bf; padding-bottom: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button, .toggles label { font: inherit; font-size: 14px; border: 1px solid #cfc5b2; background: #fbf8f1; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: #1e1c19; color: #fbf8f1; border-color: #1e1c19; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+  .toggles label { display: inline-flex; gap: 6px; align-items: center; }
+  .custom { display: none; gap: 8px; margin-top: 8px; font-size: 14px; }
+  .custom.on { display: flex; }
+  .custom input { font: inherit; font-size: 14px; }
+  .note { font-size: 13px; color: #8a2f1f; min-height: 1em; }
+  .actions { display: flex; gap: 8px; margin: 16px 0 40px; }
+  .actions button { flex: 1; font: inherit; padding: 12px; border-radius: 12px; border: 0; background: #1e1c19; color: #fbf8f1; }
+  .actions button:disabled { opacity: .35; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Summary Card</h1>
+  <p class="sub">ต้นแบบ · ข้อมูลจำลอง · เข้าจาก Calendar ได้ Summary Range ของสัปดาห์หรือเดือนที่เปิดอยู่</p>
+
+  <div class="stage" id="stage"></div>
+  <p class="note" id="note"></p>
+
+  <h2>Summary Range</h2>
+  <div class="chips" id="ranges"></div>
+  <div class="custom" id="custom">
+    <input type="date" id="from"> ถึง <input type="date" id="to">
+  </div>
+
+  <h2>แสดงบนการ์ด</h2>
+  <div class="toggles" id="toggles"></div>
+
+  <h2>Route Shape + Map Context</h2>
+  <div class="chips" id="routeModes"></div>
+
+  <h2>Share Style</h2>
+  <div class="chips" id="styles"></div>
+
+  <h2>Color Theme</h2>
+  <div class="chips" id="themes"></div>
+
+  <h2>ขนาด</h2>
+  <div class="chips" id="sizes"></div>
+
+  <div class="actions">
+    <button id="replay">Replay</button>
+    <button id="save" disabled title="ต้นแบบไม่สร้างไฟล์">บันทึก PNG / วิดีโอ</button>
+  </div>
+</div>
+
+<script>
+// Same palettes as apps/web/src/lib/share-card/themes.ts (subset).
+const THEMES = {
+  "garage-blue": { name: "Garage Blue", background: "#F3F8FE", surface: "#FFFFFF", ink: "#0D2240", muted: "#5F738C", accent: "#1E88E5", accent2: "#64B5F6" },
+  "mono": { name: "Mono", background: "#000000", surface: "#161616", ink: "#FFFFFF", muted: "#A3A3A3", accent: "#FFFFFF", accent2: "#8A8A8A" },
+  "nord": { name: "Nord", background: "#2E3440", surface: "#3B4252", ink: "#ECEFF4", muted: "#A3ABB9", accent: "#88C0D0", accent2: "#A3BE8C" },
+  "dracula": { name: "Dracula", background: "#282A36", surface: "#343746", ink: "#F8F8F2", muted: "#A4A9C6", accent: "#FF79C6", accent2: "#BD93F9" },
+  "catppuccin-latte": { name: "Latte", background: "#EFF1F5", surface: "#FFFFFF", ink: "#4C4F69", muted: "#7C7F93", accent: "#8839EF", accent2: "#FE640B" },
+  "flexoki-light": { name: "Flexoki", background: "#FFFCF0", surface: "#F2F0E5", ink: "#100F0F", muted: "#6F6E69", accent: "#D14D41", accent2: "#3AA99F" },
+};
+const SIZES = { story: [1080, 1920], portrait: [1080, 1350], square: [1080, 1080] };
+const STYLES = ["paper", "glass", "minimal"];
+const ITEMS = [
+  ["distance", "ระยะรวม", true], ["time", "เวลารวม", true], ["count", "จำนวนครั้ง", true], ["pace", "เพซเฉลี่ย", true],
+  ["elev", "ความสูงสะสม", true], ["chart", "กราฟรายวัน", true], ["runTypes", "Run Type", true], ["routes", "Route Shape", true],
+  ["brand", "Brand Mark", true],
+];
+const RUN_TYPES = { Easy: "#4CAF50", Long: "#3F7FD9", Tempo: "#F28C28", Interval: "#D64545" };
+
+// Mock Run Activities over ~120 days, deterministic.
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const iso = (d) => d.toISOString().slice(0, 10);
+const addDays = (s, n) => { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+const today = iso(new Date());
+const RUNS = [];
+for (let i = 0; i < 120; i++) {
+  const date = addDays(today, -i);
+  if (rnd() < 0.42) continue;
+  const type = rnd() < 0.15 ? null : Object.keys(RUN_TYPES)[Math.floor(rnd() * 4)];
+  const km = type === "Long" ? 16 + rnd() * 8 : type === "Interval" ? 8 + rnd() * 3 : 5 + rnd() * 7;
+  const pace = (type === "Easy" || !type ? 390 : type === "Long" ? 370 : 300) + rnd() * 40;
+  const pts = []; let x = 0, y = 0, a = rnd() * 6.28;
+  for (let k = 0; k < 40; k++) { a += (rnd() - .5) * 1.1; x += Math.cos(a); y += Math.sin(a); pts.push([x, y]); }
+  RUNS.push({ date, type, km, sec: km * pace, elev: km * (4 + rnd() * 9), pts });
+}
+
+const weekStart = (s) => { const d = new Date(s + "T00:00:00Z"); return addDays(s, -((d.getUTCDay() + 6) % 7)); };
+const monthStart = (s) => s.slice(0, 8) + "01";
+const monthEnd = (s) => { const d = new Date(s.slice(0, 8) + "01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return iso(d); };
+const RANGES = {
+  thisWeek: ["สัปดาห์นี้", () => [weekStart(today), addDays(weekStart(today), 6)]],
+  lastWeek: ["สัปดาห์ก่อน", () => [addDays(weekStart(today), -7), addDays(weekStart(today), -1)]],
+  thisMonth: ["เดือนนี้", () => [monthStart(today), monthEnd(today)]],
+  lastMonth: ["เดือนก่อน", () => { const p = addDays(monthStart(today), -1); return [monthStart(p), monthEnd(p)]; }],
+  custom: ["กำหนดเอง", () => [$("from").value, $("to").value]],
+};
+
+const state = { range: "thisWeek", style: "paper", theme: "garage-blue", size: "story", routeMode: "grid", show: Object.fromEntries(ITEMS.map(([k, , on]) => [k, on])), progress: 1 };
+const $ = (id) => document.getElementById(id);
+
+function summarize(from, to) {
+  const runs = RUNS.filter((r) => r.date >= from && r.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+  const weekly = days > 31;
+  const buckets = [];
+  for (let d = from; d <= to; d = addDays(d, weekly ? 7 : 1)) {
+    const end = weekly ? addDays(d, 6) : d;
+    buckets.push({ date: d, km: runs.filter((r) => r.date >= d && r.date <= end).reduce((s, r) => s + r.km, 0) });
+  }
+  const types = {};
+  for (const r of runs) { const t = r.type ?? "ไม่ระบุ"; (types[t] ??= { km: 0, n: 0 }); types[t].km += r.km; types[t].n++; }
+  const km = runs.reduce((s, r) => s + r.km, 0), sec = runs.reduce((s, r) => s + r.sec, 0);
+  return { runs, days, weekly, buckets, types, km, sec, elev: runs.reduce((s, r) => s + r.elev, 0), pace: km ? sec / km : 0 };
+}
+
+const clock = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}:${String(m).padStart(2, "0")} ชม.` : `${m} นาที`; };
+const paceText = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")} /กม.`;
+const thaiDate = (s) => new Date(s + "T00:00:00Z").toLocaleDateString("th-TH", { day: "numeric", month: "short", timeZone: "UTC" });
+const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+
+function render() {
+  const [from, to] = RANGES[state.range][1]();
+  const valid = from && to && from <= to && (Date.parse(to) - Date.parse(from)) / 864e5 < 366;
+  $("note").textContent = valid ? "" : "Summary Range ต้องยาว 1 ถึง 366 วัน";
+  if (!valid) return;
+  const s = summarize(from, to);
+  $("note").textContent = s.runs.length ? "" : "ช่วงนี้ไม่มี Run Activity · ปุ่มแชร์ถูกปิด";
+  $("replay").disabled = !s.runs.length;
+  const t = THEMES[state.theme], [W, H] = SIZES[state.size], p = state.progress, sh = state.show;
+  const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+  const grow = (i, n) => ease(p * 1.6 - (i / Math.max(n, 1)) * 0.6);
+  const count = ease(p * 1.4);
+  const pad = 80, compact = H < 1400;
+  let y = pad + (compact ? 20 : 60);
+  const out = [];
+
+  // Background per Share Style.
+  if (state.style === "paper") {
+    out.push(`<rect width="${W}" height="${H}" fill="${t.background}"/>`,
+      `<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/><feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .07 0"/></filter>`,
+      `<rect width="${W}" height="${H}" filter="url(#grain)"/>`,
+      `<rect x="40" y="40" width="${W - 80}" height="${H - 80}" fill="none" stroke="${t.ink}" stroke-opacity=".18" stroke-width="3" stroke-dasharray="2 10" rx="24"/>`);
+  } else if (state.style === "glass") {
+    out.push(`<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${t.accent}"/><stop offset="1" stop-color="${t.accent2}"/></linearGradient>`,
+      `<filter id="blur"><feGaussianBlur stdDeviation="80"/></filter></defs>`,
+      `<rect width="${W}" height="${H}" fill="${t.background}"/>`,
+      `<circle cx="${W * .2}" cy="${H * .25}" r="${W * .45}" fill="url(#bg)" opacity=".55" filter="url(#blur)"/>`,
+      `<circle cx="${W * .9}" cy="${H * .8}" r="${W * .4}" fill="${t.accent2}" opacity=".45" filter="url(#blur)"/>`,
+      `<rect x="48" y="48" width="${W - 96}" height="${H - 96}" rx="56" fill="${t.surface}" fill-opacity=".38" stroke="${t.ink}" stroke-opacity=".12" stroke-width="2"/>`);
+  } else {
+    out.push(`<rect width="${W}" height="${H}" fill="${t.background}"/>`);
+  }
+
+  const txt = (x, yy, size, weight, fill, body, anchor = "start", extra = "") =>
+    `<text x="${x}" y="${yy}" font-family="Kanit" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}" ${extra}>${esc(body)}</text>`;
+
+  const bgEnd = out.length;
+  // Header.
+  const label = state.range === "thisWeek" || state.range === "lastWeek" ? "WEEK" : state.range.endsWith("Month") ? "MONTH" : `${s.days} DAYS`;
+  out.push(txt(pad, y, 34, 600, t.accent, `${label} IN RUNNING`, "start", 'letter-spacing="6"'));
+  y += 58;
+  out.push(txt(pad, y, 42, 400, t.muted, `${thaiDate(from)} – ${thaiDate(to)}`));
+  y += compact ? 40 : 80;
+
+  if (sh.distance) {
+    const big = state.style === "minimal" ? 260 : 220;
+    y += big * .78;
+    out.push(txt(pad - 6, y, big, 800, t.ink, (s.km * count).toFixed(1), "start", 'letter-spacing="-6"'));
+    out.push(txt(W - pad, y, 56, 400, t.muted, "กม.", "end"));
+    y += compact ? 40 : 70;
+  }
+
+  const stats = [sh.time && ["เวลา", clock(s.sec * count)], sh.count && ["ครั้ง", String(Math.round(s.runs.length * count))],
+    sh.pace && ["เพซเฉลี่ย", paceText(s.pace)], sh.elev && ["ความสูงสะสม", `${Math.round(s.elev * count)} ม.`]].filter(Boolean);
+  if (stats.length) {
+    const cols = Math.min(stats.length, 2), cw = (W - pad * 2) / cols;
+    stats.forEach(([k, v], i) => {
+      const cx = pad + (i % cols) * cw, cy = y + Math.floor(i / cols) * 130;
+      out.push(txt(cx, cy + 40, 32, 400, t.muted, k), txt(cx, cy + 100, 58, 600, t.ink, v));
+    });
+    y += Math.ceil(stats.length / cols) * 130 + (compact ? 10 : 40);
+  }
+
+  if (sh.chart) {
+    const ch = compact ? 170 : 260, n = s.buckets.length, gap = n > 14 ? 6 : 16;
+    const bw = (W - pad * 2 - gap * (n - 1)) / n, max = Math.max(...s.buckets.map((b) => b.km), 1);
+    s.buckets.forEach((b, i) => {
+      const h = Math.max(b.km ? 8 : 3, (b.km / max) * ch * grow(i, n)), x = pad + i * (bw + gap);
+      out.push(`<rect x="${x}" y="${y + ch - h}" width="${bw}" height="${h}" rx="${Math.min(bw / 2, 10)}" fill="${b.km ? t.accent : t.muted}" fill-opacity="${b.km ? 1 : .3}"/>`);
+      if (!s.weekly && n <= 7) out.push(txt(x + bw / 2, y + ch + 40, 28, 400, t.muted, ["จ","อ","พ","พฤ","ศ","ส","อา"][(new Date(b.date + "T00:00:00Z").getUTCDay() + 6) % 7], "middle"));
+    });
+    if (s.weekly) out.push(txt(W - pad, y + ch + 40, 26, 400, t.muted, "รายสัปดาห์", "end"));
+    y += ch + (compact ? 60 : 90);
+  }
+
+  if (sh.runTypes && Object.keys(s.types).length) {
+    const entries = Object.entries(s.types).sort((a, b) => b[1].km - a[1].km), total = s.km || 1;
+    let x = pad; const bw = W - pad * 2;
+    entries.forEach(([k, v]) => {
+      const w = (v.km / total) * bw * count;
+      out.push(`<rect x="${x}" y="${y}" width="${Math.max(0, w - 4)}" height="26" rx="13" fill="${RUN_TYPES[k] ?? t.muted}"/>`);
+      x += w;
+    });
+    y += 70;
+    entries.slice(0, 4).forEach(([k, v], i) => {
+      const cx = pad + (i % 2) * (bw / 2), cy = y + Math.floor(i / 2) * 50;
+      out.push(`<circle cx="${cx + 10}" cy="${cy - 10}" r="10" fill="${RUN_TYPES[k] ?? t.muted}"/>`,
+        txt(cx + 32, cy, 30, 400, t.ink, `${k} · ${v.km.toFixed(1)} กม. · ${v.n}`));
+    });
+    y += Math.ceil(Math.min(entries.length, 4) / 2) * 50 + 30;
+  }
+
+  if (sh.routes && s.runs.length) {
+    // Stand-in for Map Context: procedural streets and blocks, faded from the centre to the frame edge (real one renders Thai OSM PMTiles).
+    let mapId = 0;
+    const mapBox = (x, yy, w, h, key) => {
+      const id = `m${mapId++}`; let k = key * 9301 + 49297; const r = () => (k = (k * 16807) % 2147483647) / 2147483647;
+      const parts = [];
+      for (let i = 0; i < 9; i++) { const bx = x + r() * w, by = yy + r() * h; parts.push(`<rect x="${bx}" y="${by}" width="${w * (.05 + r() * .1)}" height="${h * (.05 + r() * .08)}" fill="${t.muted}" opacity=".16"/>`); }
+      for (let i = 0; i < 7; i++) { const px = x + r() * w, tilt = (r() - .5) * w * .3; parts.push(`<path d="M${px} ${yy}L${px + tilt} ${yy + h}" stroke="${t.muted}" stroke-width="${r() < .3 ? 6 : 3}" opacity=".35"/>`); }
+      for (let i = 0; i < 7; i++) { const py = yy + r() * h, tilt = (r() - .5) * h * .3; parts.push(`<path d="M${x} ${py}L${x + w} ${py + tilt}" stroke="${t.muted}" stroke-width="${r() < .3 ? 6 : 3}" opacity=".35"/>`); }
+      return `<defs><radialGradient id="${id}g"><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>`
+        + `<mask id="${id}"><rect x="${x}" y="${yy}" width="${w}" height="${h}" rx="18" fill="url(#${id}g)"/></mask></defs>`
+        + `<g mask="url(#${id})">${parts.join("")}</g>`;
+    };
+    const routePath = (pts, frac, ox, oy, sc, sx, sy) => pts.slice(0, Math.max(2, Math.round(pts.length * frac)))
+      .map((q, j) => `${j ? "L" : "M"}${(ox + (q[0] - sx) * sc).toFixed(1)} ${(oy + (q[1] - sy) * sc).toFixed(1)}`).join("");
+    const stroke = (d, w, op) => `<path d="${d}" fill="none" stroke="${t.accent}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${op}"/>`;
+
+    if (state.routeMode === "grid") {
+      const runs = s.runs.slice(-12), n = runs.length, cols = n <= 4 ? Math.max(n, 2) : n <= 9 ? 3 : 4, cell = (W - pad * 2) / cols;
+      runs.forEach((r, i) => {
+        const xs = r.pts.map((q) => q[0]), ys = r.pts.map((q) => q[1]);
+        const sx = Math.min(...xs), sy = Math.min(...ys), span = Math.max(Math.max(...xs) - sx, Math.max(...ys) - sy, 1);
+        const bx = pad + (i % cols) * cell, by = y + Math.floor(i / cols) * cell, inset = cell * .2, sc = (cell - inset * 2) / span;
+        const ox = bx + inset + (span - (Math.max(...xs) - sx)) * sc / 2, oy = by + inset + (span - (Math.max(...ys) - sy)) * sc / 2;
+        out.push(mapBox(bx + 6, by + 6, cell - 12, cell - 12, i + 1), stroke(routePath(r.pts, grow(i, n), ox, oy, sc, sx, sy), 5, 1));
+      });
+      y += Math.ceil(n / cols) * cell;
+    } else {
+      const all = s.runs.flatMap((r) => r.pts), xs = all.map((q) => q[0]), ys = all.map((q) => q[1]);
+      const sx = Math.min(...xs), sy = Math.min(...ys), span = Math.max(Math.max(...xs) - sx, Math.max(...ys) - sy, 1);
+      const box = W - pad * 2, h = box * .8, inset = 50, sc = Math.min((box - inset * 2) / (Math.max(...xs) - sx || 1), (h - inset * 2) / (Math.max(...ys) - sy || 1));
+      const ox = pad + (box - (Math.max(...xs) - sx) * sc) / 2, oy = y + (h - (Math.max(...ys) - sy) * sc) / 2;
+      out.push(mapBox(pad, y, box, h, 99));
+      s.runs.forEach((r, i) => out.push(stroke(routePath(r.pts, grow(i, s.runs.length), ox, oy, sc, sx, sy), 4, .55)));
+      y += h;
+    }
+    out.push(txt(W - pad, y + 30, 22, 400, t.muted, "© OpenStreetMap", "end"));
+    y += 50;
+  }
+
+  // Content taller than the frame shrinks toward the top centre so the brand mark never overlaps it.
+  const fit = Math.min(1, (H - (sh.brand ? 140 : 80) - pad) / (y - pad));
+  out.splice(bgEnd, 0, `<g transform="translate(${(W - (W - pad * 2) * fit) / 2} ${pad}) scale(${fit}) translate(${-pad} ${-pad})">`);
+  out.push("</g>");
+  if (sh.brand) out.push(txt(W / 2, H - 76, 28, 400, t.muted, "Runner's Garage by น้ำเน่ารันคลับ", "middle"));
+
+  $("stage").innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}">${out.join("")}</svg>`;
+}
+
+function chips(id, entries, key) {
+  $(id).innerHTML = entries.map(([v, l]) => `<button data-v="${v}" aria-pressed="${state[key] === v}">${l}</button>`).join("");
+  $(id).onclick = (e) => {
+    const v = e.target.dataset?.v; if (!v) return;
+    state[key] = v; chips(id, entries, key);
+    if (key === "range") $("custom").classList.toggle("on", v === "custom");
+    render();
+  };
+}
+chips("ranges", Object.entries(RANGES).map(([k, [l]]) => [k, l]), "range");
+chips("styles", STYLES.map((s) => [s, s[0].toUpperCase() + s.slice(1)]), "style");
+chips("themes", Object.entries(THEMES).map(([k, v]) => [k, v.name]), "theme");
+chips("sizes", [["story", "1080×1920"], ["portrait", "1080×1350"], ["square", "1080×1080"]], "size");
+chips("routeModes", [["grid", "แยกทีละรัน (ล่าสุด 12)"], ["overlay", "ซ้อนบนแผนที่เดียว"]], "routeMode");
+$("toggles").innerHTML = ITEMS.map(([k, l]) => `<label><input type="checkbox" data-k="${k}" ${state.show[k] ? "checked" : ""}> ${l}</label>`).join("");
+$("toggles").onchange = (e) => { state.show[e.target.dataset.k] = e.target.checked; render(); };
+$("from").value = addDays(today, -13); $("to").value = today;
+$("from").onchange = $("to").onchange = render;
+
+// Replay: 6 s draw then hold, like Share Video.
+$("replay").onclick = () => {
+  const t0 = performance.now();
+  const tick = (now) => { state.progress = Math.min(1, (now - t0) / 6000); render(); if (state.progress < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+};
+render();
+</script>
+</body>
+</html>

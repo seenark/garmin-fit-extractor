@@ -165,6 +165,14 @@ _Avoid_: reel, short, clip
 การเล่นแอนิเมชันของ Share Video ในหน้าแชร์ก่อนผู้ใช้ดาวน์โหลด
 _Avoid_: preview video
 
+**Summary Card**:
+ภาพ PNG หรือวิดีโอที่สรุป Run Activity หลายรายการใน Summary Range เพื่อดาวน์โหลดไปโพสต์เอง ผู้ใช้เลือกได้ว่าจะแสดงค่าใด เช่น ระยะรวม เวลารวม จำนวนครั้ง เพซเฉลี่ย ความสูงสะสม กราฟรายวัน สัดส่วนตาม Run Type หรือ Route Shape ซึ่งแสดงคู่กับ Map Context เสมอ มี Share Style ของตัวเองแยกจาก Share Card แต่ใช้ Color Theme ชุดเดียวกัน ไม่ใช่ public sharing
+_Avoid_: weekly card, Share Card ในความหมายของหลายกิจกรรม
+
+**Summary Range**:
+ช่วงวันที่ที่ผู้ใช้เลือกให้ Summary Card สรุป นับตามวันที่ของกิจกรรม ไม่ใช่วันที่นำเข้า ยาว 1 ถึง 366 วัน ค่าเริ่มต้นคือสัปดาห์จันทร์ถึงอาทิตย์หรือเดือนที่ผู้ใช้เปิดดูอยู่ใน Calendar ไม่ใช่ Training Phase
+_Avoid_: week, Training Phase
+
 ### การวางแผน
 
 **Planned Workout**:
