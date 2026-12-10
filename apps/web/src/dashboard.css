@@ -15,12 +15,12 @@
 .dash-hero-line { color: var(--art-ink-2); font-size: var(--text-sm); line-height: 1.45; min-block-size: 1.45em; }
 .dash-hero-link { color: var(--art-ink); font-weight: var(--font-weight-semibold); }
 .strip { background: rgb(255 255 255 / 0.45); border-radius: 5px; block-size: 10px; box-shadow: inset 0 1px 1.5px rgb(30 20 10 / 0.18); margin-block-start: var(--space-xs); overflow: hidden; position: relative; }
-.strip i { background: var(--art-cloud); border-radius: 5px; box-shadow: 0 1px 1.5px rgb(30 20 10 / 0.25); inset: 0 auto 0 0; position: absolute; }
+/* Accent fill so it stands out from the translucent track; a week past its plan turns green. */
+.strip i { background: var(--color-accent); border-radius: 5px; box-shadow: 0 1px 1.5px rgb(30 20 10 / 0.25); inset: 0 auto 0 0; position: absolute; }
+.strip[data-over] i { background: var(--color-success); }
 :root[data-theme="dark"] .strip { background: rgb(255 255 255 / 0.14); }
-:root[data-theme="dark"] .strip i { background: var(--art-sun1); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .strip { background: rgb(255 255 255 / 0.14); }
-  :root:not([data-theme="light"]) .strip i { background: var(--art-sun1); }
 }
 
 /* A formatting context of its own: the first section's top margin stays inside, so the loaded body starts exactly where the loading body did. */

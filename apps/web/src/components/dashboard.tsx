@@ -70,8 +70,8 @@ function Hero({ plan, monday, now }: { plan: Load<PlanRange>; monday: string; no
       <p className="dash-hero-km dash-num" aria-label={known ? `ระยะที่วิ่งแล้ว ${km(actual)}` : "กำลังโหลด"}>{known ? (actual / 1000).toFixed(1) : "–"}<small>กม.</small></p>
       {plan.state === "error" ? <p className="dash-hero-line" role="alert">โหลดแผนซ้อมไม่สำเร็จ</p>
         : known && !planned ? <p className="dash-hero-line">สัปดาห์นี้ยังไม่มีแผนวิ่ง · <Link className="dash-hero-link" to="/calendar" search={{}}>วางแผนซ้อม</Link></p>
-        : <p className="dash-hero-line">{known ? `จากแผน ${kmShort(planned)} · เหลือ ${daysLeft(now)} วัน` : " "}</p>}
-      {planned ? <div className="strip" role="progressbar" aria-label="ระยะสัปดาห์นี้เทียบกับแผน" aria-valuemin={0} aria-valuemax={planned} aria-valuenow={Math.min(actual, planned)}><i style={{ inlineSize: `${Math.min(100, (actual / planned) * 100)}%` }} /></div> : <div className="strip" aria-hidden="true" />}
+        : <p className="dash-hero-line">{!known ? " " : actual > planned ? `จากแผน ${kmShort(planned)} · เกินแผน ${kmShort(actual - planned)}` : `จากแผน ${kmShort(planned)} · เหลือ ${daysLeft(now)} วัน`}</p>}
+      {planned ? <div className="strip" role="progressbar" aria-label="ระยะสัปดาห์นี้เทียบกับแผน" aria-valuemin={0} aria-valuemax={planned} aria-valuenow={Math.min(actual, planned)} data-over={actual > planned || undefined}><i style={{ inlineSize: `${Math.min(100, (actual / planned) * 100)}%` }} /></div> : <div className="strip" aria-hidden="true" />}
     </div>
   </div>;
 }
@@ -118,7 +118,7 @@ function NextWorkouts({ plan }: { plan: Load<PlanRange> }) {
     {plan.state === "error" ? <Failed what="แผนซ้อม" />
       : next.length ? <ul className="dash-rows">{next.map((w) => <li key={w.id} data-testid="dash-workout">
         <Link className="dash-row" to="/calendar" search={{ date: w.date }}>
-          <WorkoutKindEmblem source={{ workoutKind: w.kind, runType: w.runTypeName }} />
+          <WorkoutKindEmblem source={{ workoutKind: w.kind, runType: w.runTypeName, title: w.title }} />
           <span className="dash-row-body">
             <span className="dash-row-text">
               <strong className="dash-row-title">{w.title}</strong>

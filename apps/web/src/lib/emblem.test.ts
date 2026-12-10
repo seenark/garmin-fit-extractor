@@ -39,6 +39,13 @@ describe("emblemKind", () => {
     expect(emblemKind({ runType: "Salt flats" })).toBe("run");
   });
 
+  test("a Planned Workout title decides only when the Run Type names no known kind", () => {
+    expect(emblemKind({ workoutKind: "Run", runType: null, title: "30-min Time Trial (LT test)" })).toBe("lt");
+    expect(emblemKind({ workoutKind: "Run", runType: "Custom", title: "Long run 75 นาที" })).toBe("long");
+    expect(emblemKind({ workoutKind: "Run", runType: "Easy", title: "Long run 75 นาที" })).toBe("easy");
+    expect(emblemKind({ workoutKind: "Run", title: "วิ่งตอนเช้า" })).toBe("run");
+  });
+
   test("every result is a drawable kind", () => {
     for (const runType of ["Easy", "x", null, "LT"]) expect(EMBLEM_KINDS).toContain(emblemKind({ runType }));
   });

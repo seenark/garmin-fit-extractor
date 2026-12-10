@@ -14,6 +14,8 @@ export interface EmblemSource {
   runType?: string | null;
   /** The activity or Planned Workout is a Field-test Threshold test. */
   ltTest?: boolean;
+  /** Planned Workout title, written by the runner or the AI. Read only when the Run Type names no known kind. */
+  title?: string | null;
 }
 
 // Order matters: the first rule that matches wins, so "Long Easy Run" is long and "LT test" is not easy.
@@ -28,14 +30,17 @@ const RUN_TYPE_RULES: readonly [RegExp, EmblemKind][] = [
   [/race|แข่ง/, "race"],
 ];
 
-/** The emblem for a Planned Workout kind and Run Type. An unknown or missing Run Type gets the neutral run emblem. */
-export function emblemKind({ workoutKind, runType, ltTest }: EmblemSource): EmblemKind {
+const ruleFor = (text: string | null | undefined): EmblemKind | undefined => {
+  const name = text?.trim().toLowerCase();
+  return name ? RUN_TYPE_RULES.find(([pattern]) => pattern.test(name))?.[1] : undefined;
+};
+
+/** The emblem for a Planned Workout kind and Run Type, then its title. Nothing recognisable gets the neutral run emblem. */
+export function emblemKind({ workoutKind, runType, ltTest, title }: EmblemSource): EmblemKind {
   if (workoutKind === "Strength") return "strength";
   if (workoutKind === "Rest") return "rest";
   if (ltTest) return "lt";
-  const name = runType?.trim().toLowerCase();
-  if (!name) return "run";
-  return RUN_TYPE_RULES.find(([pattern]) => pattern.test(name))?.[1] ?? "run";
+  return ruleFor(runType) ?? ruleFor(title) ?? "run";
 }
 
 export const SHOE_TINTS = 8;
