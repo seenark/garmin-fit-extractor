@@ -155,3 +155,45 @@ describe("mapCamera", () => {
     expect(half.zoom - whole.zoom).toBeCloseTo(1, 9);
   });
 });
+
+describe("route backdrop", () => {
+  const styles = Object.keys(SHARE_STYLE_MAP_CONTEXT) as (keyof typeof SHARE_STYLE_MAP_CONTEXT)[];
+  const photo = { background: "photo" as const };
+  const draw = (style: (typeof styles)[number], patch = {}) => renderShareSvg(run, options({ style, ...patch }), ctx);
+
+  test("parses like the map amounts and defaults to 0", () => {
+    expect(parseShareOptions({})).toMatchObject({ routeBackdrop: 0 });
+    expect(parseShareOptions({ routeBackdrop: .4, mapFade: 9 })).toMatchObject({ routeBackdrop: .4, mapFade: .5 });
+    expect(parseShareOptions({ routeBackdrop: 2 }).routeBackdrop).toBe(0);
+    expect(parseShareOptions({ routeBackdrop: "1" }).routeBackdrop).toBe(0);
+  });
+
+  test("at 0, or over a theme background, every style draws exactly the old card", () => {
+    for (const style of styles) {
+      const baseline = draw(style, photo);
+      expect(baseline).not.toContain("data-share-plate");
+      expect(draw(style, { ...photo, routeBackdrop: 0 })).toBe(baseline);
+      expect(draw(style, { routeBackdrop: .8 })).toBe(draw(style));
+    }
+  });
+
+  test("above 0 every style gets one plate in the theme surface colour at that opacity, under the route", () => {
+    // Checklist shows no route at all.
+    for (const style of styles.filter((id) => id !== "checklist")) {
+      const svg = draw(style, { ...photo, routeBackdrop: .6 });
+      expect(svg.split("data-share-plate").length - 1).toBe(1);
+      expect(svg).toMatch(/data-share-plate="" [^>]*fill-opacity="0\.6"/);
+      // Matrix and Trail draw their own route marks; the rest draw a route line after the plate.
+      if (style !== "matrix" && style !== "trail") expect(svg.indexOf("data-share-route", svg.indexOf("data-share-plate"))).toBeGreaterThan(-1);
+    }
+  });
+
+  test("the plate follows the map roundness and sits under the map when Map Context is on", () => {
+    const rx = (svg: string) => num(svg, /data-share-plate="" [^>]*rx="([\d.-]+)"/);
+    const square = render(withMap, { ...photo, routeBackdrop: 1, mapRoundness: 0 }), round = render(withMap, { ...photo, routeBackdrop: 1, mapRoundness: 1 });
+    expect(rx(round)).toBeGreaterThan(rx(square));
+    const both = render(withMap, { ...on, ...photo, routeBackdrop: 1 });
+    expect(both.indexOf("data-share-plate")).toBeLessThan(both.indexOf("data-share-map"));
+    expect(both.indexOf("data-share-map")).toBeLessThan(both.indexOf("data-share-route"));
+  });
+});

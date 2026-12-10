@@ -4,12 +4,16 @@ import type { MapContextImage } from "../../map-context";
 import type { RouteBox } from "./route";
 
 /** Map Context for one route: the raster plus the theme colours it is drawn in. */
-export interface MapLayer { image: MapContextImage; fade: number; roundness: number; ink: string; muted: string }
+/** Map Context (`image` null when only the plate is on) and the plate under it, as one layer for `routeMap`. */
+export interface MapLayer { image: MapContextImage | null; fade: number; roundness: number; ink: string; muted: string; plate: { color: string; opacity: number; roundness: number } | null }
 export interface RouteTransform { scale: number; offsetX: number; offsetY: number }
 
 /** The map layer to hand to `routeElements`, or undefined when Map Context is off for this card. Every style that supports Map Context calls this once. */
-export const mapLayer = (model: ShareCardModel): MapLayer | undefined =>
-  model.map ? { ...model.map, ink: model.theme.ink, muted: model.theme.muted } : undefined;
+export const mapLayer = (model: ShareCardModel): MapLayer | undefined => {
+  const plate = model.plate && { color: model.theme.surface, ...model.plate };
+  if (model.map) return { ...model.map, ink: model.theme.ink, muted: model.theme.muted, plate: plate ?? null };
+  return plate ? { image: null, fade: 0, roundness: plate.roundness, ink: model.theme.ink, muted: model.theme.muted, plate } : undefined;
+};
 
 // Anchors at amount 0, .25, .5, .75, 1 (the old levels 1..5); in between the value is interpolated linearly. As fractions of the route box's shorter side / of the half-size of the visible shape.
 const FADE_INSET = [.02, .06, .1, .14, .18] as const;
@@ -25,12 +29,18 @@ export const OSM_ATTRIBUTION = "© OpenStreetMap";
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
+/** The translucent plate under a route: the route box, with Map Context's roundness, in the Color Theme's surface colour. */
+export function plateElement(plate: NonNullable<MapLayer["plate"]>, box: RouteBox): string {
+  const r = lerp(ROUNDNESS, plate.roundness);
+  return `<rect data-share-plate="" x="${round(box.x)}" y="${round(box.y)}" width="${round(box.width)}" height="${round(box.height)}" rx="${round(box.width / 2 * r)}" ry="${round(box.height / 2 * r)}" fill="${plate.color}" fill-opacity="${round(plate.opacity * 100) / 100}"/>`;
+}
+
 /**
  * Roads and buildings under the route line, inside `box`. The raster is placed with the route's own scale and offset, so the line sits on
  * its roads. A luminance mask of the raster cuts a layer of the theme's ink; a blurred rounded rectangle, inset in the box, fades that
  * layer out towards the edge. Everything is clipped to the box.
  */
-export function mapElements(layer: MapLayer, box: RouteBox, { scale, offsetX, offsetY }: RouteTransform): string {
+export function mapElements(layer: MapLayer & { image: MapContextImage }, box: RouteBox, { scale, offsetX, offsetY }: RouteTransform): string {
   const { href, unit } = layer.image;
   const side = Math.min(box.width, box.height);
   const inset = lerp(FADE_INSET, layer.fade) * side, blur = lerp(FADE_BLUR, layer.fade) * side, roundness = lerp(ROUNDNESS, layer.roundness);

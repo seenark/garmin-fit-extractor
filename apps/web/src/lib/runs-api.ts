@@ -2,7 +2,7 @@ import { ApiError } from "./api";
 import { sharedGet } from "./prefetch";
 import type { ApiErrorDetail } from "./api-types";
 import type { MapFrameResponse } from "./share-card/map-context";
-import type { RunDetail, RunExportMode, RunExportSnapshot, RunImportResult, RunOrder, RunPage } from "./runs-types";
+import type { RunDetail, RunTypeSource, RunExportMode, RunExportSnapshot, RunImportResult, RunOrder, RunPage } from "./runs-types";
 const BASE = "/api/v2/runs";
 export async function responseOrError(response: Response): Promise<Response> {
   if (!response.ok) {
@@ -28,6 +28,10 @@ export async function getMapFrame(id: string): Promise<MapFrameResponse> {
 }
 export async function deleteRun(id: string): Promise<void> { await responseOrError(await fetch(`${BASE}/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" })); }
 export function reprocessRun(id: string): Promise<{ activityId: string; status: "queued" }> { return request(`${BASE}/${encodeURIComponent(id)}/reprocess`, { method: "POST" }); }
+/** Sets (a Run Type id) or clears (null) the run's own Run Type, stored with source user; answers with the effective one. */
+export async function setRunType(id: string, runTypeId: string | null): Promise<{ runType: string | null; runTypeId: string | null; runTypeSource: RunTypeSource | null }> {
+  return (await responseOrError(await fetch(`${BASE}/${encodeURIComponent(id)}/run-type`, { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runTypeId }) }))).json();
+}
 export function importRuns(files: File[]): Promise<RunImportResult> {
   const form = new FormData();
   for (const file of files) form.append("files", file, file.name);

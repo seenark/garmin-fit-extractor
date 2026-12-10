@@ -1,3 +1,4 @@
+pub mod activity_run_type;
 pub mod admin;
 pub mod auth;
 pub mod extractions;
@@ -28,6 +29,7 @@ pub fn router(state: crate::app::AppState) -> axum::Router<crate::app::AppState>
         .merge(hr_zones::router())
         .merge(plan::router())
         .merge(run_types::router())
+        .merge(activity_run_type::router())
         .merge(runs::router())
         .merge(shoes::router())
         .merge(shoes_unassigned::router())

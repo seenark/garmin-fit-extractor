@@ -10,7 +10,11 @@ export type TabMemory = Readonly<Partial<Record<TabRoot, string>>>;
 export type TabTapTarget =
   | { kind: "navigate"; href: string }
   | { kind: "root"; href: string }
+  | { kind: "today" }
   | { kind: "scrollTop" };
+
+/** Fired on window when the plan tab is re-tapped away from today; the plan page answers by jumping to today. */
+export const PLAN_TODAY_EVENT = "plan-today";
 
 export const EMPTY_TAB_MEMORY: TabMemory = {};
 
@@ -44,9 +48,12 @@ export function remember(memory: TabMemory, location: TabLocation): TabMemory {
   return memory[tab] === href ? memory : { ...memory, [tab]: href };
 }
 
-/** What a tab-bar tap should do: resume another tab, pop to the current tab's root, or scroll it to the top. */
+/** What a tab-bar tap should do: resume another tab, pop to the current tab's root, return the plan to today, or scroll to the top. */
 export function targetForTabTap(memory: TabMemory, current: TabLocation, tab: TabRoot): TabTapTarget {
   if (tabOf(current.pathname) !== tab) return { kind: "navigate", href: memory[tab] ?? tab };
+  if (tab === "/calendar" && current.pathname === tab) {
+    return new URLSearchParams(current.searchStr).has("date") ? { kind: "today" } : { kind: "scrollTop" };
+  }
   return current.pathname === tab ? { kind: "scrollTop" } : { kind: "root", href: tab };
 }
 

@@ -11,10 +11,11 @@ import { RunCharts } from "../components/run-charts";
 import { RunLapChart } from "../components/run-lap-chart";
 import { HrZoneBar } from "../components/run-zone-charts";
 import { Sheet } from "../components/sheet";
-import { WorkoutKindEmblem } from "../components/emblem";
+import { RunIcon } from "../components/run-icon";
 import { RunExportActions } from "../components/run-export-actions";
 import { RunProcessingStatus } from "../components/run-processing-status";
 import { RunShoes } from "../components/run-shoes";
+import { RunTypeCell } from "../components/run-type-cell";
 import { ApiError } from "../lib/api";
 import { useOffline } from "../lib/offline";
 import { deleteRun, getRun, reprocessRun, validateHistorySearch } from "../lib/runs-api";
@@ -80,7 +81,7 @@ function ExtractionDetailPage() {
     { key: "delete", label: "ลบกิจกรรม", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
   ]} />;
   return <div className="run-detail">
-    <LargeTitle title={name} eyebrow={formatDateTime(detail.startTime)} trailing={<WorkoutKindEmblem source={{ runType: detail.runType }} size="lg" />} />
+    <LargeTitle title={name} eyebrow={formatDateTime(detail.startTime)} trailing={<RunIcon run={detail} size="lg" />} />
     <NavBar title={name} parentSearch={search}
       actions={<>
         <ShareIconButton onClick={() => { void navigate({ to: "/extractions/$id/share", params: { id: detail.id }, search }); }} disabled={!detail.revisionId || detail.sourceUnavailable} title={detail.sourceUnavailable ? "กิจกรรมนี้ไม่มีข้อมูลต้นฉบับสำหรับสร้างภาพ" : !detail.revisionId ? "สร้างภาพได้เมื่อประมวลผลเสร็จ" : undefined} />
@@ -95,6 +96,7 @@ function ExtractionDetailPage() {
         return <div key={metric} className="rd-stat"><span className="rd-stat-label">{label}</span><span className="rd-stat-value">{view.value}{unit ? <small>{unit}</small> : null}</span></div>;
       })}
       <RunShoes activityId={detail.id} usages={detail.shoeUsages ?? []} laps={detail.view?.laps} />
+      {detail.sourceUnavailable ? null : <RunTypeCell activityId={detail.id} runType={detail.runType} runTypeId={detail.runTypeId} source={detail.runTypeSource} />}
     </div>
     {detail.view ? <RunCharts key={`${detail.id}:${detail.revisionId}`} view={detail.view} /> : <section className="rd-section"><header className="rd-head"><h2>กราฟ</h2></header><p className="rd-note">{detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน และไม่มีข้อมูลรายจุดให้ทำกราฟ ระบบจึงไม่สร้างกราฟหรือเดาข้อมูลที่ขาด" : processing ? "กราฟจะแสดงเมื่อประมวลผลกิจกรรมนี้เสร็จ" : "ยังไม่มีข้อมูลสำหรับทำกราฟของกิจกรรมนี้"}</p></section>}
     {detail.view ? <RunLapChart laps={detail.view.laps} /> : null}

@@ -73,13 +73,15 @@ export interface ShareOptions {
   mapFade: number;
   /** Shape of the visible map: 0 rounded rectangle .. 1 ellipse. */
   mapRoundness: number;
+  /** Opacity of a plate in the theme's surface colour under the route and Map Context: 0 none .. 1 solid. Only used over a photo or transparent background. */
+  routeBackdrop: number;
 }
 
 const defaults: ShareOptions = {
   style: "glass", theme: DEFAULT_COLOR_THEME_ID, size: "story", title: null,
   hero: ["distance", "timer"], secondary: ["pace", "heartRate", "elevationGain"],
   showSplits: true, showRoute: true, showBrandMark: true, background: "theme", cropX: .5, cropY: .5,
-  mapContext: false, mapFade: .5, mapRoundness: .5,
+  mapContext: false, mapFade: .5, mapRoundness: .5, routeBackdrop: 0,
 };
 export const DEFAULT_SHARE_OPTIONS: Readonly<ShareOptions> = Object.freeze(defaults);
 
@@ -102,6 +104,7 @@ const fields = {
   mapContext: z.boolean(),
   mapFade: mapAmount,
   mapRoundness: mapAmount,
+  routeBackdrop: mapAmount,
 } satisfies Record<keyof ShareOptions, z.ZodType>;
 
 export function parseShareOptions(value: unknown): ShareOptions {

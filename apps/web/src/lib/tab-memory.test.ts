@@ -71,6 +71,12 @@ test("tapping the current tab at its root scrolls to top, even with search param
   expect(targetForTabTap(EMPTY_TAB_MEMORY, at("/history", "?page=2"), "/history")).toEqual({ kind: "scrollTop" });
 });
 
+test("re-tapping the plan away from today returns to today; at today it scrolls up", () => {
+  expect(targetForTabTap(EMPTY_TAB_MEMORY, at("/calendar", "?date=2026-12-09"), "/calendar")).toEqual({ kind: "today" });
+  expect(targetForTabTap(EMPTY_TAB_MEMORY, at("/calendar", "?date=2026-12-09&view=month"), "/calendar")).toEqual({ kind: "today" });
+  expect(targetForTabTap(EMPTY_TAB_MEMORY, at("/calendar"), "/calendar")).toEqual({ kind: "scrollTop" });
+});
+
 test("memory survives a serialize and parse round trip", () => {
   const m = remember(remember(EMPTY_TAB_MEMORY, at("/extractions/7", "?a=1")), at("/lt/zones"));
   expect(parseTabMemory(serializeTabMemory(m))).toEqual(m);

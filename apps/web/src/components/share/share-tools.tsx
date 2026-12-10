@@ -52,7 +52,7 @@ const TOOLS: Record<ToolId, { label: string; icon: ReactNode; panel: (c: ToolCon
   title: { label: "ชื่อ", icon: icon("M4 7V4h16v3", "M9 20h6", "M12 4v16"),
     panel: (c) => <TitleField value={c.options.title} defaultTitle={c.defaultTitle} onChange={(title) => c.onChange({ title })} /> },
   map: { label: "แผนที่", icon: icon("M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z", "M9 3v15", "M15 6v15"),
-    panel: (c) => <MapToggle options={c.options} blocked={mapBlocked(c)} loading={c.map.loading} problem={c.map.problem} onChange={c.onChange} /> },
+    panel: (c) => <MapToggle options={c.options} blocked={mapBlocked(c)} loading={c.map.loading} problem={c.map.problem} routeAvailable={c.pinned.routeShape !== null && c.options.showRoute} onChange={c.onChange} /> },
   display: { label: "แสดง", icon: icon("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"),
     panel: (c) => <>
       <RouteToggle checked={c.options.showRoute} available={c.pinned.routeShape !== null} onChange={(showRoute) => c.onChange({ showRoute })} />

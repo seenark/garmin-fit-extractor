@@ -40,7 +40,7 @@ async fn list(
     .fetch_all(&state.db)
     .await
     .map_err(database)?;
-    let items = rows
+    let mut items = rows
         .iter()
         .map(|r| {
             let summary: String = r.try_get("summary").map_err(database)?;
@@ -54,6 +54,7 @@ async fn list(
             }))
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
+    super::runs::add_run_icons(&state.db, &owner, &mut items).await?;
     Ok(Json(
         json!({"items": items, "total": total, "limit": limit, "offset": offset}),
     ))

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ลายกระดาษตัดของประเภทการวิ่ง — ต้นแบบ</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Kanit:wght@600;700&display=swap">
+<style>
+:root { --paper:#f4efe4; --hi:#fbf8f1; --ink:#2c2a31; --muted:#8a8590; --rule:rgba(60,45,30,.14); --accent:#2456c8;
+  --lift: 0 .5px 0 rgba(255,255,255,.7) inset, 0 1px 1.5px rgba(70,50,25,.12), 0 6px 14px -8px rgba(70,50,25,.28); }
+:root[data-theme=dark] { --paper:#1e1c19; --hi:#292620; --ink:#efe9de; --muted:#948c80; --rule:rgba(255,240,220,.12); --accent:#86a9ff;
+  --lift: 0 .5px 0 rgba(255,255,255,.06) inset, 0 1px 1.5px rgba(0,0,0,.4), 0 8px 18px -8px rgba(0,0,0,.6); }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif; padding-bottom:40px }
+header { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; padding:calc(env(safe-area-inset-top) + 8px) 16px 8px; background:color-mix(in srgb,var(--paper) 85%,transparent); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px) }
+header button, .toggle button { font:inherit; border:0; background:var(--hi); box-shadow:var(--lift); color:var(--accent); font-weight:600; height:36px; padding:0 14px; border-radius:18px }
+h1 { font:700 30px/1.25 Kanit,sans-serif; margin:4px 20px 0 }
+h2 { font:600 17px Kanit; margin:22px 20px 4px }
+.note { margin:0 20px 8px; color:var(--muted); font-size:13.5px }
+.grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px 10px; padding:6px 20px }
+.cell { display:flex; flex-direction:column; align-items:center; gap:5px; font-size:12px; color:var(--muted); border:0; background:none; padding:0; font-family:inherit }
+.cell[aria-pressed=true] { color:var(--accent); font-weight:600 }
+.cell[aria-pressed=true] .icon { box-shadow:0 0 0 2.5px var(--accent), var(--lift) }
+.icon { width:60px; height:60px; border-radius:14px; box-shadow:var(--lift); overflow:hidden; display:block }
+.icon svg { display:block; width:100%; height:100% }
+.swatches { display:flex; flex-wrap:wrap; gap:12px; padding:6px 20px }
+.sw { width:40px; height:40px; border-radius:50%; border:0; box-shadow:var(--lift); position:relative }
+.sw[aria-pressed=true]::after { content:""; position:absolute; inset:-5px; border-radius:50%; box-shadow:0 0 0 2.5px var(--accent) }
+.toggle { display:flex; gap:8px; padding:0 20px }
+.toggle button[aria-pressed=true] { background:var(--accent); color:#fff }
+.preview { display:flex; gap:14px; align-items:center; padding:10px 20px }
+.preview .icon { width:72px; height:72px; border-radius:16px }
+.row { display:flex; align-items:center; gap:14px; padding:0 20px; min-height:64px }
+.row .body { flex:1; border-bottom:.5px solid var(--rule); align-self:stretch; display:flex; align-items:center }
+.row .icon { width:48px; height:48px; border-radius:12px }
+.row b { display:block; font-weight:600 } .row span.s { color:var(--muted); font-size:13.5px }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<filter id="cut" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy=".9" stdDeviation=".8" flood-color="#1a1008" flood-opacity=".28"/></filter>
+</defs></svg>
+<header><b style="font:600 17px Kanit">ประเภทการวิ่งของฉัน</b><button id="theme">ธีมมืด</button></header>
+<h1>ลายและสี</h1>
+<p class="note">เลือกลายกระดาษตัดและสีให้ประเภทการวิ่ง ไอคอนรันใช้ลายนี้เป็นพื้น แล้ววาดเส้นทางทับ ลายในต้นแบบนี้เป็นตัวอย่าง เส้นทางเป็นรูปที่สร้างขึ้น</p>
+<div class="preview"><span class="icon" id="big"></span><div><b id="pname" style="font:600 19px Kanit">Easy</b><div class="note" style="margin:0">ตัวอย่างไอคอนรัน</div></div></div>
+<div class="toggle"><button id="withRoute" aria-pressed="true">มีเส้นทาง</button><button id="noRoute" aria-pressed="false">ลู่วิ่ง (ไม่มี GPS)</button></div>
+<h2>ลาย</h2>
+<div class="grid" id="patterns"></div>
+<h2>สี</h2>
+<div class="swatches" id="colors"></div>
+<h2>ในรายการ Runs</h2>
+<div id="list"></div>
+<script>
+// Colour palette: [tile light, layer light, route light, tile dark, layer dark, route dark]
+const COLORS = {
+  sage:   ["#e2ece2", "#9cc4a3", "#2f6b42", "#21302a", "#3f6b4b", "#9bdcab"],
+  sky:    ["#dde7f2", "#9fb8d8", "#24518e", "#1d2738", "#3e5a82", "#9cc0f2"],
+  sand:   ["#f3ecd6", "#e3c977", "#86680f", "#322c1b", "#82703a", "#ecd37c"],
+  clay:   ["#f4e4d8", "#e9a98a", "#a2451f", "#352620", "#8a4d38", "#f6ad88"],
+  rose:   ["#f3e0e4", "#e3a0b0", "#9b3550", "#35222a", "#86455a", "#f3a3b9"],
+  plum:   ["#e6e1ef", "#b6abd6", "#54468f", "#27243a", "#544b7c", "#bdb3f0"],
+  teal:   ["#dcecea", "#8cc6bf", "#1f6b63", "#1c2f2d", "#3a6d67", "#8fe0d5"],
+  ink:    ["#e7e3dc", "#b7ab98", "#4a4033", "#2b2823", "#5f5546", "#d6cab6"],
+  sun:    ["#f6e6cf", "#f0b867", "#92520a", "#352b1c", "#8c6328", "#f7c27a"],
+  moss:   ["#e6ead6", "#b8c47e", "#55621a", "#2a2d1c", "#5e6a2c", "#cfdc8a"],
+};
+// Paper-cut patterns: each draws two cut layers in the bottom/background; `a` = soft layer, `b` = deeper layer
+const PATTERNS = {
+  hills:    ["เนิน",     `<path d="M-2 40 Q14 28 28 36 T62 32 V62 H-2Z" class="a"/><path d="M-2 48 Q18 40 34 46 T62 44 V62 H-2Z" class="b"/>`],
+  peaks:    ["ภูเขา",    `<path d="M-2 46 L12 28 L22 38 L36 20 L50 36 L62 30 V62 H-2Z" class="a"/><path d="M-2 52 Q30 42 62 50 V62 H-2Z" class="b"/>`],
+  waves:    ["คลื่น",    `<path d="M-2 34 Q8 28 18 34 T38 34 T58 34 T78 34 V62 H-2Z" class="a"/><path d="M-2 46 Q8 40 18 46 T38 46 T58 46 T78 46 V62 H-2Z" class="b"/>`],
+  zigzag:   ["ซิกแซก",   `<path d="M-2 48 L8 32 L16 48 L26 26 L36 48 L46 32 L56 48 L62 40 V62 H-2Z" class="a"/><path d="M-2 54 H62 V62 H-2Z" class="b"/>`],
+  dunes:    ["เนินทราย", `<path d="M-2 44 Q30 14 62 36 V62 H-2Z" class="a"/><path d="M-2 52 Q34 34 62 50 V62 H-2Z" class="b"/>`],
+  steps:    ["ขั้นบันได", `<path d="M-2 50 H14 V42 H28 V34 H42 V26 H62 V62 H-2Z" class="a"/><path d="M-2 56 H62 V62 H-2Z" class="b"/>`],
+  pulse:    ["ชีพจร",    `<path d="M-2 40 H14 L19 28 L27 50 L32 36 L62 36 V62 H-2Z" class="a"/><path d="M-2 54 H62 V62 H-2Z" class="b"/>`],
+  leaves:   ["ใบไม้",    `<path d="M6 48 Q14 30 28 34 Q22 48 6 48Z" class="a"/><path d="M30 54 Q42 34 56 40 Q48 56 30 54Z" class="b"/><path d="M-2 58 H62 V62 H-2Z" class="b"/>`],
+  circles:  ["วงกลม",    `<circle cx="14" cy="46" r="14" class="a"/><circle cx="46" cy="52" r="16" class="b"/><circle cx="34" cy="22" r="6" class="a"/>`],
+  stripes:  ["แถบเฉียง", `<path d="M-10 62 L24 28 L32 28 L-2 62Z" class="a"/><path d="M8 62 L42 28 L50 28 L16 62Z" class="b"/><path d="M26 62 L60 28 L68 28 L34 62Z" class="a"/>`],
+  cloud:    ["เมฆ",      `<path d="M8 30 q4-8 12-5 q4-7 12-3 q8-1 8 8 Z" class="a"/><path d="M-2 48 Q30 40 62 48 V62 H-2Z" class="b"/>`],
+  track:    ["ลู่",      `<rect x="6" y="30" width="48" height="24" rx="12" class="a"/><rect x="14" y="36" width="32" height="12" rx="6" fill="var(--tile)"/><path d="M-2 58 H62 V62 H-2Z" class="b"/>`],
+};
+let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+function sampleRoute(kind) { const p = []; if (kind === 0) { for (let i = 0; i <= 50; i++) { const a = i / 50 * Math.PI * 2; p.push([.5 + Math.cos(a) * .32 + Math.sin(a * 3) * .03, .45 + Math.sin(a) * .26]); } } else if (kind === 1) { let x = .18, y = .72; for (let i = 0; i < 28; i++) { x += .024; y -= .018 + Math.sin(i * .6) * .012; p.push([x, y]); } } else { let x = .25, y = .3, a = .3; for (let i = 0; i < 40; i++) { a += Math.sin(i * .7) * .5; x += Math.cos(a) * .025; y += Math.sin(a) * .025; p.push([x, y]); } } return p; }
+const dark = () => document.documentElement.dataset.theme === "dark";
+function icon(pattern, color, route) {
+  const c = COLORS[color], [tile, layer, ink] = dark() ? [c[3], c[4], c[5]] : [c[0], c[1], c[2]];
+  const art = PATTERNS[pattern][1].replaceAll('class="a"', `fill="${layer}" fill-opacity="${route ? .55 : .75}" filter="url(#cut)"`).replaceAll('class="b"', `fill="${layer}" fill-opacity="${route ? .8 : 1}" filter="url(#cut)"`).replaceAll("var(--tile)", tile);
+  let path = "";
+  if (route) {
+    const xs = route.map(p => p[0]), ys = route.map(p => p[1]), k = 38 / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const ox = 30 - (Math.min(...xs) + Math.max(...xs)) / 2 * k, oy = 30 - (Math.min(...ys) + Math.max(...ys)) / 2 * k;
+    const d = route.map((p, i) => `${i ? "L" : "M"}${(p[0] * k + ox).toFixed(1)} ${(p[1] * k + oy).toFixed(1)}`).join("");
+    const [sx, sy] = [route[0][0] * k + ox, route[0][1] * k + oy];
+    // A paper halo under the line keeps the route readable over any pattern
+    path = `<path d="${d}" fill="none" stroke="${tile}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>
+      <path d="${d}" fill="none" stroke="${ink}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="${sx}" cy="${sy}" r="3" fill="${tile}" stroke="${ink}" stroke-width="1.6"/>`;
+  }
+  return `<svg viewBox="0 0 60 60"><rect width="60" height="60" fill="${tile}"/>${art}${path}</svg>`;
+}
+const state = { pattern: "hills", color: "sage", route: true };
+const TYPES = [["Easy", "hills", "sage", 0], ["Long run", "peaks", "sky", 1], ["Interval", "zigzag", "clay", 2], ["Tempo", "dunes", "sand", 0], ["Recovery", "waves", "plum", 1], ["Stride", "pulse", "rose", 2], ["เทรล", "leaves", "moss", 1], ["ลู่ยาง", "track", "teal", null]];
+function paint() {
+  const r = state.route ? sampleRoute(0) : null;
+  document.getElementById("big").innerHTML = icon(state.pattern, state.color, r);
+  document.getElementById("patterns").innerHTML = Object.entries(PATTERNS).map(([k, [name]]) => `<button class="cell" data-p="${k}" aria-pressed="${k === state.pattern}"><span class="icon">${icon(k, state.color, r)}</span>${name}</button>`).join("");
+  document.getElementById("colors").innerHTML = Object.keys(COLORS).map(k => `<button class="sw" data-c="${k}" aria-label="${k}" aria-pressed="${k === state.color}" style="background:${COLORS[k][dark() ? 4 : 1]}"></button>`).join("");
+  document.getElementById("list").innerHTML = TYPES.map(([name, p, c, rk]) => `<div class="row"><span class="icon">${icon(p, c, rk === null ? null : sampleRoute(rk))}</span><span class="body"><span><b>${name}</b><span class="s">${rk === null ? "ไม่มี GPS · ลายอย่างเดียว" : "เส้นทาง + ลาย"}</span></span></span></div>`).join("");
+  document.getElementById("theme").textContent = dark() ? "ธีมสว่าง" : "ธีมมืด";
+  document.getElementById("withRoute").setAttribute("aria-pressed", state.route); document.getElementById("noRoute").setAttribute("aria-pressed", !state.route);
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.p) state.pattern = b.dataset.p;
+  if (b.dataset.c) state.color = b.dataset.c;
+  if (b.id === "withRoute") state.route = true;
+  if (b.id === "noRoute") state.route = false;
+  if (b.id === "theme") document.documentElement.dataset.theme = dark() ? "light" : "dark";
+  paint();
+});
+paint();
+</script>
+</body>
+</html>

@@ -26,7 +26,7 @@ pub fn versions() -> Value {
             )
         );
         let decoder = crate::fit::runs::decoder_metadata();
-        let mut desired = json!({"schema":crate::fit::runs::NORMALIZED_SCHEMA_VERSION,"analysis":crate::runs::analysis::VERSION,"hrZones":"hr-zones-1","method":crate::runs::thresholds::METHOD_VERSION,"config":config,"history":crate::runs::history::VERSION,"historySourceHash":crate::runs::history::source_hash(),"observationRule":super::stream::OBSERVATION_RULE,"projectionVersion":crate::runs::thresholds::PROJECTION_VERSION});
+        let mut desired = json!({"schema":crate::fit::runs::NORMALIZED_SCHEMA_VERSION,"analysis":crate::runs::analysis::VERSION,"hrZones":"hr-zones-1","method":crate::runs::thresholds::METHOD_VERSION,"config":config,"history":crate::runs::history::VERSION,"historySourceHash":crate::runs::history::source_hash(),"observationRule":super::stream::OBSERVATION_RULE,"projectionVersion":crate::runs::thresholds::PROJECTION_VERSION,"iconRoute":crate::runs::route_shape::ICON_VERSION});
         desired["decoder"] = decoder;
         desired
     });

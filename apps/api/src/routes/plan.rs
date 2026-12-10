@@ -47,7 +47,7 @@ pub const MAX_NOTES_CHARS: usize = 2000;
 
 /// Live (not tombstoned) Run Activities of `a` falling in the Monday-start week `w.week`, by local date.
 const WEEK_RUNS: &str = "FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date >= w.week AND a.local_date < w.week + 7 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)";
-const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.purpose, p.run_type_id, rt.name AS run_type_name, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, (a.summary->>'timerTimeSeconds')::float8 AS match_timer FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id LEFT JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id";
+const WORKOUT_SELECT: &str = "SELECT p.id, p.date::text AS date, p.kind, p.slot, p.title, p.purpose, p.run_type_id, rt.name AS run_type_name, rt.color AS run_type_color, p.target_duration_seconds, p.target_distance_meters, p.intensity, p.notes, p.author, p.completed_manually, p.matched_run_activity_id, p.match_source, a.start_time AS match_start, (a.summary->>'distanceMeters')::float8 AS match_distance, (a.summary->>'timerTimeSeconds')::float8 AS match_timer FROM planned_workouts p LEFT JOIN runs_activities a ON a.id=p.matched_run_activity_id AND a.owner_id=p.owner_id LEFT JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id";
 const PHASE_COLUMNS: &str =
     "id, name, start_date::text AS start_date, end_date::text AS end_date, notes, author";
 
@@ -112,6 +112,7 @@ fn workout_json(row: &sqlx::postgres::PgRow) -> Value {
         "purpose": row.get::<Option<String>, _>("purpose"),
         "runTypeId": row.get::<Option<String>, _>("run_type_id"),
         "runTypeName": row.get::<Option<String>, _>("run_type_name"),
+        "runTypeColor": row.get::<Option<String>, _>("run_type_color"),
         "targetDurationSeconds": row.get::<Option<i32>, _>("target_duration_seconds"),
         "targetDistanceMeters": row.get::<Option<i32>, _>("target_distance_meters"),
         "intensity": row.get::<Option<String>, _>("intensity"),
@@ -747,6 +748,8 @@ pub enum PlanOp {
     RunType {
         item: Option<String>,
         name: String,
+        pattern: Option<String>,
+        color: Option<String>,
     },
     /// `item` is a Run Type id or name.
     DeleteRunType {
@@ -781,6 +784,8 @@ enum Step {
     RunType {
         item: Option<String>,
         name: String,
+        pattern: Option<String>,
+        color: Option<String>,
     },
     DeleteRunType {
         item: String,
@@ -919,10 +924,20 @@ fn check_op(op: PlanOp, refs: &mut Refs) -> Result<Step, String> {
             kind: ItemKind::Phase,
             target: refs.resolve(&item, ItemKind::Phase)?,
         },
-        PlanOp::RunType { item, name } => Step::RunType {
+        PlanOp::RunType {
             item,
-            name: run_types::clean_name(&name).map_err(error_text)?,
-        },
+            name,
+            pattern,
+            color,
+        } => {
+            let (pattern, color) = run_types::clean_style(pattern, color).map_err(error_text)?;
+            Step::RunType {
+                item,
+                name: run_types::clean_name(&name).map_err(error_text)?,
+                pattern,
+                color,
+            }
+        }
         PlanOp::DeleteRunType { item } => Step::DeleteRunType { item },
     })
 }
@@ -1032,7 +1047,12 @@ pub async fn apply_plan_ops(
                     .map(|()| item);
                 (Change::Deleted, None, kind.label(), outcome)
             }
-            Step::RunType { item, name } => {
+            Step::RunType {
+                item,
+                name,
+                pattern,
+                color,
+            } => {
                 let existing = match &item {
                     Some(id) => types.iter().position(|t| t.id == *id),
                     None => types
@@ -1041,12 +1061,44 @@ pub async fn apply_plan_ops(
                 };
                 let outcome = match (&item, existing) {
                     (Some(_), None) => Err(not_found()),
-                    // Same name, no id: nothing to write; the casing the runner chose stays.
-                    (None, Some(at)) => Ok(json!({"id": types[at].id})),
-                    (Some(_), Some(at)) => {
-                        run_types::rename_in(&mut tx, &owner, &types[at].id.clone(), &name).await
+                    // Same name, no id: the name stays as the runner cased it; only a given style is written.
+                    (None, Some(at)) => {
+                        let id = types[at].id.clone();
+                        if pattern.is_some() || color.is_some() {
+                            run_types::update_in(
+                                &mut tx,
+                                &owner,
+                                &id,
+                                None,
+                                pattern.as_deref(),
+                                color.as_deref(),
+                            )
+                            .await
+                        } else {
+                            Ok(json!({"id": id}))
+                        }
                     }
-                    (None, None) => run_types::create_in(&mut tx, &owner, &name).await,
+                    (Some(_), Some(at)) => {
+                        run_types::update_in(
+                            &mut tx,
+                            &owner,
+                            &types[at].id.clone(),
+                            Some(&name),
+                            pattern.as_deref(),
+                            color.as_deref(),
+                        )
+                        .await
+                    }
+                    (None, None) => {
+                        run_types::create_in(
+                            &mut tx,
+                            &owner,
+                            &name,
+                            pattern.as_deref(),
+                            color.as_deref(),
+                        )
+                        .await
+                    }
                 };
                 let change = if existing.is_some() {
                     Change::Updated
@@ -1055,12 +1107,15 @@ pub async fn apply_plan_ops(
                 };
                 let outcome = outcome.map(|t| {
                     let id = t["id"].as_str().unwrap_or_default().to_owned();
+                    let text = |key: &str| t[key].as_str().map(str::to_owned);
                     match (&item, existing) {
                         (Some(_), Some(at)) => types[at].name = name.clone(),
                         (None, None) => types.push(run_types::RunType {
                             id: id.clone(),
                             name: name.clone(),
                             position: 0,
+                            pattern: text("pattern").unwrap_or_default(),
+                            color: text("color").unwrap_or_default(),
                         }),
                         _ => {}
                     }

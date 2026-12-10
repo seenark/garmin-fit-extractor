@@ -11,6 +11,7 @@ import type { RunPage, RunSummary } from "../lib/runs-types";
 import { AI_GUIDE_ID } from "./ai-guide";
 import { Chevron } from "./chevron";
 import { WorkoutKindEmblem } from "./emblem";
+import { RunIcon } from "./run-icon";
 import { Landscape } from "./landscape";
 import { LtSummary } from "./lt-dashboard-card";
 import { NavBar } from "./nav-bar";
@@ -92,10 +93,10 @@ function RunRow({ run }: { run: RunSummary }) {
   const { summary } = run;
   return <li>
     <Link className="dash-row" to="/extractions/$id" params={{ id: run.id }} search={{ order: "desc" }} data-testid="dash-run-link">
-      <WorkoutKindEmblem source={{ runType: run.runType }} />
+      <RunIcon run={run} />
       <span className="dash-row-body">
         <span className="dash-row-text">
-          <strong className="dash-row-title">{run.runType || "วิ่ง"}</strong>
+          <strong className="dash-row-title">{run.runType || "กิจกรรมวิ่ง"}</strong>
           <span className="dash-row-sub">{formatDate(run.startTime)}{summary.averagePaceSecondsPerKm === null ? "" : ` · ${formatPaceTick(summary.averagePaceSecondsPerKm)} /กม.`}</span>
         </span>
         <span className="dash-row-value dash-num">{summary.distanceMeters === null ? "—" : (summary.distanceMeters / 1000).toFixed(2)}<small>กม.</small></span>
@@ -118,7 +119,7 @@ function NextWorkouts({ plan }: { plan: Load<PlanRange> }) {
     {plan.state === "error" ? <Failed what="แผนซ้อม" />
       : next.length ? <ul className="dash-rows">{next.map((w) => <li key={w.id} data-testid="dash-workout">
         <Link className="dash-row" to="/calendar" search={{ date: w.date }}>
-          <WorkoutKindEmblem source={{ workoutKind: w.kind, runType: w.runTypeName, title: w.title }} />
+          <WorkoutKindEmblem source={{ workoutKind: w.kind, runType: w.runTypeName, title: w.title }} tint={w.runTypeColor} />
           <span className="dash-row-body">
             <span className="dash-row-text">
               <strong className="dash-row-title">{w.title}</strong>

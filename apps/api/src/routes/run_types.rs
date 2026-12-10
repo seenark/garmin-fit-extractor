@@ -12,10 +12,44 @@ use uuid::Uuid;
 
 pub const MAX_RUN_TYPE_CHARS: usize = 50;
 
+/// The paper-cut patterns and colours a Run Type may carry; the web table in `lib/run-type-style.ts` mirrors them.
+pub const PATTERNS: [&str; 12] = [
+    "hills", "peaks", "waves", "zigzag", "dunes", "steps", "pulse", "leaves", "circles", "stripes",
+    "cloud", "track",
+];
+pub const COLORS: [&str; 10] = [
+    "sage", "sky", "sand", "clay", "rose", "plum", "teal", "ink", "sun", "moss",
+];
+
+fn one_of(
+    value: Option<String>,
+    set: &[&str],
+    message: &'static str,
+) -> Result<Option<String>, ApiError> {
+    match value {
+        Some(v) if !set.contains(&v.as_str()) => Err(invalid(message)),
+        v => Ok(v),
+    }
+}
+/// A pattern and colour from the fixed sets; `None` keeps the stored value or lets the server choose.
+pub fn clean_style(
+    pattern: Option<String>,
+    color: Option<String>,
+) -> Result<(Option<String>, Option<String>), ApiError> {
+    Ok((
+        one_of(
+            pattern,
+            &PATTERNS,
+            "pattern must be one of the listed patterns.",
+        )?,
+        one_of(color, &COLORS, "color must be one of the listed colors.")?,
+    ))
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v2/run-types", get(list).post(create))
-        .route("/api/v2/run-types/{id}", put(rename).delete(remove))
+        .route("/api/v2/run-types/{id}", put(update).delete(remove))
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
             axum::http::header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("private, no-store"),
@@ -52,8 +86,17 @@ fn name_write(error: sqlx::Error) -> ApiError {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NameBody {
+struct CreateBody {
     name: String,
+    pattern: Option<String>,
+    color: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateBody {
+    name: Option<String>,
+    pattern: Option<String>,
+    color: Option<String>,
 }
 /// Trimmed name, 1-50 characters; the one rule for the web API and MCP.
 pub fn clean_name(name: &str) -> Result<String, ApiError> {
@@ -63,18 +106,13 @@ pub fn clean_name(name: &str) -> Result<String, ApiError> {
     }
     Ok(name)
 }
-fn name(payload: Result<Json<NameBody>, JsonRejection>) -> Result<String, ApiError> {
-    let Json(NameBody { name }) =
-        payload.map_err(|_| invalid("Request body must be {\"name\": string}."))?;
-    clean_name(&name)
-}
 fn id(text: &str) -> Result<String, ApiError> {
     Uuid::parse_str(text)
         .map(|u| u.to_string())
         .map_err(|_| not_found())
 }
 fn json_of(row: &sqlx::postgres::PgRow) -> Value {
-    json!({"id": row.get::<String, _>("id"), "name": row.get::<String, _>("name"), "position": row.get::<i32, _>("position")})
+    json!({"id": row.get::<String, _>("id"), "name": row.get::<String, _>("name"), "position": row.get::<i32, _>("position"), "pattern": row.get::<String, _>("pattern"), "color": row.get::<String, _>("color")})
 }
 
 /// A name is taken when another Run Type of the owner has it, ignoring case.
@@ -105,6 +143,8 @@ pub struct RunType {
     pub id: String,
     pub name: String,
     pub position: i32,
+    pub pattern: String,
+    pub color: String,
 }
 
 /// The Run Type named `name` (ignoring case); the error lists the existing names.
@@ -124,7 +164,7 @@ pub fn find_by_name<'a>(types: &'a [RunType], name: &str) -> Result<&'a RunType,
 /// The owner's Run Types in display order, for lists and name lookups.
 pub async fn list_in(conn: &mut sqlx::PgConnection, owner: &str) -> Result<Vec<RunType>, ApiError> {
     let rows = sqlx::query(
-        "SELECT id, name, position FROM run_types WHERE owner_id=$1 ORDER BY position, id",
+        "SELECT id, name, position, pattern, color FROM run_types WHERE owner_id=$1 ORDER BY position, id",
     )
     .bind(owner)
     .fetch_all(conn)
@@ -136,47 +176,66 @@ pub async fn list_in(conn: &mut sqlx::PgConnection, owner: &str) -> Result<Vec<R
             id: r.get("id"),
             name: r.get("name"),
             position: r.get("position"),
+            pattern: r.get("pattern"),
+            color: r.get("color"),
         })
         .collect())
 }
 
-/// Appends a Run Type. `name` is already cleaned.
+/// Appends a Run Type. `name` is already cleaned and the style checked; a missing pattern or colour
+/// comes from the first pattern+colour pair no other Run Type of the owner uses.
 pub async fn create_in(
     conn: &mut sqlx::PgConnection,
     owner: &str,
     name: &str,
+    pattern: Option<&str>,
+    color: Option<&str>,
 ) -> Result<Value, ApiError> {
     if name_taken(conn, owner, name, None).await? {
         return Err(taken());
     }
     let row = sqlx::query(
-        "INSERT INTO run_types(id, owner_id, name, position) VALUES($1, $2, $3, COALESCE((SELECT max(position)+1 FROM run_types WHERE owner_id=$2), 1)) RETURNING id, name, position",
+        "INSERT INTO run_types(id, owner_id, name, position, pattern, color)
+         SELECT $1, $2, $3, COALESCE((SELECT max(position)+1 FROM run_types WHERE owner_id=$2), 1),
+                COALESCE($4, u.pattern), COALESCE($5, u.color)
+         FROM (SELECT pattern, color FROM unused_run_type_pair($2)
+               UNION ALL SELECT pattern, color FROM run_type_pair((SELECT count(*)::int FROM run_types WHERE owner_id=$2) % 60)
+               LIMIT 1) u
+         RETURNING id, name, position, pattern, color",
     )
     .bind(Uuid::now_v7().to_string())
     .bind(owner)
     .bind(name)
+    .bind(pattern)
+    .bind(color)
     .fetch_one(conn)
     .await
     .map_err(name_write)?;
     Ok(json_of(&row))
 }
 
-/// Renames a Run Type. `name` is already cleaned.
-pub async fn rename_in(
+/// Updates a Run Type; each `None` keeps the stored value. `name` is already cleaned and the style checked.
+pub async fn update_in(
     conn: &mut sqlx::PgConnection,
     owner: &str,
     item: &str,
-    name: &str,
+    name: Option<&str>,
+    pattern: Option<&str>,
+    color: Option<&str>,
 ) -> Result<Value, ApiError> {
-    if name_taken(conn, owner, name, Some(item)).await? {
+    if let Some(name) = name
+        && name_taken(conn, owner, name, Some(item)).await?
+    {
         return Err(taken());
     }
     let row = sqlx::query(
-        "UPDATE run_types SET name=$3 WHERE id=$1 AND owner_id=$2 RETURNING id, name, position",
+        "UPDATE run_types SET name=COALESCE($3, name), pattern=COALESCE($4, pattern), color=COALESCE($5, color) WHERE id=$1 AND owner_id=$2 RETURNING id, name, position, pattern, color",
     )
     .bind(item)
     .bind(owner)
     .bind(name)
+    .bind(pattern)
+    .bind(color)
     .fetch_optional(conn)
     .await
     .map_err(name_write)?
@@ -218,24 +277,55 @@ async fn list(
 async fn create(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
-    payload: Result<Json<NameBody>, JsonRejection>,
+    payload: Result<Json<CreateBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let name = name(payload)?;
+    let Json(body) = payload.map_err(|_| {
+        invalid(
+            "Request body must be {\"name\": string, \"pattern\"?: string, \"color\"?: string}.",
+        )
+    })?;
+    let name = clean_name(&body.name)?;
+    let (pattern, color) = clean_style(body.pattern, body.color)?;
     let mut conn = state.db.acquire().await.map_err(database)?;
-    let created = create_in(&mut conn, &user_id.to_string(), &name).await?;
+    let created = create_in(
+        &mut conn,
+        &user_id.to_string(),
+        &name,
+        pattern.as_deref(),
+        color.as_deref(),
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
-async fn rename(
+async fn update(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(item): Path<String>,
-    payload: Result<Json<NameBody>, JsonRejection>,
+    payload: Result<Json<UpdateBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let (item, name) = (id(&item)?, name(payload)?);
+    let item = id(&item)?;
+    let Json(body) = payload.map_err(|_| {
+        invalid(
+            "Request body must be {\"name\"?: string, \"pattern\"?: string, \"color\"?: string}.",
+        )
+    })?;
+    let name = body.name.as_deref().map(clean_name).transpose()?;
+    let (pattern, color) = clean_style(body.pattern, body.color)?;
+    if name.is_none() && pattern.is_none() && color.is_none() {
+        return Err(invalid("Send at least one of name, pattern or color."));
+    }
     let mut conn = state.db.acquire().await.map_err(database)?;
     Ok(Json(
-        rename_in(&mut conn, &user_id.to_string(), &item, &name).await?,
+        update_in(
+            &mut conn,
+            &user_id.to_string(),
+            &item,
+            name.as_deref(),
+            pattern.as_deref(),
+            color.as_deref(),
+        )
+        .await?,
     ))
 }
 

@@ -200,10 +200,10 @@ _Avoid_: deleted shoe
 รองเท้าที่ระบบใส่ให้ Run Activity ใหม่ทั้งกิจกรรมโดยอัตโนมัติ มีคู่ทั่วไปได้หนึ่งคู่ และคู่เฉพาะของแต่ละ Run Type ได้ไม่เกินหนึ่งคู่ ผู้ใช้ไม่จำเป็นต้องตั้ง และ Retired Shoe เป็น Default Shoe ไม่ได้
 
 **Auto Shoe Usage**:
-Shoe Usage ที่ระบบใส่จาก Default Shoe ให้ Run Activity ที่มาจาก Garmin Sync เท่านั้น ไม่ใช่จาก Garmin Backfill หรือการนำเข้าไฟล์ ระบบใส่ใหม่ได้เมื่อการจับคู่ Planned Workout เปลี่ยน เมื่อผู้ใช้หรือ AI แก้หรือยืนยันแล้วจะเป็น Manual Shoe Usage ซึ่งระบบไม่แตะอีก
+Shoe Usage ที่ระบบใส่จาก Default Shoe ตาม Run Type ที่ใช้จริงของ Run Activity (ไม่มีก็ใช้คู่ทั่วไป) ให้ Run Activity ที่มาจาก Garmin Sync เท่านั้น ไม่ใช่จาก Garmin Backfill หรือการนำเข้าไฟล์ ระบบใส่ใหม่ได้เมื่อการจับคู่ Planned Workout หรือ Run Type ที่ใช้จริงเปลี่ยน เมื่อผู้ใช้หรือ AI แก้หรือยืนยันแล้วจะเป็น Manual Shoe Usage ซึ่งระบบไม่แตะอีก
 
 **Run Type**:
-ประเภทการวิ่งที่ผู้ใช้หรือ AI ระบุใน Planned Workout เช่น Easy หรือ Race ใช้เลือก Default Shoe ระบบไม่เดา Run Type จากข้อมูลของกิจกรรม ผู้ใช้หรือ AI เพิ่มประเภทเองได้
+ประเภทการวิ่งของผู้ใช้ เช่น Easy หรือ Race ใช้ได้ทั้งกับ Planned Workout และ Run Activity Run Activity มี Run Type ของตัวเองได้ พร้อมผู้ตั้ง (ผู้ใช้หรือ AI ที่ทำแทนผู้ใช้) Run Type ที่ใช้จริงของ Run Activity คือค่าที่ตั้งที่ตัวรัน ถ้าไม่มีใช้ค่าจาก Planned Workout ที่จับคู่ไว้ ถ้าไม่มีอีกถือว่าไม่ระบุ ค่าที่ผู้ใช้ตั้งเองชนะค่าจากแผนเสมอ ผู้ใช้ล้างค่าที่ตั้งเพื่อให้แผนตัดสินอีกครั้งได้ และลบ Run Type แล้วค่าที่รันอ้างอยู่ถูกล้าง ใช้เลือก Default Shoe ระบบไม่เดา Run Type จากข้อมูลของกิจกรรม ผู้ใช้หรือ AI เพิ่มประเภทเองได้
 _Avoid_: intensity, Detected Segment, ประเภทที่ระบบเดาจากเพซหรือหัวใจ
 
 ### ผู้ดูแล

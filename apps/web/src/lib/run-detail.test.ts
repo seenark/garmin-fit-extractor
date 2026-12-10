@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { elevationGain, limitationMessages, zoneSegments } from "./run-detail";
+import { elevationGain, limitationMessages, zoneColor, zoneSegments } from "./run-detail";
 import type { RunSeriesPoint } from "./runs-types";
 
 const point = (altitudeMeters: number | null): RunSeriesPoint => ({ elapsedSeconds: 0, distanceMeters: null, paceSecondsPerKm: null, heartRateBpm: null, powerWatts: null, cadenceStepsPerMinute: null, altitudeMeters });
@@ -29,5 +29,22 @@ describe("limitationMessages", () => {
   });
   test("empty when there are no warnings", () => {
     expect(limitationMessages([], undefined)).toEqual([]);
+  });
+});
+
+describe("zoneColor", () => {
+  const token = (name: string) => `var(--color-zone-${name})`;
+  test("five buckets run blue to red", () => {
+    expect(Array.from({ length: 5 }, (_, i) => zoneColor(i, 5))).toEqual(["blue", "green", "yellow", "orange", "red"].map(token));
+  });
+  test("fewer buckets spread across the ramp and stay distinct", () => {
+    expect(Array.from({ length: 4 }, (_, i) => zoneColor(i, 4))).toEqual(["blue", "green", "orange", "red"].map(token));
+    expect(zoneColor(0, 1)).toBe(token("blue"));
+  });
+  test("more than five buckets put gray below and purple above", () => {
+    const colors = Array.from({ length: 7 }, (_, i) => zoneColor(i, 7));
+    expect(colors).toEqual(["gray", "blue", "green", "yellow", "orange", "red", "purple"].map(token));
+    expect(zoneColor(0, 6)).toBe(token("gray"));
+    expect(zoneColor(5, 6)).toBe(token("purple"));
   });
 });

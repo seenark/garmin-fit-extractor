@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
+    activity_run_type::{self, Source},
     field_test::{save_run, window_start},
     oauth::{PLAN_SCOPE, READ_SCOPE, SYNC_SCOPE, mcp_resource, supported_scope},
     plan::{
@@ -57,7 +58,7 @@ static SUPPORTED_VERSIONS: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const DISCOVER_TTL_MS: u64 = 300_000;
 const TOOLS_TTL_MS: u64 = 60_000;
-const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call, and shoes or Default Shoes in one apply_shoe_changes call. Never change or delete the runner's own plan items, or set a threshold, unless they asked in this chat.";
+const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call, and shoes or Default Shoes in one apply_shoe_changes call. Give every Planned Workout of kind Run a Run Type, preferring an existing one; set the Run Type of past runs with set_run_types (list_activities missingRunType=true finds the runs without one). Never overwrite a Run Type the runner set (runTypeSource user) unless they asked in this chat; then pass confirm=true. Never change or delete the runner's own plan items, or set a threshold, unless they asked in this chat.";
 /// Claude drops tool results above roughly this many characters.
 const RESULT_CHAR_LIMIT: usize = 40_000;
 const DEFAULT_LIST_LIMIT: i64 = 10;
@@ -331,8 +332,9 @@ fn day(text: &str) -> Result<&str, String> {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ListArguments {
+    missing_run_type: Option<bool>,
     from: Option<String>,
     to: Option<String>,
     limit: Option<i64>,
@@ -376,16 +378,20 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             }
             let from = args.from.as_deref().map(day).transpose()?;
             let to = args.to.as_deref().map(day).transpose()?;
-            let page = list_value(&state.db, owner, limit, offset, false, (from, to))
-                .await
-                .map_err(error_text)?;
-            let rows: Vec<Value> = page["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(slim_row)
-                .collect();
-            let total = page["total"].as_i64().unwrap_or(0);
+            let (rows, total) = if args.missing_run_type == Some(true) {
+                missing_run_type_rows(&state.db, owner, (from, to), (limit, offset)).await?
+            } else {
+                let page = list_value(&state.db, owner, limit, offset, false, (from, to))
+                    .await
+                    .map_err(error_text)?;
+                let rows = page["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(slim_row)
+                    .collect();
+                (rows, page["total"].as_i64().unwrap_or(0))
+            };
             let next = offset + rows.len() as i64;
             Ok(
                 json!({"activities": rows, "total": total, "nextOffset": (next < total).then_some(next)}),
@@ -401,6 +407,17 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let usages = shoes::usages_json(&state.db, &owner.to_string(), &activity.to_string())
                 .await
                 .map_err(error_text)?;
+            let effective = activity_run_type::effective_for(
+                &state.db,
+                &owner.to_string(),
+                &[activity.to_string()],
+            )
+            .await
+            .map_err(error_text)?;
+            activity_run_type::Effective::write(
+                &mut document["activities"][0],
+                effective.get(&activity.to_string()),
+            );
             if let Some(coach) = document["activities"][0].as_object_mut() {
                 coach.remove("shoes");
                 coach.insert("shoeUsages".into(), usages);
@@ -509,6 +526,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
         Tool::ListShoes => list_shoes(state, owner).await,
         Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
         Tool::ApplyShoeChanges => apply_shoe_changes(state, owner, args).await,
+        Tool::SetRunTypes => set_run_types(state, owner, args).await,
         Tool::SyncGarmin => {
             let _: NoArguments = arguments(args)?;
             sync_garmin(state, owner).await
@@ -556,11 +574,46 @@ fn slim_row(item: &Value) -> Value {
     }
     if let Some(run_type) = item.get("runType") {
         row["runType"] = run_type.clone();
+        row["runTypeSource"] = item["runTypeSource"].clone();
     }
     if item["possibleDuplicate"] == true {
         row["possibleDuplicate"] = json!(true);
     }
     row
+}
+
+/// The page of runs with no effective Run Type (own or from the plan), scanning the whole list so `total` is exact.
+async fn missing_run_type_rows(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    days: (Option<&str>, Option<&str>),
+    (limit, offset): (i64, i64),
+) -> Result<(Vec<Value>, i64), String> {
+    let mut missing = Vec::new();
+    let mut scanned = 0;
+    loop {
+        let page = list_value(pool, owner, MAX_LIST_LIMIT, scanned, false, days)
+            .await
+            .map_err(error_text)?;
+        let items = page["items"].as_array().map_or(&[][..], Vec::as_slice);
+        if items.is_empty() {
+            break;
+        }
+        scanned += items.len() as i64;
+        missing.extend(
+            items
+                .iter()
+                .filter(|item| item["runType"].is_null())
+                .map(slim_row),
+        );
+    }
+    let total = missing.len() as i64;
+    let rows = missing
+        .into_iter()
+        .skip(offset as usize)
+        .take(limit as usize)
+        .collect();
+    Ok((rows, total))
 }
 
 /// Rows as arrays under one `columns` header: key names are not repeated per row.
@@ -776,6 +829,8 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
             Ok(PlanOp::RunType {
                 item: args.id,
                 name: args.name,
+                pattern: args.pattern,
+                color: args.color,
             })
         }
         "delete_run_type" => {
@@ -809,6 +864,8 @@ fn plan_op(value: &Value) -> Result<PlanOp, String> {
 struct RunTypeArguments {
     id: Option<String>,
     name: String,
+    pattern: Option<String>,
+    color: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1043,6 +1100,88 @@ async fn apply_shoe_changes(state: &AppState, owner: Uuid, args: &Value) -> Resu
     Ok(json!({"results": results}))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunTypeItemsArguments {
+    items: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RunTypeItem {
+    activity_id: String,
+    run_type: String,
+    #[serde(default)]
+    confirm: bool,
+}
+
+/// One `set_run_types` item: the inner `Err` is a per-item refusal (the other items still save).
+async fn set_run_type_item(
+    conn: &mut sqlx::PgConnection,
+    owner: &str,
+    types: &[run_types::RunType],
+    item: &Value,
+) -> Result<Result<(String, String), String>, OpFailure> {
+    let item: RunTypeItem = match arguments(item) {
+        Ok(item) => item,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let Ok(activity) = Uuid::parse_str(&item.activity_id).map(|id| id.to_string()) else {
+        return Ok(Err("activityId must be an id from list_activities.".into()));
+    };
+    let run_type = match types.iter().find(|t| t.id == item.run_type) {
+        Some(found) => found,
+        None => match run_types::find_by_name(types, &item.run_type) {
+            Ok(found) => found,
+            Err(reason) => return Ok(Err(reason)),
+        },
+    };
+    let current: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT run_type_source FROM runs_activities WHERE owner_id=$1 AND id=$2 AND run_type_id IS NOT NULL",
+    )
+    .bind(owner)
+    .bind(&activity)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|_| OpFailure::Database(ApiError::database_error()))?;
+    if !item.confirm && current.is_some_and(|(source,)| source.as_deref() == Some("user")) {
+        return Ok(Err("The runner set this Run Type themselves. Ask them, then retry this item with confirm=true.".into()));
+    }
+    match activity_run_type::set_in(conn, owner, &activity, Some(&run_type.id), Source::Ai).await {
+        Ok(()) => Ok(Ok((activity, run_type.name.clone()))),
+        Err(error) => match OpFailure::from(error) {
+            OpFailure::Rejected(reason) => Ok(Err(reason)),
+            failure => Err(failure),
+        },
+    }
+}
+
+async fn set_run_types(state: &AppState, owner: Uuid, args: &Value) -> Result<Value, String> {
+    let args: RunTypeItemsArguments = arguments(args)?;
+    check_batch_size(&args.items)?;
+    let owner = owner.to_string();
+    let failed = |_| error_text(ApiError::database_error());
+    let mut tx = state.db.begin().await.map_err(failed)?;
+    let types = run_types::list_in(&mut tx, &owner)
+        .await
+        .map_err(error_text)?;
+    let (mut set, mut refused) = (Vec::new(), Vec::new());
+    for (index, item) in args.items.iter().enumerate() {
+        match set_run_type_item(&mut tx, &owner, &types, item).await {
+            Ok(Ok((activity, run_type))) => {
+                set.push(json!({"index": index, "activityId": activity, "runType": run_type}));
+            }
+            Ok(Err(reason)) => refused.push(json!({"index": index, "reason": reason})),
+            Err(OpFailure::Database(error)) => return Err(error_text(error)),
+            Err(OpFailure::Rejected(reason)) => {
+                refused.push(json!({"index": index, "reason": reason}));
+            }
+        }
+    }
+    tx.commit().await.map_err(failed)?;
+    Ok(json!({"set": set, "refused": refused}))
+}
+
 /// The web PUT replaces every field, so an update that leaves `runTypeId` out would clear it. An MCP
 /// update that says nothing about the Run Type keeps the stored one (`runTypeId: null` still clears).
 async fn keep_run_types(
@@ -1093,12 +1232,13 @@ enum Tool {
     SetLtThreshold,
     ApplyPlanChanges,
     ApplyShoeChanges,
+    SetRunTypes,
     SyncGarmin,
 }
 
 impl Tool {
     /// The order `tools/list` returns them in.
-    const ALL: [Tool; 12] = [
+    const ALL: [Tool; 13] = [
         Tool::ListActivities,
         Tool::GetActivity,
         Tool::GetActivitySamples,
@@ -1110,6 +1250,7 @@ impl Tool {
         Tool::SetLtThreshold,
         Tool::ApplyPlanChanges,
         Tool::ApplyShoeChanges,
+        Tool::SetRunTypes,
         Tool::SyncGarmin,
     ];
 
@@ -1126,6 +1267,7 @@ impl Tool {
             Tool::SetLtThreshold => "set_lt_threshold",
             Tool::ApplyPlanChanges => "apply_plan_changes",
             Tool::ApplyShoeChanges => "apply_shoe_changes",
+            Tool::SetRunTypes => "set_run_types",
             Tool::SyncGarmin => "sync_garmin",
         }
     }
@@ -1140,7 +1282,8 @@ impl Tool {
             Tool::SetLtTestRun
             | Tool::SetLtThreshold
             | Tool::ApplyPlanChanges
-            | Tool::ApplyShoeChanges => &[PLAN_SCOPE],
+            | Tool::ApplyShoeChanges
+            | Tool::SetRunTypes => &[PLAN_SCOPE],
             Tool::SyncGarmin => &[SYNC_SCOPE],
             // Read-only status: a token with either scope may poll the job it started.
             Tool::GetSyncStatus => &[READ_SCOPE, SYNC_SCOPE],
@@ -1183,6 +1326,7 @@ fn tools() -> Vec<(Tool, Value)> {
                 "to": {"type": "string", "description": "YYYY-MM-DD, local date."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT, "description": "Default 10."},
                 "offset": {"type": "integer", "minimum": 0, "description": "Skip this many; use nextOffset from the last result."},
+                "missingRunType": {"type": "boolean", "description": "true: only runs with no Run Type (own or from the plan)."},
             }),
             &[],
         ),
@@ -1291,6 +1435,8 @@ fn tools() -> Vec<(Tool, Value)> {
                                 "notes": {"type": "string", "description": "At most 2000 characters."},
                                 "completedManually": {"type": "boolean", "description": "upsert_workout: Strength only."},
                                 "name": {"type": "string", "description": "upsert_phase: required, at most 100 characters. upsert_run_type: at most 50."},
+                                "pattern": {"type": "string", "enum": run_types::PATTERNS, "description": "upsert_run_type: paper-cut pattern. Omit to keep it (new type: the first pattern+color pair no other type uses)."},
+                                "color": {"type": "string", "enum": run_types::COLORS, "description": "upsert_run_type: colour. Omit to keep it (new type: see pattern)."},
                                 "startDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD."},
                                 "endDate": {"type": "string", "description": "upsert_phase: YYYY-MM-DD, not before startDate."},
                                 "userConfirmed": {"type": "boolean", "description": "Upserts: true only when the runner confirmed in chat that you may change their own item."},
@@ -1336,6 +1482,31 @@ fn tools() -> Vec<(Tool, Value)> {
                 &["operations"],
             ),
             true,
+            false,
+        ),
+        writing(
+            tool(
+                Tool::SetRunTypes,
+                "Set the Run Type of several past Run Activities, stored as source ai (the runner sees an AI badge). An item whose Run Type the runner set is refused unless it has confirm=true; the other items still save. Result: {set, refused: [{index, reason}]}.",
+                json!({
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_BATCH_OPERATIONS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "activityId": {"type": "string", "description": "From list_activities."},
+                                "runType": {"type": "string", "description": "Run Type id or name (any case); see get_plan runTypes."},
+                                "confirm": {"type": "boolean", "description": "Only after the runner asked you to replace their own Run Type."},
+                            },
+                            "required": ["activityId", "runType"],
+                        },
+                    },
+                }),
+                &["items"],
+            ),
+            false,
             false,
         ),
         writing(

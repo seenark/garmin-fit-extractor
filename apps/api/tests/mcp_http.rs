@@ -2425,6 +2425,16 @@ async fn protocol_is_modern_only_and_discover_needs_a_token() {
             .unwrap()
             .contains("apply_plan_changes")
     );
+    let instructions = result["instructions"].as_str().unwrap();
+    for rule in [
+        "set_run_types",
+        "missingRunType",
+        "Planned Workout of kind Run",
+        "runTypeSource user",
+        "confirm=true",
+    ] {
+        assert!(instructions.contains(rule), "{rule}");
+    }
     assert!(result["ttlMs"].is_u64());
     assert_eq!(result["cacheScope"], "private");
     assert!(result["capabilities"]["tools"].is_object());
@@ -2492,6 +2502,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "set_lt_threshold",
             "apply_plan_changes",
             "apply_shoe_changes",
+            "set_run_types",
             "sync_garmin",
         ]
     );
@@ -2504,6 +2515,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
                 | "set_lt_threshold"
                 | "apply_plan_changes"
                 | "apply_shoe_changes"
+                | "set_run_types"
                 | "sync_garmin"
         );
         let annotations = &tool["annotations"];
@@ -2527,6 +2539,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
                 assert!(required.is_empty(), "{name}");
             }
             "set_lt_test_run" => assert_eq!(required, &[json!("activityId")]),
+            "set_run_types" => assert_eq!(required, &[json!("items")]),
             _ => assert!(!required.is_empty(), "{name}"),
         }
     }
@@ -2784,6 +2797,203 @@ async fn list_shoes_reports_stats_and_defaults_without_photos_and_includes_retir
         shoes
             .iter()
             .any(|s| s["brand"] == "Old" && s["retired"] == true)
+    );
+}
+
+#[tokio::test]
+async fn set_run_types_stores_source_ai_refuses_the_runners_own_without_confirm_and_filters_missing()
+ {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let other = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &who, "activities:read plan:write").await;
+    let (_, read) = connect(&app, &who).await;
+    let (rw, ro) = (
+        write["access_token"].as_str().unwrap(),
+        read["access_token"].as_str().unwrap(),
+    );
+    let mut runs = Vec::new();
+    for fit in [
+        &include_bytes!("fixtures/runs/garmin_run.fit")[..],
+        include_bytes!("fixtures/runs/garmin_treadmill.fit"),
+        include_bytes!("fixtures/runs/garmin_lt_test.fit"),
+    ] {
+        runs.push(import_fit(&pool, &who, fit).await.0);
+    }
+    let foreign = import(&pool, &other).await.0;
+    let plan = payload(
+        &call(
+            &app,
+            rw,
+            "get_plan",
+            json!({"from":"2020-01-01","to":"2020-01-02"}),
+        )
+        .await,
+    );
+    let type_id = |name: &str| {
+        plan["runTypes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (easy, tempo) = (type_id("Easy"), type_id("Tempo"));
+    let source_of = |activity: String| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                "SELECT run_type_id, run_type_source FROM runs_activities WHERE id=$1",
+            )
+            .bind(activity)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    // The runner owns run 1's type.
+    sqlx::query("UPDATE runs_activities SET run_type_id=$1, run_type_source='user' WHERE id=$2")
+        .bind(&easy)
+        .bind(&runs[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let listed = |arguments: Value| {
+        let (app, ro) = (app.clone(), ro.to_owned());
+        async move { payload(&call(&app, &ro, "list_activities", arguments).await) }
+    };
+    let missing = listed(json!({"missingRunType": true})).await;
+    assert_eq!(missing["total"], 2);
+    let ids: Vec<&str> = missing["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert!(!ids.contains(&runs[0].as_str()));
+    assert!(ids.contains(&runs[1].as_str()) && ids.contains(&runs[2].as_str()));
+    let paged = listed(json!({"missingRunType": true, "limit": 1, "offset": 1})).await;
+    assert_eq!(paged["activities"].as_array().unwrap().len(), 1);
+    assert_eq!(paged["total"], 2);
+    assert!(paged["nextOffset"].is_null());
+
+    // Read-only tokens cannot write.
+    let (status, _, _) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"set_run_types","arguments":{"items":[{"activityId":runs[1],"runType":"Easy"}]}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // One batch: by name, by id, the runner's own (refused), unknown type, another runner's run.
+    let saved = payload(
+        &call(
+            &app,
+            rw,
+            "set_run_types",
+            json!({"items": [
+                {"activityId": runs[1], "runType": "tempo"},
+                {"activityId": runs[2], "runType": easy},
+                {"activityId": runs[0], "runType": "Tempo"},
+                {"activityId": runs[1], "runType": "Nope"},
+                {"activityId": foreign, "runType": "Easy"},
+            ]}),
+        )
+        .await,
+    );
+    let set: Vec<u64> = saved["set"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["index"].as_u64().unwrap())
+        .collect();
+    assert_eq!(set, [0, 1]);
+    assert_eq!(saved["set"][0]["runType"], "Tempo");
+    let refused = saved["refused"].as_array().unwrap();
+    assert_eq!(
+        refused
+            .iter()
+            .map(|i| i["index"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [2, 3, 4]
+    );
+    assert!(
+        refused[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("confirm=true")
+    );
+    assert!(
+        refused[1]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Existing Run Types")
+    );
+    assert_eq!(
+        source_of(runs[0].clone()).await,
+        (Some(easy.clone()), Some("user".into()))
+    );
+    assert_eq!(
+        source_of(runs[1].clone()).await,
+        (Some(tempo.clone()), Some("ai".into()))
+    );
+    assert_eq!(
+        source_of(runs[2].clone()).await,
+        (Some(easy.clone()), Some("ai".into()))
+    );
+    assert_eq!(source_of(foreign.clone()).await, (None, None));
+
+    // Reads carry the effective type and who set it.
+    let row = listed(json!({})).await;
+    let row = row["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == runs[1].as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (row["runType"].clone(), row["runTypeSource"].clone()),
+        (json!("Tempo"), json!("ai"))
+    );
+    let detail = payload(&call(&app, ro, "get_activity", json!({"activityId": runs[1]})).await);
+    let detail = &detail["activities"][0];
+    assert_eq!(
+        (detail["runType"].clone(), detail["runTypeSource"].clone()),
+        (json!("Tempo"), json!("ai"))
+    );
+    assert_eq!(listed(json!({"missingRunType": true})).await["total"], 0);
+
+    // An AI value is overwritten freely; the runner's own needs confirm.
+    let again = payload(
+        &call(
+            &app,
+            rw,
+            "set_run_types",
+            json!({"items":[{"activityId":runs[1],"runType":"Easy"}]}),
+        )
+        .await,
+    );
+    assert_eq!(again["refused"], json!([]));
+    let confirmed = payload(
+        &call(
+            &app,
+            rw,
+            "set_run_types",
+            json!({"items":[{"activityId":runs[0],"runType":"Tempo","confirm":true}]}),
+        )
+        .await,
+    );
+    assert_eq!(confirmed["set"][0]["runType"], "Tempo");
+    assert_eq!(
+        source_of(runs[0].clone()).await,
+        (Some(tempo), Some("ai".into()))
     );
 }
 
@@ -3141,4 +3351,74 @@ async fn run_type_ops_resolve_names_in_the_batch_and_unknown_names_reject_it() {
     )
     .await;
     assert!(error_message(&gone).contains("\"index\":0"));
+}
+
+#[tokio::test]
+async fn upsert_run_type_sets_pattern_and_color_or_picks_an_unused_pair() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, write) = connect_with(&app, &who, "activities:read plan:write").await;
+    let rw = write["access_token"].as_str().unwrap();
+    let date = "2031-07-07";
+    let style_of = |plan: &Value, name: &str| {
+        let t = plan["runTypes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()
+            .clone();
+        (t["pattern"].clone(), t["color"].clone())
+    };
+
+    let saved = payload(
+        &call(
+            &app,
+            rw,
+            "apply_plan_changes",
+            json!({"operations":[
+                {"op":"upsert_run_type","name":"Trail","pattern":"leaves","color":"teal"},
+                {"op":"upsert_run_type","name":"Fartlek"},
+                {"op":"upsert_run_type","name":"Strides"},
+            ]}),
+        )
+        .await,
+    );
+    assert_eq!(saved["created"].as_array().unwrap().len(), 3);
+    let plan = payload(&call(&app, rw, "get_plan", json!({"from":date,"to":date})).await);
+    assert_eq!(style_of(&plan, "Trail"), (json!("leaves"), json!("teal")));
+    // Starter types use hills/sage, peaks/sky, ...; an unstyled new type gets a pair nobody has.
+    let pairs: std::collections::HashSet<String> = plan["runTypes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| format!("{}/{}", t["pattern"], t["color"]))
+        .collect();
+    assert_eq!(
+        pairs.len(),
+        plan["runTypes"].as_array().unwrap().len(),
+        "every type has its own pair"
+    );
+
+    // Restyling an existing type by name keeps its casing; the style changes.
+    payload(
+        &one_op(
+            &app,
+            rw,
+            json!({"op":"upsert_run_type","name":"easy","pattern":"cloud"}),
+        )
+        .await,
+    );
+    let plan = payload(&call(&app, rw, "get_plan", json!({"from":date,"to":date})).await);
+    assert_eq!(style_of(&plan, "Easy"), (json!("cloud"), json!("sage")));
+
+    // Values outside the sets reject the operation.
+    for bad in [json!({"pattern":"spiral"}), json!({"color":"neon"})] {
+        let mut op = json!({"op":"upsert_run_type","name":"Bad"});
+        op.as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        let refused = one_op(&app, rw, op).await;
+        assert!(error_message(&refused).contains("\"index\":0"));
+    }
 }

@@ -574,3 +574,65 @@ async fn cleared_usages_stay_empty_after_match_change() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(usages(&pool, &who).await.is_empty());
 }
+
+#[tokio::test]
+async fn own_run_type_drives_auto_usage_and_never_touches_manual() {
+    let base = stub().await;
+    let (app, pool, who) = setup(&base).await;
+    let (easy_shoe, tempo_shoe, mine) = (
+        shoe(&app, &who, "Easy").await,
+        shoe(&app, &who, "Tempo").await,
+        shoe(&app, &who, "Mine").await,
+    );
+    let (easy, tempo) = (
+        run_type(&app, &who, "Easy").await,
+        run_type(&app, &who, "Tempo").await,
+    );
+    set_default(&app, &who, Some(&easy), Some(&easy_shoe)).await;
+    set_default(&app, &who, Some(&tempo), Some(&tempo_shoe)).await;
+    sync(&app, &pool, &who, incremental()).await;
+    assert_eq!(usages(&pool, &who).await, vec![]);
+    let activity: String = sqlx::query_scalar("SELECT id FROM runs_activities WHERE owner_id=$1")
+        .bind(&who.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let choose = |run_type: Option<String>| {
+        let (app, who, activity) = (app.clone(), &who, activity.clone());
+        async move {
+            let (status, body) = send(
+                &app,
+                "PUT",
+                &format!("/api/v2/runs/{activity}/run-type"),
+                who,
+                Some(json!({"runTypeId": run_type})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+    };
+    choose(Some(easy)).await;
+    assert_eq!(
+        usages(&pool, &who).await,
+        vec![(easy_shoe, "Auto".to_owned())]
+    );
+    choose(Some(tempo)).await;
+    assert_eq!(
+        usages(&pool, &who).await,
+        vec![(tempo_shoe, "Auto".to_owned())]
+    );
+    choose(None).await;
+    assert_eq!(usages(&pool, &who).await, vec![]);
+
+    let (status, body) = send(
+        &app,
+        "PUT",
+        &format!("/api/v2/runs/{activity}/shoes"),
+        &who,
+        Some(json!({"usages":[{"shoeId": mine}]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    choose(Some(run_type(&app, &who, "Easy").await)).await;
+    assert_eq!(usages(&pool, &who).await, vec![(mine, "Manual".to_owned())]);
+}
