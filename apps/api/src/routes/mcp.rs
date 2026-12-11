@@ -49,8 +49,10 @@ use crate::{
     garmin::GarminError,
     garmin_sync::{self, JobError, JobState, Kind, SyncError},
     runs::{
+        analysis::valid_hr_edges,
         export,
         field_test_current::{self, Selection, SetError},
+        zones,
     },
 };
 
@@ -58,7 +60,7 @@ static SUPPORTED_VERSIONS: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const DISCOVER_TTL_MS: u64 = 300_000;
 const TOOLS_TTL_MS: u64 = 60_000;
-const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call, and shoes or Default Shoes in one apply_shoe_changes call. Give every Planned Workout of kind Run a Run Type, preferring an existing one; set the Run Type of past runs with set_run_types (list_activities missingRunType=true finds the runs without one). Never overwrite a Run Type the runner set (runTypeSource user) unless they asked in this chat; then pass confirm=true. Never change or delete the runner's own plan items, or set a threshold, unless they asked in this chat.";
+const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call, and shoes or Default Shoes in one apply_shoe_changes call. Give every Planned Workout of kind Run a Run Type, preferring an existing one; set the Run Type of past runs with set_run_types (list_activities missingRunType=true finds the runs without one). Never overwrite a Run Type the runner set (runTypeSource user) unless they asked in this chat; then pass confirm=true. Never change or delete the runner's own plan items, or set a threshold or HR zones, unless they asked in this chat. hrZones in get_thresholds is the zone source the runner's pages use; Custom HR Zones may be set by an assistant (setBy ai, with a reason).";
 /// Claude drops tool results above roughly this many characters.
 const RESULT_CHAR_LIMIT: usize = 40_000;
 const DEFAULT_LIST_LIMIT: i64 = 10;
@@ -480,9 +482,55 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             }
             Ok(table)
         }
-        Tool::GetThresholds => export::field_test_threshold(&state.db, owner)
+        Tool::GetThresholds => {
+            let mut thresholds = export::field_test_threshold(&state.db, owner)
+                .await
+                .map_err(error_text)?;
+            thresholds["hrZones"] = zones::agent_view(&state.db, &owner.to_string())
+                .await
+                .map_err(error_text)?;
+            Ok(thresholds)
+        }
+        Tool::SetHrZones => {
+            let args: HrZonesArguments = arguments(args)?;
+            let owner = owner.to_string();
+            let edges = args
+                .boundaries_bpm
+                .iter()
+                .map(Value::as_i64)
+                .collect::<Option<Vec<_>>>()
+                .filter(|edges| valid_hr_edges(edges))
+                .ok_or_else(|| {
+                    "HR zone edges must be 2-8 ascending whole bpm values between 30 and 240."
+                        .to_owned()
+                })?;
+            let reason = args.reason.trim();
+            if reason.is_empty() || reason.chars().count() > 500 {
+                return Err(
+                    "A reason of at most 500 characters is required: say why the zones are set."
+                        .into(),
+                );
+            }
+            let previous = match zones::choice(&state.db, &owner).await.map_err(error_text)? {
+                zones::Choice::Device => "device",
+                zones::Choice::Custom(_) => "custom",
+                zones::Choice::Lthr(_) => "lthr",
+            };
+            zones::save_custom(
+                &state.db,
+                &owner,
+                &edges,
+                &zones::SetBy::Ai {
+                    reason: reason.to_owned(),
+                },
+            )
             .await
-            .map_err(error_text),
+            .map_err(error_text)?;
+            Ok(json!({
+                "hrZones": zones::agent_view(&state.db, &owner).await.map_err(error_text)?,
+                "previousSource": previous,
+            }))
+        }
         Tool::SetLtTestRun => {
             let args: LtTestRunArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
@@ -684,6 +732,13 @@ struct LtTestRunArguments {
 struct LtThresholdArguments {
     lthr_bpm: Option<f64>,
     lt_pace_seconds_per_km: Option<f64>,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct HrZonesArguments {
+    boundaries_bpm: Vec<Value>,
     reason: String,
 }
 
@@ -1230,6 +1285,7 @@ enum Tool {
     ListShoes,
     SetLtTestRun,
     SetLtThreshold,
+    SetHrZones,
     ApplyPlanChanges,
     ApplyShoeChanges,
     SetRunTypes,
@@ -1238,7 +1294,7 @@ enum Tool {
 
 impl Tool {
     /// The order `tools/list` returns them in.
-    const ALL: [Tool; 13] = [
+    const ALL: [Tool; 14] = [
         Tool::ListActivities,
         Tool::GetActivity,
         Tool::GetActivitySamples,
@@ -1248,6 +1304,7 @@ impl Tool {
         Tool::ListShoes,
         Tool::SetLtTestRun,
         Tool::SetLtThreshold,
+        Tool::SetHrZones,
         Tool::ApplyPlanChanges,
         Tool::ApplyShoeChanges,
         Tool::SetRunTypes,
@@ -1265,6 +1322,7 @@ impl Tool {
             Tool::ListShoes => "list_shoes",
             Tool::SetLtTestRun => "set_lt_test_run",
             Tool::SetLtThreshold => "set_lt_threshold",
+            Tool::SetHrZones => "set_hr_zones",
             Tool::ApplyPlanChanges => "apply_plan_changes",
             Tool::ApplyShoeChanges => "apply_shoe_changes",
             Tool::SetRunTypes => "set_run_types",
@@ -1281,6 +1339,7 @@ impl Tool {
         match self {
             Tool::SetLtTestRun
             | Tool::SetLtThreshold
+            | Tool::SetHrZones
             | Tool::ApplyPlanChanges
             | Tool::ApplyShoeChanges
             | Tool::SetRunTypes => &[PLAN_SCOPE],
@@ -1355,7 +1414,7 @@ fn tools() -> Vec<(Tool, Value)> {
         ),
         tool(
             Tool::GetThresholds,
-            "Get the runner's current Field-test Threshold (LTHR, pace, source, test date, note) and heart-rate zone edges.",
+            "Get the runner's current Field-test Threshold (LTHR, pace, source, test date, note) and heart-rate zone edges, plus hrZones: the zone source and edges the runner's pages use.",
             json!({}),
             &[],
         ),
@@ -1406,6 +1465,19 @@ fn tools() -> Vec<(Tool, Value)> {
                 &["reason"],
             ),
             false,
+            false,
+        ),
+        writing(
+            tool(
+                Tool::SetHrZones,
+                "Set the runner's Custom HR Zones, only when the runner asked you to in this chat. boundariesBpm are the edges between zones: 2-8 edges give 3-9 zones; a lower edge belongs to its zone and the upper edge does not. Stored as set by ai with the reason, and Custom HR Zones become the HR Zone Source. If previousSource is not custom, tell the runner their run pages now use these edges instead.",
+                json!({
+                    "boundariesBpm": {"type": "array", "minItems": 2, "maxItems": 8, "items": {"type": "integer", "minimum": 30, "maximum": 240}, "description": "Ascending whole bpm edges."},
+                    "reason": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Why the zones are set."},
+                }),
+                &["boundariesBpm", "reason"],
+            ),
+            true,
             false,
         ),
         writing(

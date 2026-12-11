@@ -169,6 +169,7 @@ button.danger:disabled {
   width: 2rem;
 }
 
+.rd-ai-badge { background: var(--color-accent-soft, var(--color-paper-2)); border-radius: 999px; color: var(--color-accent-strong); font-size: 0.75rem; padding: 0 var(--space-2xs); }
 
 
 

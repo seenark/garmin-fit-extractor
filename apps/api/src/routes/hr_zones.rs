@@ -4,7 +4,10 @@ use crate::{
     error::ApiError,
     runs::{
         analysis::valid_hr_edges,
-        zones::{Choice, choice, current_lthr, lthr_edges, resolve, user_edges},
+        zones::{
+            Choice, CustomZones, SetBy, choice, current_lthr, custom_zones, lthr_edges, resolve,
+            save_custom, store_source, user_edges,
+        },
     },
 };
 use axum::{
@@ -44,8 +47,8 @@ async fn read(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
 ) -> Result<Json<Value>, ApiError> {
-    let edges = user_edges(&state.db, &user_id.to_string()).await?;
-    Ok(Json(json!({"boundariesBpm":edges})))
+    let zones = custom_zones(&state.db, &user_id.to_string()).await?;
+    Ok(Json(CustomZones::view(zones.as_ref())))
 }
 
 /// `boundariesBpm: null` clears the override.
@@ -63,13 +66,15 @@ async fn write(
     };
     let Json(Input { boundaries_bpm }) = input.map_err(|_| invalid())?;
     let owner = user_id.to_string();
-    match &boundaries_bpm {
-        Some(edges) if !valid_hr_edges(edges) => return Err(invalid()),
+    let saved = match boundaries_bpm {
+        Some(edges) if !valid_hr_edges(&edges) => return Err(invalid()),
         Some(edges) => {
-            let edges: Vec<i32> = edges.iter().map(|e| *e as i32).collect();
-            sqlx::query("INSERT INTO user_hr_zones(owner_id,boundaries_bpm) VALUES($1,$2) ON CONFLICT(owner_id) DO UPDATE SET boundaries_bpm=$2,updated_at=now()")
-                .bind(&owner).bind(&edges).execute(&state.db).await.map_err(database)?;
-            store_source(&state.db, &owner, "custom").await?;
+            let zones = CustomZones {
+                boundaries_bpm: edges,
+                set_by: SetBy::User,
+            };
+            save_custom(&state.db, &owner, &zones.boundaries_bpm, &zones.set_by).await?;
+            Some(zones)
         }
         None => {
             sqlx::query("DELETE FROM user_hr_zones WHERE owner_id=$1")
@@ -82,15 +87,10 @@ async fn write(
                 .execute(&state.db)
                 .await
                 .map_err(database)?;
+            None
         }
-    }
-    Ok(Json(json!({"boundariesBpm":boundaries_bpm})))
-}
-
-async fn store_source(pool: &sqlx::PgPool, owner: &str, source: &str) -> Result<(), ApiError> {
-    sqlx::query("INSERT INTO user_hr_zone_source(owner_id,source) VALUES($1,$2) ON CONFLICT(owner_id) DO UPDATE SET source=$2,updated_at=now()")
-        .bind(owner).bind(source).execute(pool).await.map_err(database)?;
-    Ok(())
+    };
+    Ok(Json(CustomZones::view(saved.as_ref())))
 }
 
 async fn source_view(state: &AppState, owner: &str) -> Result<Json<Value>, ApiError> {

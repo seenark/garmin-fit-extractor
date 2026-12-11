@@ -220,9 +220,10 @@ async fn device_zones_user_override_and_unknown() {
         Some(edges.clone()),
     )
     .await;
-    assert_eq!((status, saved), (StatusCode::OK, edges.clone()));
+    let stored = json!({"boundariesBpm":[100,120,140,160,180],"setBy":"user","reason":null});
+    assert_eq!((status, saved), (StatusCode::OK, stored.clone()));
     let (_, read) = send(&app, "GET", "/api/v2/settings/hr-zones", Some(&token), None).await;
-    assert_eq!(read, edges);
+    assert_eq!(read, stored);
     let zones = detail_zones(&app, &token, &zoned).await;
     assert_eq!(zones["source"], "user");
     assert_eq!(
@@ -357,4 +358,82 @@ async fn plan_range_carries_the_device_edges_of_the_newest_run() {
         after["hrZones"],
         json!({"source":"device","boundariesBpm":[120, 136, 151, 166, 181, 202]})
     );
+}
+
+#[tokio::test]
+async fn custom_zones_remember_who_set_them_until_cleared_or_replaced() {
+    let (app, pool, owner, token) = app().await;
+    let url = "/api/v2/settings/hr-zones";
+    let none = json!({"boundariesBpm":null,"setBy":null,"reason":null});
+    let (_, read) = send(&app, "GET", url, Some(&token), None).await;
+    assert_eq!(read, none);
+
+    // A row written before provenance existed reads as set by the runner.
+    sqlx::query(
+        "INSERT INTO user_hr_zones(owner_id,boundaries_bpm) VALUES($1,'{110,130,150,170}')",
+    )
+    .bind(owner.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, read) = send(&app, "GET", url, Some(&token), None).await;
+    assert_eq!(
+        read,
+        json!({"boundariesBpm":[110,130,150,170],"setBy":"user","reason":null})
+    );
+
+    // The database refuses an assistant without a reason, or a reason over 500 characters.
+    for (set_by, reason) in [("ai", None), ("ai", Some("x".repeat(501))), ("bot", None)] {
+        let refused = sqlx::query("UPDATE user_hr_zones SET set_by=$2,reason=$3 WHERE owner_id=$1")
+            .bind(owner.to_string())
+            .bind(set_by)
+            .bind(reason)
+            .execute(&pool)
+            .await;
+        assert!(refused.is_err(), "{set_by}");
+    }
+    sqlx::query("UPDATE user_hr_zones SET set_by='ai',reason='Runner asked for five zones' WHERE owner_id=$1")
+        .bind(owner.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let by_ai = json!({"boundariesBpm":[110,130,150,170],"setBy":"ai","reason":"Runner asked for five zones"});
+    let (_, read) = send(&app, "GET", url, Some(&token), None).await;
+    assert_eq!(read, by_ai);
+
+    // Switching the source never touches who set the zones.
+    let source = |name: &'static str| {
+        send(
+            &app,
+            "PUT",
+            "/api/v2/settings/hr-zone-source",
+            Some(&token),
+            Some(json!({"source":name})),
+        )
+    };
+    assert_eq!(source("device").await.0, StatusCode::OK);
+    assert_eq!(source("custom").await.0, StatusCode::OK);
+    let (_, read) = send(&app, "GET", url, Some(&token), None).await;
+    assert_eq!(read, by_ai);
+
+    // A web save is the runner's own: setBy user, no reason.
+    let edges = json!({"boundariesBpm":[100,120,140,160,180]});
+    let (status, saved) = send(&app, "PUT", url, Some(&token), Some(edges)).await;
+    let by_user = json!({"boundariesBpm":[100,120,140,160,180],"setBy":"user","reason":null});
+    assert_eq!((status, saved), (StatusCode::OK, by_user.clone()));
+    let (_, read) = send(&app, "GET", url, Some(&token), None).await;
+    assert_eq!(read, by_user);
+
+    // Clearing drops the provenance with the edges.
+    let (status, cleared) = send(
+        &app,
+        "PUT",
+        url,
+        Some(&token),
+        Some(json!({"boundariesBpm":null})),
+    )
+    .await;
+    assert_eq!((status, cleared), (StatusCode::OK, none.clone()));
+    let (_, read) = send(&app, "GET", url, Some(&token), None).await;
+    assert_eq!(read, none);
 }

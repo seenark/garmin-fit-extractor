@@ -1036,6 +1036,7 @@ async fn plan_write_tools_enforce_scope_authorship_and_owner_isolation() {
     assert!(
         !read_names.contains(&"apply_plan_changes")
             && !read_names.contains(&"set_lt_threshold")
+            && !read_names.contains(&"set_hr_zones")
             && !read_names.contains(&"set_lt_test_run")
     );
     for (name, arguments) in [
@@ -1044,6 +1045,10 @@ async fn plan_write_tools_enforce_scope_authorship_and_owner_isolation() {
             json!({"operations":[{"op":"delete_workout","id":Uuid::new_v4().to_string()}]}),
         ),
         ("set_lt_threshold", json!({"lthrBpm":160,"reason":"x"})),
+        (
+            "set_hr_zones",
+            json!({"boundariesBpm":[120,140,160,180],"reason":"x"}),
+        ),
     ] {
         let (status, headers, _) = rpc(
             &app,
@@ -2364,6 +2369,194 @@ async fn lt_tools_share_the_web_rules_need_plan_scope_and_report_threshold_and_z
     assert!(full["activities"][0]["historicalThresholds"].is_object());
 }
 
+fn run_zones(detail: &Value) -> (Value, Value) {
+    (
+        detail["hrZones"]["source"].clone(),
+        detail["hrZones"]["boundariesBpm"].clone(),
+    )
+}
+
+#[tokio::test]
+async fn set_hr_zones_stores_ai_zones_switches_the_source_and_get_thresholds_reports_them() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (run, _) = import_fit(
+        &pool,
+        &who,
+        include_bytes!("fixtures/runs/garmin_run_zones.fit"),
+    )
+    .await;
+    let (_, read_only) = connect(&app, &who).await;
+    let (_, planner) = connect_with(&app, &who, "activities:read plan:write").await;
+    let (ro, rw) = (
+        read_only["access_token"].as_str().unwrap(),
+        planner["access_token"].as_str().unwrap(),
+    );
+    let tools = tool_list(&app, rw).await;
+    assert!(tool_names(&tools).contains(&"set_hr_zones"));
+    assert!(!tool_names(&tool_list(&app, ro).await).contains(&"set_hr_zones"));
+    let (status, headers, _) = rpc(
+        &app,
+        ro,
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"set_hr_zones","arguments":{"boundariesBpm":[120,140,160,180],"reason":"x"}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        headers[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .contains("insufficient_scope")
+    );
+    let detail = || async {
+        web(&app, &who, "GET", &format!("/api/v2/runs/{run}"), None)
+            .await
+            .1
+    };
+
+    // The device zones are the source until something is set; legacy labels stay on the old keys.
+    let device_edges = json!([120, 136, 151, 166, 181, 202]);
+    let read = payload(&call(&app, ro, "get_thresholds", json!({})).await);
+    assert_eq!(
+        read["hrZones"],
+        json!({"source":"device","boundariesBpm":device_edges,"setBy":null,"reason":null})
+    );
+    assert!(read["current"].is_null() && read["zoneEdgesBpm"].is_null());
+    assert!(read["zoneRule"].is_string());
+
+    // Invalid edges are refused with one message and store nothing.
+    let refusal = "HR zone edges must be 2-8 ascending whole bpm values between 30 and 240.";
+    for edges in [
+        json!([150]),
+        json!([40, 50, 60, 70, 80, 90, 100, 110, 120]),
+        json!([160, 140]),
+        json!([100, 241]),
+        json!([100, 150.5]),
+    ] {
+        let result = call(
+            &app,
+            rw,
+            "set_hr_zones",
+            json!({"boundariesBpm":edges,"reason":"Runner asked"}),
+        )
+        .await;
+        assert_eq!(result["isError"], true, "{edges}");
+        assert_eq!(result["content"][0]["text"], refusal, "{edges}");
+    }
+    for arguments in [
+        json!({"boundariesBpm":[120,140]}),
+        json!({"boundariesBpm":[120,140],"reason":""}),
+        json!({"boundariesBpm":[120,140],"reason":"   "}),
+        json!({"boundariesBpm":[120,140],"reason":"x".repeat(501)}),
+    ] {
+        assert_eq!(
+            call(&app, rw, "set_hr_zones", arguments).await["isError"],
+            true
+        );
+    }
+    let (_, settings) = web(&app, &who, "GET", "/api/v2/settings/hr-zones", None).await;
+    assert_eq!(
+        settings,
+        json!({"boundariesBpm":null,"setBy":null,"reason":null})
+    );
+    assert_eq!(run_zones(&detail().await).0, "device");
+
+    // A valid save is stored as set by ai and becomes the source the run page uses.
+    let edges = json!([110, 130, 150, 170]);
+    let set = payload(
+        &call(
+            &app,
+            rw,
+            "set_hr_zones",
+            json!({"boundariesBpm":edges,"reason":"  Runner wants five zones  "}),
+        )
+        .await,
+    );
+    assert_eq!(
+        set,
+        json!({"hrZones":{"source":"custom","boundariesBpm":edges,"setBy":"ai","reason":"Runner wants five zones"},"previousSource":"device"})
+    );
+    let (_, settings) = web(&app, &who, "GET", "/api/v2/settings/hr-zones", None).await;
+    assert_eq!(
+        settings,
+        json!({"boundariesBpm":edges,"setBy":"ai","reason":"Runner wants five zones"})
+    );
+    assert_eq!(run_zones(&detail().await), (json!("user"), edges.clone()));
+    let read = payload(&call(&app, ro, "get_thresholds", json!({})).await);
+    assert_eq!(read["hrZones"], set["hrZones"]);
+
+    // Setting again reports custom as the previous source.
+    let again = payload(
+        &call(
+            &app,
+            rw,
+            "set_hr_zones",
+            json!({"boundariesBpm":[100,120],"reason":"Second try"}),
+        )
+        .await,
+    );
+    assert_eq!(again["previousSource"], "custom");
+
+    // With LTHR as the source, the old keys keep their meaning, hrZones follows the source, and a
+    // save reports lthr as the previous source and takes the run pages over.
+    payload(
+        &call(
+            &app,
+            rw,
+            "set_lt_threshold",
+            json!({"lthrBpm":160,"reason":"Runner asked"}),
+        )
+        .await,
+    );
+    let (status, _) = web(
+        &app,
+        &who,
+        "PUT",
+        "/api/v2/settings/hr-zone-source",
+        Some(json!({"source":"lthr"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let read = payload(&call(&app, ro, "get_thresholds", json!({})).await);
+    assert_eq!(
+        read["hrZones"],
+        json!({"source":"lthr","boundariesBpm":[136,144,152,160],"setBy":null,"reason":null})
+    );
+    assert_eq!(read["zoneEdgesBpm"], json!([136, 144, 152, 160]));
+    assert_eq!(read["current"]["lthrBpm"], 160.0);
+    let from_lthr = payload(
+        &call(
+            &app,
+            rw,
+            "set_hr_zones",
+            json!({"boundariesBpm":[105,125,145,165],"reason":"Prefer fixed edges"}),
+        )
+        .await,
+    );
+    assert_eq!(from_lthr["previousSource"], "lthr");
+    assert_eq!(
+        run_zones(&detail().await),
+        (json!("user"), json!([105, 125, 145, 165]))
+    );
+
+    // A runner with no run and nothing set has unknown zones.
+    let other = runner(&pool, "Approved").await;
+    let (_, other_tokens) = connect(&app, &other).await;
+    let read = payload(
+        &call(
+            &app,
+            other_tokens["access_token"].as_str().unwrap(),
+            "get_thresholds",
+            json!({}),
+        )
+        .await,
+    );
+    assert_eq!(
+        read["hrZones"],
+        json!({"source":"unknown","boundariesBpm":null,"setBy":null,"reason":null})
+    );
+}
+
 #[tokio::test]
 async fn protocol_is_modern_only_and_discover_needs_a_token() {
     let (app, pool) = app().await;
@@ -2500,6 +2693,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "list_shoes",
             "set_lt_test_run",
             "set_lt_threshold",
+            "set_hr_zones",
             "apply_plan_changes",
             "apply_shoe_changes",
             "set_run_types",
@@ -2513,6 +2707,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             name,
             "set_lt_test_run"
                 | "set_lt_threshold"
+                | "set_hr_zones"
                 | "apply_plan_changes"
                 | "apply_shoe_changes"
                 | "set_run_types"
@@ -2522,7 +2717,10 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
         assert_eq!(annotations["readOnlyHint"], read, "{name}");
         assert_eq!(
             annotations["destructiveHint"],
-            matches!(name, "apply_plan_changes" | "apply_shoe_changes"),
+            matches!(
+                name,
+                "set_hr_zones" | "apply_plan_changes" | "apply_shoe_changes"
+            ),
             "{name}"
         );
         assert_eq!(
