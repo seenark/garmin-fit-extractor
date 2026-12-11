@@ -17,6 +17,71 @@ Runs retains immutable original FIT bytes and decoded/normalized/analysis revisi
 - Docker Engine with Buildx and Compose plugin for container verification
 - At least 1 GiB memory for the production container; a ten-file, 20 MiB batch is intentionally bounded but decoding and JSON serialization add overhead.
 
+## Run locally
+
+Run PostgreSQL in Docker and the web app and API from source, with hot reload. For the full container instead, see [Local Docker deployment](#local-docker-deployment).
+
+1. Create `.env` and use one password in both `POSTGRES_PASSWORD` and the password inside `DATABASE_URL`. Docker Compose reads this file. `bun run dev` does not pass it to the API, so every API setting in this section goes on the command line or in your shell.
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Start PostgreSQL from Compose. It publishes `127.0.0.1:5432`, so that port must be free.
+
+   ```bash
+   docker compose up -d postgres
+   ```
+
+   Without Docker, install PostgreSQL 18 and create the role and database named in `.env`. Use the same `DATABASE_URL` as step 4.
+
+3. Install dependencies.
+
+   ```bash
+   bun install --frozen-lockfile
+   ```
+
+4. Start the web server and API. Give the API a `DATABASE_URL` with the host `localhost`. The one in `.env` uses the host `postgres`, which only exists inside Compose, so leave `.env` alone for Docker.
+
+   ```bash
+   GARMIN_FIT_TEST_AUTH=true \
+   DATABASE_URL=postgresql://garmin_fit_extractor:<password>@localhost:5432/garmin_fit_extractor \
+   bun run dev
+   ```
+
+   The first `cargo run` compiles the whole workspace and takes several minutes. The API applies database migrations at startup.
+
+5. Check it and sign in. Vite serves the app on `http://localhost:5173` and proxies `/api`, `/healthz` and `/map` to the API on `127.0.0.1:3000`. Use `localhost`, not `127.0.0.1`: Vite can listen on IPv6 only.
+
+   ```bash
+   curl --fail http://localhost:5173/healthz
+   ```
+
+   Open `http://localhost:5173/api/v1/auth/test-login`. It signs you in as an approved user and redirects to `/`. Add `?user=alice` to sign in as a different user, for example to check that owners are isolated.
+
+   Test sign-in exists only in debug builds and only with `GARMIN_FIT_TEST_AUTH=true`. Never enable it on a host others can reach.
+
+If port 3000 is busy, set `GARMIN_FIT_BIND` (for example `127.0.0.1:3100`) and `GARMIN_FIT_API_PROXY` (`http://127.0.0.1:3100`) together.
+
+### Sign in with Google (optional)
+
+Pass all three of `GARMIN_FIT_GOOGLE_CLIENT_ID`, `GARMIN_FIT_GOOGLE_CLIENT_SECRET` and `GARMIN_FIT_GOOGLE_REDIRECT_URI` to `bun run dev` as in step 4, or none. Register `http://localhost:5173/api/v1/auth/callback` as the redirect URI. A new Google user is `Pending` and every data API returns `403 ACCOUNT_NOT_APPROVED`. Approve the user in the Compose database:
+
+```bash
+docker compose exec postgres psql -U garmin_fit_extractor -d garmin_fit_extractor \
+  -c "UPDATE users SET status = 'Approved' WHERE email = 'you@example.com';"
+```
+
+Use the `POSTGRES_USER` and `POSTGRES_DB` values from `.env` if you changed them.
+
+### Optional features
+
+Pass these to `bun run dev` the same way as `DATABASE_URL` in step 4.
+
+- Garmin Sync: set `GARMIN_FIT_KEY_ENCRYPTION_KEY` (`openssl rand -base64 32`). Without it the Garmin endpoints answer 503.
+- Map Context tiles: point `GARMIN_FIT_MAP_TILES` at a `.pmtiles` file. Without it the map backdrop is unavailable.
+- Admin app: set `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH`, and run `bun run --filter @garmin-fit-extractor/admin dev`. Without both, every `/api/admin/*` answers 503.
+
 ## Workspace commands
 
 ```bash
