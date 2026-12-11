@@ -57,13 +57,13 @@ async function mock(page: Page, data: Mock) {
   return { seen, failed };
 }
 
-test("a week past its plan says by how much and fills the strip", async ({ page }) => {
-  await mock(page, { ...full, plan: { ...full.plan, weeks: [{ ...week, plannedDistanceMeters: 10500, actualDistanceMeters: 11600 }] } });
+test("a week past its planned time says by how much and fills the strip, however little distance the plan names", async ({ page }) => {
+  await mock(page, { ...full, plan: { ...full.plan, weeks: [{ ...week, plannedDistanceMeters: 0, plannedDurationSeconds: 3600, actualTimerTimeSeconds: 4320 }] } });
   await page.goto("/");
   const hero = page.getByTestId("dash-week");
-  await expect(hero).toContainText("จากแผน 10.5 กม. · เกินแผน 1.1 กม.");
+  await expect(hero).toContainText("จากแผน 1 ชั่วโมง · เกินแผน 12 นาที");
   const strip = hero.getByRole("progressbar");
-  await expect(strip).toHaveAttribute("aria-valuenow", "10500");
+  await expect(strip).toHaveAttribute("aria-valuenow", "3600");
   const [track, fill] = await strip.evaluate((el) => [el.getBoundingClientRect().width, el.firstElementChild!.getBoundingClientRect().width]);
   expect(fill).toBeCloseTo(track, 0);
 });
@@ -85,8 +85,8 @@ test("home shows today, week vs plan, latest runs, next three workouts, LT and G
   const hero = page.getByTestId("dash-week");
   await expect(hero.locator(".landscape")).toBeVisible();
   await expect(hero).toContainText("12.0");
-  await expect(hero).toContainText("จากแผน 30 กม. · เหลือ");
-  await expect(hero.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "12000");
+  await expect(hero).toContainText("จากแผน 3 ชั่วโมง · เหลือ");
+  await expect(hero.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3600");
 
   // Past, manually completed and the fourth upcoming workout are left out; the rest are in date order.
   await expect(page.getByTestId("dash-workout").locator("strong")).toHaveText(["ช่วงความเร็ว", "วิ่งเบา", "วิ่งยาว"]);

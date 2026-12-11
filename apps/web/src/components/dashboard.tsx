@@ -62,7 +62,12 @@ const Failed = ({ what }: { what: string }) => <p className="dash-note" role="al
 function Hero({ plan, monday, now }: { plan: Load<PlanRange>; monday: string; now: Date }) {
   const week = plan.state === "ready" ? plan.data.weeks.find((w) => w.weekStart === monday) : undefined;
   const actual = week?.actualDistanceMeters ?? 0;
-  const planned = week && week.plannedRuns > 0 ? week.plannedDistanceMeters : 0;
+  const hasPlan = !!week && week.plannedRuns > 0;
+  // Plans are often written as durations with no distance on most runs, so time is the like-for-like measure whenever the plan has any.
+  const byTime = hasPlan && week.plannedDurationSeconds > 0;
+  const planned = !hasPlan ? 0 : byTime ? week.plannedDurationSeconds : week.plannedDistanceMeters;
+  const done = byTime ? week.actualTimerTimeSeconds : actual;
+  const show = (value: number) => byTime ? formatDuration(value) : kmShort(value);
   const known = plan.state === "ready";
   return <div className="dash-hero" data-testid="dash-week">
     <Landscape />
@@ -71,8 +76,8 @@ function Hero({ plan, monday, now }: { plan: Load<PlanRange>; monday: string; no
       <p className="dash-hero-km dash-num" aria-label={known ? `ระยะที่วิ่งแล้ว ${km(actual)}` : "กำลังโหลด"}>{known ? (actual / 1000).toFixed(1) : "–"}<small>กม.</small></p>
       {plan.state === "error" ? <p className="dash-hero-line" role="alert">โหลดแผนซ้อมไม่สำเร็จ</p>
         : known && !planned ? <p className="dash-hero-line">สัปดาห์นี้ยังไม่มีแผนวิ่ง · <Link className="dash-hero-link" to="/calendar" search={{}}>วางแผนซ้อม</Link></p>
-        : <p className="dash-hero-line">{!known ? " " : actual > planned ? `จากแผน ${kmShort(planned)} · เกินแผน ${kmShort(actual - planned)}` : `จากแผน ${kmShort(planned)} · เหลือ ${daysLeft(now)} วัน`}</p>}
-      {planned ? <div className="strip" role="progressbar" aria-label="ระยะสัปดาห์นี้เทียบกับแผน" aria-valuemin={0} aria-valuemax={planned} aria-valuenow={Math.min(actual, planned)} data-over={actual > planned || undefined}><i style={{ inlineSize: `${Math.min(100, (actual / planned) * 100)}%` }} /></div> : <div className="strip" aria-hidden="true" />}
+        : <p className="dash-hero-line">{!known ? " " : done > planned ? `จากแผน ${show(planned)} · เกินแผน ${show(done - planned)}` : `จากแผน ${show(planned)} · เหลือ ${daysLeft(now)} วัน`}</p>}
+      {planned ? <div className="strip" role="progressbar" aria-label="ระยะสัปดาห์นี้เทียบกับแผน" aria-valuemin={0} aria-valuemax={planned} aria-valuenow={Math.min(done, planned)} data-over={done > planned || undefined}><i style={{ inlineSize: `${Math.min(100, (done / planned) * 100)}%` }} /></div> : <div className="strip" aria-hidden="true" />}
     </div>
   </div>;
 }
