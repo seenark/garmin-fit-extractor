@@ -27,3 +27,4 @@ sample-sources/
 backups/
 apps/web/.e2e-dist-*/
 map-data/
+ssh.md

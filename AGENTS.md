@@ -26,3 +26,7 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Deploy
+
+Deploy and server access details are in `ssh.md` at the repo root (local only, gitignored; it holds no secrets). Read it before any deploy, server log check, or production DB query. Deploy with `scripts/deploy.sh`.
