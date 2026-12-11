@@ -14,6 +14,7 @@
 .settings-note.error { color: var(--color-danger-ink); }
 .settings-hr-form { display: grid; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); }
 .settings-hr-form label { display: grid; gap: var(--space-2xs); }
+.settings-hr-ai .rd-ai-badge { margin-inline-end: var(--space-2xs); }
 /* Rows live in buttons, which are nowrap: let the text wrap so a long value cannot push a card wider than its siblings. */
 .sheet-body > section { min-width: 0; }
 .sheet-body .list-row { white-space: normal; }
