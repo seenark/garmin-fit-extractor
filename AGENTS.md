@@ -14,3 +14,17 @@ Advance to the next stage only after the current stage's completion condition ho
 ## Test seams
 
 The user accepts the agent's proposed test seams. In **to-spec**, choose the seams and record them in the spec's Testing Decisions; skip the seam confirmation question.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in Beads (`bd` CLI, `.beads/`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
