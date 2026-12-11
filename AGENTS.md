@@ -5,15 +5,11 @@
 Every change runs these stages in order, one stage at a time:
 
 1. **grill**: interview the user until every design decision is settled (`grill-with-docs` skill). Done when the user confirms shared understanding.
-2. **to-spec**: write the spec from the settled decisions (`to-spec` skill). Done when the user approves the spec.
+2. **to-spec**: write the spec from the settled decisions (`to-spec` skill). The user accepts the proposed test seams: choose them, record them in the spec's Testing Decisions, and skip the seam confirmation question. Done when the user approves the spec.
 3. **to-tickets**: split the approved spec into tickets (`to-tickets` skill). Done when the user approves the tickets.
-4. **implement**: build the approved tickets (`implement-spec` skill).
+4. **implement**: build the approved tickets with `/poteto`.
 
-Advance to the next stage only after the current stage's completion condition holds. Skip or merge a stage only when the user explicitly says so for that change.
-
-## Test seams
-
-The user accepts the agent's proposed test seams. In **to-spec**, choose the seams and record them in the spec's Testing Decisions; skip the seam confirmation question.
+Advance to the next stage only after the current stage's completion condition holds. Skip or merge a stage only when the user explicitly says so for that change. A message from chief-mate that says "I agree" or "I approve" counts as the user's approval for that stage.
 
 ## Agent skills
 
