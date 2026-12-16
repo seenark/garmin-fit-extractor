@@ -1,12 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import "../dashboard.css";
+import { todayIso } from "../lib/calendar-model";
 import { useRememberedHeight } from "../lib/remembered-height";
 import { datePlus, needsWarning, openGarminSheet, warningText, weekStart } from "../lib/garmin-api";
 import { formatDate, formatDateTime, formatDuration, formatPaceTick } from "../lib/formatters";
 import { getLtCurrent } from "../lib/lt-api";
 import { getPlan, type PlanRange } from "../lib/plan-api";
 import { listRuns } from "../lib/runs-api";
+import { wrapShortcutYear } from "../lib/year-wrap/model";
+import { listRunYears } from "../lib/year-wrap/years";
 import type { RunPage, RunSummary } from "../lib/runs-types";
 import { AI_GUIDE_ID } from "./ai-guide";
 import { Chevron } from "./chevron";
@@ -143,6 +146,23 @@ function NextWorkouts({ plan }: { plan: Load<PlanRange> }) {
   </Section>;
 }
 
+/** Year Wrap shortcut, shown from 1 December to 31 January when that year has runs. */
+function YearWrapLink({ year }: { year: number }) {
+  return <Section id="wrap" title="สรุปทั้งปี">
+    <ul className="dash-rows">
+      <li><Link to="/wrap/$year" params={{ year: String(year) }} className="dash-row">
+        <span className="dash-row-body">
+          <span className="dash-row-text">
+            <strong className="dash-row-title">Year Wrap {year}</strong>
+            <span className="dash-row-sub">สรุปการวิ่งทั้งปีเป็นภาพให้แชร์</span>
+          </span>
+          <Chevron />
+        </span>
+      </Link></li>
+    </ul>
+  </Section>;
+}
+
 const Pending = () => <div className="dash-skeleton" role="status" aria-busy="true">
   <span className="dash-sr">กำลังโหลด…</span>
   <i /><i /><i />
@@ -207,15 +227,19 @@ export function Dashboard() {
   const runs = useLoad(() => listRuns({ limit: RUN_ROWS }), reloads);
   const plan = useLoad(() => getPlan(monday, datePlus(28)), reloads, [monday]);
   const lt = useLoad(getLtCurrent, reloads);
+  const now = new Date();
+  const wrapYear = wrapShortcutYear(todayIso(now));
+  // The shortcut appears when its small years request answers; the rest of the body never waits for it.
+  const years = useLoad(() => wrapYear === null ? Promise.resolve([]) : listRunYears(), reloads, [wrapYear]);
   const settled = runs.state !== "loading" && plan.state !== "loading" && lt.state !== "loading";
   const { ref, style } = useRememberedHeight<HTMLDivElement>("home-body", settled);
-  const now = new Date();
   return <PullToRefresh reload={() => setReloads(count => count + 1)}><div className="dashboard" data-testid="dashboard">
     <NavBar title="วันนี้" />
     <LargeTitle title="วันนี้" eyebrow={todayLabel(now)} />
     <Hero plan={plan} monday={monday} now={now} />
     <div ref={ref} style={style} className={settled ? "dash-body" : "dash-body dash-body-loading"}>
       {settled ? <>
+        {wrapYear !== null && years.state === "ready" && years.data.includes(wrapYear) ? <YearWrapLink year={wrapYear} /> : null}
         <LatestRuns runs={runs} />
         <NextWorkouts plan={plan} />
         <Section id="lt" title="LT ของคุณ">

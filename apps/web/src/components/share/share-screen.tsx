@@ -87,7 +87,7 @@ export function ShareScreen({ detail, back }: Props) {
     </button>}
     trailing={<ShareSaveMenu
       png={{ disabled: rendering || !png || Boolean(error), busy: rendering, onSave: download }}
-      video={{ disabled: video.disabled, busy: video.busy, title: video.title, onSave: video.start }}
+      video={{ disabled: video.disabled, busy: video.busy, title: video.title, onSave: video.start, onShare: video.share }}
       share={canShare ? { disabled: rendering || Boolean(error), onShare: () => void share() } : undefined} />}
   >
     {newer ? <p className="share-notice" role="status">มี revision ใหม่ ภาพนี้ยังใช้ค่าที่ปักไว้ <button type="button" className="secondary" disabled={rendering} onClick={() => setPinned(pinShareInput(detail))}>ใช้ revision ล่าสุด</button></p> : null}

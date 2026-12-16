@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { ApiError } from "../../lib/api";
 import { todayIso } from "../../lib/calendar-model";
 import { formatApiError } from "../../lib/copy";
+import { downloadPng } from "../../lib/share-card/raster";
 import { buildSummaryModel, parseSummaryRange, shortcutRange, type SummaryModel, type SummaryRangeError } from "../../lib/summary-card/model";
 import type { SummaryOptions } from "../../lib/summary-card/options";
 import { loadSummaryOptions, saveSummaryOptions } from "../../lib/summary-card/storage";
@@ -22,18 +23,6 @@ interface Props {
   to: string | undefined;
   /** Writes the Summary Range to the URL (replacing the entry). */
   onRange: (from: string, to: string) => void;
-}
-
-function saveBlob(blob: Blob): void {
-  if (blob.type !== "image/png") throw new Error("ไฟล์ที่สร้างไม่ใช่ PNG");
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "summary-card.png";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 type Fetched = { key: string; rows: SummaryRow[] } | { key: string; error: string };
@@ -143,7 +132,7 @@ function SummaryEditor({ model, options, photo, back, dock }: EditorProps) {
     if (!png) return;
     setDownloadError(null);
     try {
-      saveBlob(png.blob);
+      downloadPng(png.blob, "summary-card.png");
       setStatus("ส่ง PNG ให้เบราว์เซอร์แล้ว ตรวจรายการดาวน์โหลด");
     } catch {
       setDownloadError("ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง");
@@ -159,7 +148,7 @@ function SummaryEditor({ model, options, photo, back, dock }: EditorProps) {
     center={<button type="button" className="quiet share-play" disabled={!png || mapsLoading || reducedMotion} onClick={() => setPlayCount(playCount + 1)}>{replayIcon}Replay</button>}
     trailing={<ShareSaveMenu
       png={{ disabled: blocked, busy: rendering, onSave: download }}
-      video={{ disabled: video.disabled, busy: video.busy, title: video.title, onSave: video.start }}
+      video={{ disabled: video.disabled, busy: video.busy, title: video.title, onSave: video.start, onShare: video.share }}
       share={canShare ? { disabled: blocked, onShare: () => void share() } : undefined} />}
   >
     <div className="share-stage" aria-busy={rendering || mapsLoading}>

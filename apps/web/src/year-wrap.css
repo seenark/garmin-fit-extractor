@@ -1,0 +1,6 @@
+/* Year Wrap maker: reuses the Share Card maker's chrome (share.css) and the Summary Card's empty stage; only the slide stepper and the year picker are its own. */
+.wrap-stepper { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-3xs) var(--space-sm); }
+.wrap-stepper > span { flex: 1 1 auto; text-align: center; font-size: var(--text-sm); color: var(--color-ink-2); min-width: 0; }
+.wrap-stepper button { min-height: 2.75rem; }
+.wrap-years { display: grid; gap: var(--space-2xs); }
+.wrap-year { min-height: 2.75rem; }

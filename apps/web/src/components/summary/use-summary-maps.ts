@@ -26,11 +26,16 @@ function load(wanted: Wanted): Promise<void> {
 
 /** Maps the card draws for the chosen route layout. `loading` stays true until every wanted map has resolved, so a PNG is never saved with maps still missing. */
 export function useSummaryMaps(model: SummaryModel, options: SummaryOptions): { maps: SummaryMaps; loading: boolean } {
+  return useRouteMaps(options.show.routes ? model : null, options.routeLayout);
+}
+
+/** The maps for `routes` in `layout`; null wants none. Used by every card that draws Route Shapes (Summary Card, Year Wrap). */
+export function useRouteMaps(routes: Pick<SummaryModel, "separateRoutes" | "overlay"> | null, layout: SummaryOptions["routeLayout"]): { maps: SummaryMaps; loading: boolean } {
   const wanted = useMemo<Wanted[]>(() => {
-    if (!options.show.routes) return [];
-    if (options.routeLayout === "overlay") return model.overlay ? [{ id: "overlay", frame: model.overlay.frame, tilesUrl: model.overlay.tilesUrl }] : [];
-    return model.separateRoutes.map(({ id, frame, tilesUrl }) => ({ id, frame, tilesUrl }));
-  }, [model, options.show.routes, options.routeLayout]);
+    if (!routes) return [];
+    if (layout === "overlay") return routes.overlay ? [{ id: "overlay", frame: routes.overlay.frame, tilesUrl: routes.overlay.tilesUrl }] : [];
+    return routes.separateRoutes.map(({ id, frame, tilesUrl }) => ({ id, frame, tilesUrl }));
+  }, [routes, layout]);
   // Bumped when a raster lands; `maps` changes identity only then.
   const [resolved, setResolved] = useState(0);
 
@@ -51,11 +56,11 @@ export function useSummaryMaps(model: SummaryModel, options: SummaryOptions): { 
       if (!images.has(key)) { loading = true; continue; }
       const image = images.get(key);
       if (!image) continue;
-      if (w.id === "overlay" && options.routeLayout === "overlay") overlay = image;
+      if (w.id === "overlay" && layout === "overlay") overlay = image;
       else separate.set(w.id, image);
     }
     return { maps: { separate, overlay }, loading };
   // `resolved` marks that the module cache changed.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wanted, resolved, options.routeLayout]);
+  }, [wanted, resolved, layout]);
 }

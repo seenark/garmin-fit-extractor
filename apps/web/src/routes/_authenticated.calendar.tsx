@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { NavBar } from "../components/nav-bar";
 import { ShareIconButton } from "../components/share-icon-button";
+import { YearPicker } from "../components/year-wrap/year-picker";
 import { LargeTitle } from "../components/large-title";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
@@ -193,6 +194,7 @@ function CalendarPage() {
     <LargeTitle title={title} eyebrow={monthView ? "ทั้งเดือน" : weekTitle(start)} />
     <NavBar title={title} actions={<>
       {shareButton}
+      <YearPicker />
       {selected !== today ? <button type="button" className="cal-text-btn" onClick={goToday}>วันนี้</button> : null}
       <button type="button" className="cal-icon-btn" aria-label={monthView ? "ดูทีละสัปดาห์" : "ดูทั้งเดือน"} onClick={() => goDay(selected, monthView ? "week" : "month")}>
         {monthView

@@ -1,16 +1,33 @@
-import { useEffect, useRef, useState } from "react";
-import { downloadMp4, renderShareVideo, shareVideoSupport } from "../../lib/share-card/video-file";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { downloadMp4, renderSegmentsVideo, renderShareVideo, shareVideoSupport } from "../../lib/share-card/video-file";
 import type { FrameSource } from "./frame-source";
 
-interface Props { source: FrameSource; disabled?: boolean; filename?: string; onNote: (text: string | null, alert: boolean) => void }
+/** Several cards played one after another in one video. Pass a memoized value: a new one discards a finished render. */
+export interface VideoSequence { sources: readonly FrameSource[]; drawSeconds: number; holdSeconds: number }
 
-/** Share Video state: renders the video client-side and downloads it. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
-export function useShareVideo({ source, disabled = false, filename, onNote }: Props) {
+interface Props {
+  source: FrameSource;
+  /** When set, the video plays these sources in order instead of `source` alone; `source` still gives the frame size and photo. */
+  sequence?: VideoSequence;
+  disabled?: boolean; filename?: string; onNote: (text: string | null, alert: boolean) => void;
+}
+
+type Outcome = "failed" | "shareFailed" | "ready" | "shared";
+
+const MP4 = "video/mp4";
+const canShareMp4 = (name: string) => typeof navigator.canShare === "function" && typeof navigator.share === "function"
+  && navigator.canShare({ files: [new File([], name, { type: MP4 })] });
+
+/** Share Video state: renders the video client-side, then downloads it or hands it to the share sheet. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
+export function useShareVideo({ source, sequence, disabled = false, filename = "run-card.mp4", onNote }: Props) {
   const { width, height } = source;
   const [codec, setCodec] = useState<string | null | undefined>(undefined);
   const [progress, setProgress] = useState<number | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const running = useRef<AbortController | null>(null);
+  // The last finished render of this source, so a second share press (a fresh user gesture) needs no new render.
+  const rendered = useRef<Blob | null>(null);
+  const shareable = useMemo(() => canShareMp4(filename), [filename]);
 
   useEffect(() => {
     let active = true;
@@ -23,21 +40,50 @@ export function useShareVideo({ source, disabled = false, filename, onNote }: Pr
   useEffect(() => () => {
     running.current?.abort();
     running.current = null;
+    rendered.current = null;
     setProgress(null);
-  }, [source]);
+    setOutcome(null);
+  }, [source, sequence]);
 
-  async function start() {
+  async function render(controller: AbortController): Promise<Blob | null> {
+    if (rendered.current) return rendered.current;
+    if (!codec) return null;
+    setProgress(0);
+    const onProgress = (fraction: number) => { if (!controller.signal.aborted) setProgress(fraction); };
+    let blob: Blob;
+    if (sequence) {
+      const renderers = await Promise.all(sequence.sources.map((each) => each.load()));
+      const { drawSeconds, holdSeconds } = sequence;
+      blob = await renderSegmentsVideo(renderers.map((renderer) => ({ frameSvg: (progress: number) => renderer.frame(progress, true), drawSeconds, holdSeconds })), width, height, source.photo, codec, onProgress, controller.signal);
+    } else {
+      const renderer = await source.load();
+      blob = await renderShareVideo((progress) => renderer.frame(progress, true), width, height, source.photo, codec, onProgress, controller.signal);
+    }
+    if (controller.signal.aborted) return null;
+    rendered.current = blob;
+    return blob;
+  }
+
+  async function start(mode: "download" | "share") {
     if (!codec) return;
     const controller = new AbortController();
     running.current = controller;
-    setFailed(false);
-    setProgress(0);
+    setOutcome(null);
     try {
-      const renderer = await source.load();
-      const blob = await renderShareVideo((progress) => renderer.frame(progress, true), width, height, source.photo, codec, (fraction) => { if (!controller.signal.aborted) setProgress(fraction); }, controller.signal);
-      if (!controller.signal.aborted) downloadMp4(blob, filename);
+      const blob = await render(controller);
+      if (!blob || controller.signal.aborted) return;
+      if (mode === "download") { downloadMp4(blob, filename); return; }
+      setProgress(null);
+      try {
+        await navigator.share({ files: [new File([blob], filename, { type: MP4 })] });
+        if (!controller.signal.aborted) setOutcome("shared");
+      } catch (failure) {
+        if (controller.signal.aborted || (failure instanceof DOMException && failure.name === "AbortError")) return;
+        // A long render can outlive the browser's user-activation window; the finished file stays for the next press.
+        setOutcome(failure instanceof DOMException && failure.name === "NotAllowedError" ? "ready" : "shareFailed");
+      }
     } catch {
-      if (!controller.signal.aborted) setFailed(true);
+      if (!controller.signal.aborted) setOutcome("failed");
     } finally {
       if (running.current === controller) {
         running.current = null;
@@ -48,8 +94,11 @@ export function useShareVideo({ source, disabled = false, filename, onNote }: Pr
 
   const rendering = progress !== null;
   const unsupported = codec === null;
-  const note = failed ? { text: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true }
+  const note = outcome === "failed" ? { text: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true }
+    : outcome === "shareFailed" ? { text: "แชร์วิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true }
     : rendering ? { text: `กำลังสร้างวิดีโอ ${Math.floor(progress * 100)}%`, alert: false }
+    : outcome === "ready" ? { text: "สร้างวิดีโอเสร็จแล้ว กดแชร์วิดีโออีกครั้งเพื่อส่ง", alert: false }
+    : outcome === "shared" ? { text: "แชร์วิดีโอแล้ว", alert: false }
     : unsupported ? { text: "เบราว์เซอร์นี้สร้างวิดีโอไม่ได้", alert: false }
     : source.transparent ? { text: "วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้", alert: false }
     : null;
@@ -59,7 +108,9 @@ export function useShareVideo({ source, disabled = false, filename, onNote }: Pr
   useEffect(() => () => onNote(null, false), [onNote]);
 
   return {
-    start: () => void start(),
+    start: () => void start("download"),
+    /** Present only when the browser reports it can share an MP4 file. */
+    share: shareable && !unsupported ? () => void start("share") : undefined,
     disabled: disabled || rendering || codec === undefined || unsupported,
     busy: rendering,
     title: unsupported ? noteText ?? undefined : undefined,

@@ -8,7 +8,7 @@ import { renderSummarySvg, type SummaryMaps } from "../../lib/summary-card/rende
 import type { FrameSource } from "../share/frame-source";
 
 /** Inline SVG points at short object URLs instead of multi-megabyte data URLs; null while they are being made. */
-function useInlineMaps(maps: SummaryMaps): SummaryMaps | null {
+export function useInlineMaps(maps: SummaryMaps): SummaryMaps | null {
   const [made, setMade] = useState<{ maps: SummaryMaps; inline: SummaryMaps } | null>(null);
   useEffect(() => {
     const urls: string[] = [];
