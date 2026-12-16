@@ -46,9 +46,11 @@ try {
 
   await page.getByTestId("history-table").locator("a.runs-row-link").first().click();
   await expect(page).toHaveURL(/\/extractions\/[0-9a-f-]{36}/);
-  await expect(page.getByRole("region", { name: "กราฟ", exact: true })).toBeVisible({ timeout: 45_000 });
+  // The กราฟ region also renders as a placeholder before decode; the metric radiogroup only exists once the run decoded.
+  await expect(page.getByRole("radiogroup", { name: "เลือกข้อมูลที่แสดง" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator(".runs-processing .status-badge")).toHaveText("พร้อมอ่าน");
   await expect(page.getByTestId("run-distance")).toBeVisible();
-  await expect(page.locator(".rd-stats > .rd-stat").first()).toBeVisible();
+  await expect(page.locator(".rd-stats > div.rd-stat")).toHaveCount(5);
   await shot("4-detail");
   if (feature === "detail") process.exit(0);
 
