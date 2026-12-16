@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — AI Skills for MCP clients
+
+- New MCP tool `read_skill`, listed first. Its description lists the AI Skills the token may use, one line each, and it returns one by handle: `analyze-run` (with `activities:read`), and `plan-training`, `lt-test` and `shoes` (also need `plan:write`). Skills are English guides shipped with the app; the AI reads the one that fits before it works. The runner's request in the chat ranks first, then the server's hard rules, then a skill (ADR 0017).
+- The server instructions keep the provenance definitions and the "never ... unless asked" rules; the workflow sentences moved into the skills, so the instructions did not grow. `list_activities` and `get_activity` now say `localDate` is the activity's local calendar date.
+- A test fails the build when a skill names a tool or parameter that does not exist, uses a tool outside its declared scopes, or goes over 4,000 characters.
+
 ## Unreleased — Garmin auto sync finds today's morning run
 
 - Garmin sync without a date range (auto sync on opening Runs or Home, the sync button, MCP `sync_garmin`) now reaches one day past today in UTC. Garmin files activities under their local date, so in Thailand a run finished before 07:00 was dated "tomorrow" in UTC and the sync finished with nothing new. It now imports, and the job's date range can end on tomorrow's date.

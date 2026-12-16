@@ -8,6 +8,7 @@ Reference for the tools `POST /mcp` serves (garmin-fit-extractor-878, garmin-fit
 
 | Tool | Use | Input (required in **bold**) | Scope | Annotations |
 |---|---|---|---|---|
+| `read_skill` | Read an AI Skill (handle `analyze-run`, `plan-training`, `lt-test` or `shoes`): a step-by-step guide for a whole job. The tool description lists the skills the token may read, one line each; reading returns a `<handle> (Runner's Garage <version>)` header and the Markdown body. An unknown or unavailable handle is a tool error listing the available handles | **handle** (enum of the available handles) | `activities:read` | T/F/T/F |
 | `list_activities` | Run Activity summaries, newest first | from, to (`YYYY-MM-DD`), limit (1-50, default 10), offset, missingRunType (only runs with no Run Type; rows carry `runType` and `runTypeSource` user/ai/plan) | `activities:read` | T/F/T/F |
 | `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity, including its effective Run Type (`runType`, `runTypeId`, `runTypeSource`) and its Shoe Usage (`shoeUsages` with `shoeId`, for `set_run_shoes`; the export `shoes` key is omitted) | **activityId** | `activities:read` | T/F/T/F |
 | `get_activity_samples` | Raw time-series rows for one narrow window | **activityId**, **fromElapsed**, **toElapsed**, **resolutionSeconds** (1, 5, 10, 30), metrics | `activities:read` | T/F/T/F |
@@ -33,7 +34,7 @@ Operations:
 
 | Scope | Tools |
 |---|---|
-| `activities:read` | `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, `get_sync_status`, `list_shoes` |
+| `activities:read` | `read_skill`, `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, `get_sync_status`, `list_shoes` |
 | `plan:write` | `set_lt_test_run`, `set_lt_threshold`, `apply_plan_changes`, `apply_shoe_changes`, `set_run_types` |
 | `garmin:sync` | `sync_garmin`, `get_sync_status` |
 
@@ -52,7 +53,7 @@ A `tools/call` for a tool outside the token's scopes gets HTTP 403 with a `WWW-A
 | `sync_garmin` | once per 5 minutes per account; waits up to 30 s, then returns a `jobId` for `get_sync_status` |
 | Caching | `server/discover` `ttlMs` 300,000; `tools/list` `ttlMs` 60,000; both `cacheScope: private` |
 
-Server `instructions` (from `server/discover`) hold the reading rules once: Recorded Metric, Device-reported Threshold, Derived Analysis, Field-test Threshold sources, and how to label coaching. Tool descriptions carry only one sentence of that rule (`get_activity`).
+Server `instructions` (from `server/discover`) hold the reading rules once: Recorded Metric, Device-reported Threshold, Derived Analysis, Field-test Threshold sources, how to label coaching, the hard "never ... unless asked" rules, and one pointer to `read_skill` with the precedence (the runner's request in this chat, these rules, a skill, general advice). Workflow sentences live in the AI Skills in `apps/api/mcp-skills/`, embedded in the binary; tool descriptions carry only field facts (for example `localDate` is the activity's local calendar date).
 
 ## Token report
 
@@ -64,9 +65,11 @@ Tokens are approximate: tiktoken `o200k_base` (OpenAI tokenizer). No `ANTHROPIC_
 | **Final, all scopes** | 12 | **9,726** | **2,296** | 2,214 |
 | Final, `activities:read` only | 7 | 3,913 | 905 | 873 |
 
+The measurements above predate AI Skills and `set_hr_zones`. The server now serves 15 tools, `read_skill` first (8 with `activities:read` only). Budgets enforced by tests: `tools/list` at most 14,000 characters for all scopes, `read_skill` description (with its skill catalog) at most 600 characters, every other read tool under 400, `instructions` no longer than the 1,596 characters it had before AI Skills (1,282 now), each skill body at most 4,000 characters.
+
 Final versus baseline, all scopes: 65.8% fewer characters, 63.1% fewer tokens, with Shoes and Run Types added. The target was under 5,000 tokens. The token-budget test (`tools_list_fits_the_token_budget_...` in `apps/api/tests/mcp_http.rs`) caps `tools/list` at 14,000 characters.
 
-Server `instructions` (not part of `tools/list`, sent in `server/discover`, which is 1,392 characters in total): 1,131 characters / 230 tokens. The old `initialize` text was about 1,300 characters / 280 tokens.
+Server `instructions` (not part of `tools/list`, sent in `server/discover`): 1,130 characters (the test caps it at 1,131) / about 230 tokens. The old `initialize` text was about 1,300 characters / 280 tokens.
 
 Per tool (characters / tokens):
 

@@ -60,7 +60,7 @@ static SUPPORTED_VERSIONS: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const DISCOVER_TTL_MS: u64 = 300_000;
 const TOOLS_TTL_MS: u64 = 60_000;
-const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, current Field-test Threshold, training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Start with list_activities, read laps and segments from get_activity, and request get_activity_samples only for a narrow window. Change several plan items in one apply_plan_changes call, and shoes or Default Shoes in one apply_shoe_changes call. Give every Planned Workout of kind Run a Run Type, preferring an existing one; set the Run Type of past runs with set_run_types (list_activities missingRunType=true finds the runs without one). Never overwrite a Run Type the runner set (runTypeSource user) unless they asked in this chat; then pass confirm=true. Never change or delete the runner's own plan items, or set a threshold or HR zones, unless they asked in this chat. hrZones in get_thresholds is the zone source the runner's pages use; Custom HR Zones may be set by an assistant (setBy ai, with a reason).";
+const INSTRUCTIONS: &str = "Runner's Garage: one runner's Run Activities, Field-test Threshold and training plan. Every value has provenance. A Recorded Metric is present in the FIT, including values the device computed; it is not a direct physiological measurement. A Device-reported Threshold is a setting the device wrote; it is not a Field-test Threshold. A Derived Analysis was computed by Runner's Garage from the activity data (segments, lap and zone statistics, extremes, the result of an LT Test Run). The Field-test Threshold source is latest-test, average-of-two, manual (typed by the runner) or ai (set by an assistant with a reason; the runner can change it). Anything else is unknown: never present it as measured. State recorded facts first, then label coaching interpretation as your own. Read the fitting AI Skill (read_skill) before work. Precedence: runner's request in this chat, these rules, skill, general advice. Never overwrite a Run Type the runner set (runTypeSource user) unless they asked in this chat; then pass confirm=true. Never change or delete the runner's own plan items, or set a threshold or HR zones, unless they asked in this chat. hrZones in get_thresholds is the zone source the runner's pages use; Custom HR Zones may be set by an assistant (setBy ai, with a reason).";
 /// Claude drops tool results above roughly this many characters.
 const RESULT_CHAR_LIMIT: usize = 40_000;
 const DEFAULT_LIST_LIMIT: i64 = 10;
@@ -214,6 +214,116 @@ static DEFINITIONS: LazyLock<Vec<(Tool, McpTool)>> = LazyLock::new(|| {
         .collect()
 });
 
+/// An AI Skill: a developer-written guide the AI reads on demand through `read_skill`.
+struct Skill {
+    handle: &'static str,
+    when: &'static str,
+    scopes: Vec<&'static str>,
+    body: &'static str,
+}
+
+static SKILL_FILES: [(&str, &str); 4] = [
+    (
+        "analyze-run",
+        include_str!("../../mcp-skills/analyze-run.md"),
+    ),
+    (
+        "plan-training",
+        include_str!("../../mcp-skills/plan-training.md"),
+    ),
+    ("lt-test", include_str!("../../mcp-skills/lt-test.md")),
+    ("shoes", include_str!("../../mcp-skills/shoes.md")),
+];
+
+/// Front matter (`when`, `scopes`) between two `---` lines, then the Markdown body.
+fn parse_skill(handle: &'static str, text: &'static str) -> Skill {
+    let (front, body) = text
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .unwrap_or_else(|| panic!("skill {handle} needs front matter"));
+    let field = |name: &str| {
+        front
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
+            .unwrap_or_else(|| panic!("skill {handle} needs {name}"))
+    };
+    Skill {
+        handle,
+        when: field("when"),
+        scopes: field("scopes").split(' ').collect(),
+        body: body.trim_start(),
+    }
+}
+
+static SKILLS: LazyLock<Vec<Skill>> = LazyLock::new(|| {
+    SKILL_FILES
+        .iter()
+        .map(|&(handle, text)| parse_skill(handle, text))
+        .collect()
+});
+
+/// A skill is offered only when the token holds every scope it declares.
+fn available_skills(scope: &str) -> Vec<&'static Skill> {
+    SKILLS
+        .iter()
+        .filter(|skill| {
+            skill
+                .scopes
+                .iter()
+                .all(|needed| scope.split(' ').any(|item| item == *needed))
+        })
+        .collect()
+}
+
+fn read_skill_tool(skills: &[&Skill]) -> (Tool, Value) {
+    let catalog: Vec<String> = skills
+        .iter()
+        .map(|skill| format!("{}: {}", skill.handle, skill.when))
+        .collect();
+    let handles: Vec<&str> = skills.iter().map(|skill| skill.handle).collect();
+    tool(
+        Tool::ReadSkill,
+        &format!(
+            "Read an AI Skill, a step-by-step guide for a whole job, before you act. Skills:\n{}",
+            catalog.join("\n")
+        ),
+        json!({"handle": {"type": "string", "enum": handles}}),
+        &["handle"],
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillArguments {
+    handle: String,
+}
+
+fn read_skill(scope: &str, args: &Value) -> CallToolResult {
+    let failure = |message: String| CallToolResult::error(vec![ContentBlock::text(message)]);
+    let args: SkillArguments = match arguments(args) {
+        Ok(args) => args,
+        Err(message) => return failure(message),
+    };
+    let skills = available_skills(scope);
+    match skills.iter().find(|skill| skill.handle == args.handle) {
+        Some(skill) => CallToolResult::success(vec![ContentBlock::text(format!(
+            "{} (Runner's Garage {})\n\n{}",
+            skill.handle,
+            env!("CARGO_PKG_VERSION"),
+            skill.body
+        ))]),
+        None => failure(format!(
+            "Unknown or unavailable skill {:?}. Available: {}.",
+            args.handle,
+            skills
+                .iter()
+                .map(|skill| skill.handle)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 #[derive(Clone)]
 struct RunnersGarage;
 
@@ -262,7 +372,14 @@ impl ServerHandler for RunnersGarage {
         let tools = DEFINITIONS
             .iter()
             .filter(|(tool, _)| granted(&caller.grant.scope, tool.scopes()))
-            .map(|(_, definition)| definition.clone())
+            .map(|(tool, definition)| match tool {
+                // The catalog and enum list only the skills this token may read.
+                Tool::ReadSkill => serde_json::from_value(
+                    read_skill_tool(&available_skills(&caller.grant.scope)).1,
+                )
+                .expect("tool definition is a valid MCP tool"),
+                _ => definition.clone(),
+            })
             .collect();
         Ok(ListToolsResult::with_all_items(tools)
             .with_ttl_ms(TOOLS_TTL_MS)
@@ -293,6 +410,9 @@ impl ServerHandler for RunnersGarage {
             return Err(McpError::invalid_params("Insufficient scope", None));
         }
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
+        if tool == Tool::ReadSkill {
+            return Ok(read_skill(&caller.grant.scope, &arguments).into());
+        }
         let outcome = call(&caller.state, caller.grant.user_id, tool, &arguments).await;
         Ok(tool_result(outcome).into())
     }
@@ -368,6 +488,7 @@ struct PlanArguments {
 
 async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result<Value, String> {
     match tool {
+        Tool::ReadSkill => unreachable!("call_tool answers read_skill"),
         Tool::ListActivities => {
             let args: ListArguments = arguments(args)?;
             let limit = args.limit.unwrap_or(DEFAULT_LIST_LIMIT);
@@ -1276,6 +1397,7 @@ async fn keep_run_types(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
+    ReadSkill,
     ListActivities,
     GetActivity,
     GetActivitySamples,
@@ -1294,7 +1416,8 @@ enum Tool {
 
 impl Tool {
     /// The order `tools/list` returns them in.
-    const ALL: [Tool; 14] = [
+    const ALL: [Tool; 15] = [
+        Tool::ReadSkill,
         Tool::ListActivities,
         Tool::GetActivity,
         Tool::GetActivitySamples,
@@ -1313,6 +1436,7 @@ impl Tool {
 
     fn name(self) -> &'static str {
         match self {
+            Tool::ReadSkill => "read_skill",
             Tool::ListActivities => "list_activities",
             Tool::GetActivity => "get_activity",
             Tool::GetActivitySamples => "get_activity_samples",
@@ -1351,7 +1475,7 @@ impl Tool {
     }
 }
 
-/// A read tool: one sentence says when to use it; the reading rules live in `INSTRUCTIONS`.
+/// A read tool: one sentence says when to use it; the reading rules live in `INSTRUCTIONS`, the workflows in AI Skills.
 fn tool(tool: Tool, description: &str, properties: Value, required: &[&str]) -> (Tool, Value) {
     (
         tool,
@@ -1377,9 +1501,10 @@ fn writing(
 /// Same order as `Tool::ALL`.
 fn tools() -> Vec<(Tool, Value)> {
     vec![
+        read_skill_tool(&SKILLS.iter().collect::<Vec<_>>()),
         tool(
             Tool::ListActivities,
-            "List the runner's Run Activities as summaries, newest first, to find activityId values.",
+            "List the runner's Run Activities as summaries, newest first, to find activityId values. from and to filter on localDate, the activity's local calendar date (not import time or UTC).",
             json!({
                 "from": {"type": "string", "description": "YYYY-MM-DD, local date."},
                 "to": {"type": "string", "description": "YYYY-MM-DD, local date."},
@@ -1391,7 +1516,7 @@ fn tools() -> Vec<(Tool, Value)> {
         ),
         tool(
             Tool::GetActivity,
-            "Get the coach JSON for one Run Activity (laps, segments, quality, threshold, zones, matched workout, provenance); read laps and segments before asking for samples. A Recorded Metric is not a measured physiological value, and a Derived Analysis is computed by Runner's Garage.",
+            "Get the coach JSON for one Run Activity (laps, segments, quality, threshold, zones, matched workout, provenance); read laps and segments before asking for samples. localDate is the activity's local calendar date, not import time or UTC.",
             json!({"activityId": {"type": "string", "description": "From list_activities."}}),
             &["activityId"],
         ),
@@ -1592,4 +1717,150 @@ fn tools() -> Vec<(Tool, Value)> {
             true,
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    /// Convention for skill text: a backticked snake_case word must be a tool or an operation name,
+    /// and a backticked `tool.param[.param]` must name a tool followed by properties of its input schema
+    /// (at any depth, so operation fields and nested usage fields are covered).
+    fn collect_properties(schema: &Value, found: &mut BTreeSet<String>) {
+        if let Some(properties) = schema["properties"].as_object() {
+            for (name, inner) in properties {
+                found.insert(name.clone());
+                collect_properties(inner, found);
+            }
+        }
+        if schema["items"].is_object() {
+            collect_properties(&schema["items"], found);
+        }
+    }
+
+    fn snake_case(word: &str) -> bool {
+        word.contains('_')
+            && word
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    }
+
+    /// What is wrong with a skill's references; empty when it is consistent.
+    fn problems(text: &str, declared: &[&str]) -> Vec<String> {
+        let definitions = tools();
+        let mut operations = BTreeSet::new();
+        for (_, definition) in &definitions {
+            if let Some(ops) = definition["inputSchema"]["properties"]["operations"]["items"]
+                ["properties"]["op"]["enum"]
+                .as_array()
+            {
+                operations.extend(ops.iter().filter_map(Value::as_str).map(str::to_owned));
+            }
+        }
+        let mut problems = Vec::new();
+        let mut named = BTreeSet::new();
+        for span in text.split('`').skip(1).step_by(2) {
+            let mut parts = span.split('.');
+            let head = parts.next().unwrap_or_default();
+            let rest: Vec<&str> = parts.collect();
+            if !rest.is_empty() && snake_case(head) {
+                let Some((tool, definition)) =
+                    definitions.iter().find(|(tool, _)| tool.name() == head)
+                else {
+                    problems.push(format!("{span}: no tool {head}"));
+                    continue;
+                };
+                named.insert(tool.name());
+                let mut properties = BTreeSet::new();
+                collect_properties(&definition["inputSchema"], &mut properties);
+                for part in rest {
+                    if !properties.contains(part) {
+                        problems.push(format!("{span}: {head} has no parameter {part}"));
+                    }
+                }
+            } else if rest.is_empty() && snake_case(head) {
+                if let Some((tool, _)) = definitions.iter().find(|(tool, _)| tool.name() == head) {
+                    named.insert(tool.name());
+                } else if !operations.contains(head) {
+                    problems.push(format!("{span}: no tool or operation {head}"));
+                }
+            } else if span.chars().all(|c| c.is_ascii_alphanumeric())
+                && span.starts_with(|c: char| c.is_ascii_lowercase())
+            {
+                problems.push(format!("{span}: write a parameter as tool.parameter"));
+            }
+        }
+        for tool in named.into_iter().filter_map(Tool::from_name) {
+            if !tool.scopes().iter().any(|scope| declared.contains(scope)) {
+                problems.push(format!(
+                    "{} needs one of {:?}, declared {declared:?}",
+                    tool.name(),
+                    tool.scopes()
+                ));
+            }
+        }
+        problems
+    }
+
+    #[test]
+    fn every_skill_names_only_real_tools_and_parameters_within_its_scopes() {
+        for skill in SKILLS.iter() {
+            assert_eq!(
+                problems(skill.body, &skill.scopes),
+                Vec::<String>::new(),
+                "{}",
+                skill.handle
+            );
+        }
+    }
+
+    #[test]
+    fn the_check_catches_renamed_tools_parameters_and_undeclared_scopes() {
+        let read = [READ_SCOPE];
+        assert!(!problems("Call `get_activity`, pass `activityId`.", &read).is_empty());
+        assert!(
+            !problems(
+                "Call `apply_shoe_changes.operations.distanceMeters`; `runType` too.",
+                &[READ_SCOPE, PLAN_SCOPE]
+            )
+            .is_empty()
+        );
+        assert!(!problems("Call `get_activity.nope`.", &read).is_empty());
+        assert!(!problems("Call `get_acivity`.", &read).is_empty());
+        assert!(!problems("Call `get_plans.from`.", &read).is_empty());
+        assert!(!problems("Call `apply_plan_changes`.", &read).is_empty());
+        assert!(problems("Call `get_activity.activityId`, `set_lt_test_run.windowStartMinute`, `upsert_workout`.", &[READ_SCOPE, PLAN_SCOPE]).is_empty());
+    }
+
+    #[test]
+    fn skill_handles_and_files_match_one_to_one_within_budget() {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("mcp-skills");
+        let mut files: Vec<String> = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| {
+                let name = entry.unwrap().file_name().into_string().unwrap();
+                name.strip_suffix(".md")
+                    .unwrap_or_else(|| panic!("{name} is not a skill file"))
+                    .to_owned()
+            })
+            .collect();
+        files.sort();
+        let mut handles: Vec<&str> = SKILLS.iter().map(|skill| skill.handle).collect();
+        handles.sort_unstable();
+        assert_eq!(files, handles);
+        for skill in SKILLS.iter() {
+            assert!(skill.body.chars().count() <= 4_000, "{}", skill.handle);
+            assert!(!skill.when.is_empty() && !skill.when.contains('\n'));
+            assert!(
+                skill
+                    .scopes
+                    .iter()
+                    .all(|scope| supported_scope().split(' ').any(|item| item == *scope)),
+                "{}",
+                skill.handle
+            );
+        }
+    }
 }

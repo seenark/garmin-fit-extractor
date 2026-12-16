@@ -32,6 +32,7 @@ COPY apps/api/Cargo.toml apps/api/build.rs ./apps/api/
 COPY vendor ./vendor
 COPY apps/api/src ./apps/api/src
 COPY apps/api/migrations ./apps/api/migrations
+COPY apps/api/mcp-skills ./apps/api/mcp-skills
 
 RUN cargo fetch --locked
 RUN cargo build --locked --release -p garmin-fit-extractor-api
