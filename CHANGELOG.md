@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — Full route grid on the Summary Card and Year Wrap
+
+- "แยกทีละรัน" now fills the grid for the image size: up to 24 maps on 1080×1920, 20 on 1080×1350 and 16 on 1080×1080, on the Summary Card and the Year Wrap routes slide. With more runs than maps it shows Races first, then the longest runs, skips a route that repeats one already shown, and orders the maps by date. It used to show the 12 latest runs.
+- Grid maps render at a size that fits their cell instead of 2400 px each, one at a time, with the same streets and line weights.
+
+## Unreleased — Year Wrap and Shoe Card
+
+- Year Wrap (`/wrap/<year>`): story slides that sum up one calendar year of runs, opened from a year picker in the Calendar and from Home between 1 December and 31 January. Empty slides are skipped, any slide but the cover and summary can be hidden, and the routes slide is off until turned on. Save a slide as PNG, share every slide at once, or save one MP4 of all slides.
+- Shoe Card: the share icon on a shoe's page makes a card of that pair (also a retired pair) with its photo or emblem and the stats the runner picks. No route or map.
+- The shoe page's average pace is now weighted by distance, so a long run counts more than a short one.
+- The save menu of every card can hand the MP4 to the share sheet when the browser can share it.
+- API: summary rows carry `shoes` (`id`, `distanceMeters`); a shoe carries `retiredAt`.
+
+## Unreleased — AI Skills for MCP clients
+
+- New MCP tool `read_skill`, listed first. Its description lists the AI Skills the token may use, one line each, and it returns one by handle: `analyze-run` (with `activities:read`), and `plan-training`, `lt-test` and `shoes` (also need `plan:write`). Skills are English guides shipped with the app; the AI reads the one that fits before it works. The runner's request in the chat ranks first, then the server's hard rules, then a skill (ADR 0017).
+- The server instructions keep the provenance definitions and the "never ... unless asked" rules; the workflow sentences moved into the skills, so the instructions did not grow. `list_activities` and `get_activity` now say `localDate` is the activity's local calendar date.
+- A test fails the build when a skill names a tool or parameter that does not exist, uses a tool outside its declared scopes, or goes over 4,000 characters.
+
 ## Unreleased — Garmin auto sync finds today's morning run
 
 - Garmin sync without a date range (auto sync on opening Runs or Home, the sync button, MCP `sync_garmin`) now reaches one day past today in UTC. Garmin files activities under their local date, so in Thailand a run finished before 07:00 was dated "tomorrow" in UTC and the sync finished with nothing new. It now imports, and the job's date range can end on tomorrow's date.

@@ -196,6 +196,7 @@ async fn detail_stats_retire_keeps_totals_and_activity_deletion_lowers_them() {
     let total = worn["totalDistanceMeters"].as_f64().unwrap();
     assert!(total > 1000.0);
     assert_eq!(worn["retired"], false);
+    assert!(worn["retiredAt"].is_null());
 
     // Retire flags the shoe and keeps totals and activities; a body without `retired` leaves it alone.
     let edit = |retired: Option<bool>| {
@@ -209,12 +210,23 @@ async fn detail_stats_retire_keeps_totals_and_activity_deletion_lowers_them() {
     let (status, retired) = send(&app, "PUT", &path, &me, Some(edit(Some(true)))).await;
     assert_eq!(status, StatusCode::OK, "{retired}");
     assert_eq!(retired["retired"], true);
+    let stamp = retired["retiredAt"].as_str().expect("retiredAt date");
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(stamp).is_ok(),
+        "{stamp}"
+    );
     assert_eq!(retired["totalDistanceMeters"].as_f64().unwrap(), total);
     assert_eq!(retired["activityCount"], 1);
     let (_, kept) = send(&app, "PUT", &path, &me, Some(edit(None))).await;
     assert_eq!(kept["retired"], true);
+    assert_eq!(kept["retiredAt"], retired["retiredAt"]);
+    assert_eq!(
+        detail(&app, &me, &shoe).await["retiredAt"],
+        retired["retiredAt"]
+    );
     let (_, back) = send(&app, "PUT", &path, &me, Some(edit(Some(false)))).await;
     assert_eq!(back["retired"], false);
+    assert!(back["retiredAt"].is_null());
 
     // Deleting the activity removes its usage: totals drop and the list empties.
     let (status, _) = send(
@@ -266,4 +278,60 @@ async fn delete_cascades_usages_reports_count_and_isolates_owners() {
     let (status, run) = send(&app, "GET", &format!("/api/v2/runs/{activity}"), &me, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(run["shoeUsages"], json!([]));
+}
+
+#[tokio::test]
+async fn shoe_activities_carry_the_effective_run_type() {
+    let (app, pool) = app().await;
+    let me = runner(&pool).await;
+    let activity = import(&pool, &me).await;
+    let shoe = add(&app, &me, json!({"brand":"A","model":"One"})).await;
+    wear(&app, &me, &activity, &shoe).await;
+    let first = detail(&app, &me, &shoe).await["activities"][0].clone();
+    assert!(
+        first["runTypeId"].is_null()
+            && first["runType"].is_null()
+            && first["runTypeColor"].is_null()
+    );
+
+    let (_, types) = send(&app, "GET", "/api/v2/run-types", &me, None).await;
+    let id_of = |name: &str| {
+        types["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (easy, tempo) = (id_of("Easy"), id_of("Tempo"));
+    let date = detail(&app, &me, &shoe).await["activities"][0]["localDate"].clone();
+    let (status, body) = send(
+        &app,
+        "POST",
+        "/api/v2/plan/workouts",
+        &me,
+        Some(json!({"date": date, "kind": "Run", "title": "W", "runTypeId": easy})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let planned = detail(&app, &me, &shoe).await["activities"][0].clone();
+    assert_eq!(planned["runTypeId"], easy.as_str());
+    assert_eq!(planned["runType"], "Easy");
+    assert!(planned["runTypeColor"].is_string() && planned["runTypePattern"].is_string());
+
+    let (status, body) = send(
+        &app,
+        "PUT",
+        &format!("/api/v2/runs/{activity}/run-type"),
+        &me,
+        Some(json!({"runTypeId": tempo})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let own = detail(&app, &me, &shoe).await["activities"][0].clone();
+    assert_eq!(own["runTypeId"], tempo.as_str());
+    assert_eq!(own["runType"], "Tempo");
 }

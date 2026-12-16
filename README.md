@@ -267,7 +267,7 @@ Runner's Garage is a remote MCP server (Streamable HTTP, `POST /mcp`) on the sam
 **Connected before CIMD?** Dynamic Client Registration is removed, so connectors made earlier stop working (the old client id is unknown). Remove the connector in Claude and add it again once; no data changes (see [ADR 0014](docs/adr/0014-mcp-modern-only-cimd.md)).
 
 | Scope | Grants |
-| `activities:read` | Read tools: `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, `list_shoes`, and `get_sync_status` |
+| `activities:read` | Read tools: `read_skill` (AI Skills: step-by-step guides for the AI; it lists only the skills your scopes allow), `list_activities`, `get_activity`, `get_activity_samples`, `get_thresholds`, `get_plan`, `list_shoes`, and `get_sync_status` |
 | `plan:write` | `apply_plan_changes` (Planned Workouts, Training Phases and Run Types, up to 100 operations in one all-or-nothing call), `apply_shoe_changes` (shoes, which shoes an activity used, Default Shoes; no delete), `set_run_types` (Run Type of past runs, labelled AI; your own choice is refused unless you told Claude to replace it), `set_lt_test_run` and `set_lt_threshold`. Everything Claude creates is labelled AI in the calendar. Claude may edit its own items freely, edits an item you wrote only when it passes `userConfirmed=true` after you asked in chat, and can delete only items it created |
 | `garmin:sync` | `sync_garmin` (incremental pull, no date range, at most once per 5 minutes per account, waits up to 30 s then returns a job id) and `get_sync_status` |
 

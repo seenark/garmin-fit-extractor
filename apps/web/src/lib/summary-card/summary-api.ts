@@ -3,10 +3,13 @@ import { sharedGet } from "../prefetch";
 import { responseOrError } from "../runs-api";
 
 export interface SummaryRunType { id: string; name: string; color: string; pattern: string }
+/** One Shoe Usage of a run: the shoe and the distance it carried (a whole-activity usage is the run's own distance). */
+export interface SummaryShoe { id: string; distanceMeters: number | null }
 export interface SummaryRow {
   id: string; localDate: string; legacy: boolean;
   distanceMeters: number | null; timerTimeSeconds: number | null; elevationGainMeters: number | null;
   runType: SummaryRunType | null;
+  shoes: SummaryShoe[];
   routeShape: { points: [number, number][] } | null;
   mapFrame: MapFrameResponse;
 }

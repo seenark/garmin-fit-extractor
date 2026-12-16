@@ -21,12 +21,15 @@ export async function shareVideoSupport(width: number, height: number): Promise<
   return null;
 }
 
+/** One stretch of a video: a card drawn in over `drawSeconds`, then held finished for `holdSeconds`. `frameSvg(progress)` must already be opaque, as H.264 has no alpha. */
+export interface VideoSegment { frameSvg: (progress: number) => string; drawSeconds: number; holdSeconds: number }
+
 /**
- * Frame SVGs -> an 8 s MP4 at width x height. `frameSvg(progress)` must already be opaque, as H.264 has no alpha.
- * `onProgress` receives 0..1; `signal` abort rejects and discards the partial file.
+ * Segments played back to back -> one MP4 at width x height.
+ * `onProgress` receives 0..1 over the whole video; `signal` abort rejects and discards the partial file.
  */
-export async function renderShareVideo(
-  frameSvg: (progress: number) => string,
+export async function renderSegmentsVideo(
+  segments: readonly VideoSegment[],
   width: number,
   height: number,
   photo: RasterPhoto | null,
@@ -34,13 +37,12 @@ export async function renderShareVideo(
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  const { fps, drawSeconds, holdSeconds } = SHARE_VIDEO;
-  const drawFrames = drawSeconds * fps;
-  const holdFrames = holdSeconds * fps;
-  const total = drawFrames + holdFrames;
-  const rasterize = (progress: number, width: number, height: number) => rasterizeShareSvg(frameSvg(progress), width, height, photo);
+  const { fps } = SHARE_VIDEO;
+  const plan = segments.map((segment) => ({ segment, drawFrames: Math.round(segment.drawSeconds * fps), holdFrames: Math.round(segment.holdSeconds * fps) }));
+  const total = plan.reduce((sum, { drawFrames, holdFrames }) => sum + drawFrames + holdFrames, 0);
+  const rasterize = (segment: VideoSegment, progress: number) => rasterizeShareSvg(segment.frameSvg(progress), width, height, photo);
 
-  const first = await rasterize(0, width, height);
+  const first = await rasterize(plan[0]!.segment, 0);
   // One canvas the encoder reads from; each rasterized frame is copied in.
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -54,19 +56,22 @@ export async function renderShareVideo(
   try {
     await output.start();
     const frame = 1 / fps;
-    for (let i = 0; i < drawFrames; i++) {
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const raster = i === 0 ? first : await rasterize(i / drawFrames, width, height);
-      context.drawImage(raster, 0, 0);
-      await source.add(i * frame, frame);
-      onProgress((i + 1) / total);
-    }
-    const last = await rasterize(1, width, height);
-    context.drawImage(last, 0, 0);
-    for (let i = drawFrames; i < total; i++) {
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      await source.add(i * frame, frame);
-      onProgress((i + 1) / total);
+    let written = 0;
+    for (const [s, { segment, drawFrames, holdFrames }] of plan.entries()) {
+      for (let i = 0; i < drawFrames; i++) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        const raster = s === 0 && i === 0 ? first : await rasterize(segment, i / drawFrames);
+        context.drawImage(raster, 0, 0);
+        await source.add(written++ * frame, frame);
+        onProgress(written / total);
+      }
+      const last = await rasterize(segment, 1);
+      context.drawImage(last, 0, 0);
+      for (let i = 0; i < holdFrames; i++) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        await source.add(written++ * frame, frame);
+        onProgress(written / total);
+      }
     }
     await output.finalize();
   } catch (error) {
@@ -76,6 +81,20 @@ export async function renderShareVideo(
   const buffer = (output.target as BufferTarget).buffer;
   if (!buffer) throw new Error(VIDEO_FAILED);
   return new Blob([buffer], { type: "video/mp4" });
+}
+
+/** Frame SVGs -> an 8 s MP4 at width x height: the Share Video of one card. */
+export function renderShareVideo(
+  frameSvg: (progress: number) => string,
+  width: number,
+  height: number,
+  photo: RasterPhoto | null,
+  codec: string,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const { drawSeconds, holdSeconds } = SHARE_VIDEO;
+  return renderSegmentsVideo([{ frameSvg, drawSeconds, holdSeconds }], width, height, photo, codec, onProgress, signal);
 }
 
 export function downloadMp4(blob: Blob, filename = "run-card.mp4"): void {

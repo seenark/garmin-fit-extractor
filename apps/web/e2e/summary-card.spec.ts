@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { frameOf, serveTiles } from "./map-tiles";
 import { saveAsPng } from "./share-save";
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -29,7 +31,7 @@ async function mock(page: Page, runs: Run[]) {
     const [from, to] = [url.searchParams.get("from")!, url.searchParams.get("to")!];
     const items = runs.filter(r => from <= r.localDate && r.localDate <= to).map(r => ({
       id: r.id, localDate: r.localDate, legacy: false, distanceMeters: r.distanceMeters, timerTimeSeconds: r.timerTimeSeconds,
-      elevationGainMeters: null, runType: null, routeShape: null, mapFrame: { status: "unavailable", reason: "no_gps" },
+      elevationGainMeters: null, runType: null, shoes: [], routeShape: null, mapFrame: { status: "unavailable", reason: "no_gps" },
     }));
     return route.fulfill({ json: { from, to, items } });
   });
@@ -99,4 +101,86 @@ test("a range that ends before it starts shows the range error and cannot be sav
   await expect(page.getByRole("alert").filter({ hasText: "วันสิ้นสุดต้องไม่ก่อนวันเริ่ม" })).toBeVisible();
   await expect(page.getByRole("button", { name: "บันทึก", exact: true })).toBeDisabled();
   await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดสรุป" })).toHaveCount(0);
+});
+
+test("the save sheet offers แชร์วิดีโอ only when the browser can share an MP4, and reports success only after the share resolves", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mock(page, WEEK_RUNS);
+  await page.goto("/summary?from=2026-11-30&to=2026-12-06");
+  await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดสรุป" })).toBeVisible();
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "บันทึก" });
+  await expect(sheet.getByRole("button", { name: "บันทึกวิดีโอ" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "แชร์วิดีโอ" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  type Shared = { shared: { name: string; type: string }[]; reject: boolean };
+  await page.addInitScript(() => {
+    const state = window as unknown as Shared;
+    state.shared = [];
+    state.reject = true;
+    navigator.canShare = (data?: ShareData) => (data?.files ?? []).every(file => file.type === "video/mp4");
+    navigator.share = async (data?: ShareData) => {
+      if (state.reject) throw new DOMException("denied", "NotAllowedError");
+      state.shared.push({ name: data!.files![0]!.name, type: data!.files![0]!.type });
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole("img", { name: "ภาพตัวอย่างการ์ดสรุป" })).toBeVisible();
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  const share = sheet.getByRole("button", { name: "แชร์วิดีโอ" });
+  await expect(share).toBeEnabled({ timeout: 15_000 });
+  await expect(sheet.getByRole("button", { name: "แชร์", exact: true })).toHaveCount(0);
+
+  // A refused share is not a success; the rendered file waits for the next press.
+  await share.click();
+  await expect(page.getByText("สร้างวิดีโอเสร็จแล้ว กดแชร์วิดีโออีกครั้งเพื่อส่ง")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText("แชร์วิดีโอแล้ว")).toHaveCount(0);
+
+  await page.evaluate(() => { (window as unknown as Shared).reject = false; });
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await sheet.getByRole("button", { name: "แชร์วิดีโอ" }).click();
+  await expect(page.getByText("แชร์วิดีโอแล้ว")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as Shared).shared)).toEqual([{ name: "summary-card.mp4", type: "video/mp4" }]);
+});
+
+async function mockDrawable(page: Page, count: number) {
+  const tiles = await readFile(new URL("./fixtures/map-fixture.pmtiles", import.meta.url));
+  const runs = Array.from({ length: count }, (_, i) => run(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, `2026-12-0${1 + (i % 6)}`, 5000 + i * 700, 1800 + i * 60));
+  await mock(page, runs);
+  await page.route("**/api/v2/runs/summary**", route => route.fulfill({ json: { from: WEEK.from, to: WEEK.to, items: runs.map((r, i) => ({
+    id: r.id, localDate: r.localDate, legacy: false, distanceMeters: r.distanceMeters, timerTimeSeconds: r.timerTimeSeconds,
+    elevationGainMeters: null, runType: null, shoes: [], routeShape: { points: [[0, .25], [.5, 0], [1, .5], [.8, .75]] },
+    mapFrame: { status: "available", frame: frameOf(i), tilesUrl: "/map/tiles.pmtiles" },
+  })) } }));
+  await page.route("**/map/tiles.pmtiles", route => serveTiles(route, tiles));
+}
+
+const maps = (page: Page) => card(page).locator("[data-summary-route]");
+
+test("the separate layout fills the grid for the image size, changing size re-picks, and the overlay is unchanged", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockDrawable(page, 30);
+  await page.goto(`/summary?from=${WEEK.from}&to=${WEEK.to}`);
+  await expect(maps(page)).toHaveCount(24, { timeout: 60_000 });
+
+  await tool(page, "ขนาด").click();
+  await page.getByRole("radio", { name: /^1:1/ }).click();
+  await expect(maps(page)).toHaveCount(16, { timeout: 60_000 });
+  await page.getByRole("radio", { name: /^4:5/ }).click();
+  await expect(maps(page)).toHaveCount(20, { timeout: 60_000 });
+
+  await tool(page, "แสดง").click();
+  await expect(page.getByRole("radio", { name: "แยกทีละรัน" })).toBeChecked();
+  await page.getByRole("radio", { name: "ซ้อนบนแผนที่เดียว" }).click();
+  await expect(maps(page)).toHaveCount(30, { timeout: 60_000 });
+});
+
+test("with 30 drawable runs on story size the Summary Card saves its PNG once the 24 maps have loaded", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockDrawable(page, 30);
+  await page.goto(`/summary?from=${WEEK.from}&to=${WEEK.to}`);
+  await expect(maps(page)).toHaveCount(24, { timeout: 60_000 });
+  const download = await saveAsPng(page);
+  expect(download.suggestedFilename()).toBe("summary-card.png");
 });

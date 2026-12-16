@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { baseInput, ctx, options } from "./fixtures";
 import type { ShareInput } from "./model";
 import { MAP_ROUTE_PADDING } from "./styles/parts/route";
-import { MAP_UNIT_EXTENT, mapCamera, type MapContextImage } from "./map-context";
+import { MAP_RASTER_PX, MAP_UNIT_EXTENT, mapCamera, mapRasterPx, type MapContextImage } from "./map-context";
+import { separateCellPx } from "../summary-card/render";
 import { SHARE_SIZES, parseShareOptions, type ShareSize } from "./options";
 import { SHARE_STYLE_MAP_CONTEXT } from "./styles";
 import { renderShareSvg } from "./svg";
@@ -195,5 +196,18 @@ describe("route backdrop", () => {
     const both = render(withMap, { ...on, ...photo, routeBackdrop: 1 });
     expect(both.indexOf("data-share-plate")).toBeLessThan(both.indexOf("data-share-map"));
     expect(both.indexOf("data-share-map")).toBeLessThan(both.indexOf("data-share-route"));
+  });
+});
+
+describe("Map Context raster size", () => {
+  test("a cell gets twice its pixels, never above the overlay raster or below 256", () => {
+    expect(mapRasterPx(10_000)).toBe(MAP_RASTER_PX);
+    expect(mapRasterPx(10)).toBe(256);
+  });
+  test("a full 24-map story grid and a 16-map square grid render each map at twice its cell, far below the overlay raster", () => {
+    expect(mapRasterPx(separateCellPx("story", 24))).toBe(460);
+    expect(mapRasterPx(separateCellPx("square", 16))).toBe(460);
+    expect(mapRasterPx(separateCellPx("story", 2))).toBe(920);
+    expect(MAP_RASTER_PX).toBe(2400);
   });
 });

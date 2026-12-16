@@ -3,7 +3,7 @@ import { responseOrError } from "./runs-api";
 
 export interface Shoe {
   id: string; displayName: string; brand: string; model: string; nickname: string | null; size: string | null;
-  startingDistanceMeters: number; retired: boolean; totalDistanceMeters: number; activityCount: number; lastUsedDate: string | null;
+  startingDistanceMeters: number; retired: boolean; /** RFC 3339 UTC timestamp of when the shoe was retired; null while active. */ retiredAt: string | null; totalDistanceMeters: number; activityCount: number; lastUsedDate: string | null;
   photoUrl: string | null;
 }
 export interface ShoeInput { brand: string; model: string; nickname: string | null; size: string | null; startingDistanceMeters: number; retired?: boolean }
@@ -25,7 +25,7 @@ const photoRequest = async (id: string, init: RequestInit) => { await responseOr
 export const putShoePhoto = (id: string, photo: Blob) => photoRequest(id, { method: "PUT", headers: { "Content-Type": photo.type }, body: photo });
 export const deleteShoePhoto = (id: string) => photoRequest(id, { method: "DELETE" });
 /** What RunIcon draws; the API adds these to every list that shows a run. */
-export interface RunIconFields { runTypePattern?: string | null; runTypeColor?: string | null; iconRoute?: [number, number][] | null }
+export interface RunIconFields { runType?: string | null; runTypeId?: string | null; runTypePattern?: string | null; runTypeColor?: string | null; iconRoute?: [number, number][] | null }
 export interface ShoeActivity extends RunIconFields {
   id: string; startTime: string; localDate: string | null; distanceMeters: number | null;
   summary: { distanceMeters: number | null; averagePaceSecondsPerKm: number | null; averageHeartRateBpm: number | null };

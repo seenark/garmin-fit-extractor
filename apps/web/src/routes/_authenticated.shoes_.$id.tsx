@@ -3,6 +3,7 @@ import { useState } from "react";
 import "../shoes.css";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { ShoeEmblem } from "../components/emblem";
+import { ShareIconButton } from "../components/share-icon-button";
 import { RunIcon } from "../components/run-icon";
 import { NavBar } from "../components/nav-bar";
 import { LargeTitle } from "../components/large-title";
@@ -12,6 +13,7 @@ import { ApiError } from "../lib/api";
 import { formatApiError } from "../lib/copy";
 import { formatDate, formatKm, formatNumber, formatPaceTick } from "../lib/formatters";
 import { useOffline } from "../lib/offline";
+import { weightedPace } from "../lib/shoe-card/pace";
 import { deleteShoe, getShoe, saveShoe } from "../lib/shoes-api";
 
 export const Route = createFileRoute("/_authenticated/shoes_/$id")({
@@ -42,12 +44,14 @@ function ShoeDetailPage() {
   const remove = () => run(() => deleteShoe(shoe.id), async () => { await router.invalidate(); await router.navigate({ to: "/shoes" }); }, "ลบรองเท้าไม่สำเร็จ ลองใหม่อีกครั้ง");
 
   const own = shoe.totalDistanceMeters - shoe.startingDistanceMeters;
-  const paces = shoe.activities.flatMap(a => a.summary.averagePaceSecondsPerKm === null ? [] : [a.summary.averagePaceSecondsPerKm]);
-  const averagePace = paces.length ? paces.reduce((sum, p) => sum + p, 0) / paces.length : null;
+  const averagePace = weightedPace(shoe.activities);
   const subtitle = [shoe.nickname ? `${shoe.brand} ${shoe.model}` : null, shoe.size ? `ไซส์ ${shoe.size}` : null, shoe.retired ? "เลิกใช้แล้ว" : null].filter(Boolean).join(" · ");
 
   return <div className="page-stack shoes-page">
-    <NavBar title={shoe.displayName} actions={<button type="button" className="quiet shoe-nav-more" aria-label="เพิ่มเติม" aria-haspopup="dialog" onClick={() => setPanel("actions")}>•••</button>} />
+    <NavBar title={shoe.displayName} actions={<>
+      <ShareIconButton onClick={() => { void router.navigate({ to: "/shoes/$id/share", params: { id: shoe.id } }); }} />
+      <button type="button" className="quiet shoe-nav-more" aria-label="เพิ่มเติม" aria-haspopup="dialog" onClick={() => setPanel("actions")}>•••</button>
+    </>} />
     <LargeTitle title={shoe.displayName} subtitle={subtitle || undefined} trailing={<ShoeEmblem shoeId={shoe.id} photoUrl={shoe.photoUrl} size="lg" />} />
     <div className="shoe-big" data-testid="shoe-detail">
       <span className="shoe-total" data-testid="shoe-total">{formatKm(shoe.totalDistanceMeters)} <small>กม.</small></span>

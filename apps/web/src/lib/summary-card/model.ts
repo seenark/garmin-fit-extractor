@@ -1,12 +1,13 @@
 // Pure Summary Card model: totals, buckets, Run Type groups and Route Shapes for a Summary Range. No React, no I/O.
 import { WEEKDAYS, addDays, isDay, shiftMonth, weekStart } from "../calendar-model";
 import type { MapFrame } from "../share-card/map-context";
+import type { ShareSize } from "../share-card/options";
+import { SEPARATE_CELLS, pickRoutes } from "./route-pick";
 import type { SummaryRow } from "./summary-api";
 
 export interface SummaryRange { from: string; to: string }
 export type SummaryRangeError = "missing" | "reversed" | "too_long";
 export const MAX_SUMMARY_DAYS = 366;
-export const MAX_SEPARATE_ROUTES = 12;
 export const UNSPECIFIED_RUN_TYPE = "ไม่ระบุ";
 
 const DAY_MS = 86_400_000;
@@ -38,7 +39,7 @@ export function shortcutRange(shortcut: RangeShortcut, today: string): SummaryRa
 export type SummaryItem = "distance" | "time" | "count" | "pace" | "elevation" | "chart" | "runTypes" | "routes" | "brand";
 export const SUMMARY_ITEMS: readonly SummaryItem[] = ["distance", "time", "count", "pace", "elevation", "chart", "runTypes", "routes", "brand"];
 
-export interface SummaryRoute { id: string; localDate: string; points: [number, number][]; frame: MapFrame; tilesUrl: string }
+export interface SummaryRoute { id: string; localDate: string; distanceMeters: number; runTypeName: string | null; points: [number, number][]; frame: MapFrame; tilesUrl: string }
 export interface SummaryModel {
   range: SummaryRange; days: number;
   header: string;
@@ -54,7 +55,10 @@ export interface SummaryModel {
 }
 
 const dayFormat = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" });
-const thaiDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
+const dayYearFormat = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** A calendar day (YYYY-MM-DD) in Thai, e.g. "5 ม.ค." or, with `year`, "5 ม.ค. 2569". */
+export const thaiDay = (day: string, year = false) => (year ? dayYearFormat : dayFormat).format(new Date(`${day}T00:00:00Z`));
 
 function headerFor({ from, to }: SummaryRange, days: number): string {
   if (days === 7 && weekStart(from) === from) return "WEEK";
@@ -105,7 +109,7 @@ function overlayFor(routes: readonly SummaryRoute[]): SummaryModel["overlay"] {
   };
 }
 
-export function buildSummaryModel(rows: readonly SummaryRow[], range: SummaryRange): SummaryModel {
+export function buildSummaryModel(rows: readonly SummaryRow[], range: SummaryRange, size: ShareSize): SummaryModel {
   const days = spanDays(range.from, range.to);
   const sorted = [...rows].sort((a, b) => (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0));
 
@@ -127,7 +131,7 @@ export function buildSummaryModel(rows: readonly SummaryRow[], range: SummaryRan
   const routes: SummaryRoute[] = [];
   for (const row of sorted) {
     if (row.mapFrame.status === "available" && row.routeShape) {
-      routes.push({ id: row.id, localDate: row.localDate, points: row.routeShape.points, frame: row.mapFrame.frame, tilesUrl: row.mapFrame.tilesUrl });
+      routes.push({ id: row.id, localDate: row.localDate, distanceMeters: row.distanceMeters ?? 0, runTypeName: row.runType?.name ?? null, points: row.routeShape.points, frame: row.mapFrame.frame, tilesUrl: row.mapFrame.tilesUrl });
     }
   }
 
@@ -140,7 +144,7 @@ export function buildSummaryModel(rows: readonly SummaryRow[], range: SummaryRan
     elevationGainMeters,
     ...bucketsFor(range, days, sorted),
     runTypes: [...groups.values()].sort((a, b) => b.distanceMeters - a.distanceMeters || b.count - a.count),
-    separateRoutes: routes.slice(-MAX_SEPARATE_ROUTES),
+    separateRoutes: pickRoutes(routes, SEPARATE_CELLS[size]),
     overlay: overlayFor(routes),
   };
 }

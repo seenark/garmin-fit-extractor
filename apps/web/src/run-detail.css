@@ -73,7 +73,6 @@ button.rd-stat:active:not(:disabled) { background: var(--color-press); transform
 .rd-sheet-list { list-style: none; margin: 0; padding: 0; }
 .rd-stat-wide { border-inline-end: 0 !important; justify-content: start; grid-column: 1 / -1; padding-inline-start: 0 !important; }
 .rd-source { color: var(--color-muted); display: inline-flex; font-size: var(--text-sm); font-weight: var(--font-weight-medium); gap: var(--space-2xs); margin-inline-start: var(--space-xs); }
-.rd-ai-badge { background: var(--color-accent-soft, var(--color-paper-2)); border-radius: 999px; color: var(--color-accent-strong); font-size: 0.75rem; padding: 0 var(--space-2xs); }
 .rd-type-option { align-items: center; background: none; border: 0; border-radius: var(--radius-control); color: inherit; display: flex; font-weight: var(--font-weight-medium); gap: var(--space-sm); inline-size: 100%; justify-content: flex-start; padding: var(--space-2xs); text-align: left; }
 button.rd-type-option:hover:not(:disabled) { background: var(--color-press); color: inherit; }
 .rd-type-option[aria-pressed="true"] { background: var(--color-paper-2); color: var(--color-accent-strong); font-weight: 600; }

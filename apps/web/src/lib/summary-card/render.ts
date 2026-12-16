@@ -1,9 +1,10 @@
 import { escapeXml, textElement } from "../share-card/draw";
+import { runTypeTones } from "../run-type-style";
 import { formatNumber, formatPaceTick } from "../formatters";
 import { formatShareTimer } from "../share-card/metrics";
 import type { MapContextImage } from "../share-card/map-context";
 import { BRAND_MARK } from "../share-card/model";
-import { SHARE_SIZES } from "../share-card/options";
+import { SHARE_SIZES, type ShareSize } from "../share-card/options";
 import { COLOR_THEMES, type ColorTheme } from "../share-card/themes";
 import { fitNumber, fitText, type TextMeasure } from "../share-card/text";
 import { mapRouteBox, routeElements, routeTransform, type RouteBox } from "../share-card/styles/parts/route";
@@ -62,6 +63,88 @@ function mapUnder(id: number, image: MapContextImage, box: RouteBox, scale: numb
     + `<g clip-path="url(#summary-clip-${id})" mask="url(#summary-fademask-${id})"><rect ${region} fill="${ink}" fill-opacity=".5" mask="url(#summary-roads-${id})"/></g></g>`;
 }
 
+/** The part of the Summary model that the route block draws. */
+export interface RouteSet { routes: SummaryModel["separateRoutes"]; overlay: SummaryModel["overlay"] }
+
+export interface RoutesInput extends RouteSet {
+  layout: SummaryOptions["routeLayout"];
+  maps: SummaryMaps;
+  theme: ColorTheme;
+  kit: (typeof SUMMARY_STYLES)[SummaryOptions["style"]];
+  x: number; y: number; inner: number;
+  /** Height the route block may take before the card must be fit-scaled; the separate grid shrinks its cells to fit it. */
+  maxHeight: number;
+  /** Staggered 0..1 growth of item `i` of `n`. */
+  grow: (i: number, n: number) => number;
+}
+
+/** Maps per row of the separate layout: few runs get big cells, many runs a denser grid. */
+const separateColumns = (n: number): number => n <= 4 ? Math.max(n, 2) : n <= 9 ? 3 : 4;
+
+/** Smallest cell side the separate grid shrinks to before the whole card is fit-scaled instead. */
+const MIN_CELL = 120;
+
+/** MAXIMUM side, in output-image pixels, of one map cell when `count` routes are drawn at this image size: the image width over the column rule's columns. The drawn cell can be smaller when the card is full; this only sizes the map raster. */
+export const separateCellPx = (size: ShareSize, count: number): number => (SHARE_SIZES[size].width - 2 * MARGIN) / separateColumns(count);
+
+/** Route Shapes over their Map Context images, in the chosen layout: separate cells or one overlay. Only routes whose image is ready are drawn; `height` is 0 when none is. Shared by the Summary Card and the Year Wrap. */
+export function routesMarkup({ routes, overlay, layout, maps, theme, kit, x, y, inner, maxHeight, grow }: RoutesInput): { markup: string; height: number } {
+  let ids = 0;
+  let markup = "";
+  let height = 0;
+  const strokeColors = { line: theme.accent, start: theme.accent2, end: theme.accent };
+  if (layout === "separate") {
+    const drawable = routes.filter((r) => maps.separate.has(r.id));
+    const n = drawable.length;
+    if (n > 0) {
+      const cols = separateColumns(n);
+      const rows = Math.ceil(n / cols);
+      const cell = Math.max(MIN_CELL, Math.min(inner / cols, Math.floor(maxHeight / rows)));
+      for (const [i, route] of drawable.entries()) {
+        const row = Math.floor(i / cols);
+        const inRow = Math.min(cols, n - row * cols);
+        const bx = x + (inner - inRow * cell) / 2 + (i % cols) * cell;
+        const by = y + row * cell;
+        const box: RouteBox = { x: bx + 6, y: by + 6, width: cell - 12, height: cell - 12 };
+        const stroke = Math.max(3, cell * .018);
+        const padded = mapRouteBox(box, { image: maps.separate.get(route.id)!, fade: 0, roundness: 0, ink: "", muted: "", plate: null });
+        const t = routeTransform(route.points, padded, stroke * 2);
+        markup += `<g data-summary-route="${escapeXml(route.id)}">`
+          + (kit.cell?.(theme, box.x, box.y, box.width, box.height) ?? "")
+          + (t.scale > 0 ? mapUnder(ids++, maps.separate.get(route.id)!, box, t.scale, t.offsetX, t.offsetY, theme.ink) : "")
+          + routeElements(route.points, padded, strokeColors, stroke, grow(i, n))
+          + "</g>";
+      }
+      height = rows * cell;
+    }
+  } else if (overlay && maps.overlay) {
+    const side = inner;
+    const box: RouteBox = { x: x, y, width: side, height: side };
+    const pad = side * .06;
+    const scale = side - 2 * pad;
+    const stroke = 4;
+    markup += (kit.cell?.(theme, box.x, box.y, box.width, box.height) ?? "")
+      + mapUnder(ids++, maps.overlay, box, scale, box.x + pad, box.y + pad, theme.ink);
+    const shapes = overlay.routes.filter((r) => r.points.length >= 2);
+    for (const [i, route] of shapes.entries()) {
+      const points = route.points.map(([px, py]) => [px * scale + box.x + pad, py * scale + box.y + pad] as [number, number]);
+      const d = points.map(([px, py], j) => `${j === 0 ? "M" : "L"}${f(px)} ${f(py)}`).join("");
+      const drawn = grow(i, shapes.length);
+      markup += `<g data-summary-route="${escapeXml(route.id)}">`
+        + routeStroke(d, `fill="none" stroke="${theme.accent}" stroke-opacity=".7" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round"`, drawn)
+        + routeHead(points, drawn, stroke, theme.accent)
+        + "</g>";
+    }
+    height = side;
+  }
+  return { markup, height };
+}
+
+/** The map attribution line under a route block. */
+export function attribution(theme: ColorTheme, right: number, y: number): string {
+  return textElement({ x: right, y: y + 30, text: OSM_ATTRIBUTION, size: 22, fill: theme.muted, weight: 500, anchor: "end" }).replace("<text ", '<text data-summary="attribution" ');
+}
+
 /** Pure: Summary model + options + context -> SVG string. The preview, the PNG and the video frames all come from here. */
 export function renderSummarySvg(model: SummaryModel, options: SummaryOptions, ctx: SummaryRenderContext): string {
   const { measure, maps } = ctx;
@@ -80,8 +163,8 @@ export function renderSummarySvg(model: SummaryModel, options: SummaryOptions, c
   const body: string[] = [];
   let order = 0;
   const reveal = (at: number) => { body.push(enter(progress, order++, body.splice(at).join(""))); };
-  let ids = 0;
   let y = TOP;
+  const band = show.brand ? 140 : 80;
 
   // Header.
   {
@@ -161,7 +244,7 @@ export function renderSummarySvg(model: SummaryModel, options: SummaryOptions, c
     const types = model.runTypes;
     const total = types.reduce((sum, t) => sum + t.distanceMeters, 0);
     const share = (t: (typeof types)[number]) => total > 0 ? t.distanceMeters / total : 1 / types.length;
-    const colour = (t: (typeof types)[number]) => escapeXml(t.color ?? theme.muted);
+    const colour = (t: (typeof types)[number]) => escapeXml(runTypeTones(t.color)[theme.tone].layer);
     let markup = "";
     let x = MARGIN;
     for (const [i, type] of types.entries()) {
@@ -188,63 +271,15 @@ export function renderSummarySvg(model: SummaryModel, options: SummaryOptions, c
   // Route Shape: only routes whose Map Context image is ready are drawn.
   if (show.routes) {
     const at = body.length;
-    let markup = "";
-    let height = 0;
-    const strokeColors = { line: theme.accent, start: theme.accent2, end: theme.accent };
-    if (options.routeLayout === "separate") {
-      const drawable = model.separateRoutes.filter((r) => maps.separate.has(r.id));
-      const n = drawable.length;
-      if (n > 0) {
-        const cols = n <= 4 ? Math.max(n, 2) : n <= 9 ? 3 : 4;
-        const cell = inner / cols;
-        const rows = Math.ceil(n / cols);
-        for (const [i, route] of drawable.entries()) {
-          const row = Math.floor(i / cols);
-          const inRow = Math.min(cols, n - row * cols);
-          const bx = MARGIN + (inner - inRow * cell) / 2 + (i % cols) * cell;
-          const by = y + row * cell;
-          const box: RouteBox = { x: bx + 6, y: by + 6, width: cell - 12, height: cell - 12 };
-          const stroke = Math.max(3, cell * .018);
-          const padded = mapRouteBox(box, { image: maps.separate.get(route.id)!, fade: 0, roundness: 0, ink: "", muted: "", plate: null });
-          const t = routeTransform(route.points, padded, stroke * 2);
-          markup += `<g data-summary-route="${escapeXml(route.id)}">`
-            + (kit.cell?.(theme, box.x, box.y, box.width, box.height) ?? "")
-            + (t.scale > 0 ? mapUnder(ids++, maps.separate.get(route.id)!, box, t.scale, t.offsetX, t.offsetY, theme.ink) : "")
-            + routeElements(route.points, padded, strokeColors, stroke, grow(i, n))
-            + "</g>";
-        }
-        height = rows * cell;
-      }
-    } else if (model.overlay && maps.overlay) {
-      const side = inner;
-      const box: RouteBox = { x: MARGIN, y, width: side, height: side };
-      const pad = side * .06;
-      const scale = side - 2 * pad;
-      const stroke = 4;
-      markup += (kit.cell?.(theme, box.x, box.y, box.width, box.height) ?? "")
-        + mapUnder(ids++, maps.overlay, box, scale, box.x + pad, box.y + pad, theme.ink);
-      const routes = model.overlay.routes.filter((r) => r.points.length >= 2);
-      for (const [i, route] of routes.entries()) {
-        const points = route.points.map(([px, py]) => [px * scale + box.x + pad, py * scale + box.y + pad] as [number, number]);
-        const d = points.map(([px, py], j) => `${j === 0 ? "M" : "L"}${f(px)} ${f(py)}`).join("");
-        const drawn = grow(i, routes.length);
-        markup += `<g data-summary-route="${escapeXml(route.id)}">`
-          + routeStroke(d, `fill="none" stroke="${theme.accent}" stroke-opacity=".7" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round"`, drawn)
-          + routeHead(points, drawn, stroke, theme.accent)
-          + "</g>";
-      }
-      height = side;
-    }
-    if (height > 0) {
-      markup += textElement({ x: W - MARGIN, y: y + height + 30, text: OSM_ATTRIBUTION, size: 22, fill: theme.muted, weight: 500, anchor: "end" }).replace("<text ", '<text data-summary="attribution" ');
-      body.push(tag("routes", markup));
+    const block = routesMarkup({ routes: model.separateRoutes, overlay: model.overlay, layout: options.routeLayout, maps, theme, kit, x: MARGIN, y, inner, maxHeight: H - band - y - 50, grow });
+    if (block.height > 0) {
+      body.push(tag("routes", block.markup + attribution(theme, W - MARGIN, y + block.height)));
       reveal(at);
-      y += height + 50;
+      y += block.height + 50;
     }
   }
 
   // Fit: content taller than the frame minus the Brand Mark band scales uniformly, top-anchored, horizontally centred.
-  const band = show.brand ? 140 : 80;
   const natural = y - TOP;
   const fit = Math.min(1, (H - band - TOP) / natural);
   const bottom = TOP + natural * fit;

@@ -8,14 +8,94 @@ fn database(_: sqlx::Error) -> ApiError {
     ApiError::database_error()
 }
 
-pub async fn user_edges(pool: &sqlx::PgPool, owner: &str) -> Result<Option<Vec<i64>>, ApiError> {
-    let edges: Option<Vec<i32>> =
-        sqlx::query_scalar("SELECT boundaries_bpm FROM user_hr_zones WHERE owner_id=$1")
+/// Who set the Custom HR Zones. An assistant must say why.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SetBy {
+    User,
+    Ai { reason: String },
+}
+
+impl SetBy {
+    pub fn label(&self) -> &'static str {
+        match self {
+            SetBy::User => "user",
+            SetBy::Ai { .. } => "ai",
+        }
+    }
+
+    pub fn reason(&self) -> Option<&str> {
+        match self {
+            SetBy::User => None,
+            SetBy::Ai { reason } => Some(reason),
+        }
+    }
+}
+
+/// The runner's saved Custom HR Zones, whether or not they are the current source.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomZones {
+    pub boundaries_bpm: Vec<i64>,
+    pub set_by: SetBy,
+}
+
+impl CustomZones {
+    /// Settings view: `{boundariesBpm, setBy, reason}`, all null without Custom HR Zones.
+    pub fn view(zones: Option<&CustomZones>) -> Value {
+        json!({
+            "boundariesBpm": zones.map(|z| &z.boundaries_bpm),
+            "setBy": zones.map(|z| z.set_by.label()),
+            "reason": zones.and_then(|z| z.set_by.reason()),
+        })
+    }
+}
+
+pub async fn custom_zones(
+    pool: &sqlx::PgPool,
+    owner: &str,
+) -> Result<Option<CustomZones>, ApiError> {
+    let row: Option<(Vec<i32>, String, Option<String>)> =
+        sqlx::query_as("SELECT boundaries_bpm,set_by,reason FROM user_hr_zones WHERE owner_id=$1")
             .bind(owner)
             .fetch_optional(pool)
             .await
             .map_err(database)?;
-    Ok(edges.map(|edges| edges.into_iter().map(i64::from).collect()))
+    Ok(row.map(|(edges, set_by, reason)| CustomZones {
+        boundaries_bpm: edges.into_iter().map(i64::from).collect(),
+        set_by: match reason {
+            Some(reason) if set_by == "ai" => SetBy::Ai { reason },
+            _ => SetBy::User,
+        },
+    }))
+}
+
+pub async fn user_edges(pool: &sqlx::PgPool, owner: &str) -> Result<Option<Vec<i64>>, ApiError> {
+    Ok(custom_zones(pool, owner)
+        .await?
+        .map(|zones| zones.boundaries_bpm))
+}
+
+/// Saves Custom HR Zones with who set them and makes them the HR Zone Source, in one transaction.
+/// The caller has validated the edges (`valid_hr_edges`) and the reason length.
+pub async fn save_custom(
+    pool: &sqlx::PgPool,
+    owner: &str,
+    edges: &[i64],
+    set_by: &SetBy,
+) -> Result<(), ApiError> {
+    let edges: Vec<i32> = edges.iter().map(|edge| *edge as i32).collect();
+    let mut transaction = pool.begin().await.map_err(database)?;
+    sqlx::query("INSERT INTO user_hr_zones(owner_id,boundaries_bpm,set_by,reason) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id) DO UPDATE SET boundaries_bpm=$2,set_by=$3,reason=$4,updated_at=now()")
+        .bind(owner).bind(&edges).bind(set_by.label()).bind(set_by.reason())
+        .execute(&mut *transaction).await.map_err(database)?;
+    sqlx::query("INSERT INTO user_hr_zone_source(owner_id,source) VALUES($1,'custom') ON CONFLICT(owner_id) DO UPDATE SET source='custom',updated_at=now()")
+        .bind(owner).execute(&mut *transaction).await.map_err(database)?;
+    transaction.commit().await.map_err(database)
+}
+
+pub async fn store_source(pool: &sqlx::PgPool, owner: &str, source: &str) -> Result<(), ApiError> {
+    sqlx::query("INSERT INTO user_hr_zone_source(owner_id,source) VALUES($1,$2) ON CONFLICT(owner_id) DO UPDATE SET source=$2,updated_at=now()")
+        .bind(owner).bind(source).execute(pool).await.map_err(database)?;
+    Ok(())
 }
 
 /// LTHR of the current Field-test Threshold (`GET /api/v2/lt/current`), whatever its source.
@@ -111,6 +191,24 @@ pub async fn current(pool: &sqlx::PgPool, owner: &str) -> Result<Value, ApiError
     };
     let (source, edges) = edges(&choice, &analysis);
     Ok(json!({"source":source,"boundariesBpm":edges}))
+}
+
+/// `current` as agents read it: the legacy `user` label becomes `custom`, and `setBy`/`reason`
+/// are present only for custom zones.
+pub async fn agent_view(pool: &sqlx::PgPool, owner: &str) -> Result<Value, ApiError> {
+    let view = current(pool, owner).await?;
+    let boundaries = view["boundariesBpm"].clone();
+    if view["source"] != "user" {
+        return Ok(
+            json!({"source":view["source"],"boundariesBpm":boundaries,"setBy":null,"reason":null}),
+        );
+    }
+    let set_by = custom_zones(pool, owner).await?.map(|zones| zones.set_by);
+    Ok(json!({
+        "source":"custom","boundariesBpm":boundaries,
+        "setBy":set_by.as_ref().map(SetBy::label),
+        "reason":set_by.as_ref().and_then(SetBy::reason),
+    }))
 }
 
 /// Run-detail `hrZones` for the user's `Choice`. Without usable edges the source is

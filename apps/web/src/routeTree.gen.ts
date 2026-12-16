@@ -23,7 +23,9 @@ import { Route as AuthenticatedExtractionsIdRouteImport } from './routes/_authen
 import { Route as AuthenticatedLtProtocolRouteImport } from './routes/_authenticated.lt_.protocol'
 import { Route as AuthenticatedShoesIdRouteImport } from './routes/_authenticated.shoes_.$id'
 import { Route as AuthenticatedShoesUnassignedRouteImport } from './routes/_authenticated.shoes_.unassigned'
+import { Route as AuthenticatedWrapYearRouteImport } from './routes/_authenticated.wrap.$year'
 import { Route as AuthenticatedExtractionsIdShareRouteImport } from './routes/_authenticated.extractions_.$id.share'
+import { Route as AuthenticatedShoesIdShareRouteImport } from './routes/_authenticated.shoes_.$id_.share'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
@@ -96,10 +98,21 @@ const AuthenticatedShoesUnassignedRoute =
     path: '/shoes/unassigned',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedWrapYearRoute = AuthenticatedWrapYearRouteImport.update({
+  id: '/wrap/$year',
+  path: '/wrap/$year',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedExtractionsIdShareRoute =
   AuthenticatedExtractionsIdShareRouteImport.update({
     id: '/extractions_/$id/share',
     path: '/extractions/$id/share',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedShoesIdShareRoute =
+  AuthenticatedShoesIdShareRouteImport.update({
+    id: '/shoes_/$id_/share',
+    path: '/shoes/$id/share',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 
@@ -117,7 +130,9 @@ export interface FileRoutesByFullPath {
   '/lt/protocol': typeof AuthenticatedLtProtocolRoute
   '/shoes/$id': typeof AuthenticatedShoesIdRoute
   '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
+  '/wrap/$year': typeof AuthenticatedWrapYearRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
+  '/shoes/$id/share': typeof AuthenticatedShoesIdShareRoute
 }
 export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
@@ -133,7 +148,9 @@ export interface FileRoutesByTo {
   '/lt/protocol': typeof AuthenticatedLtProtocolRoute
   '/shoes/$id': typeof AuthenticatedShoesIdRoute
   '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
+  '/wrap/$year': typeof AuthenticatedWrapYearRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
+  '/shoes/$id/share': typeof AuthenticatedShoesIdShareRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -151,7 +168,9 @@ export interface FileRoutesById {
   '/_authenticated/lt_/protocol': typeof AuthenticatedLtProtocolRoute
   '/_authenticated/shoes_/$id': typeof AuthenticatedShoesIdRoute
   '/_authenticated/shoes_/unassigned': typeof AuthenticatedShoesUnassignedRoute
+  '/_authenticated/wrap/$year': typeof AuthenticatedWrapYearRoute
   '/_authenticated/extractions_/$id/share': typeof AuthenticatedExtractionsIdShareRoute
+  '/_authenticated/shoes_/$id_/share': typeof AuthenticatedShoesIdShareRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -169,7 +188,9 @@ export interface FileRouteTypes {
     | '/lt/protocol'
     | '/shoes/$id'
     | '/shoes/unassigned'
+    | '/wrap/$year'
     | '/extractions/$id/share'
+    | '/shoes/$id/share'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/privacy'
@@ -185,7 +206,9 @@ export interface FileRouteTypes {
     | '/lt/protocol'
     | '/shoes/$id'
     | '/shoes/unassigned'
+    | '/wrap/$year'
     | '/extractions/$id/share'
+    | '/shoes/$id/share'
   id:
     | '__root__'
     | '/_authenticated'
@@ -202,7 +225,9 @@ export interface FileRouteTypes {
     | '/_authenticated/lt_/protocol'
     | '/_authenticated/shoes_/$id'
     | '/_authenticated/shoes_/unassigned'
+    | '/_authenticated/wrap/$year'
     | '/_authenticated/extractions_/$id/share'
+    | '/_authenticated/shoes_/$id_/share'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -311,11 +336,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShoesUnassignedRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/wrap/$year': {
+      id: '/_authenticated/wrap/$year'
+      path: '/wrap/$year'
+      fullPath: '/wrap/$year'
+      preLoaderRoute: typeof AuthenticatedWrapYearRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/extractions_/$id/share': {
       id: '/_authenticated/extractions_/$id/share'
       path: '/extractions/$id/share'
       fullPath: '/extractions/$id/share'
       preLoaderRoute: typeof AuthenticatedExtractionsIdShareRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/shoes_/$id_/share': {
+      id: '/_authenticated/shoes_/$id_/share'
+      path: '/shoes/$id/share'
+      fullPath: '/shoes/$id/share'
+      preLoaderRoute: typeof AuthenticatedShoesIdShareRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
   }
@@ -333,7 +372,9 @@ interface AuthenticatedRouteChildren {
   AuthenticatedLtProtocolRoute: typeof AuthenticatedLtProtocolRoute
   AuthenticatedShoesIdRoute: typeof AuthenticatedShoesIdRoute
   AuthenticatedShoesUnassignedRoute: typeof AuthenticatedShoesUnassignedRoute
+  AuthenticatedWrapYearRoute: typeof AuthenticatedWrapYearRoute
   AuthenticatedExtractionsIdShareRoute: typeof AuthenticatedExtractionsIdShareRoute
+  AuthenticatedShoesIdShareRoute: typeof AuthenticatedShoesIdShareRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
@@ -348,7 +389,9 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedLtProtocolRoute: AuthenticatedLtProtocolRoute,
   AuthenticatedShoesIdRoute: AuthenticatedShoesIdRoute,
   AuthenticatedShoesUnassignedRoute: AuthenticatedShoesUnassignedRoute,
+  AuthenticatedWrapYearRoute: AuthenticatedWrapYearRoute,
   AuthenticatedExtractionsIdShareRoute: AuthenticatedExtractionsIdShareRoute,
+  AuthenticatedShoesIdShareRoute: AuthenticatedShoesIdShareRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(

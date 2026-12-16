@@ -27,6 +27,7 @@ pub fn router() -> Router<AppState> {
             post(import_runs).layer(axum::extract::DefaultBodyLimit::max(210 * 1024 * 1024)),
         )
         .route("/api/v2/runs/summary", get(super::runs_summary::summary))
+        .route("/api/v2/runs/years", get(super::runs_summary::years))
         .route("/api/v2/runs/thresholds/latest", get(latest))
         .route("/api/v2/runs/thresholds/trend", get(trend))
         .route("/api/v2/runs/exports", post(create_export))

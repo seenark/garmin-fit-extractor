@@ -2,7 +2,8 @@ import { sharedGet } from "./prefetch";
 import { responseOrError } from "./runs-api";
 
 const URL = "/api/v2/settings/hr-zones";
-async function call(init?: RequestInit): Promise<{ boundariesBpm: number[] | null }> {
+export interface UserHrZones { boundariesBpm: number[] | null; setBy: "user" | "ai" | null; reason: string | null }
+async function call(init?: RequestInit): Promise<UserHrZones> {
   return (await responseOrError(await sharedGet(URL, { ...init, credentials: "same-origin", cache: "no-store" }))).json();
 }
 export const getUserHrZones = () => call();

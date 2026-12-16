@@ -106,6 +106,16 @@ _Avoid_: fastest 30 min จากประวัติ, lactate test, เทส�
 LTHR และเพซ LT ที่ได้จากค่าเฉลี่ยช่วง 20 นาทีหลังของ LT Test Run เป็นค่าประมาณ threshold ตัวเดียว (ใกล้ LT2) ไม่ใช่ LT1 Estimate, LT2 Estimate หรือ Device-reported Threshold
 _Avoid_: LT1/LT2 สำหรับค่านี้, ค่าที่วัดได้จริง
 
+### HR Zone
+
+**HR Zone Source**:
+แหล่งของขอบ HR zone ที่ผู้ใช้เลือกให้หน้า run, calendar และ export ใช้ มีสามแบบ: จากนาฬิกา, Custom HR Zones หรือ % ของ LTHR ใน Field-test Threshold ผู้ใช้เป็นคนเลือกแหล่ง AI เปลี่ยนแหล่งเองไม่ได้ ยกเว้นตอนตั้ง Custom HR Zones ซึ่งทำให้แหล่งเป็น Custom HR Zones
+_Avoid_: zone mode, zone type
+
+**Custom HR Zones**:
+ขอบ HR zone ที่ผู้ใช้หรือ AI ที่ทำแทนผู้ใช้ตั้งเป็นตัวเลข bpm พร้อมผู้ตั้ง ถ้า AI ตั้งต้องมีเหตุผลกำกับ เมื่อผู้ใช้แก้เองผู้ตั้งกลับเป็นผู้ใช้ เป็นค่าที่กำหนดขึ้น ไม่ใช่ค่าที่วัดได้หรือ Device-reported Threshold
+_Avoid_: user zones, manual zones, LTHR zones
+
 ### การนำข้อมูลออก
 
 **Export Selection**:
@@ -173,6 +183,14 @@ _Avoid_: weekly card, Share Card ในความหมายของหล�
 ช่วงวันที่ที่ผู้ใช้เลือกให้ Summary Card สรุป นับตามวันที่ของกิจกรรม ไม่ใช่วันที่นำเข้า ยาว 1 ถึง 366 วัน ค่าเริ่มต้นคือสัปดาห์จันทร์ถึงอาทิตย์หรือเดือนที่ผู้ใช้เปิดดูอยู่ใน Calendar ไม่ใช่ Training Phase
 _Avoid_: week, Training Phase
 
+**Year Wrap**:
+ชุดภาพหลายใบและวิดีโอที่สรุป Run Activity ของปีปฏิทินหนึ่ง (1 ม.ค. ถึง 31 ธ.ค. ตามวันที่ของกิจกรรม) ใบละหนึ่งหัวข้อ ปีปัจจุบันสรุปถึงวันนี้ ผู้ใช้เปิดดูปีใดก็ได้ที่มีรัน แล้วดาวน์โหลดไปโพสต์เอง Route Shape และ Map Context ปิดไว้เป็นค่าเริ่มต้น ไม่ใช่ public sharing และไม่ใช่ Summary Card ของช่วงหนึ่งปี
+_Avoid_: Wrapped, year in review link, Summary Card ทั้งปี
+
+**Shoe Card**:
+ภาพ PNG หรือวิดีโอที่สรุปการใช้งาน Shoe หนึ่งคู่เพื่อดาวน์โหลดไปโพสต์เอง สร้างจาก Retired Shoe ได้ด้วย ไม่มี Route Shape หรือ Map Context และไม่ใช่ public sharing
+_Avoid_: gear card, milestone card
+
 ### การวางแผน
 
 **Planned Workout**:
@@ -219,3 +237,9 @@ _Avoid_: intensity, Detected Segment, ประเภทที่ระบบเ
 **Admin**:
 ตัวตนของเจ้าของระบบที่ตั้งค่าจาก env (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`) แยกจากผู้ใช้ Google และไม่มีแถวใน users เห็นได้เฉพาะอีเมล ชื่อ สถานะ และวันที่สมัคร ไม่เห็นข้อมูลการวิ่ง ตาราง หรือ key
 _Avoid_: ผู้ใช้ที่มี flag admin
+
+### AI ที่เชื่อมผ่าน MCP
+
+**AI Skill**:
+คู่มือขั้นตอนภาษาอังกฤษสำหรับ AI ที่เชื่อมผ่าน MCP เช่น การวิเคราะห์รันหรือการวางแผนซ้อม AI เลือกอ่านเองตามงาน ผู้พัฒนาเป็นผู้เขียนและออกพร้อมแอปแต่ละเวอร์ชัน ผู้ใช้ไม่เห็นและแก้ไม่ได้ คำขอของผู้ใช้ในแชตและกฎห้ามของระบบอยู่เหนือ AI Skill
+_Avoid_: skill ของ Claude Code หรือ omp, MCP prompt, คู่มือผู้ใช้

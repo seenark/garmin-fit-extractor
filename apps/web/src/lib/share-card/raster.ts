@@ -91,12 +91,12 @@ export async function shareSvgToPng(svg: string, width: number, height: number, 
   return canvasToPng(await rasterizeShareSvg(svg, width, height, photo));
 }
 
-export function downloadPng(blob: Blob): void {
+export function downloadPng(blob: Blob, filename = "run-card.png"): void {
   if (blob.type !== "image/png") throw new Error("ไฟล์ที่สร้างไม่ใช่ PNG");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "run-card.png";
+  link.download = filename;
   document.body.append(link);
   try { link.click(); } finally {
     link.remove();
