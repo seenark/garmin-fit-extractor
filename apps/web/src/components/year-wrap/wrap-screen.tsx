@@ -61,10 +61,10 @@ export function WrapScreen({ year }: { year: number }) {
   const rows = current && "rows" in current ? current.rows : null;
   const previousRows = current && "rows" in current ? current.previous : null;
   const shoes = current && "rows" in current ? current.shoes : null;
-  const wrap = useMemo(() => rows ? buildYearWrap({ year, rows, previousRows, today, show: options.show, shoes }) : null, [year, rows, previousRows, today, options.show, shoes]);
+  const wrap = useMemo(() => rows ? buildYearWrap({ year, rows, previousRows, today, size: options.size, show: options.show, shoes }) : null, [year, rows, previousRows, today, options.size, options.show, shoes]);
   // The routes slide's maps are made here, not per slide, so share-all and the video never run with maps missing.
   const routes = wrap?.slides.find((slide): slide is Extract<WrapSlide, { id: "routes" }> => slide.id === "routes") ?? null;
-  const { maps, loading: mapsLoading } = useRouteMaps(routes, options.routeLayout);
+  const { maps, loading: mapsLoading } = useRouteMaps(routes, options.routeLayout, options.size);
 
   const change = useCallback((patch: Partial<WrapOptions>) => setOptions((previous) => ({ ...previous, ...patch })), []);
   const context: WrapToolContext = { options, photo, onChange: change, onPhoto: setPhoto };

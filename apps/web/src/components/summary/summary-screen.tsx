@@ -62,7 +62,7 @@ export function SummaryScreen({ from, to, onRange }: Props) {
   }, [key]);
 
   const current = fetched?.key === key ? fetched : null;
-  const model = useMemo(() => range && current && "rows" in current ? buildSummaryModel(current.rows, range) : null, [range, current]);
+  const model = useMemo(() => range && current && "rows" in current ? buildSummaryModel(current.rows, range, options.size) : null, [range, current, options.size]);
 
   const change = useCallback((patch: Partial<SummaryOptions>) => setOptions((previous) => ({ ...previous, ...patch })), []);
   const context: SummaryToolContext = { from, to, rangeError, options, photo, onRange, onChange: change, onPhoto: setPhoto };

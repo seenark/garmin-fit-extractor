@@ -4,7 +4,7 @@ import { formatNumber, formatPaceTick } from "../formatters";
 import { formatShareTimer } from "../share-card/metrics";
 import type { MapContextImage } from "../share-card/map-context";
 import { BRAND_MARK } from "../share-card/model";
-import { SHARE_SIZES } from "../share-card/options";
+import { SHARE_SIZES, type ShareSize } from "../share-card/options";
 import { COLOR_THEMES, type ColorTheme } from "../share-card/themes";
 import { fitNumber, fitText, type TextMeasure } from "../share-card/text";
 import { mapRouteBox, routeElements, routeTransform, type RouteBox } from "../share-card/styles/parts/route";
@@ -72,12 +72,23 @@ export interface RoutesInput extends RouteSet {
   theme: ColorTheme;
   kit: (typeof SUMMARY_STYLES)[SummaryOptions["style"]];
   x: number; y: number; inner: number;
+  /** Height the route block may take before the card must be fit-scaled; the separate grid shrinks its cells to fit it. */
+  maxHeight: number;
   /** Staggered 0..1 growth of item `i` of `n`. */
   grow: (i: number, n: number) => number;
 }
 
+/** Maps per row of the separate layout: few runs get big cells, many runs a denser grid. */
+const separateColumns = (n: number): number => n <= 4 ? Math.max(n, 2) : n <= 9 ? 3 : 4;
+
+/** Smallest cell side the separate grid shrinks to before the whole card is fit-scaled instead. */
+const MIN_CELL = 120;
+
+/** MAXIMUM side, in output-image pixels, of one map cell when `count` routes are drawn at this image size: the image width over the column rule's columns. The drawn cell can be smaller when the card is full; this only sizes the map raster. */
+export const separateCellPx = (size: ShareSize, count: number): number => (SHARE_SIZES[size].width - 2 * MARGIN) / separateColumns(count);
+
 /** Route Shapes over their Map Context images, in the chosen layout: separate cells or one overlay. Only routes whose image is ready are drawn; `height` is 0 when none is. Shared by the Summary Card and the Year Wrap. */
-export function routesMarkup({ routes, overlay, layout, maps, theme, kit, x, y, inner, grow }: RoutesInput): { markup: string; height: number } {
+export function routesMarkup({ routes, overlay, layout, maps, theme, kit, x, y, inner, maxHeight, grow }: RoutesInput): { markup: string; height: number } {
   let ids = 0;
   let markup = "";
   let height = 0;
@@ -86,9 +97,9 @@ export function routesMarkup({ routes, overlay, layout, maps, theme, kit, x, y, 
     const drawable = routes.filter((r) => maps.separate.has(r.id));
     const n = drawable.length;
     if (n > 0) {
-      const cols = n <= 4 ? Math.max(n, 2) : n <= 9 ? 3 : 4;
-      const cell = inner / cols;
+      const cols = separateColumns(n);
       const rows = Math.ceil(n / cols);
+      const cell = Math.max(MIN_CELL, Math.min(inner / cols, Math.floor(maxHeight / rows)));
       for (const [i, route] of drawable.entries()) {
         const row = Math.floor(i / cols);
         const inRow = Math.min(cols, n - row * cols);
@@ -153,6 +164,7 @@ export function renderSummarySvg(model: SummaryModel, options: SummaryOptions, c
   let order = 0;
   const reveal = (at: number) => { body.push(enter(progress, order++, body.splice(at).join(""))); };
   let y = TOP;
+  const band = show.brand ? 140 : 80;
 
   // Header.
   {
@@ -259,7 +271,7 @@ export function renderSummarySvg(model: SummaryModel, options: SummaryOptions, c
   // Route Shape: only routes whose Map Context image is ready are drawn.
   if (show.routes) {
     const at = body.length;
-    const block = routesMarkup({ routes: model.separateRoutes, overlay: model.overlay, layout: options.routeLayout, maps, theme, kit, x: MARGIN, y, inner, grow });
+    const block = routesMarkup({ routes: model.separateRoutes, overlay: model.overlay, layout: options.routeLayout, maps, theme, kit, x: MARGIN, y, inner, maxHeight: H - band - y - 50, grow });
     if (block.height > 0) {
       body.push(tag("routes", block.markup + attribution(theme, W - MARGIN, y + block.height)));
       reveal(at);
@@ -268,7 +280,6 @@ export function renderSummarySvg(model: SummaryModel, options: SummaryOptions, c
   }
 
   // Fit: content taller than the frame minus the Brand Mark band scales uniformly, top-anchored, horizontally centred.
-  const band = show.brand ? 140 : 80;
   const natural = y - TOP;
   const fit = Math.min(1, (H - band - TOP) / natural);
   const bottom = TOP + natural * fit;

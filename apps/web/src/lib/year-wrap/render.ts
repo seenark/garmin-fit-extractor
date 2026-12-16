@@ -135,6 +135,7 @@ export function renderWrapSvg(slide: WrapSlide, options: WrapOptions, ctx: WrapR
     y += Math.ceil(stats.length / cols) * 150 + (compact ? 10 : 40);
   };
 
+  const band = options.brand ? 140 : 80;
   switch (slide.id) {
     case "cover":
       bigNumber("distance", km(slide.distanceMeters), "กม.");
@@ -225,7 +226,7 @@ export function renderWrapSvg(slide: WrapSlide, options: WrapOptions, ctx: WrapR
     }
     case "routes": {
       const at = body.length;
-      const block = routesMarkup({ routes: slide.separateRoutes, overlay: slide.overlay, layout: options.routeLayout, maps: ctx.maps ?? { separate: new Map(), overlay: null }, theme, kit, x: MARGIN, y, inner, grow });
+      const block = routesMarkup({ routes: slide.separateRoutes, overlay: slide.overlay, layout: options.routeLayout, maps: ctx.maps ?? { separate: new Map(), overlay: null }, theme, kit, x: MARGIN, y, inner, maxHeight: H - band - y - 50, grow });
       if (block.height > 0) {
         body.push(tag("routes", block.markup + attribution(theme, W - MARGIN, y + block.height)));
         reveal(at);
@@ -241,7 +242,6 @@ export function renderWrapSvg(slide: WrapSlide, options: WrapOptions, ctx: WrapR
       break;
   }
 
-  const band = options.brand ? 140 : 80;
   const natural = y - TOP;
   const fit = Math.min(1, (H - band - TOP) / natural);
   const fitted = fit < 1

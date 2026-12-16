@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Full route grid on the Summary Card and Year Wrap
+
+- "แยกทีละรัน" now fills the grid for the image size: up to 24 maps on 1080×1920, 20 on 1080×1350 and 16 on 1080×1080, on the Summary Card and the Year Wrap routes slide. With more runs than maps it shows Races first, then the longest runs, skips a route that repeats one already shown, and orders the maps by date. It used to show the 12 latest runs.
+- Grid maps render at a size that fits their cell instead of 2400 px each, one at a time, with the same streets and line weights.
+
 ## Unreleased — Year Wrap and Shoe Card
 
 - Year Wrap (`/wrap/<year>`): story slides that sum up one calendar year of runs, opened from a year picker in the Calendar and from Home between 1 December and 31 January. Empty slides are skipped, any slide but the cover and summary can be hidden, and the routes slide is off until turned on. Save a slide as PNG, share every slide at once, or save one MP4 of all slides.

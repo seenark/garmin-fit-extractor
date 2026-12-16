@@ -10,7 +10,7 @@ const row = (localDate: string, distanceMeters: number | null = 5000, timerTimeS
 });
 
 const wrap = (rows: SummaryRow[], patch: Partial<WrapInput> = {}) =>
-  buildYearWrap({ year: 2025, rows, previousRows: null, today: "2026-03-01", show: {}, ...patch });
+  buildYearWrap({ year: 2025, rows, previousRows: null, today: "2026-03-01", size: "story", show: {}, ...patch });
 const ids = (rows: SummaryRow[], patch: Partial<WrapInput> = {}) => wrap(rows, patch).slides.map((s) => s.id);
 const slide = <K extends SlideId>(rows: SummaryRow[], id: K, patch: Partial<WrapInput> = {}) => wrap(rows, patch).slides.find((s) => s.id === id) as Extract<ReturnType<typeof wrap>["slides"][number], { id: K }>;
 
@@ -179,11 +179,15 @@ describe("Year Wrap model", () => {
       expect(slide(rows, "totals").runCount).toBe(3);
     });
 
-    test("the separate layout keeps the latest 12 and the overlay holds them all", () => {
-      const rows = Array.from({ length: 15 }, (_, i) => drawn(`2025-02-${String(1 + i).padStart(2, "0")}`));
-      const routes = slide(rows, "routes", { show: { routes: true } });
-      expect(routes.separateRoutes.map((r) => r.id)).toEqual(rows.slice(3).map((r) => r.id));
-      expect(routes.overlay?.routes).toHaveLength(15);
+    test("the separate layout holds the picked runs for the size and the overlay holds them all", () => {
+      const frameAt = (i: number) => ({ north: 14, south: 13.9, west: 100 + i, east: 100.1 + i });
+      const rows = Array.from({ length: 30 }, (_, i) => drawn(`2025-02-${String(1 + (i % 28)).padStart(2, "0")}`, { distanceMeters: 5000 + i * 1000, mapFrame: { status: "available", frame: frameAt(i), tilesUrl: "/t.pmtiles" } }));
+      for (const [size, cells] of [["story", 24], ["portrait", 20], ["square", 16]] as const) {
+        const routes = slide(rows, "routes", { show: { routes: true }, size });
+        expect(routes.separateRoutes).toHaveLength(cells);
+        expect(routes.separateRoutes.every((r) => r.distanceMeters >= 5000 + (30 - cells) * 1000)).toBe(true);
+        expect(routes.overlay?.routes).toHaveLength(30);
+      }
     });
 
     test("it is skipped when nothing can be drawn", () => {

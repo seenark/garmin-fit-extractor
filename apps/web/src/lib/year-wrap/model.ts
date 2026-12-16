@@ -1,6 +1,7 @@
 // Pure Year Wrap model: one calendar year of Summary rows -> the ordered, visible slides with their numbers. No React, no I/O.
 import { addDays, weekStart } from "../calendar-model";
 import { buildSummaryModel, type SummaryModel } from "../summary-card/model";
+import type { ShareSize } from "../share-card/options";
 import type { SummaryRow } from "../summary-card/summary-api";
 
 /** Slide order of the finished wrap. */
@@ -28,7 +29,7 @@ export interface SlideData {
   runTypes: { types: RunTypeShare[] };
   /** The Shoe with the most distance of the year; `distanceMeters` is its summed Shoe Usage distance that year. */
   shoe: { shoeId: string; displayName: string; photoUrl: string | null; distanceMeters: number };
-  /** Route Shapes of the year under the Summary Card's rules: the latest 12 for separate cells, all of them for the overlay. */
+  /** Route Shapes of the year under the Summary Card's rules: the picked runs for separate cells (as many as the image size holds), all of them for the overlay. */
   routes: Pick<SummaryModel, "separateRoutes" | "overlay">;
   summary: WrapTotals & { streakWeeks: number; bestMonth: number | null };
 }
@@ -45,6 +46,8 @@ export interface WrapInput {
   previousRows: readonly SummaryRow[] | null;
   /** The viewer's local date, YYYY-MM-DD. */
   today: string;
+  /** The chosen image size; sets how many maps the routes slide holds. */
+  size: ShareSize;
   show: Readonly<Partial<Record<SlideId, boolean>>>;
   /** The runner's Shoes; null when they were not fetched, which leaves the shoe slide out. */
   shoes?: readonly WrapShoe[] | null;
@@ -119,7 +122,7 @@ const BUILDERS: Builders = {
   cover: ({ totals }) => ({ distanceMeters: totals.distanceMeters }),
   totals: ({ input, totals }) => {
     const previous = input.previousRows && comparesPreviousYear(input.year, input.today) ? inYear(input.previousRows, input.year - 1) : [];
-    const before = buildSummaryModel(previous, yearRange(input.year - 1)).distanceMeters;
+    const before = previous.reduce((sum, row) => sum + (row.distanceMeters ?? 0), 0);
     const change = previous.length > 0 && before > 0 ? Math.round((totals.distanceMeters - before) / before * 100) : null;
     return { ...totals, distanceChangePercent: change };
   },
@@ -145,7 +148,7 @@ export function buildYearWrap(input: WrapInput): YearWrap {
   const upToToday = input.year >= Number(input.today.slice(0, 4));
   const slides: WrapSlide[] = [];
   if (rows.length > 0) {
-    const summary = buildSummaryModel(rows, yearRange(input.year));
+    const summary = buildSummaryModel(rows, yearRange(input.year), input.size);
     const context: Context = { input, rows, totals: totalsFrom(summary, rows), summary };
     for (const id of SLIDE_IDS) {
       // A slide the runner never chose follows its default, so the routes slide stays out until it is turned on.

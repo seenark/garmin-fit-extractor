@@ -1,7 +1,8 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { RunDetail } from "../src/lib/runs-types";
 import type { MapFrameResponse } from "../src/lib/share-card/map-context";
+import { serveTiles } from "./map-tiles";
 
 const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const run: RunDetail = {
@@ -16,14 +17,6 @@ const run: RunDetail = {
 const available: MapFrameResponse = { status: "available", frame: { north: 13.7345, south: 13.7315, west: 100.54154, east: 100.54463 }, tilesUrl: "/map/tiles.pmtiles" };
 
 test.use({ viewport: { width: 390, height: 844 } });
-
-/** Serves the PMTiles fixture the way the API does: whole, or by byte range. */
-async function serveTiles(route: Route, tiles: Buffer) {
-  const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
-  if (!range) return route.fulfill({ status: 200, body: tiles, headers: { "accept-ranges": "bytes", "content-type": "application/octet-stream" } });
-  const start = Number(range[1]), end = Math.min(tiles.length - 1, range[2] ? Number(range[2]) : tiles.length - 1);
-  return route.fulfill({ status: 206, body: tiles.subarray(start, end + 1), headers: { "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${tiles.length}`, "content-type": "application/octet-stream" } });
-}
 
 async function open(page: Page, frame: MapFrameResponse | (() => MapFrameResponse)) {
   const tiles = await readFile(new URL("./fixtures/map-fixture.pmtiles", import.meta.url));
