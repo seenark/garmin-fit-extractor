@@ -24,19 +24,25 @@ export interface MapContextImage {
 export const MAP_UNIT_EXTENT = { x0: -.75, y0: -.75, x1: 1.75, y1: 1.75 } as const;
 /** Side of the square raster in pixels. */
 export const MAP_RASTER_PX = 2400;
+const MIN_RASTER_PX = 256;
+
+/** Raster side for a map drawn in a cell `cellPx` output pixels wide: twice the cell so it stays crisp, within [256, MAP_RASTER_PX]. */
+export function mapRasterPx(cellPx: number): number {
+  return Math.min(MAP_RASTER_PX, Math.max(MIN_RASTER_PX, Math.round(2 * cellPx)));
+}
 const TILE_SIZE = 512; // MapLibre world size at zoom z is 512 * 2^z pixels
 const MAX_ZOOM = 24;
 const RENDER_TIMEOUT_MS = 30_000;
 
 /**
- * Camera that puts the edges of a square canvas of `px` pixels exactly at `extent` in the frame's unit plane. The frame is equirectangular
+ * Camera that puts the edges of a square canvas of MAP_RASTER_PX pixels exactly at `extent` in the frame's unit plane. The frame is equirectangular
  * and Web Mercator is conformal, so across a run-sized area both are the same square; the span is matched on the longitude axis.
  */
-export function mapCamera(frame: MapFrame, extent: { x0: number; y0: number; x1: number; y1: number } = MAP_UNIT_EXTENT, px = MAP_RASTER_PX): { center: [number, number]; zoom: number } {
+export function mapCamera(frame: MapFrame, extent: { x0: number; y0: number; x1: number; y1: number } = MAP_UNIT_EXTENT): { center: [number, number]; zoom: number } {
   const lonSpan = (extent.x1 - extent.x0) * (frame.east - frame.west);
   return {
     center: [frame.west + (extent.x0 + extent.x1) / 2 * (frame.east - frame.west), frame.north - (extent.y0 + extent.y1) / 2 * (frame.north - frame.south)],
-    zoom: Math.log2(360 * px / (TILE_SIZE * lonSpan)),
+    zoom: Math.log2(360 * MAP_RASTER_PX / (TILE_SIZE * lonSpan)),
   };
 }
 
@@ -69,7 +75,7 @@ let protocolReady = false;
  * Draws the map around `frame` from the same-origin PMTiles file and returns it as a Map Context image. MapLibre and PMTiles are fetched
  * here, on first use, so they cost nothing until someone switches Map Context on.
  */
-export async function renderMapContext(frame: MapFrame, tilesUrl: string): Promise<MapContextImage> {
+export async function renderMapContext(frame: MapFrame, tilesUrl: string, px = MAP_RASTER_PX): Promise<MapContextImage> {
   const [{ default: maplibre }, { Protocol }] = await Promise.all([import("maplibre-gl"), import("pmtiles")]);
   if (!protocolReady) {
     maplibre.addProtocol("pmtiles", new Protocol().tile);
@@ -77,12 +83,14 @@ export async function renderMapContext(frame: MapFrame, tilesUrl: string): Promi
   }
   const container = document.createElement("div");
   container.setAttribute("aria-hidden", "true");
+  // The container and camera stay at MAP_RASTER_PX so style widths, zoom and tiles match the full-size look; pixelRatio scales the canvas down to px.
   container.style.cssText = `position:fixed;left:-10000px;top:0;width:${MAP_RASTER_PX}px;height:${MAP_RASTER_PX}px;visibility:hidden;pointer-events:none`;
   document.body.append(container);
   const { center, zoom } = mapCamera(frame);
   const map = new maplibre.Map({
     container, style: mapStyle(tilesUrl), center, zoom, bearing: 0, pitch: 0, maxZoom: MAX_ZOOM,
-    interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: 1,
+    interactive: false, attributionControl: false, fadeDuration: 0,
+    pixelRatio: (px + .5) / MAP_RASTER_PX, // the half pixel keeps floor/round of container * ratio at exactly px
     canvasContextAttributes: { preserveDrawingBuffer: true },
   });
   try {
@@ -92,6 +100,7 @@ export async function renderMapContext(frame: MapFrame, tilesUrl: string): Promi
     map.once("idle", () => resolve());
     await promise.finally(() => clearTimeout(timer));
     const canvas = map.getCanvas();
+    if (canvas.width !== px || canvas.height !== px) throw new Error(`map canvas is ${canvas.width}x${canvas.height}, expected ${px}x${px}`);
     const encoded = Promise.withResolvers<Blob>();
     canvas.toBlob((png) => (png ? encoded.resolve(png) : encoded.reject(new Error("map PNG encode failed"))), "image/png");
     const blob = await encoded.promise;

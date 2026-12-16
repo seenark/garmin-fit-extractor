@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { frameOf, serveTiles } from "./map-tiles";
 import { saveAsPng } from "./share-save";
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -140,4 +142,45 @@ test("the save sheet offers แชร์วิดีโอ only when the browser
   await sheet.getByRole("button", { name: "แชร์วิดีโอ" }).click();
   await expect(page.getByText("แชร์วิดีโอแล้ว")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as Shared).shared)).toEqual([{ name: "summary-card.mp4", type: "video/mp4" }]);
+});
+
+async function mockDrawable(page: Page, count: number) {
+  const tiles = await readFile(new URL("./fixtures/map-fixture.pmtiles", import.meta.url));
+  const runs = Array.from({ length: count }, (_, i) => run(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, `2026-12-0${1 + (i % 6)}`, 5000 + i * 700, 1800 + i * 60));
+  await mock(page, runs);
+  await page.route("**/api/v2/runs/summary**", route => route.fulfill({ json: { from: WEEK.from, to: WEEK.to, items: runs.map((r, i) => ({
+    id: r.id, localDate: r.localDate, legacy: false, distanceMeters: r.distanceMeters, timerTimeSeconds: r.timerTimeSeconds,
+    elevationGainMeters: null, runType: null, shoes: [], routeShape: { points: [[0, .25], [.5, 0], [1, .5], [.8, .75]] },
+    mapFrame: { status: "available", frame: frameOf(i), tilesUrl: "/map/tiles.pmtiles" },
+  })) } }));
+  await page.route("**/map/tiles.pmtiles", route => serveTiles(route, tiles));
+}
+
+const maps = (page: Page) => card(page).locator("[data-summary-route]");
+
+test("the separate layout fills the grid for the image size, changing size re-picks, and the overlay is unchanged", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockDrawable(page, 30);
+  await page.goto(`/summary?from=${WEEK.from}&to=${WEEK.to}`);
+  await expect(maps(page)).toHaveCount(24, { timeout: 60_000 });
+
+  await tool(page, "ขนาด").click();
+  await page.getByRole("radio", { name: /^1:1/ }).click();
+  await expect(maps(page)).toHaveCount(16, { timeout: 60_000 });
+  await page.getByRole("radio", { name: /^4:5/ }).click();
+  await expect(maps(page)).toHaveCount(20, { timeout: 60_000 });
+
+  await tool(page, "แสดง").click();
+  await expect(page.getByRole("radio", { name: "แยกทีละรัน" })).toBeChecked();
+  await page.getByRole("radio", { name: "ซ้อนบนแผนที่เดียว" }).click();
+  await expect(maps(page)).toHaveCount(30, { timeout: 60_000 });
+});
+
+test("with 30 drawable runs on story size the Summary Card saves its PNG once the 24 maps have loaded", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockDrawable(page, 30);
+  await page.goto(`/summary?from=${WEEK.from}&to=${WEEK.to}`);
+  await expect(maps(page)).toHaveCount(24, { timeout: 60_000 });
+  const download = await saveAsPng(page);
+  expect(download.suggestedFilename()).toBe("summary-card.png");
 });

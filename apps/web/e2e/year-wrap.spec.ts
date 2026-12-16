@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { frameOf, serveTiles } from "./map-tiles";
 import { saveAsPng } from "./share-save";
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -7,7 +8,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 // "Today" is Wednesday 2026-12-02: the current year is 2026, so its wrap is "up to today" and 2025 is a finished year.
 const NOW = new Date("2026-12-02T10:00:00");
 
-type Run = { id: string; localDate: string; distanceMeters: number; timerTimeSeconds: number; shoes?: { id: string; distanceMeters: number }[]; drawable?: boolean };
+type Run = { id: string; localDate: string; distanceMeters: number; timerTimeSeconds: number; shoes?: { id: string; distanceMeters: number }[]; drawable?: boolean; frame?: { north: number; south: number; west: number; east: number } };
 let seq = 0;
 const run = (localDate: string, distanceMeters: number, timerTimeSeconds: number, extra: Partial<Run> = {}): Run => ({ id: `00000000-0000-4000-8000-${String(seq++).padStart(12, "0")}`, localDate, distanceMeters, timerTimeSeconds, ...extra });
 const RUNS = [
@@ -33,7 +34,7 @@ async function mock(page: Page, runs: Run[] = RUNS, now: Date = NOW) {
       id: r.id, localDate: r.localDate, legacy: false, distanceMeters: r.distanceMeters, timerTimeSeconds: r.timerTimeSeconds,
       elevationGainMeters: null, runType: null, shoes: r.shoes ?? [],
       routeShape: r.drawable ? { points: [[0, 0], [.5, .8], [1, .2]] } : null,
-      mapFrame: r.drawable ? { status: "available", frame: { north: 14, south: 13, west: 100, east: 101 }, tilesUrl: "/map/tiles.pmtiles" } : { status: "unavailable", reason: "no_gps" },
+      mapFrame: r.drawable ? { status: "available", frame: r.frame ?? { north: 14, south: 13, west: 100, east: 101 }, tilesUrl: "/map/tiles.pmtiles" } : { status: "unavailable", reason: "no_gps" },
     }));
     return route.fulfill({ json: { from, to, items } });
   });
@@ -313,4 +314,40 @@ test("the Home shortcut is hidden when that year has no runs", async ({ page }) 
   await page.goto("/");
   await expect(page.getByTestId("dash-ai")).toBeVisible();
   await expect(page.getByRole("link", { name: /Year Wrap/ })).toHaveCount(0);
+});
+
+/** 30 drawable runs in 2026 with the routes slide on, story size, opened on that slide. */
+async function openRoutesSlide(page: Page) {
+  const runs = Array.from({ length: 30 }, (_, i) => run(`2026-01-${String(1 + i).padStart(2, "0")}`, 5000 + i * 700, 1800 + i * 60, { drawable: true, frame: frameOf(i) }));
+  await mock(page, runs);
+  const tiles = await readFile(new URL("./fixtures/map-fixture.pmtiles", import.meta.url));
+  await page.route("**/map/tiles.pmtiles", route => serveTiles(route, tiles));
+  await page.addInitScript(() => localStorage.setItem("runner-garage.year-wrap-options.v1", JSON.stringify({ size: "story", show: { routes: true } })));
+  await page.goto("/wrap/2026");
+  await expect(position(page)).toHaveText("ระยะรวมทั้งปี · 1/7");
+  for (let i = 0; i < 5; i++) await next(page).click();
+  await expect(position(page)).toHaveText("เส้นทางวิ่ง · 6/7");
+  return card(page).locator("[data-summary-route]");
+}
+
+test("the routes slide fills the grid for the image size and re-picks when the size changes", async ({ page }) => {
+  test.setTimeout(120_000);
+  const maps = await openRoutesSlide(page);
+  await expect(maps).toHaveCount(24, { timeout: 60_000 });
+
+  await tool(page, "ขนาด").click();
+  await page.getByRole("radio", { name: /^1:1/ }).click();
+  await expect(maps).toHaveCount(16, { timeout: 60_000 });
+
+  await tool(page, "สไลด์").click();
+  await page.getByLabel("เส้นทางวิ่ง").uncheck();
+  await expect(position(page)).toContainText("/6");
+});
+
+test("with 30 drawable runs on story size the routes slide saves its PNG once the 24 maps have loaded", async ({ page }) => {
+  test.setTimeout(120_000);
+  const maps = await openRoutesSlide(page);
+  await expect(maps).toHaveCount(24, { timeout: 60_000 });
+  const download = await saveAsPng(page);
+  expect(download.suggestedFilename()).toBe("year-wrap-2026-routes.png");
 });
