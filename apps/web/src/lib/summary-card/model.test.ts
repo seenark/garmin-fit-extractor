@@ -5,7 +5,7 @@ import type { SummaryRow } from "./summary-api";
 const frame = { north: 14, south: 13, west: 100, east: 101.03 };
 let n = 0;
 const row = (localDate: string, extra: Partial<SummaryRow> = {}): SummaryRow => ({
-  id: `r${n++}`, localDate, legacy: false, distanceMeters: 10_000, timerTimeSeconds: 3000, elevationGainMeters: null, runType: null,
+  id: `r${n++}`, localDate, legacy: false, distanceMeters: 10_000, timerTimeSeconds: 3000, elevationGainMeters: null, runType: null, shoes: [],
   routeShape: { points: [[0, 0], [1, 1]] }, mapFrame: { status: "available", frame, tilesUrl: "/t.pmtiles" }, ...extra,
 });
 const week = { from: "2026-12-07", to: "2026-12-13" };

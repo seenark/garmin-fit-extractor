@@ -44,6 +44,7 @@ async function mock(page: Page, data: Mock) {
   page.on("response", (res) => { if (res.url().includes("/api/") && res.status() >= 400) failed.push(res.url()); });
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/runs?*", (route) => route.fulfill({ json: { items: data.runs, total: data.runs.length, limit: 1, offset: 0 } }));
+  await page.route("**/api/v2/runs/years", (route) => route.fulfill({ json: { years: [] } }));
   await page.route(`**/api/v2/runs/${RUN_ID}`, (route) => route.fulfill({ json: { ...run, view: null } }));
   await page.route("**/api/v2/plan?*", (route) => route.fulfill({ json: { phases: [], runs: [], ...data.plan } }));
   await page.route("**/api/v2/garmin/connection", (route) => route.fulfill({ json: data.connection }));
@@ -99,7 +100,8 @@ test("home shows today, week vs plan, latest runs, next three workouts, LT and G
   await expect(page.getByTestId("dash-garmin").getByRole("button", { name: "ตั้งค่า Garmin" })).toBeVisible();
   await expect(page.getByTestId("dash-garmin")).not.toContainText("ยังไม่ได้เชื่อม Garmin");
 
-  expect(seen.filter((r) => r.includes(`/api/v2/runs/`))).toEqual([]);
+  // Only the small years list may be asked for (the Year Wrap shortcut); no run detail or summary rows.
+  expect(seen.filter((r) => r.includes(`/api/v2/runs/`) && !r.endsWith("/api/v2/runs/years"))).toEqual([]);
   expect(failed).toEqual([]);
 });
 

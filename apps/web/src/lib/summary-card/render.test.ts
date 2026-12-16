@@ -6,18 +6,20 @@ import { SUMMARY_ITEMS, buildSummaryModel, type SummaryItem, type SummaryModel }
 import { DEFAULT_SUMMARY_OPTIONS, type SummaryOptions } from "./options";
 import { renderSummarySvg, type SummaryMaps, type SummaryRenderContext } from "./render";
 import type { SummaryRow } from "./summary-api";
+import { runTypeTones } from "../run-type-style";
+import { COLOR_THEMES } from "../share-card/themes";
 
 const measure = (text: string, font: { size: number }) => [...text].length * font.size * .5;
 
 const range = { from: "2026-12-07", to: "2026-12-13" };
 const frame = { north: 13.8, south: 13.7, west: 100.5, east: 100.6 };
-const types = [null, { id: "easy", name: "Easy", color: "#4caf50", pattern: "solid" }, { id: "long", name: "Long", color: "#3f7fd9", pattern: "dots" }];
+const types = [null, { id: "easy", name: "Easy", color: "sage", pattern: "solid" }, { id: "long", name: "Long", color: "sky", pattern: "dots" }];
 
 function rows(count: number): SummaryRow[] {
   return Array.from({ length: count }, (_, i) => ({
     id: `run-${i}`, localDate: `2026-12-${String(7 + (i % 7)).padStart(2, "0")}`, legacy: false,
     distanceMeters: 5000 + i * 700, timerTimeSeconds: 1800 + i * 200, elevationGainMeters: 20 + i,
-    runType: types[i % 3]!,
+    runType: types[i % 3]!, shoes: [],
     routeShape: { points: [[0, .2], [.4, 0], [1, .5], [.7, 1], [.1, .8]] as [number, number][] },
     mapFrame: { status: "available" as const, frame, tilesUrl: "/tiles.pmtiles" },
   }));
@@ -119,6 +121,14 @@ describe("Summary Card render", () => {
         expect(balanced(svg)).toBe(true);
         expect(svg).toContain(`width="${SHARE_SIZES[size].width}"`);
       }
+    }
+  });
+
+  test("Run Type bars and dots wear the colour key's layer tone, not the raw key", () => {
+    for (const themeId of ["garage-blue", "dracula"] as const) {
+      const svg = render({ themeId });
+      expect(svg).not.toContain('fill="sage"');
+      expect(svg).toContain(`fill="${runTypeTones("sage")[COLOR_THEMES[themeId].tone].layer}"`);
     }
   });
 });

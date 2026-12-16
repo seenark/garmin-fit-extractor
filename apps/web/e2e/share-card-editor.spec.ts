@@ -73,3 +73,47 @@ test("the save sheet offers PNG and video, and Replay starts only from the play 
   await expect(replay).toBeVisible();
   await expect(replay).toBeHidden({ timeout: 10_000 });
 });
+
+test("the save sheet offers แชร์วิดีโอ only when the browser can share an MP4, and reports success only after the share resolves", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
+  await page.route(`**/api/v2/runs/${id}`, (route) => route.fulfill({ json: run }));
+  await page.goto(`/extractions/${id}/share`);
+  const preview = page.getByRole("img", { name: "ภาพตัวอย่างการ์ดแชร์" });
+  await expect(preview).toBeVisible();
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "บันทึก" });
+  await expect(sheet.getByRole("button", { name: "บันทึกวิดีโอ" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "แชร์วิดีโอ" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  type Shared = { shared: { name: string; type: string }[]; reject: boolean };
+  await page.addInitScript(() => {
+    const state = window as unknown as Shared;
+    state.shared = [];
+    state.reject = true;
+    navigator.canShare = (data?: ShareData) => (data?.files ?? []).every(file => file.type === "video/mp4");
+    navigator.share = async (data?: ShareData) => {
+      if (state.reject) throw new DOMException("denied", "NotAllowedError");
+      state.shared.push({ name: data!.files![0]!.name, type: data!.files![0]!.type });
+    };
+  });
+  await page.reload();
+  await expect(preview).toBeVisible();
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  const share = sheet.getByRole("button", { name: "แชร์วิดีโอ" });
+  await expect(share).toBeEnabled({ timeout: 15_000 });
+  await expect(sheet.getByRole("button", { name: "แชร์", exact: true })).toHaveCount(0);
+
+  // A refused share is not a success; the rendered file waits for the next press.
+  await share.click();
+  await expect(page.getByText("สร้างวิดีโอเสร็จแล้ว กดแชร์วิดีโออีกครั้งเพื่อส่ง")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText("แชร์วิดีโอแล้ว")).toHaveCount(0);
+
+  await page.evaluate(() => { (window as unknown as Shared).reject = false; });
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await sheet.getByRole("button", { name: "แชร์วิดีโอ" }).click();
+  await expect(page.getByText("แชร์วิดีโอแล้ว")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as Shared).shared)).toEqual([{ name: "run-card.mp4", type: "video/mp4" }]);
+});

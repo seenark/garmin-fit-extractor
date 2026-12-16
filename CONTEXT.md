@@ -183,6 +183,14 @@ _Avoid_: weekly card, Share Card ในความหมายของหล�
 ช่วงวันที่ที่ผู้ใช้เลือกให้ Summary Card สรุป นับตามวันที่ของกิจกรรม ไม่ใช่วันที่นำเข้า ยาว 1 ถึง 366 วัน ค่าเริ่มต้นคือสัปดาห์จันทร์ถึงอาทิตย์หรือเดือนที่ผู้ใช้เปิดดูอยู่ใน Calendar ไม่ใช่ Training Phase
 _Avoid_: week, Training Phase
 
+**Year Wrap**:
+ชุดภาพหลายใบและวิดีโอที่สรุป Run Activity ของปีปฏิทินหนึ่ง (1 ม.ค. ถึง 31 ธ.ค. ตามวันที่ของกิจกรรม) ใบละหนึ่งหัวข้อ ปีปัจจุบันสรุปถึงวันนี้ ผู้ใช้เปิดดูปีใดก็ได้ที่มีรัน แล้วดาวน์โหลดไปโพสต์เอง Route Shape และ Map Context ปิดไว้เป็นค่าเริ่มต้น ไม่ใช่ public sharing และไม่ใช่ Summary Card ของช่วงหนึ่งปี
+_Avoid_: Wrapped, year in review link, Summary Card ทั้งปี
+
+**Shoe Card**:
+ภาพ PNG หรือวิดีโอที่สรุปการใช้งาน Shoe หนึ่งคู่เพื่อดาวน์โหลดไปโพสต์เอง สร้างจาก Retired Shoe ได้ด้วย ไม่มี Route Shape หรือ Map Context และไม่ใช่ public sharing
+_Avoid_: gear card, milestone card
+
 ### การวางแผน
 
 **Planned Workout**:

@@ -65,7 +65,7 @@ const USAGE_DISTANCE_SQL: &str =
 
 fn shoe_select() -> String {
     format!(
-        "SELECT s.id, s.brand, s.model, s.nickname, {DISPLAY_NAME_SQL} AS display_name, s.size, s.starting_distance_meters, s.retired_at IS NOT NULL AS retired, \
+        "SELECT s.id, s.brand, s.model, s.nickname, {DISPLAY_NAME_SQL} AS display_name, s.size, s.starting_distance_meters, s.retired_at IS NOT NULL AS retired, to_char(s.retired_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS retired_on, \
     CASE WHEN s.photo IS NOT NULL THEN floor(extract(epoch FROM s.updated_at)*1000)::bigint END AS photo_ver, \
     s.starting_distance_meters + COALESCE(t.used,0) AS total, COALESCE(t.cnt,0) AS cnt, t.last_used \
     FROM shoes s LEFT JOIN (SELECT u.shoe_id, \
@@ -86,6 +86,7 @@ fn shoe_json(row: &sqlx::postgres::PgRow) -> Value {
         "size": row.get::<Option<String>, _>("size"),
         "startingDistanceMeters": row.get::<f64, _>("starting_distance_meters"),
         "retired": row.get::<bool, _>("retired"),
+        "retiredAt": row.get::<Option<String>, _>("retired_on"),
         "totalDistanceMeters": row.get::<f64, _>("total"),
         "activityCount": row.get::<i64, _>("cnt"),
         "lastUsedDate": row.get::<Option<String>, _>("last_used"),

@@ -37,14 +37,57 @@ fn date(text: Option<&str>) -> Result<NaiveDate, ApiError> {
         .ok_or_else(|| invalid("from and to must be valid YYYY-MM-DD dates."))
 }
 
-const SELECT: &str = "SELECT id,day::text AS day,legacy,summary::text AS summary,projection::text AS projection FROM (\
+/// The rows a Summary counts, shared by the range query and the years query so they cannot disagree.
+macro_rules! ready_activity {
+    () => {
+        "a.owner_id=$1 AND a.processing_status='ready' AND a.current_manifest_id IS NOT NULL \
+         AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)"
+    };
+}
+macro_rules! ready_legacy {
+    () => {
+        "l.owner_id=$1 AND l.processing_status='ready'"
+    };
+}
+
+const SELECT: &str = concat!(
+    "SELECT id,day::text AS day,legacy,summary::text AS summary,projection::text AS projection FROM (\
     SELECT a.id,a.local_date AS day,a.start_order,false AS legacy,a.summary,a.summary_projection AS projection FROM runs_activities a \
-    WHERE a.owner_id=$1 AND a.processing_status='ready' AND a.current_manifest_id IS NOT NULL AND a.local_date BETWEEN $2::date AND $3::date \
-    AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id) \
+    WHERE ",
+    ready_activity!(),
+    " AND a.local_date BETWEEN $2::date AND $3::date \
     UNION ALL \
     SELECT l.id,(l.start_order AT TIME ZONE 'UTC')::date,l.start_order,true,l.summary,NULL::jsonb FROM runs_legacy_summaries l \
-    WHERE l.owner_id=$1 AND l.processing_status='ready' AND (l.start_order AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date\
-) rows ORDER BY day,start_order,id";
+    WHERE ",
+    ready_legacy!(),
+    " AND (l.start_order AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date\
+) rows ORDER BY day,start_order,id"
+);
+
+const YEARS: &str = concat!(
+    "SELECT DISTINCT y FROM (\
+    SELECT EXTRACT(YEAR FROM a.local_date)::int AS y FROM runs_activities a WHERE ",
+    ready_activity!(),
+    " \
+    UNION ALL \
+    SELECT EXTRACT(YEAR FROM (l.start_order AT TIME ZONE 'UTC')::date)::int FROM runs_legacy_summaries l WHERE ",
+    ready_legacy!(),
+    "\
+) years ORDER BY y DESC"
+);
+
+/// `GET /api/v2/runs/years`: the calendar years that hold at least one counted run, newest first.
+pub async fn years(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+) -> Result<Json<Value>, ApiError> {
+    let years: Vec<i32> = sqlx::query_scalar(YEARS)
+        .bind(user_id.to_string())
+        .fetch_all(&state.db)
+        .await
+        .map_err(database)?;
+    Ok(Json(json!({ "years": years })))
+}
 
 pub async fn summary(
     State(state): State<AppState>,
@@ -73,6 +116,7 @@ pub async fn summary(
         .map(|row| row.get("id"))
         .collect();
     let mut types = super::activity_run_type::effective_for(&state.db, &owner, &ids).await?;
+    let mut usages = super::shoes::usages_by_activity(&state.db, &owner, &ids).await?;
     let tiles_ready = tiles.is_some_and(|path| path.is_file());
     let items = rows
         .iter()
@@ -87,6 +131,18 @@ pub async fn summary(
             let run_type = types.remove(&id).map(|t| {
                 json!({"id":t.id,"name":t.name,"color":t.color,"pattern":t.pattern})
             });
+            // One entry per Shoe Usage; a whole-activity usage (no fixed distance) counts the run's own distance.
+            let shoes: Vec<Value> = usages
+                .remove(&id)
+                .unwrap_or_default()
+                .iter()
+                .map(|usage| {
+                    let meters = usage["distanceMeters"]
+                        .as_f64()
+                        .or(summary["distanceMeters"].as_f64());
+                    json!({"id": usage["shoeId"], "distanceMeters": meters})
+                })
+                .collect();
             let map_frame = if projection["frame"].is_null() {
                 json!({"status":"unavailable","reason":"no_gps"})
             } else if projection["covered"] != true {
@@ -104,6 +160,7 @@ pub async fn summary(
                 "timerTimeSeconds": summary["timerTimeSeconds"].as_f64(),
                 "elevationGainMeters": projection["elevationGainMeters"].as_f64(),
                 "runType": run_type,
+                "shoes": shoes,
                 "routeShape": projection["routeShape"],
                 "mapFrame": map_frame,
             })

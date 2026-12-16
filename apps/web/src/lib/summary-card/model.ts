@@ -54,7 +54,10 @@ export interface SummaryModel {
 }
 
 const dayFormat = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" });
-const thaiDay = (day: string) => dayFormat.format(new Date(`${day}T00:00:00Z`));
+const dayYearFormat = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** A calendar day (YYYY-MM-DD) in Thai, e.g. "5 ม.ค." or, with `year`, "5 ม.ค. 2569". */
+export const thaiDay = (day: string, year = false) => (year ? dayYearFormat : dayFormat).format(new Date(`${day}T00:00:00Z`));
 
 function headerFor({ from, to }: SummaryRange, days: number): string {
   if (days === 7 && weekStart(from) === from) return "WEEK";

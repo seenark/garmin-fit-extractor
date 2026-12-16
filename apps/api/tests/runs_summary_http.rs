@@ -585,3 +585,99 @@ async fn summary_map_frame_reports_why_a_map_is_unavailable() {
     assert_eq!(single["frame"], frame["frame"]);
     std::fs::remove_file(tiles).ok();
 }
+
+#[tokio::test]
+async fn summary_rows_list_their_shoe_usages_with_resolved_distances() {
+    let (app, pool) = app(None).await;
+    let who = runner(&pool).await;
+    let owner = who.id.to_string();
+    let (whole, split, bare) = (
+        seed(&pool, &who, "2026-03-10T00:00:00Z", &[], &[]).await,
+        seed(&pool, &who, "2026-03-11T00:00:00Z", &[], &[]).await,
+        seed(&pool, &who, "2026-03-12T00:00:00Z", &[], &[]).await,
+    );
+    let shoe = |name: &'static str| {
+        let (pool, owner) = (pool.clone(), owner.clone());
+        async move {
+            let id = Uuid::new_v4().to_string();
+            sqlx::query("INSERT INTO shoes(id,owner_id,brand,model) VALUES($1,$2,'Brand',$3)")
+                .bind(&id)
+                .bind(&owner)
+                .bind(name)
+                .execute(&pool)
+                .await
+                .unwrap();
+            id
+        }
+    };
+    let (a, b) = (shoe("A").await, shoe("B").await);
+    for (activity, shoe_id, meters) in [
+        (&whole, &a, None),
+        (&split, &a, Some(3000.0)),
+        (&split, &b, Some(2400.0)),
+    ] {
+        sqlx::query("INSERT INTO shoe_usages(owner_id,activity_id,shoe_id,distance_meters,source) VALUES($1,$2,$3,$4,'Manual')")
+            .bind(&owner).bind(activity).bind(shoe_id).bind(meters).execute(&pool).await.unwrap();
+    }
+    let (status, body) = summary(&app, &who, "?from=2026-03-10&to=2026-03-12").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let by_id = |id: &str| {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["shoes"]
+            .clone()
+    };
+    // A whole-activity usage follows the run's own distance; fixed usages keep theirs.
+    assert_eq!(by_id(&whole), json!([{"id":a,"distanceMeters":5400.0}]));
+    let mut pair = by_id(&split).as_array().unwrap().clone();
+    pair.sort_by_key(|p| p["distanceMeters"].as_f64().unwrap() as i64);
+    assert_eq!(
+        pair,
+        [
+            json!({"id":b,"distanceMeters":2400.0}),
+            json!({"id":a,"distanceMeters":3000.0})
+        ]
+    );
+    assert_eq!(by_id(&bare), json!([]));
+}
+
+#[tokio::test]
+async fn years_lists_each_year_with_counted_runs_newest_first_for_the_owner_only() {
+    let (app, pool) = app(None).await;
+    let (alice, bob) = (runner(&pool).await, runner(&pool).await);
+    seed(&pool, &alice, "2024-05-05T06:00:00Z", &[], &[]).await;
+    seed(&pool, &alice, "2024-06-05T06:00:00Z", &[], &[]).await;
+    seed(&pool, &alice, "2026-03-10T06:00:00Z", &[], &[]).await;
+    let deleted = seed(&pool, &alice, "2025-03-10T06:00:00Z", &[], &[]).await;
+    let unready = seed(&pool, &alice, "2022-03-10T06:00:00Z", &[], &[]).await;
+    seed(&pool, &bob, "2021-03-10T06:00:00Z", &[], &[]).await;
+    let legacy = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO extractions(id,user_id,file_name,file_size_bytes,status,error_code,error_message,created_at) VALUES($1,$2,'old.fit',1,'failed','INVALID_FIT','Unsupported fixture','2020-01-01T00:00:00Z')")
+        .bind(&legacy).bind(alice.id.to_string()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO runs_legacy_summaries(id,owner_id,start_time,end_time,start_order,summary,processing_status) VALUES($1,$2,'2023-03-10T12:00:00Z','2023-03-10T12:30:00Z','2023-03-10T12:00:00Z',$3::jsonb,'ready')")
+        .bind(&legacy).bind(alice.id.to_string()).bind(json!({"distanceMeters":8000.0,"timerTimeSeconds":2400.0}).to_string())
+        .execute(&pool).await.unwrap();
+    backfill(&pool, &alice).await;
+    sqlx::query("INSERT INTO runs_tombstones(activity_id,owner_id) VALUES($1,$2)")
+        .bind(&deleted)
+        .bind(alice.id.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE runs_activities SET processing_status='queued' WHERE id=$1")
+        .bind(&unready)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, body) = send(&app, "GET", "/api/v2/runs/years", &alice, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // 2025 holds only a deleted run and 2022 only an unready one; the legacy summary counts for 2023; Bob's 2021 is not Alice's.
+    assert_eq!(body, json!({"years":[2026,2024,2023]}));
+
+    let (_, bobs) = send(&app, "GET", "/api/v2/runs/years", &bob, None).await;
+    assert_eq!(bobs, json!({"years":[2021]}));
+}

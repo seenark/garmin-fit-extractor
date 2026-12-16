@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Year Wrap and Shoe Card
+
+- Year Wrap (`/wrap/<year>`): story slides that sum up one calendar year of runs, opened from a year picker in the Calendar and from Home between 1 December and 31 January. Empty slides are skipped, any slide but the cover and summary can be hidden, and the routes slide is off until turned on. Save a slide as PNG, share every slide at once, or save one MP4 of all slides.
+- Shoe Card: the share icon on a shoe's page makes a card of that pair (also a retired pair) with its photo or emblem and the stats the runner picks. No route or map.
+- The shoe page's average pace is now weighted by distance, so a long run counts more than a short one.
+- The save menu of every card can hand the MP4 to the share sheet when the browser can share it.
+- API: summary rows carry `shoes` (`id`, `distanceMeters`); a shoe carries `retiredAt`.
+
 ## Unreleased — AI Skills for MCP clients
 
 - New MCP tool `read_skill`, listed first. Its description lists the AI Skills the token may use, one line each, and it returns one by handle: `analyze-run` (with `activities:read`), and `plan-training`, `lt-test` and `shoes` (also need `plan:write`). Skills are English guides shipped with the app; the AI reads the one that fits before it works. The runner's request in the chat ranks first, then the server's hard rules, then a skill (ADR 0017).
