@@ -681,6 +681,7 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     assert_eq!(
         names,
         [
+            "read_skill",
             "list_activities",
             "get_activity",
             "get_activity_samples",
@@ -695,7 +696,12 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
         assert_eq!(tool["inputSchema"]["type"], "object");
         assert!(tool.get("title").is_none());
         let description = tool["description"].as_str().unwrap();
-        assert!(description.len() < 400, "{description}");
+        // read_skill carries the skill catalog: a named exception to the under-400 rule.
+        if tool["name"] == "read_skill" {
+            assert!(description.len() <= 600, "{description}");
+        } else {
+            assert!(description.len() < 400, "{description}");
+        }
         assert!(!description.contains("Reading rules") && !description.contains("LT1"));
     }
 
@@ -1407,7 +1413,7 @@ async fn apply_plan_changes_saves_a_valid_batch_and_is_offered_only_with_plan_sc
         init["result"]["instructions"]
             .as_str()
             .unwrap()
-            .contains("apply_plan_changes")
+            .contains("read_skill")
     );
 
     // A whole batch: creates of both kinds, with purpose, then update and delete of earlier AI items.
@@ -2612,22 +2618,28 @@ async fn protocol_is_modern_only_and_discover_needs_a_token() {
     let result = &discovered["result"];
     assert_eq!(result["resultType"], "complete");
     assert_eq!(result["supportedVersions"], json!([PROTOCOL]));
-    assert!(
-        result["instructions"]
-            .as_str()
-            .unwrap()
-            .contains("apply_plan_changes")
-    );
     let instructions = result["instructions"].as_str().unwrap();
+    // Hard rules and the pointer to skills stay; the workflow sentences moved into AI Skills.
     for rule in [
-        "set_run_types",
-        "missingRunType",
-        "Planned Workout of kind Run",
         "runTypeSource user",
         "confirm=true",
+        "read_skill",
+        "Precedence: runner's request in this chat, these rules, skill, general advice",
+        "never present it as measured",
     ] {
         assert!(instructions.contains(rule), "{rule}");
     }
+    for moved in [
+        "apply_plan_changes",
+        "apply_shoe_changes",
+        "set_run_types",
+        "missingRunType",
+        "Start with list_activities",
+    ] {
+        assert!(!instructions.contains(moved), "{moved}");
+    }
+    // 1,596 characters before AI Skills (with the HR zone rules).
+    assert!(instructions.chars().count() <= 1_596, "instructions grew");
     assert!(result["ttlMs"].is_u64());
     assert_eq!(result["cacheScope"], "private");
     assert!(result["capabilities"]["tools"].is_object());
@@ -2684,6 +2696,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
     assert_eq!(
         tool_names(&tools),
         [
+            "read_skill",
             "list_activities",
             "get_activity",
             "get_activity_samples",
@@ -2741,7 +2754,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             _ => assert!(!required.is_empty(), "{name}"),
         }
     }
-    // The reading rules live once in the instructions, plus one sentence in get_activity.
+    // The reading rules live once, in the instructions.
     let rule = tools
         .as_array()
         .unwrap()
@@ -2753,12 +2766,22 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
                 .contains("Recorded Metric")
         })
         .count();
-    assert_eq!(rule, 1);
+    assert_eq!(rule, 0);
+    for tool in tools.as_array().unwrap() {
+        let description = tool["description"].as_str().unwrap();
+        let name = tool["name"].as_str().unwrap();
+        if name == "read_skill" {
+            assert!(description.chars().count() <= 600, "{description}");
+        } else if tool["annotations"]["readOnlyHint"] == true {
+            assert!(description.chars().count() < 400, "{name}: {description}");
+        }
+    }
 
     // Scope filtering: a tool is listed only when a granted scope allows it.
     assert_eq!(
         tool_names(&tool_list(&app, reader).await),
         [
+            "read_skill",
             "list_activities",
             "get_activity",
             "get_activity_samples",
@@ -2771,6 +2794,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
     assert_eq!(
         tool_names(&tool_list(&app, syncer).await),
         [
+            "read_skill",
             "list_activities",
             "get_activity",
             "get_activity_samples",
@@ -2869,7 +2893,13 @@ async fn list_activities_pages_with_offset_and_slim_rows() {
     );
 
     let tools = tool_list(&app, a).await;
-    let schema = &tools[0]["inputSchema"]["properties"]["limit"];
+    let list_tool = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "list_activities")
+        .unwrap();
+    let schema = &list_tool["inputSchema"]["properties"]["limit"];
     assert_eq!(schema["maximum"], 50);
     assert!(schema["description"].as_str().unwrap().contains("10"));
 }
@@ -3618,5 +3648,120 @@ async fn upsert_run_type_sets_pattern_and_color_or_picks_an_unused_pair() {
             .extend(bad.as_object().unwrap().clone());
         let refused = one_op(&app, rw, op).await;
         assert!(error_message(&refused).contains("\"index\":0"));
+    }
+}
+
+async fn skill_catalog(app: &axum::Router, access: &str) -> (Value, Vec<String>) {
+    let tools = tool_list(app, access).await;
+    let tool = tools[0].clone();
+    assert_eq!(tool["name"], "read_skill");
+    let handles = tool["inputSchema"]["properties"]["handle"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|handle| handle.as_str().unwrap().to_owned())
+        .collect();
+    (tool, handles)
+}
+
+#[tokio::test]
+async fn read_skill_lists_and_serves_only_the_skills_the_token_can_use() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, reader) = connect(&app, &who).await;
+    let (_, writer) = connect_with(&app, &who, "activities:read plan:write").await;
+    let (reader, writer) = (
+        reader["access_token"].as_str().unwrap(),
+        writer["access_token"].as_str().unwrap(),
+    );
+
+    let (tool, handles) = skill_catalog(&app, reader).await;
+    assert_eq!(handles, ["analyze-run"]);
+    assert_eq!(tool["annotations"]["readOnlyHint"], true);
+    assert_eq!(tool["inputSchema"]["required"], json!(["handle"]));
+    let description = tool["description"].as_str().unwrap();
+    assert!(description.contains("analyze-run: "), "{description}");
+    for hidden in ["plan-training", "lt-test", "shoes"] {
+        assert!(!description.contains(hidden), "{hidden}");
+    }
+
+    let (tool, handles) = skill_catalog(&app, writer).await;
+    assert_eq!(
+        handles,
+        ["analyze-run", "plan-training", "lt-test", "shoes"]
+    );
+    let description = tool["description"].as_str().unwrap();
+    assert!(description.chars().count() <= 600, "{description}");
+    for handle in &handles {
+        assert!(description.contains(&format!("{handle}: ")), "{handle}");
+    }
+
+    for (token, handles) in [
+        (reader, vec!["analyze-run"]),
+        (writer, handles.iter().map(String::as_str).collect()),
+    ] {
+        for handle in handles {
+            let result = call(&app, token, "read_skill", json!({"handle": handle})).await;
+            assert_eq!(result["isError"], false, "{handle}: {result}");
+            let text = result["content"][0]["text"].as_str().unwrap();
+            assert_eq!(result["content"].as_array().unwrap().len(), 1);
+            let header = format!("{handle} (Runner's Garage {})", env!("CARGO_PKG_VERSION"));
+            assert!(
+                text.starts_with(&format!("{header}\n\n# ")),
+                "{handle}: {text}"
+            );
+            assert!(
+                !text.contains("scopes:") && !text.contains("when:"),
+                "front matter leaked"
+            );
+            assert!(text.chars().count() <= 4_100, "{handle} is too long");
+        }
+    }
+
+    // An unavailable or unknown handle is a tool error that lists what the token can read.
+    for handle in ["plan-training", "nope"] {
+        let result = call(&app, reader, "read_skill", json!({"handle": handle})).await;
+        assert_eq!(result["isError"], true, "{handle}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("Available: analyze-run."), "{text}");
+        assert!(!text.contains("lt-test"), "{text}");
+    }
+    let result = call(&app, writer, "read_skill", json!({})).await;
+    assert_eq!(result["isError"], true);
+}
+
+#[tokio::test]
+async fn a_token_without_read_scope_cannot_read_skills() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, syncer) = connect_with(&app, &who, "garmin:sync").await;
+    let (status, headers, _) = rpc(
+        &app,
+        syncer["access_token"].as_str().unwrap(),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"read_skill","arguments":{"handle":"analyze-run"}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(headers.contains_key(header::WWW_AUTHENTICATE));
+}
+
+#[tokio::test]
+async fn activity_tool_descriptions_say_what_local_date_means() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, reader) = connect(&app, &who).await;
+    let tools = tool_list(&app, reader["access_token"].as_str().unwrap()).await;
+    for name in ["list_activities", "get_activity"] {
+        let tool = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap();
+        let description = tool["description"].as_str().unwrap();
+        assert!(
+            description.contains("localDate") && description.contains("local calendar date"),
+            "{name}: {description}"
+        );
     }
 }
