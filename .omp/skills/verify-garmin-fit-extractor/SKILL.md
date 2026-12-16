@@ -18,7 +18,7 @@ bash $S/launch.sh      # ~5 s warm, minutes on a cold cargo build
 
 Creates `/tmp/gfe-verify` (private PostgreSQL on :55499, empty DB `gfe_verify_test`), builds the **debug** API (release builds compile out `test-login`), builds the web app into `apps/web/.e2e-dist-verify-3199/` (gitignored), starts the API on `http://127.0.0.1:3199` fully detached. Ready = `/healthz` ok AND SPA served AND migrations applied; the script prints `ready: ...`. Override with `VERIFY_API_PORT`, `VERIFY_PG_PORT`, `VERIFY_DIR`, `EVIDENCE_DIR`. It refuses to run if its dir or ports already exist — it never touches the shared Postgres on :55432/:5432 or an app on :3000/:8100.
 
-Auth: Google OAuth cannot run offline. The debug API accepts `GET /api/v1/auth/test-login?user=<slug>[&status=Pending]` (set by `GARMIN_FIT_TEST_AUTH=true`, which launch.sh sets) and returns a real session cookie for an Approved test user. Admin app test creds: `e2e-admin` / `e2e-admin-password`.
+Auth: Google OAuth cannot run offline. The debug API accepts `GET /api/v1/auth/test-login?user=<slug>[&status=Pending][&consent=none]` (set by `GARMIN_FIT_TEST_AUTH=true`, which launch.sh sets), sets a real session cookie for an Approved test user `<slug>@example.test` with the current Privacy Policy already accepted, and redirects (303) to `/` (Home), not `/history`. `consent=none` leaves consent missing so the Privacy consent screen (`data-testid=privacy-consent`) shows instead of the app. Admin app test creds: `e2e-admin` / `e2e-admin-password`.
 
 ## Doctor
 
@@ -35,7 +35,7 @@ bun --no-env-file $S/drive.ts detail     # import, then open the run detail page
 bun --no-env-file $S/drive.ts export     # import, select, prepare/preview/copy Coach JSON
 bun --no-env-file $S/drive.ts import path/to/other.fit   # optional fixture override
 ```
-Each run uses the cookie of user `verify`; re-running `import` with the same bytes yields `duplicate`, not `imported` (identical bytes dedupe per owner) — relaunch for a clean DB, or pass another fixture from `apps/api/tests/fixtures/runs/`. Handles used (stable): nav button `getByRole("button",{name:"เพิ่ม",exact:true})` → dialog `เพิ่ม` → button `เพิ่มไฟล์`, dialog `เพิ่มไฟล์`, label `เลือกไฟล์ FIT หรือ ZIP`, `data-testid` `add-files-submit`, `batch-result` (`data-status`), `history-table` with `a.runs-row-link`, detail region `กราฟ`, `run-distance`, `.rd-stats > .rd-stat`, button `เมนูเพิ่มเติม` → menuitem `AI-coach JSON` → dialog `AI-coach JSON` (`เตรียม Coach JSON`, `ตรวจ snapshot ก่อน Copy`, `Copy Coach JSON`). Per-feature recipes: `features/README.md`. For ad-hoc driving use the same `chromium` import as `drive.ts`; the repo's own Playwright specs live in `apps/web/e2e/` (mostly mocked API; `scripts/e2e.ts` is the full suite and needs a disposable `TEST_DATABASE_URL` + `PGDATA`).
+Each run uses the cookie of user `verify`; re-running `import` with the same bytes yields `duplicate`, not `imported` (identical bytes dedupe per owner) — relaunch for a clean DB, or pass another fixture from `apps/api/tests/fixtures/runs/`. Handles used (stable): nav button `getByRole("button",{name:"เพิ่ม",exact:true})` → dialog `เพิ่ม` → button `เพิ่มไฟล์`, dialog `เพิ่มไฟล์`, label `เลือกไฟล์ FIT หรือ ZIP`, `data-testid` `add-files-submit`, `batch-result` (`data-status`), `history-table` with `a.runs-row-link`, detail radiogroup `เลือกข้อมูลที่แสดง`, status badge `.runs-processing .status-badge` = `พร้อมอ่าน`, `run-distance`, 5 × `.rd-stats > div.rd-stat`, button `เมนูเพิ่มเติม` → menuitem `AI-coach JSON` → dialog `AI-coach JSON` (`เตรียม Coach JSON`, `ตรวจ snapshot ก่อน Copy`, `Copy Coach JSON`). Per-feature recipes: `features/README.md`. For ad-hoc driving use the same `chromium` import as `drive.ts`; the repo's own Playwright specs live in `apps/web/e2e/` (mostly mocked API; `scripts/e2e.ts` is the full suite and needs a disposable `TEST_DATABASE_URL` + `PGDATA`).
 
 ## Evidence
 
@@ -56,4 +56,6 @@ SIGTERM (then SIGKILL after 5 s) to the recorded API pid, `pg_ctl stop` on the p
 ## Known limits
 
 - One instance at a time per port pair; use `VERIFY_API_PORT`/`VERIFY_PG_PORT` for parallel runs.
-- Garmin sync, Google OAuth, MCP and the admin PWA are not scripted (need external services / extra config).
+- `drive.ts` asserts a single `batch-result` row: only `garmin_run.fit`, `garmin_run.zip` and other one-run fixtures work as the override. Multi-member ZIPs or failing fixtures need the recipe in `features/import-runs.md`.
+- Garmin sync, Google OAuth and MCP are not scripted (need external services / extra config). The admin PWA has a recipe only (`features/admin-approval.md`).
+- Surfaces with no feature file yet (all reachable offline): Home `/`, plan calendar `/calendar` (Run Types sheet), Shoes `/shoes`, `/shoes/<id>`, `/shoes/unassigned`, LT `/lt`, Share Card editor `/extractions/<id>/share`, Summary Card `/summary?from=&to=`, Settings `/settings` (account self-deletion), Privacy Policy `/privacy` and the consent screen. Map Context needs `GARMIN_FIT_MAP_TILES` (a `.pmtiles` file); without it the Map tool shows `แผนที่ยังไม่พร้อม`.
