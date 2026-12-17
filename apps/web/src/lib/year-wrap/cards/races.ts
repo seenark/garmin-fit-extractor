@@ -34,13 +34,18 @@ const paceOf = (row: SummaryRow): number | null =>
   row.timerTimeSeconds !== null && (row.distanceMeters ?? 0) > 0 ? row.timerTimeSeconds / (row.distanceMeters! / 1000) : null;
 const classOf = (row: SummaryRow) => shorthand(row.distanceMeters !== null ? { value: String(row.distanceMeters / 1000), unit: "km" } : undefined);
 const isRace = (row: SummaryRow) => row.runType !== null && isRaceRunType(row.runType.name);
-const CLASS_RANK: Record<string, number> = { FULL: 4, HALF: 3, "10K": 2, "5K": 1 };
 
-/** Better race: higher distance class (others by distance), then better pace, then earlier date. */
+/** Nominal distance of a class label (FULL, HALF, nK); other labels fall back to the run's own distance. */
+function classDistance(m: RaceMedal): number {
+  if (m.distanceClass === "FULL") return 42195;
+  if (m.distanceClass === "HALF") return 21097.5;
+  const km = /^(\d+(?:\.\d+)?)K$/.exec(m.distanceClass);
+  return km ? Number(km[1]) * 1000 : m.distanceMeters ?? 0;
+}
+
+/** Better race: longer class distance, then better pace, then earlier date. */
 function better(a: RaceMedal, b: RaceMedal): number {
-  const rank = (m: RaceMedal) => CLASS_RANK[m.distanceClass] ?? 0;
-  return rank(b) - rank(a)
-    || (rank(a) === 0 ? (b.distanceMeters ?? 0) - (a.distanceMeters ?? 0) : 0)
+  return classDistance(b) - classDistance(a)
     || (a.paceSecondsPerKm ?? Infinity) - (b.paceSecondsPerKm ?? Infinity) || (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0);
 }
 
@@ -108,7 +113,8 @@ export const races: WrapCardDef<"races", RacesData> = {
     return racesOf(facts.rows, input.previousYears.flatMap((p) => p.rows));
   },
   render(data, frame, ctx) {
-    const lay = createLayout(ctx, frame, this.title);
+    // Chrome is laid out at full progress after step 0 so it does not re-enter on every step; only the newest medal animates.
+    const lay = createLayout(ctx, frame.step > 0 ? { ...frame, progress: 1 } : frame, this.title);
     const { theme, inner } = lay;
     const { measure } = ctx;
     const step = frame.step, n = data.medals.length;

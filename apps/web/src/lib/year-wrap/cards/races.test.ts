@@ -52,6 +52,22 @@ describe("races", () => {
     expect(tie.best.localDate).toBe("2025-02-01");
   });
 
+  test("best race ranks by class distance, so non-standard classes beat shorter ones", () => {
+    expect(build([row("2025-01-01", 5, 1000), row("2025-02-01", 30, 12000)])!.best.distanceClass).toBe("30K");
+    const odd = build([row("2025-01-01", 10, 2400), row("2025-02-01", 21.5, 9000)])!;
+    expect(odd.best.distanceMeters).toBe(21500);
+  });
+
+  test("after step 0 the header and earlier medals stay drawn at progress 0", () => {
+    const rows = [row("2025-01-01", 10, 3000), row("2025-02-01", 5, 1500)];
+    const svg = draw(rows, 2, 0);
+    expect(svg).toContain('data-wrap="medal1"');
+    expect(svg).not.toContain('data-wrap="medal2"');
+    const head = (s: string) => s.slice(0, s.indexOf('data-wrap="medals"'));
+    expect(head(svg)).toBe(head(draw(rows, 2, 1)));
+    expect(head(svg)).toContain("กำแพงเหรียญ");
+  });
+
   test("steps: empty wall, one per medal, then the best; the wall is capped and keeps the best", () => {
     const many = Array.from({ length: 9 }, (_, i) => row(`2025-0${i + 1}-01`, 5, 1500));
     many.push(row("2025-12-01", 42.2, 15000));

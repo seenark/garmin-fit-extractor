@@ -1,4 +1,4 @@
-// Shared layout kit of the ported cards: header, big number, caption and stat grid, stacked top to bottom with the entrance animation, then fit-scaled into the frame.
+// Shared layout kit for Year Wrap cards: header, big number, caption and stat grid, stacked top to bottom with the entrance animation, then fit-scaled into the frame.
 import { textElement } from "../../share-card/draw";
 import { formatNumber, formatPaceTick } from "../../formatters";
 import { formatShareTimer } from "../../share-card/metrics";

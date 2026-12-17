@@ -12,8 +12,6 @@ export interface WrapTotals {
 /** What the shoe card needs of a Shoe from the shoe list (Retired Shoes included). */
 export interface WrapShoe { id: string; displayName: string; photoUrl: string | null }
 
-/** The previous year is compared (and fetched) only once the wrap's year is over. */
-export const comparesPreviousYear = (year: number, today: string) => year < Number(today.slice(0, 4));
 /** True while the year is not over, so its totals stop at today. */
 export const isUpToToday = (year: number, today: string) => year >= Number(today.slice(0, 4));
 
@@ -56,10 +54,3 @@ export function longestWeekStreak(rows: readonly SummaryRow[]): number {
   }
   return best;
 }
-
-export function monthsOf(rows: readonly SummaryRow[]): number[] {
-  const months = Array<number>(12).fill(0);
-  for (const row of rows) months[Number(row.localDate.slice(5, 7)) - 1]! += row.distanceMeters ?? 0;
-  return months;
-}
-export const bestOf = (months: readonly number[]) => months.reduce((best, meters, i) => meters > months[best]! ? i : best, 0);

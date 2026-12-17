@@ -1,14 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { downloadMp4, renderSegmentsVideo, renderShareVideo, shareVideoSupport } from "../../lib/share-card/video-file";
+import { downloadMp4, renderShareVideo, shareVideoSupport } from "../../lib/share-card/video-file";
 import type { FrameSource } from "./frame-source";
-
-/** Several cards played one after another in one video. Pass a memoized value: a new one discards a finished render. */
-export interface VideoSequence { sources: readonly FrameSource[]; drawSeconds: number; holdSeconds: number }
 
 interface Props {
   source: FrameSource;
-  /** When set, the video plays these sources in order instead of `source` alone; `source` still gives the frame size and photo. */
-  sequence?: VideoSequence;
   disabled?: boolean; filename?: string; onNote: (text: string | null, alert: boolean) => void;
 }
 
@@ -19,7 +14,7 @@ const canShareMp4 = (name: string) => typeof navigator.canShare === "function" &
   && navigator.canShare({ files: [new File([], name, { type: MP4 })] });
 
 /** Share Video state: renders the video client-side, then downloads it or hands it to the share sheet. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
-export function useShareVideo({ source, sequence, disabled = false, filename = "run-card.mp4", onNote }: Props) {
+export function useShareVideo({ source, disabled = false, filename = "run-card.mp4", onNote }: Props) {
   const { width, height } = source;
   const [codec, setCodec] = useState<string | null | undefined>(undefined);
   const [progress, setProgress] = useState<number | null>(null);
@@ -43,22 +38,15 @@ export function useShareVideo({ source, sequence, disabled = false, filename = "
     rendered.current = null;
     setProgress(null);
     setOutcome(null);
-  }, [source, sequence]);
+  }, [source]);
 
   async function render(controller: AbortController): Promise<Blob | null> {
     if (rendered.current) return rendered.current;
     if (!codec) return null;
     setProgress(0);
     const onProgress = (fraction: number) => { if (!controller.signal.aborted) setProgress(fraction); };
-    let blob: Blob;
-    if (sequence) {
-      const renderers = await Promise.all(sequence.sources.map((each) => each.load()));
-      const { drawSeconds, holdSeconds } = sequence;
-      blob = await renderSegmentsVideo(renderers.map((renderer) => ({ frameSvg: (progress: number) => renderer.frame(progress, true), drawSeconds, holdSeconds })), width, height, source.photo, codec, onProgress, controller.signal);
-    } else {
-      const renderer = await source.load();
-      blob = await renderShareVideo((progress) => renderer.frame(progress, true), width, height, source.photo, codec, onProgress, controller.signal);
-    }
+    const renderer = await source.load();
+    const blob = await renderShareVideo((progress) => renderer.frame(progress, true), width, height, source.photo, codec, onProgress, controller.signal);
     if (controller.signal.aborted) return null;
     rendered.current = blob;
     return blob;

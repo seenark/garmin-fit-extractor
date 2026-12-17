@@ -3,10 +3,10 @@ import { drawSharePhoto } from "../../lib/share-card/raster";
 import { SHARE_VIDEO } from "../../lib/share-card/video-file";
 import type { FrameSource } from "./frame-source";
 
-interface Props { source: FrameSource; /** Each increment plays the Replay once. */ playCount: number; /** Length of the draw-in; defaults to the Share Video's. */ drawSeconds?: number }
+interface Props { source: FrameSource; /** Each increment plays the Replay once. */ playCount: number }
 
 /** Replay of the Share Video over the preview. Frames are inline SVG using the page's loaded Kanit faces, so no per-frame raster is needed. */
-export function ShareReplay({ source, playCount, drawSeconds = SHARE_VIDEO.drawSeconds }: Props) {
+export function ShareReplay({ source, playCount }: Props) {
   const [playing, setPlaying] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
   const backdrop = useRef<HTMLCanvasElement>(null);
@@ -28,7 +28,7 @@ export function ShareReplay({ source, playCount, drawSeconds = SHARE_VIDEO.drawS
     const start = performance.now();
     const frame = (now: number) => {
       if (current !== token.current) return;
-      const progress = Math.min(1, (now - start) / (drawSeconds * 1000));
+      const progress = Math.min(1, (now - start) / (SHARE_VIDEO.drawSeconds * 1000));
       host.innerHTML = renderer.inline(progress) ?? "";
       if (progress < 1) requestAnimationFrame(frame);
       else setPlaying(false);

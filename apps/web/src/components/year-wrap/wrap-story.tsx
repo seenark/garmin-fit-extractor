@@ -7,7 +7,7 @@ import type { SummaryMaps } from "../../lib/summary-card/render";
 import { STORY_SIZE, type StoryCard } from "../../lib/year-wrap/cards/contract";
 import type { WrapCardId } from "../../lib/year-wrap/cards/registry";
 import type { WrapOptions } from "../../lib/year-wrap/options";
-import { frameProgress, HOLD_MS, INITIAL_PLAYER, reducePlayer, segmentFill, type PlayerAction, type PlayerState } from "../../lib/year-wrap/player";
+import { clockRuns, frameProgress, HOLD_MS, INITIAL_PLAYER, isPaused, reducePlayer, segmentFill, type PlayerAction, type PlayerState } from "../../lib/year-wrap/player";
 import { renderWrapSvg } from "../../lib/year-wrap/render";
 import { renderWrapVideo } from "../../lib/year-wrap/video";
 import { photoDataUrl } from "../shoe-card/use-shoe-source";
@@ -57,28 +57,29 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
 
   const index = Math.min(state.index, cards.length - 1);
   const card = cards[index]!;
-  // The routes card waits for its maps: the clock holds there so the story never moves on before the maps are drawn.
-  const waitingForMaps = card.id === "routes" && mapsLoading;
-  const clockHeld = useRef(false);
-  clockHeld.current = waitingForMaps;
+  // The story holds until the fonts are loaded, and on the routes card until its maps are drawn, so no card moves on unseen.
+  const loading = !fonts || (card.id === "routes" && mapsLoading);
   // Photo mode without a loaded photo draws like theme until one is chosen.
   const rendered = useMemo<WrapOptions>(() => options.background === "photo" && !photo ? { ...options, background: "theme" } : options, [options, photo]);
   const backdropPhoto = rendered.background === "photo" ? photo : null;
 
   useEffect(() => { void loadShareFonts().then(setFonts, () => {}); }, []);
 
-  // The clock: the reducer owns what a tick means. A long gap (hidden tab) counts as one short frame.
+  // The clock: the reducer owns what a tick means. It runs only while a tick can change something, so a paused, settled or finished story does not re-render.
+  // A long gap (hidden tab) counts as one short frame.
+  const running = clockRuns(state, steps);
   useEffect(() => {
+    if (!running) return;
     let frame = 0;
     let last: number | null = null;
     const loop = (now: number) => {
-      if (last !== null && !clockHeld.current) dispatch({ type: "tick", dt: Math.min(now - last, 100) });
+      if (last !== null) dispatch({ type: "tick", dt: Math.min(now - last, 100) });
       last = now;
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [running]);
 
   useEffect(() => {
     let active = true;
@@ -88,8 +89,10 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   useEffect(() => () => videoRun.current?.abort(), []);
 
   const rendering = videoProgress !== null;
-  // The story holds still while a video renders or the sheet is open.
-  useEffect(() => { dispatch({ type: settingsOpen || rendering ? "pause" : "resume" }); }, [settingsOpen, rendering]);
+  // The story holds still while a video renders, the sheet is open or something is loading. Each reason releases only itself.
+  useEffect(() => { dispatch({ type: settingsOpen ? "pause" : "resume", reason: "sheet" }); }, [settingsOpen]);
+  useEffect(() => { dispatch({ type: rendering ? "pause" : "resume", reason: "video" }); }, [rendering]);
+  useEffect(() => { dispatch({ type: loading ? "pause" : "resume", reason: "loading" }); }, [loading]);
   useEffect(() => { setStatus(null); }, [card.id]);
   useEffect(() => () => { if (press.current.timer !== null) clearTimeout(press.current.timer); }, []);
 
@@ -121,16 +124,16 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   const onDown = () => {
     clearTimer();
     press.current.held = false;
-    press.current.timer = window.setTimeout(() => { press.current.timer = null; press.current.held = true; dispatch({ type: "pause" }); }, HOLD_MS);
+    press.current.timer = window.setTimeout(() => { press.current.timer = null; press.current.held = true; dispatch({ type: "pause", reason: "hold" }); }, HOLD_MS);
   };
   const onUp = (tap: PlayerAction) => () => {
     clearTimer();
-    if (press.current.held) { press.current.held = false; dispatch({ type: "resume" }); return; }
+    if (press.current.held) { press.current.held = false; dispatch({ type: "resume", reason: "hold" }); return; }
     dispatch(tap);
   };
   const onCancel = () => {
     clearTimer();
-    if (press.current.held) { press.current.held = false; dispatch({ type: "resume" }); }
+    if (press.current.held) { press.current.held = false; dispatch({ type: "resume", reason: "hold" }); }
   };
   const zone = (testId: string, label: string, className: string, tap: PlayerAction) => <button
     type="button" data-testid={testId} className={`wrap-zone ${className}`} aria-label={label}
@@ -190,7 +193,7 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   }
 
   return <div
-    className="wrap-story" role="region" aria-label={`Year Wrap ${year}`} data-testid="wrap-story" data-card={card.id} data-step={step} data-paused={state.paused}
+    className="wrap-story" role="region" aria-label={`Year Wrap ${year}`} data-testid="wrap-story" data-card={card.id} data-step={step} data-paused={isPaused(state)}
     onKeyDown={(event) => {
       if (event.key === "ArrowRight") dispatch({ type: "next" });
       else if (event.key === "ArrowLeft") dispatch({ type: "prev" });

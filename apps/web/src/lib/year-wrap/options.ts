@@ -4,7 +4,7 @@ import type { SummaryOptions } from "../summary-card/options";
 import { CARD_ENTRIES, DEFAULT_SHOW, type WrapCardId } from "./cards/registry";
 
 export interface WrapOptions {
-  /** Which cards are on. The cover and the summary are always true. */
+  /** Which cards are on. The opening and the summary are always true. */
   show: Record<WrapCardId, boolean>;
   brand: boolean;
   /** How the routes card lays out its Route Shapes, as on the Summary Card. */

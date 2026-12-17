@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SummaryRow } from "../summary-card/summary-api";
-import { comparesPreviousYear, longestWeekStreak, yearFacts } from "./model";
+import { longestWeekStreak, yearFacts } from "./model";
 import type { WrapInput } from "./cards/contract";
 
 let seq = 0;
@@ -36,10 +36,5 @@ describe("Year Wrap facts", () => {
     test("several runs in one week and rest days inside a week do not matter", () => {
       expect(longestWeekStreak([row("2025-03-03"), row("2025-03-09"), row("2025-03-10")])).toBe(2);
     });
-  });
-
-  test("only a finished year asks for the previous year", () => {
-    expect(comparesPreviousYear(2025, "2026-03-01")).toBe(true);
-    expect(comparesPreviousYear(2026, "2026-03-01")).toBe(false);
   });
 });

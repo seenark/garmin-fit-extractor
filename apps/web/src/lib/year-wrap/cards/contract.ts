@@ -41,7 +41,7 @@ export interface WrapCardDef<Id extends string, Data> {
   id: Id;
   /** Thai heading; also the name the runner sees when hiding the card. */
   title: string;
-  /** A fixed card (cover, summary) cannot be hidden. */
+  /** A fixed card (opening, summary) cannot be hidden. */
   fixed?: boolean;
   /** Whether the card is on until the runner turns it off. Default true. */
   defaultShown?: boolean;
