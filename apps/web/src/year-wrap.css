@@ -4,11 +4,16 @@
 .wrap-photo, .wrap-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .wrap-photo[hidden] { display: none; }
 .wrap-svg svg { display: block; width: 100%; height: 100%; }
-.wrap-zone { position: absolute; top: 0; bottom: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; opacity: 1; touch-action: manipulation; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wrap-zone { position: absolute; top: 0; bottom: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; opacity: 1; touch-action: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .wrap-zone-prev { left: 0; width: 35%; }
 .wrap-zone-next { right: 0; width: 65%; }
 .wrap-zone:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -4px; }
-.wrap-top { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: grid; gap: var(--space-2xs); padding: max(var(--space-2xs), env(safe-area-inset-top)) var(--space-sm) var(--space-2xs); background: linear-gradient(rgb(0 0 0 / .45), transparent); pointer-events: none; }
+.wrap-top { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: grid; gap: var(--space-2xs); padding: max(var(--space-2xs), env(safe-area-inset-top)) var(--space-sm) var(--space-2xs); pointer-events: none; }
+.wrap-top::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgb(0 0 0 / .45), transparent); transition: opacity .2s; }
+.wrap-segment, .wrap-icon, .wrap-position { transition: opacity .2s; }
+/* A held press hides the chrome like Instagram; it returns on release. */
+.wrap-story[data-holding="true"] .wrap-top::before, .wrap-story[data-holding="true"] .wrap-segment, .wrap-story[data-holding="true"] .wrap-icon, .wrap-story[data-holding="true"] .wrap-position { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .wrap-top::before, .wrap-segment, .wrap-icon, .wrap-position { transition: none; } }
 .wrap-top > * { pointer-events: auto; }
 .wrap-segments { display: flex; gap: 4px; pointer-events: none; }
 .wrap-segment { flex: 1 1 0; height: 3px; border-radius: 2px; background: rgb(255 255 255 / .35); overflow: hidden; }

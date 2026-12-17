@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { downloadPng, drawSharePhoto, shareSvgToPng } from "../../lib/share-card/raster";
 import { downloadMp4, shareVideoSupport } from "../../lib/share-card/video-file";
 import { loadShareFonts } from "../../lib/share-card/fonts";
@@ -53,7 +53,7 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const videoRun = useRef<AbortController | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const press = useRef<{ timer: number | null; held: boolean }>({ timer: null, held: false });
+  const press = useRef<{ pointer: number | null; start: number }>({ pointer: null, start: 0 });
 
   const index = Math.min(state.index, cards.length - 1);
   const card = cards[index]!;
@@ -94,7 +94,7 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   useEffect(() => { dispatch({ type: rendering ? "pause" : "resume", reason: "video" }); }, [rendering]);
   useEffect(() => { dispatch({ type: loading ? "pause" : "resume", reason: "loading" }); }, [loading]);
   useEffect(() => { setStatus(null); }, [card.id]);
-  useEffect(() => () => { if (press.current.timer !== null) clearTimeout(press.current.timer); }, []);
+  useEffect(() => () => { press.current = { pointer: null, start: 0 }; }, []);
 
   const photosKey = card.photoUrls.join("\n");
   const [photoHrefs, setPhotoHrefs] = useState<{ key: string; hrefs: Record<string, string | null> } | null>(null);
@@ -120,24 +120,28 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   const step = Math.min(state.step, card.steps);
   const svg = fonts ? renderWrapSvg(card, { progress, step }, { options: rendered, measure: fonts.measure, year, upToToday, maps: inlineMaps ?? NO_MAPS, photoHrefs: cardPhotos }) : "";
 
-  const clearTimer = () => { if (press.current.timer !== null) { clearTimeout(press.current.timer); press.current.timer = null; } };
-  const onDown = () => {
-    clearTimer();
-    press.current.held = false;
-    press.current.timer = window.setTimeout(() => { press.current.timer = null; press.current.held = true; dispatch({ type: "pause", reason: "hold" }); }, HOLD_MS);
+  // A press pauses at once and resumes on release. Shorter than HOLD_MS it is also a tap; longer, it only resumes. Pointer capture keeps a drifting finger on the press.
+  const onDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (press.current.pointer !== null) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    press.current = { pointer: event.pointerId, start: performance.now() };
+    dispatch({ type: "pause", reason: "hold" });
   };
-  const onUp = (tap: PlayerAction) => () => {
-    clearTimer();
-    if (press.current.held) { press.current.held = false; dispatch({ type: "resume", reason: "hold" }); return; }
-    dispatch(tap);
+  const onUp = (tap: PlayerAction) => (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (press.current.pointer !== event.pointerId) return;
+    const quick = performance.now() - press.current.start < HOLD_MS;
+    press.current = { pointer: null, start: 0 };
+    dispatch({ type: "resume", reason: "hold" });
+    if (quick) dispatch(tap);
   };
-  const onCancel = () => {
-    clearTimer();
-    if (press.current.held) { press.current.held = false; dispatch({ type: "resume", reason: "hold" }); }
+  const onCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (press.current.pointer !== event.pointerId) return;
+    press.current = { pointer: null, start: 0 };
+    dispatch({ type: "resume", reason: "hold" });
   };
   const zone = (testId: string, label: string, className: string, tap: PlayerAction) => <button
     type="button" data-testid={testId} className={`wrap-zone ${className}`} aria-label={label}
-    onPointerDown={onDown} onPointerUp={onUp(tap)} onPointerCancel={onCancel} onPointerLeave={onCancel}
+    onPointerDown={onDown} onPointerUp={onUp(tap)} onPointerCancel={onCancel}
     onContextMenu={(event) => event.preventDefault()}
     // Keyboard activation arrives as a click with no pointer; pointer clicks were handled on release.
     onClick={(event) => { if (event.detail === 0) dispatch(tap); }} />;
@@ -193,7 +197,7 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   }
 
   return <div
-    className="wrap-story" role="region" aria-label={`Year Wrap ${year}`} data-testid="wrap-story" data-card={card.id} data-step={step} data-paused={isPaused(state)}
+    className="wrap-story" role="region" aria-label={`Year Wrap ${year}`} data-testid="wrap-story" data-card={card.id} data-step={step} data-paused={isPaused(state)} data-holding={state.holds.includes("hold")}
     onKeyDown={(event) => {
       if (event.key === "ArrowRight") dispatch({ type: "next" });
       else if (event.key === "ArrowLeft") dispatch({ type: "prev" });

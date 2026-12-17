@@ -21,6 +21,21 @@ describe("story player", () => {
     expect(run(steps, [resume("hold"), tick(2000)], held).index).toBe(1);
   });
 
+  test("a hold pauses at once and its release resumes from the same point without advancing", () => {
+    const steps = [0, 0];
+    const held = run(steps, [tick(2000), pause("hold")]);
+    expect(held).toEqual({ index: 0, step: 0, elapsed: 2000, holds: ["hold"] });
+    const released = run(steps, [tick(3000), resume("hold")], held);
+    expect(released).toEqual({ index: 0, step: 0, elapsed: 2000, holds: [] });
+    expect(run(steps, [tick(2999)], released).index).toBe(0);
+    expect(run(steps, [tick(3000)], released).index).toBe(1);
+  });
+
+  test("a hold on an interactive card freezes its step clock", () => {
+    const held = run([2], [{ type: "next" }, tick(400), pause("hold"), tick(5000), resume("hold")]);
+    expect(held).toEqual({ index: 0, step: 1, elapsed: 400, holds: [] });
+  });
+
   test("releasing one pause reason keeps the story held while another still holds", () => {
     const steps = [0, 0];
     const both = run(steps, [tick(1000), pause("video"), pause("hold"), resume("hold"), tick(10_000)]);

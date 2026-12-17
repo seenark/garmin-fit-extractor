@@ -139,23 +139,111 @@ test("an ordinary card advances by itself after 5 s", async ({ page }) => {
   await expect(story(page)).toHaveAttribute("data-card", "firstRun");
 });
 
-test("pressing and holding pauses the story, and letting go resumes it without a tap", async ({ page }) => {
+/** Presses the middle of a tap zone and returns its centre; the press is not released. */
+async function press(page: Page, zone = "wrap-tap-next") {
+  const box = (await page.getByTestId(zone).boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  return at;
+}
+
+test("a press pauses the story at once, before it can be told from a tap", async ({ page }) => {
   await mock(page);
   await openStory(page);
-  const zone = page.getByTestId("wrap-tap-next");
-  const box = (await zone.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.clock.runFor(300);
+  await press(page);
   await expect(story(page)).toHaveAttribute("data-paused", "true");
-  await page.clock.runFor(8000);
+  await page.mouse.up();
+  await expect(story(page)).toHaveAttribute("data-paused", "false");
+});
+
+test("a press released within 200 ms is a tap: one card forward, one step on an interactive card", async ({ page }) => {
+  await mock(page, RICH);
+  await openStory(page);
+  await press(page);
+  await page.clock.runFor(100);
+  await page.mouse.up();
+  await expect(story(page)).toHaveAttribute("data-card", "firstRun");
+  await goTo(page, "races");
+  await press(page);
+  await page.clock.runFor(100);
+  await page.mouse.up();
+  await expect(story(page)).toHaveAttribute("data-card", "races");
+  await expect(story(page)).toHaveAttribute("data-step", "1");
+});
+
+test("a long press resumes from the same point: no advance on release, and the 5 s is only used up by running time", async ({ page }) => {
+  await mock(page);
+  await openStory(page);
+  await page.clock.runFor(2000);
+  await press(page);
+  await page.clock.runFor(3000);
+  await expect(story(page)).toHaveAttribute("data-paused", "true");
   await expect(story(page)).toHaveAttribute("data-card", "opening");
   await page.mouse.up();
   await expect(story(page)).toHaveAttribute("data-paused", "false");
-  // Releasing a hold is not a tap, and the story carries on from where it stopped.
   await expect(story(page)).toHaveAttribute("data-card", "opening");
-  await page.clock.runFor(5500);
+  await page.clock.runFor(2000);
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
+  await page.clock.runFor(1500);
   await expect(story(page)).toHaveAttribute("data-card", "firstRun");
+});
+
+test("a drifting finger keeps the hold, even across the tap zone boundary", async ({ page }) => {
+  await mock(page);
+  await openStory(page);
+  const at = await press(page);
+  await page.mouse.move(at.x + 4, at.y + 3);
+  await page.clock.runFor(500);
+  await expect(story(page)).toHaveAttribute("data-paused", "true");
+  // The previous zone is the left 35 %: cross into it.
+  await page.mouse.move(40, at.y, { steps: 5 });
+  await page.clock.runFor(500);
+  await expect(story(page)).toHaveAttribute("data-paused", "true");
+  await page.mouse.up();
+  await expect(story(page)).toHaveAttribute("data-paused", "false");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
+});
+
+test("a long press on an interactive card freezes it and keeps its step on release", async ({ page }) => {
+  await mock(page, RICH);
+  await openStory(page);
+  await goTo(page, "races");
+  await tapNext(page);
+  await expect(story(page)).toHaveAttribute("data-step", "1");
+  await press(page);
+  await page.clock.runFor(1000);
+  await page.mouse.up();
+  await expect(story(page)).toHaveAttribute("data-card", "races");
+  await expect(story(page)).toHaveAttribute("data-step", "1");
+});
+
+test("a held press fades the progress bar and the controls over 0.2 s and they return on release", async ({ page }) => {
+  await mock(page);
+  await openStory(page);
+  const hidden = [page.getByTestId("wrap-close"), page.getByTestId("wrap-settings"), segments(page).first()];
+  for (const control of hidden) await expect(control).toHaveCSS("transition-duration", "0.2s");
+  await press(page);
+  for (const control of hidden) await expect(control).toHaveCSS("opacity", "0");
+  await expect(story(page)).toHaveAttribute("data-holding", "true");
+  await page.mouse.up();
+  for (const control of hidden) await expect(control).toHaveCSS("opacity", "1");
+  await expect(story(page)).toHaveAttribute("data-holding", "false");
+});
+
+test("under reduced motion the controls hide and return without a transition", async ({ page }) => {
+  await mock(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStory(page);
+  const hidden = [page.getByTestId("wrap-close"), page.getByTestId("wrap-settings"), segments(page).first()];
+  await press(page);
+  for (const control of hidden) {
+    await expect(control).toHaveCSS("opacity", "0");
+    // The app's global reduced-motion rule clamps every transition to 0.01 ms: no visible fade.
+    expect(await control.evaluate((node) => parseFloat(getComputedStyle(node).transitionDuration))).toBeLessThan(0.001);
+  }
+  await page.mouse.up();
+  for (const control of hidden) await expect(control).toHaveCSS("opacity", "1");
 });
 
 test("an interactive card waits for taps: each tap moves its step until the last one leaves the card", async ({ page }) => {
