@@ -44,6 +44,8 @@
 .dash-row-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .dash-row-title { font-size: var(--text-base); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .dash-row-sub { color: var(--color-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.dash-wrap-link { background: var(--color-accent); color: var(--color-accent-ink); }
+.dash-wrap-link:active { background: var(--color-accent); }
 .dash-due { color: var(--color-accent-strong); }
 .dash-row-value { flex: none; font-size: var(--text-xl); font-weight: var(--font-weight-semibold); }
 .dash-row-value small { color: var(--color-muted); font-family: var(--font-body); font-size: var(--text-sm); font-weight: var(--font-weight-medium); margin-inline-start: var(--space-3xs); }

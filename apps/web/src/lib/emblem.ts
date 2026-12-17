@@ -18,6 +18,13 @@ export interface EmblemSource {
   title?: string | null;
 }
 
+const RACE_PATTERN = /race|แข่ง/;
+
+/** Whether a Run Type name marks a Race (free text, case-insensitive, English or Thai). The one rule behind the race emblem and the Year Wrap races card. */
+export function isRaceRunType(name: string): boolean {
+  return RACE_PATTERN.test(name.trim().toLowerCase());
+}
+
 // Order matters: the first rule that matches wins, so "Long Easy Run" is long and "LT test" is not easy.
 const RUN_TYPE_RULES: readonly [RegExp, EmblemKind][] = [
   [/\blt\b|lthr|threshold|เทสต์\s*lt/, "lt"],
@@ -27,7 +34,7 @@ const RUN_TYPE_RULES: readonly [RegExp, EmblemKind][] = [
   [/long|ยาว/, "long"],
   [/recover|ฟื้น/, "recovery"],
   [/easy|เบา|สบาย/, "easy"],
-  [/race|แข่ง/, "race"],
+  [RACE_PATTERN, "race"],
 ];
 
 const ruleFor = (text: string | null | undefined): EmblemKind | undefined => {

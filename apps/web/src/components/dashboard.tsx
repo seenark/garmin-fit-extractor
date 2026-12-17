@@ -146,14 +146,14 @@ function NextWorkouts({ plan }: { plan: Load<PlanRange> }) {
   </Section>;
 }
 
-/** Year Wrap shortcut, shown from 1 December to 31 January when that year has runs. */
+/** Year Wrap shortcut, shown from 1 December to 15 January when that year has runs. */
 function YearWrapLink({ year }: { year: number }) {
   return <Section id="wrap" title="สรุปทั้งปี">
     <ul className="dash-rows">
-      <li><Link to="/wrap/$year" params={{ year: String(year) }} className="dash-row">
+      <li><Link to="/wrap/$year" params={{ year: String(year) }} className="dash-row dash-wrap-link">
         <span className="dash-row-body">
           <span className="dash-row-text">
-            <strong className="dash-row-title">Year Wrap {year}</strong>
+            <strong className="dash-row-title">{year} Wrap ✦</strong>
             <span className="dash-row-sub">สรุปการวิ่งทั้งปีเป็นภาพให้แชร์</span>
           </span>
           <Chevron />

@@ -1,6 +1,30 @@
-/* Year Wrap maker: reuses the Share Card maker's chrome (share.css) and the Summary Card's empty stage; only the slide stepper and the year picker are its own. */
-.wrap-stepper { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-3xs) var(--space-sm); }
-.wrap-stepper > span { flex: 1 1 auto; text-align: center; font-size: var(--text-sm); color: var(--color-ink-2); min-width: 0; }
-.wrap-stepper button { min-height: 2.75rem; }
+/* Year Wrap story player: a full-screen 9:16 stage over everything. The settings sheet reuses share.css controls; the year picker is the Calendar's. */
+.wrap-story { position: fixed; inset: 0; z-index: calc(var(--z-sticky) + 30); background: #000; color: #fff; display: grid; place-items: center; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.wrap-stage { position: relative; height: min(100dvh, calc(100vw * 16 / 9)); width: min(100vw, calc(100dvh * 9 / 16)); aspect-ratio: 9 / 16; container-type: size; overflow: hidden; }
+.wrap-photo, .wrap-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wrap-photo[hidden] { display: none; }
+.wrap-svg svg { display: block; width: 100%; height: 100%; }
+.wrap-zone { position: absolute; top: 0; bottom: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; opacity: 1; touch-action: manipulation; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wrap-zone-prev { left: 0; width: 35%; }
+.wrap-zone-next { right: 0; width: 65%; }
+.wrap-zone:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -4px; }
+.wrap-top { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: grid; gap: var(--space-2xs); padding: max(var(--space-2xs), env(safe-area-inset-top)) var(--space-sm) var(--space-2xs); background: linear-gradient(rgb(0 0 0 / .45), transparent); pointer-events: none; }
+.wrap-top > * { pointer-events: auto; }
+.wrap-segments { display: flex; gap: 4px; pointer-events: none; }
+.wrap-segment { flex: 1 1 0; height: 3px; border-radius: 2px; background: rgb(255 255 255 / .35); overflow: hidden; }
+.wrap-segment > span { display: block; height: 100%; background: #fff; transform-origin: left; }
+.wrap-bar { display: flex; align-items: center; gap: var(--space-2xs); }
+.wrap-position { flex: 1 1 auto; min-width: 0; text-align: center; font-size: var(--text-sm); color: rgb(255 255 255 / .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wrap-icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / .35); color: #fff; cursor: pointer; }
+.wrap-icon:disabled { opacity: .5; cursor: default; }
+.wrap-video-percent { font-size: var(--text-xs, .75rem); font-variant-numeric: tabular-nums; }
+.wrap-status { margin: 0; justify-self: center; padding: var(--space-3xs) var(--space-sm); border-radius: 999px; background: rgb(0 0 0 / .6); font-size: var(--text-sm); }
+.wrap-story-empty { background: var(--color-paper); color: var(--color-ink); }
+.wrap-empty { padding: var(--space-md); text-align: center; }
+.wrap-empty-close { position: absolute; top: max(var(--space-2xs), env(safe-area-inset-top)); left: var(--space-sm); background: var(--color-paper-2); color: var(--color-ink); }
+.wrap-settings { display: grid; gap: var(--space-sm); }
+.wrap-settings .share-section { display: grid; gap: var(--space-xs); }
+.wrap-settings .share-section h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--font-weight-semibold); color: var(--color-muted); }
+.wrap-settings-panel.share-panel { block-size: auto; overflow: visible; padding-inline: 0; }
 .wrap-years { display: grid; gap: var(--space-2xs); }
 .wrap-year { min-height: 2.75rem; }
