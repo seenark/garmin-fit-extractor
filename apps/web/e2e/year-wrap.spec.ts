@@ -7,7 +7,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 // "Today" is Wednesday 2026-12-02: the current year is 2026, so its wrap is "up to today" and 2025 is a finished year.
 const NOW = new Date("2026-12-02T10:00:00");
 
-type Run = { id: string; localDate: string; distanceMeters: number; timerTimeSeconds: number; shoes?: { id: string; distanceMeters: number }[]; drawable?: boolean; frame?: { north: number; south: number; west: number; east: number } };
+type Run = { id: string; localDate: string; distanceMeters: number; timerTimeSeconds: number; shoes?: { id: string; distanceMeters: number }[]; runType?: { id: string; name: string; color: string; pattern: string }; drawable?: boolean; frame?: { north: number; south: number; west: number; east: number } };
 let seq = 0;
 const run = (localDate: string, distanceMeters: number, timerTimeSeconds: number, extra: Partial<Run> = {}): Run => ({ id: `00000000-0000-4000-8000-${String(seq++).padStart(12, "0")}`, localDate, distanceMeters, timerTimeSeconds, ...extra });
 const RUNS = [
@@ -32,7 +32,7 @@ async function mock(page: Page, runs: Run[] = RUNS, now: Date = NOW) {
     summaryCalls.push(from);
     const items = runs.filter(r => from <= r.localDate && r.localDate <= to).map(r => ({
       id: r.id, localDate: r.localDate, legacy: false, distanceMeters: r.distanceMeters, timerTimeSeconds: r.timerTimeSeconds,
-      elevationGainMeters: null, runType: null, shoes: r.shoes ?? [],
+      elevationGainMeters: null, runType: r.runType ?? null, shoes: r.shoes ?? [],
       routeShape: r.drawable ? { points: [[0, 0], [.5, .8], [1, .2]] } : null,
       mapFrame: r.drawable ? { status: "available", frame: r.frame ?? { north: 14, south: 13, west: 100, east: 101 }, tilesUrl: "/map/tiles.pmtiles" } : { status: "unavailable", reason: "no_gps" },
     }));
@@ -49,6 +49,20 @@ async function mock(page: Page, runs: Run[] = RUNS, now: Date = NOW) {
 const SHOE_A = "10000000-0000-4000-8000-000000000001";
 const SHOE_B = "10000000-0000-4000-8000-000000000002";
 
+const RACE = { id: "20000000-0000-4000-8000-000000000001", name: "Race", color: "#e11d48", pattern: "solid" };
+
+// A year with every kind of data: a Race (also over 30% of the distance, so a persona), Shoe Usage, and an earlier year.
+const RICH = [
+  run("2025-03-01", 20000, 6000),
+  run("2026-01-10", 10000, 3000, { shoes: [{ id: SHOE_A, distanceMeters: 9000 }] }),
+  run("2026-02-14", 21100, 6330, { runType: RACE, shoes: [{ id: SHOE_B, distanceMeters: 12500 }, { id: SHOE_A, distanceMeters: 8600 }] }),
+  run("2026-02-20", 5000, 1500, { shoes: [{ id: SHOE_B, distanceMeters: 6000 }] }),
+];
+const RICH_STORY = ["opening", "firstRun", "distance", "rhythm", "persona", "interlude", "topRuns", "races", "shoes", "timeMachine", "summary"];
+// Only 2026 runs, no Run Types, no Shoe Usage, no earlier year: persona, races, shoes, routes and timeMachine have no data.
+const SPARSE = RUNS.slice(2);
+const SPARSE_STORY = ["opening", "firstRun", "distance", "rhythm", "interlude", "topRuns", "summary"];
+
 const story = (page: Page) => page.getByTestId("wrap-story");
 const cardId = (page: Page) => story(page).getAttribute("data-card");
 const segments = (page: Page) => page.getByTestId("wrap-segment");
@@ -57,6 +71,18 @@ const tapPrev = (page: Page) => page.getByTestId("wrap-tap-prev").click();
 const settings = (page: Page) => page.getByRole("dialog", { name: "ตั้งค่า" });
 const drawable = (runs: Run[]) => runs.map((r, i) => i >= 2 ? { ...r, drawable: true } : r);
 
+/** The card ids the story shows from its opening to its summary, tapping through every step of the interactive ones. */
+async function visited(page: Page) {
+  const ids: string[] = [];
+  for (let i = 0; i < 60; i++) {
+    const id = (await cardId(page))!;
+    if (ids.at(-1) !== id) ids.push(id);
+    if (id === "summary") return ids;
+    await tapNext(page);
+  }
+  throw new Error(`the story never reached its summary: ${ids.join(",")}`);
+}
+
 /** Opens the story and waits for its first frame. */
 async function openStory(page: Page, year = 2026) {
   await page.goto(`/wrap/${year}`);
@@ -64,7 +90,7 @@ async function openStory(page: Page, year = 2026) {
   await expect(segments(page).first()).toBeVisible();
 }
 
-test("the Calendar offers only years with runs; opening one plays the story with its cover first", async ({ page }) => {
+test("the Calendar offers only years with runs; opening one plays the story with its opening first", async ({ page }) => {
   await mock(page);
   await page.goto("/calendar");
   await page.getByRole("button", { name: "สรุปทั้งปี" }).click();
@@ -73,43 +99,44 @@ test("the Calendar offers only years with runs; opening one plays the story with
   await picker.getByRole("button", { name: "2026" }).click();
   await expect(page).toHaveURL(/\/wrap\/2026$/);
 
-  await expect(story(page)).toHaveAttribute("data-card", "cover");
-  await expect(segments(page)).toHaveCount(6);
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
+  await expect(segments(page)).toHaveCount(SPARSE_STORY.length + 1);
   await expect(segments(page).first()).toHaveAttribute("data-state", "active");
-  // The year's distance (10 + 21.1 + 5 km), labelled as up to today, once the draw-in has finished.
+  // The current year is labelled as up to today, once the draw-in has finished.
   await page.clock.runFor(2500);
-  await expect(story(page)).toContainText("36.1");
-  await expect(story(page)).toContainText("ถึงวันนี้");
+  await expect(story(page)).toContainText("ปี 2026 ของคุณ");
+  await expect(story(page)).toContainText("ถึง 2 ธ.ค.");
 
   await page.reload();
   await expect(page).toHaveURL(/\/wrap\/2026$/);
-  await expect(story(page)).toHaveAttribute("data-card", "cover");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
 });
 
 test("tapping the right zone goes forward and the left zone goes back", async ({ page }) => {
   await mock(page);
   await openStory(page);
-  expect(await cardId(page)).toBe("cover");
+  expect(await cardId(page)).toBe("opening");
   await tapNext(page);
-  await expect(story(page)).toHaveAttribute("data-card", "totals");
+  await expect(story(page)).toHaveAttribute("data-card", "firstRun");
   await expect(segments(page).first()).toHaveAttribute("data-state", "done");
   await expect(segments(page).nth(1)).toHaveAttribute("data-state", "active");
   await tapNext(page);
-  await expect(story(page)).toHaveAttribute("data-card", "monthly");
+  await expect(story(page)).toHaveAttribute("data-card", "distance");
   await tapPrev(page);
-  await expect(story(page)).toHaveAttribute("data-card", "totals");
+  await expect(story(page)).toHaveAttribute("data-card", "firstRun");
   await tapPrev(page);
+  // The first card has nothing before it.
   await tapPrev(page);
-  await expect(story(page)).toHaveAttribute("data-card", "cover");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
 });
 
 test("an ordinary card advances by itself after 5 s", async ({ page }) => {
   await mock(page);
   await openStory(page);
   await page.clock.runFor(4000);
-  await expect(story(page)).toHaveAttribute("data-card", "cover");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
   await page.clock.runFor(1500);
-  await expect(story(page)).toHaveAttribute("data-card", "totals");
+  await expect(story(page)).toHaveAttribute("data-card", "firstRun");
 });
 
 test("pressing and holding pauses the story, and letting go resumes it without a tap", async ({ page }) => {
@@ -122,40 +149,90 @@ test("pressing and holding pauses the story, and letting go resumes it without a
   await page.clock.runFor(300);
   await expect(story(page)).toHaveAttribute("data-paused", "true");
   await page.clock.runFor(8000);
-  await expect(story(page)).toHaveAttribute("data-card", "cover");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
   await page.mouse.up();
   await expect(story(page)).toHaveAttribute("data-paused", "false");
   // Releasing a hold is not a tap, and the story carries on from where it stopped.
-  await expect(story(page)).toHaveAttribute("data-card", "cover");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
   await page.clock.runFor(5500);
-  await expect(story(page)).toHaveAttribute("data-card", "totals");
+  await expect(story(page)).toHaveAttribute("data-card", "firstRun");
+});
+
+test("an interactive card waits for taps: each tap moves its step until the last one leaves the card", async ({ page }) => {
+  await mock(page, RICH);
+  await openStory(page);
+  await goTo(page, "races");
+  // One race: step 0 is the empty wall, step 1 its medal, step 2 the best race.
+  await expect(story(page)).toHaveAttribute("data-step", "0");
+  await page.clock.runFor(12_000);
+  await expect(story(page)).toHaveAttribute("data-card", "races");
+  await expect(story(page)).toHaveAttribute("data-step", "0");
+  await tapNext(page);
+  await expect(story(page)).toHaveAttribute("data-step", "1");
+  await tapNext(page);
+  await expect(story(page)).toHaveAttribute("data-step", "2");
+  await tapPrev(page);
+  await expect(story(page)).toHaveAttribute("data-card", "races");
+  await expect(story(page)).toHaveAttribute("data-step", "1");
+  await tapNext(page);
+  await page.clock.runFor(12_000);
+  await expect(story(page)).toHaveAttribute("data-card", "races");
+  await tapNext(page);
+  await expect(story(page)).toHaveAttribute("data-card", "shoes");
+  await expect(story(page)).toHaveAttribute("data-step", "0");
+
+  // Two shoes: the sealed pack, then a front and a back per shoe.
+  await page.clock.runFor(12_000);
+  await expect(story(page)).toHaveAttribute("data-card", "shoes");
+  await expect(story(page)).toHaveAttribute("data-step", "0");
+  for (const step of ["1", "2", "3", "4", "5"]) {
+    await tapNext(page);
+    await expect(story(page)).toHaveAttribute("data-card", "shoes");
+    await expect(story(page)).toHaveAttribute("data-step", step);
+  }
+  await tapNext(page);
+  await expect(story(page)).toHaveAttribute("data-card", "timeMachine");
+});
+
+test("the story skips a card with no data and keeps the ones that have it", async ({ page }) => {
+  await mock(page, SPARSE);
+  await openStory(page);
+  await expect(segments(page)).toHaveCount(SPARSE_STORY.length);
+  expect(await visited(page)).toEqual(SPARSE_STORY);
+});
+
+test("a year with races, shoes, typed runs and earlier years plays every card in order", async ({ page }) => {
+  await mock(page, RICH);
+  await openStory(page);
+  await expect(segments(page)).toHaveCount(RICH_STORY.length);
+  expect(await visited(page)).toEqual(RICH_STORY);
 });
 
 test("the settings button pauses the story and turns the routes card off", async ({ page }) => {
   await mock(page, drawable(RUNS));
   await openStory(page);
-  await expect(segments(page)).toHaveCount(7);
+  await expect(segments(page)).toHaveCount(SPARSE_STORY.length + 2);
   await page.getByTestId("wrap-settings").click();
   await expect(settings(page)).toBeVisible();
   await expect(story(page)).toHaveAttribute("data-paused", "true");
   await expect(settings(page).getByLabel("เส้นทางวิ่ง")).toBeChecked();
-  await expect(settings(page).getByLabel("ระยะรวมทั้งปี")).toHaveCount(0);
+  await expect(settings(page).getByLabel("เปิดปี")).toHaveCount(0);
   await expect(settings(page).getByLabel("สรุปทั้งปี")).toHaveCount(0);
   await settings(page).getByLabel("เส้นทางวิ่ง").uncheck();
-  await expect(segments(page)).toHaveCount(6);
+  await expect(segments(page)).toHaveCount(SPARSE_STORY.length + 1);
   await settings(page).getByRole("button", { name: "ปิด" }).click();
   await expect(settings(page)).toHaveCount(0);
   await expect(story(page)).toHaveAttribute("data-paused", "false");
 
   await page.reload();
-  await expect(segments(page)).toHaveCount(6);
+  await expect(segments(page)).toHaveCount(SPARSE_STORY.length + 1);
 });
 
 test("a size stored by the old editor is ignored", async ({ page }) => {
   await mock(page);
-  await page.addInitScript(() => localStorage.setItem("runner-garage.year-wrap-options.v1", JSON.stringify({ size: "square", show: { monthly: false } })));
+  await page.addInitScript(() => localStorage.setItem("runner-garage.year-wrap-options.v1", JSON.stringify({ size: "square", show: { rhythm: false } })));
   await openStory(page);
-  await expect(segments(page)).toHaveCount(5);
+  await expect(segments(page)).toHaveCount(SPARSE_STORY.length);
   const box = (await page.locator(".wrap-stage").boundingBox())!;
   expect(box.width / box.height).toBeCloseTo(9 / 16, 2);
 });
@@ -173,11 +250,11 @@ test("the share button saves the current card as a 1080x1920 PNG", async ({ page
   await page.addInitScript(() => { navigator.canShare = () => false; });
   await openStory(page);
   await tapNext(page);
-  await expect(story(page)).toHaveAttribute("data-card", "totals");
+  await expect(story(page)).toHaveAttribute("data-card", "firstRun");
   const pending = page.waitForEvent("download");
   await page.getByTestId("wrap-share").click();
   const download = await pending;
-  expect(download.suggestedFilename()).toBe("year-wrap-2026-totals.png");
+  expect(download.suggestedFilename()).toBe("year-wrap-2026-firstRun.png");
   const png = await readFile((await download.path())!);
   expect(png.subarray(1, 4).toString()).toBe("PNG");
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1920]);
@@ -188,6 +265,13 @@ test("under reduced motion a card shows its finished picture at once", async ({ 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.pauseAt(new Date(NOW.getTime() + 1000));
   await page.goto("/wrap/2026");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
+  await expect(story(page)).toContainText("ปี 2026 ของคุณ");
+  await expect(story(page)).toContainText("ถึง 2 ธ.ค.");
+  // The clock never moves, so the distance card is complete without any draw-in time.
+  await tapNext(page);
+  await tapNext(page);
+  await expect(story(page)).toHaveAttribute("data-card", "distance");
   await expect(story(page)).toContainText("36.1");
   await expect(story(page)).toContainText("ถึงวันนี้");
 });
@@ -199,16 +283,23 @@ const SHOE_RUNS = [
 ];
 
 async function goTo(page: Page, id: string) {
-  for (let i = 0; i < 12 && (await cardId(page)) !== id; i++) await tapNext(page);
+  for (let i = 0; i < 40 && (await cardId(page)) !== id; i++) await tapNext(page);
   await expect(story(page)).toHaveAttribute("data-card", id);
 }
 
 test("the shoe card names the shoe with the most distance that year, a Retired Shoe included", async ({ page }) => {
   await mock(page, SHOE_RUNS);
   await openStory(page);
-  await goTo(page, "shoe");
-  await page.clock.runFor(2500);
-  // The split run counts by each pair's own distance: Old Saucony (retired) 12.5 + 6.0 = 18.5 km against Nike Pegasus 9.0 + 8.6 = 17.6 km.
+  await goTo(page, "shoes");
+  // Step 1 draws the lowest card (#2), step 3 the best: the split run counts by each pair's own distance,
+  // Old Saucony (retired) 12.5 + 6.0 = 18.5 km against Nike Pegasus 9.0 + 8.6 = 17.6 km.
+  await tapNext(page);
+  await page.clock.runFor(1500);
+  await expect(story(page)).toContainText("Nike Pegasus");
+  await expect(story(page)).toContainText("17.6");
+  await tapNext(page);
+  await tapNext(page);
+  await page.clock.runFor(1500);
   await expect(story(page)).toContainText("Old Saucony");
   await expect(story(page)).toContainText("18.5");
 });
@@ -216,22 +307,25 @@ test("the shoe card names the shoe with the most distance that year, a Retired S
 test("a year with no Shoe Usage has no shoe card", async ({ page }) => {
   await mock(page);
   await openStory(page);
-  const ids: (string | null)[] = [];
-  for (let i = 0; i < 6; i++) { ids.push(await cardId(page)); await tapNext(page); }
-  expect(ids).not.toContain("shoe");
+  expect(await visited(page)).not.toContain("shoes");
 });
 
-test("a finished year shows the change against the previous year; the current year never asks for it", async ({ page }) => {
+test("a finished year compares with the earlier years only; the time machine never reaches forward", async ({ page }) => {
   const calls = await mock(page);
   await openStory(page);
-  expect(calls).toEqual(["2026-01-01"]);
+  // The year itself and the earlier years that hold runs (2025, 2024) are fetched.
+  expect([...calls].sort()).toEqual(["2024-01-01", "2025-01-01", "2026-01-01"]);
 
+  calls.length = 0;
   await page.goto("/wrap/2025");
-  await tapNext(page);
-  await expect(story(page)).toHaveAttribute("data-card", "totals");
+  await expect(story(page)).toHaveAttribute("data-card", "opening");
+  await expect(story(page)).not.toContainText("ถึงวันนี้");
+  await goTo(page, "timeMachine");
   await page.clock.runFor(2500);
-  await expect(story(page)).toContainText("+100%");
-  await expect(story(page)).toContainText("เทียบปี 2024");
+  expect([...calls].sort()).toEqual(["2024-01-01", "2025-01-01"]);
+  await expect(story(page).locator('[data-wrap-bar="2024"]')).toHaveCount(1);
+  await expect(story(page).locator('[data-wrap-bar="2025"]')).toHaveCount(1);
+  await expect(story(page).locator('[data-wrap-bar="2026"]')).toHaveCount(0);
   await expect(story(page)).not.toContainText("ถึงวันนี้");
 });
 

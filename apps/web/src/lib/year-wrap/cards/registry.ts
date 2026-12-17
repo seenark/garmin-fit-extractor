@@ -2,24 +2,28 @@
 import type { CardEntry, StoryCard, WrapInput } from "./contract";
 import { defineCard } from "./contract";
 import { yearFacts } from "../model";
-import { consistency } from "./consistency";
-import { cover } from "./cover";
-import { longest } from "./longest";
-import { monthly } from "./monthly";
+import { distance } from "./distance";
+import { firstRun } from "./first-run";
+import { interlude } from "./interlude";
+import { opening } from "./opening";
+import { persona } from "./persona";
+import { rhythm } from "./rhythm";
 import { routes } from "./routes";
-import { runTypes } from "./run-types";
-import { shoe } from "./shoe";
+import { races } from "./races";
+import { shoes } from "./shoes";
 import { summary } from "./summary";
-import { totals } from "./totals";
+import { timeMachine } from "./time-machine";
+import { topRuns } from "./top-runs";
 
 export const CARDS = [
-  defineCard(cover), defineCard(totals), defineCard(monthly), defineCard(longest), defineCard(consistency),
-  defineCard(runTypes), defineCard(shoe), defineCard(routes), defineCard(summary),
+  defineCard(opening), defineCard(firstRun), defineCard(distance), defineCard(rhythm), defineCard(persona),
+  defineCard(interlude), defineCard(topRuns), defineCard(races), defineCard(shoes), defineCard(routes), defineCard(timeMachine),
+  defineCard(summary),
 ] as const;
 
 export type WrapCardId = (typeof CARDS)[number]["id"];
 export const CARD_ENTRIES: readonly CardEntry<WrapCardId>[] = CARDS;
-/** The cover opens the story and the summary closes it; neither can be hidden. */
+/** The opening starts the story and the summary closes it; neither can be hidden. */
 export const HIDEABLE_CARDS = CARD_ENTRIES.filter((card) => !card.fixed);
 export const DEFAULT_SHOW = Object.freeze(Object.fromEntries(CARD_ENTRIES.map((card) => [card.id, card.defaultShown])) as Record<WrapCardId, boolean>);
 

@@ -8,14 +8,15 @@ import { listShoes } from "../../lib/shoes-api";
 import type { SummaryRow } from "../../lib/summary-card/summary-api";
 import type { WrapInput } from "../../lib/year-wrap/cards/contract";
 import { buildStory } from "../../lib/year-wrap/cards/registry";
-import { comparesPreviousYear, isUpToToday, yearFacts, type WrapShoe } from "../../lib/year-wrap/model";
+import { isUpToToday, yearFacts, type WrapShoe } from "../../lib/year-wrap/model";
 import type { WrapOptions } from "../../lib/year-wrap/options";
 import { loadWrapOptions, saveWrapOptions } from "../../lib/year-wrap/storage";
-import { getYearRows } from "../../lib/year-wrap/years";
+import { MAX_EARLIER_YEARS } from "../../lib/year-wrap/cards/time-machine";
+import { getYearRows, listRunYears } from "../../lib/year-wrap/years";
 import { useRouteMaps } from "../summary/use-summary-maps";
 import { WrapStory } from "./wrap-story";
 
-type Fetched = { key: string; rows: SummaryRow[]; previous: SummaryRow[] | null; shoes: WrapShoe[] | null } | { key: string; error: string };
+type Fetched = { key: string; rows: SummaryRow[]; previous: WrapInput["previousYears"]; shoes: WrapShoe[] | null } | { key: string; error: string };
 
 /** Leaves the story: back when the app has an entry behind it, else to the calendar. */
 function useCloseWrap() {
@@ -52,8 +53,13 @@ export function WrapScreen({ year }: { year: number }) {
   const key = `${year}|${attempt}`;
   useEffect(() => {
     let active = true;
-    // The previous year is asked for only once the wrap's year is over; a failed comparison just leaves the change out.
-    const previous = comparesPreviousYear(year, today) ? getYearRows(year - 1).catch(() => null) : Promise.resolve(null);
+    // Up to four earlier years that hold runs; a failed list or year just leaves that comparison out.
+    const previous = listRunYears().then(
+      async (years) => (await Promise.all(years.filter((earlier) => earlier < year).sort((a, b) => b - a).slice(0, MAX_EARLIER_YEARS)
+        .map((earlier) => getYearRows(earlier).then((rows) => ({ year: earlier, rows }), () => null))))
+        .filter((entry) => entry !== null),
+      () => [],
+    );
     // A failed shoe list only leaves the shoe card out.
     const shoes = listShoes().then((list) => list.map(({ id, displayName, photoUrl }) => ({ id, displayName, photoUrl })), () => null);
     void Promise.all([getYearRows(year), previous, shoes]).then(
@@ -65,7 +71,7 @@ export function WrapScreen({ year }: { year: number }) {
 
   const current = fetched?.key === key ? fetched : null;
   const loaded = current && "rows" in current ? current : null;
-  const input = useMemo<WrapInput | null>(() => loaded ? { year, today, rows: loaded.rows, previousYears: loaded.previous ? [{ year: year - 1, rows: loaded.previous }] : [], shoes: loaded.shoes } : null, [loaded, year, today]);
+  const input = useMemo<WrapInput | null>(() => loaded ? { year, today, rows: loaded.rows, previousYears: loaded.previous, shoes: loaded.shoes } : null, [loaded, year, today]);
   const cards = useMemo(() => input ? buildStory(input, { show: options.show }) : [], [input, options.show]);
   // The routes card's maps are made here, once, so neither the live story nor a PNG runs with maps missing.
   const routes = input && cards.some((card) => card.id === "routes") ? yearFacts(input).summary : null;

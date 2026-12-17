@@ -45,7 +45,7 @@ function coinDistance(model: ShareCardModel): ShareCardModel["hero"][number] | u
 }
 
 /** "10K" for 10.42 km, "HALF"/"FULL" at race distances, "<1K" style below a kilometre. */
-function shorthand(view: { value: string; unit: string } | undefined): string {
+export function shorthand(view: { value: string; unit: string } | undefined): string {
   const km = view && view.unit === "km" ? Number(view.value) : NaN;
   if (!Number.isFinite(km) || km <= 0) return "RUN";
   if (Math.abs(km - 21.1) <= .3) return "HALF";

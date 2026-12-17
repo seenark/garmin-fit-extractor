@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { EMBLEM_KINDS, emblemKind, SHOE_TINTS, shoeTint, type EmblemKind } from "./emblem";
+import { EMBLEM_KINDS, emblemKind, isRaceRunType, SHOE_TINTS, shoeTint, type EmblemKind } from "./emblem";
 
 describe("emblemKind", () => {
   test("maps the default Run Types", () => {
@@ -62,5 +62,15 @@ describe("shoeTint", () => {
   test("spreads different shoes over several tints", () => {
     const tints = new Set(Array.from({ length: 40 }, (_, i) => shoeTint(`shoe-${i}`)));
     expect(tints.size).toBeGreaterThan(3);
+  });
+});
+
+describe("isRaceRunType", () => {
+  test("matches English and Thai race names, any case", () => {
+    for (const name of ["Race", " RACE ", "แข่ง 10K", "Half Marathon Race"]) expect(isRaceRunType(name)).toBe(true);
+  });
+
+  test("other Run Types are not races", () => {
+    for (const name of ["Easy", "Long Run", "", "วิ่งยาว"]) expect(isRaceRunType(name)).toBe(false);
   });
 });

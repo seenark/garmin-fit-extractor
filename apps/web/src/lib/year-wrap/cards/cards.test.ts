@@ -1,20 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { runTypeTones } from "../../run-type-style";
-import { COLOR_THEMES } from "../../share-card/themes";
 import type { SummaryRow } from "../../summary-card/summary-api";
 import { DEFAULT_WRAP_OPTIONS, type WrapOptions } from "../options";
 import { renderWrapSvg } from "../render";
 import { STORY_SIZE, type WrapInput } from "./contract";
-import { consistency } from "./consistency";
-import { cover } from "./cover";
-import { longest } from "./longest";
-import { monthly } from "./monthly";
+import { distance } from "./distance";
+import { firstRun } from "./first-run";
+import { opening } from "./opening";
 import { buildStory, CARD_ENTRIES } from "./registry";
 import { routes } from "./routes";
-import { shoe } from "./shoe";
+import { shoes } from "./shoes";
 import { summary } from "./summary";
-import { totals } from "./totals";
-import { runTypes } from "./run-types";
 
 const easy = { id: "easy", name: "Easy", color: "#4caf50", pattern: "solid" };
 let seq = 0;
@@ -31,90 +26,38 @@ describe("story", () => {
     expect(ids([row("2024-12-31")])).toEqual([]);
   });
 
-  test("card order follows the registry, the cover and summary bracket the story, and the routes card has no data without drawable runs", () => {
+  test("the opening starts the story and the summary closes it", () => {
     const order = ids([row("2025-01-05", 5000, 1500, { runType: easy })]);
-    expect(order).toEqual(["cover", "totals", "monthly", "longest", "consistency", "runTypes", "summary"]);
+    expect(order[0]).toBe("opening");
+    expect(order.at(-1)).toBe("summary");
     expect(order).toEqual(CARD_ENTRIES.map((card) => card.id).filter((id) => order.includes(id)));
+    expect(order.indexOf("firstRun")).toBeLessThan(order.indexOf("distance"));
+    expect(CARD_ENTRIES.map((card) => card.id)).toEqual(["opening", "firstRun", "distance", "rhythm", "persona", "interlude", "topRuns", "races", "shoes", "routes", "timeMachine", "summary"]);
   });
 
   test("cards without data are skipped", () => {
-    expect(ids([row("2025-01-05")])).not.toContain("runTypes");
-    expect(ids([row("2025-01-05", null, 600)])).toEqual(["cover", "totals", "consistency", "summary"]);
-  });
-
-  test("any card but the cover and summary can be hidden", () => {
-    const rows = [row("2025-01-05", 5000, 1500, { runType: easy })];
-    expect(ids(rows, {}, { totals: false, monthly: false })).toEqual(["cover", "longest", "consistency", "runTypes", "summary"]);
-    expect(ids(rows, {}, { cover: false, summary: false })).toEqual(["cover", "totals", "monthly", "longest", "consistency", "runTypes", "summary"]);
-  });
-
-  test("every ported card is ordinary", () => {
-    expect(buildStory(input([row("2025-01-05", 5000, 1500, { runType: easy })]), { show: {} }).map((card) => card.steps)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(ids([row("2025-01-05", null, 600)])).not.toContain("distance");
   });
 });
 
 describe("card data", () => {
-  test("cover is the year's distance", () => {
-    expect(cover.build(input([row("2024-12-31", 9000), row("2025-01-01", 5000), row("2025-12-31", 7000)]))).toEqual({ distanceMeters: 12000 });
-  });
-
-  test("monthly gives twelve months and the biggest month", () => {
-    const data = monthly.build(input([row("2025-01-05", 5000), row("2025-07-01", 8000), row("2025-07-20", 9000), row("2025-12-31", 10000)]))!;
-    expect(data.months).toHaveLength(12);
-    expect(data).toMatchObject({ bestMonth: 6, bestMonthMeters: 17000 });
-    expect(data.months[6]).toBe(17000);
-  });
-
-  test("longest run carries its distance, date and own pace; a tie goes to the earlier run", () => {
-    expect(longest.build(input([row("2025-03-01", 10000, 3000), row("2025-04-12", 21100, 6330), row("2025-05-01", 21000, 6000)]))).toEqual({ distanceMeters: 21100, localDate: "2025-04-12", paceSecondsPerKm: 6330 / 21.1 });
-    expect(longest.build(input([row("2025-06-01", 10000), row("2025-02-01", 10000)]))!.localDate).toBe("2025-02-01");
-  });
-
-  test("a week split by 1 January counts for each year with its own runs", () => {
-    const rows = [row("2024-12-31"), row("2025-01-01"), row("2025-01-08")];
-    expect(consistency.build(input(rows))!.streakWeeks).toBe(2);
-    expect(consistency.build(input(rows, { year: 2024 }))!.streakWeeks).toBe(1);
-  });
-
-  test("Run Type split groups by type with ไม่ระบุ for runs without one", () => {
-    const rows = [row("2025-01-01", 5000, 1500, { runType: easy }), row("2025-01-02", 12000), row("2025-01-03", 4000, 1200, { runType: easy })];
-    expect(runTypes.build(input(rows))!.types).toEqual([
-      { key: "none", name: "ไม่ระบุ", color: null, distanceMeters: 12000, count: 1 },
-      { key: "easy", name: "Easy", color: "#4caf50", distanceMeters: 9000, count: 2 },
-    ]);
-  });
-
-  describe("previous-year change", () => {
-    const rows = [row("2025-02-01", 11800)];
-    const before = (distance: number) => [{ year: 2024, rows: [row("2024-02-01", distance)] }];
-    test("shown for a finished year with a non-empty previous year", () => {
-      expect(totals.build(input(rows, { previousYears: before(10000) }))!.distanceChangePercent).toBe(18);
-      expect(totals.build(input(rows, { previousYears: before(20000) }))!.distanceChangePercent).toBe(-41);
-    });
-    test("hidden for the current year, an empty previous year and one not fetched", () => {
-      expect(totals.build(input([row("2026-02-01", 11800)], { year: 2026, previousYears: [{ year: 2025, rows: [row("2025-02-01", 10000)] }] }))!.distanceChangePercent).toBeNull();
-      expect(totals.build(input(rows, { previousYears: [{ year: 2024, rows: [] }] }))!.distanceChangePercent).toBeNull();
-      expect(totals.build(input(rows))!.distanceChangePercent).toBeNull();
-    });
-  });
-
-  describe("shoe of the year", () => {
-    const shoes = [{ id: "a", displayName: "Alpha", photoUrl: "/api/v2/shoes/a/photo?v=1" }, { id: "b", displayName: "Bravo", photoUrl: null }];
+  describe("shoes card", () => {
+    const shoeList = [{ id: "a", displayName: "Alpha", photoUrl: "/api/v2/shoes/a/photo?v=1" }, { id: "b", displayName: "Bravo", photoUrl: null }];
     const used = (localDate: string, ...usages: [string, number | null][]) => row(localDate, 5000, 1500, { shoes: usages.map(([id, distanceMeters]) => ({ id, distanceMeters })) });
 
-    test("the shoe with the most summed distance wins, split usages counting by their own distance", () => {
+    test("the shoe with the most summed distance ranks first, split usages counting by their own distance", () => {
       const rows = [used("2025-01-01", ["a", 5000]), used("2025-01-02", ["a", 3000], ["b", 2400]), used("2025-01-03", ["b", 6000])];
-      expect(shoe.build(input(rows, { shoes }))).toEqual({ shoeId: "b", displayName: "Bravo", photoUrl: null, distanceMeters: 8400 });
+      expect(shoes.build(input(rows, { shoes: shoeList }))!.shoes.map((s) => [s.shoeId, s.distanceMeters])).toEqual([["b", 8400], ["a", 8000]]);
     });
 
     test("only usages of the wrap's year count", () => {
-      expect(shoe.build(input([used("2025-01-01", ["a", 1000]), used("2024-12-31", ["b", 90000]), used("2026-01-01", ["b", 90000])], { shoes }))!.shoeId).toBe("a");
+      expect(shoes.build(input([used("2025-01-01", ["a", 1000]), used("2024-12-31", ["b", 90000]), used("2026-01-01", ["b", 90000])], { shoes: shoeList }))!.shoes.map((s) => s.shoeId)).toEqual(["a"]);
     });
 
     test("the card is skipped with no usages, or when the shoe list is not available", () => {
-      expect(shoe.build(input([row("2025-01-01")], { shoes }))).toBeNull();
-      expect(shoe.build(input([used("2025-01-01", ["a", 5000])]))).toBeNull();
-      expect(shoe.build(input([used("2025-01-01", ["a", 5000])], { shoes }))).not.toBeNull();
+      expect(shoes.build(input([row("2025-01-01")], { shoes: shoeList }))).toBeNull();
+      expect(shoes.build(input([used("2025-01-01", ["a", 5000])]))).toBeNull();
+      expect(shoes.build(input([used("2025-01-01", ["a", 5000])], { shoes: shoeList }))).not.toBeNull();
     });
   });
 
@@ -130,7 +73,7 @@ describe("card data", () => {
     test("only runs inside map coverage with a route are drawn, the rest still count in the totals", () => {
       const rows = [drawn("2025-01-01"), drawn("2025-01-02", { mapFrame: { status: "unavailable", reason: "outside_coverage" } }), row("2025-01-03")];
       expect(routes.build(input(rows))!.separateRoutes.map((r) => r.id)).toEqual([rows[0]!.id]);
-      expect(totals.build(input(rows))!.runCount).toBe(3);
+      expect(summary.build(input(rows))!.runCount).toBe(3);
     });
 
     test("the separate layout holds 24 picked runs for the story size and the overlay holds them all", () => {
@@ -145,8 +88,45 @@ describe("card data", () => {
     });
   });
 
-  test("summary closes the story with the totals, the best month and the streak", () => {
-    expect(summary.build(input([row("2025-03-03", 3000), row("2025-07-01", 9000)]))).toMatchObject({ distanceMeters: 12000, runCount: 2, bestMonth: 6, streakWeeks: 1 });
+  test("summary closes the story with the year's totals", () => {
+    expect(summary.build(input([row("2025-03-03", 3000), row("2025-07-01", 9000)]))).toMatchObject({ distanceMeters: 12000, runCount: 2, daysRun: 2, today: "2026-03-01" });
+  });
+
+  test("opening names the year and carries today only while the year is running", () => {
+    expect(opening.build(input([row("2025-01-01")]))).toEqual({ year: 2025, until: null });
+    expect(opening.build(input([row("2026-01-01")], { year: 2026 }))).toEqual({ year: 2026, until: "2026-03-01" });
+  });
+
+  test("first run is the earliest run of the year, with its distance", () => {
+    expect(firstRun.build(input([row("2025-04-02", 8000), row("2024-12-31", 1000), row("2025-01-09", 6200), row("2025-02-01", 3000)]))).toEqual({ localDate: "2025-01-09", distanceMeters: 6200 });
+    expect(firstRun.build(input([row("2024-12-31")]))).toBeNull();
+  });
+
+  describe("distance card", () => {
+    const of = (km: number) => distance.build(input([row("2025-05-01", km * 1000)]))!;
+    test("it is skipped without distance", () => {
+      expect(distance.build(input([row("2025-05-01", null, 600)]))).toBeNull();
+    });
+    test("no trip below the shortest, then the largest one reached", () => {
+      expect(of(146.9).trip).toBeNull();
+      expect(of(147).trip).toBe("เท่ากับวิ่งกรุงเทพ–พัทยา 1 รอบ");
+      expect(of(684).trip).toBe("เท่ากับวิ่งกรุงเทพ–พัทยา 4.6 รอบ");
+      expect(of(685).trip).toBe("เท่ากับวิ่งกรุงเทพ–เชียงใหม่ 1 รอบ");
+      expect(of(900).trip).toBe("เท่ากับวิ่งกรุงเทพ–เชียงใหม่ 1.3 รอบ");
+      expect(of(1650).trip).toBe("เท่ากับวิ่งความยาวประเทศไทย 1 รอบ");
+      expect(of(4600).trip).toContain("กรุงเทพ–โตเกียว");
+      expect(of(40075).trip).toContain("เส้นรอบวงโลก");
+    });
+    test("the caption escalates through its ranges", () => {
+      const captions = [10, 299, 300, 699, 700, 1199, 1200, 1999, 2000, 5000].map((km) => of(km).caption);
+      expect(captions).toEqual(["ดีเลย", "ดีเลย", "เริ่มจริงจังแล้วนะ", "เริ่มจริงจังแล้วนะ", "ขาแรงสุด ๆ", "ขาแรงสุด ๆ", "ระดับตำนาน", "ระดับตำนาน", "บ้าไปแล้ว", "บ้าไปแล้ว"]);
+    });
+  });
+
+  test("the interlude has no numbers and the opening and summary cannot be hidden", () => {
+    const svg = renderWrapSvg(buildStory(input([row("2025-01-01")]), { show: {} }).find((c) => c.id === "interlude")!, { progress: 1, step: 0 }, { options: options(), measure, year: 2025, upToToday: false });
+    expect(svg.replace(/<defs>.*<\/defs>/s, "").match(/<text[^>]*>[^<]*\d[^<]*<\/text>/)).toBeNull();
+    expect(ids([row("2025-01-01")], {}, { opening: false, summary: false })).toEqual(expect.arrayContaining(["opening", "summary"]));
   });
 });
 
@@ -172,8 +152,15 @@ describe("renderWrapSvg", () => {
     }
   });
 
-  test("the totals card shows the change against the previous year", () => {
-    expect(draw(story.findIndex((c) => c.id === "totals"))).toContain("เทียบปี 2024");
+  test("opening and summary say how far the year got only while it is running", () => {
+    const rows = [row("2026-02-01"), row("2026-03-01")];
+    const open = buildStory(input(rows, { year: 2026 }), { show: {} });
+    const base = { options: options(), measure, year: 2026 };
+    for (const id of ["opening", "summary"]) {
+      const card = open.find((c) => c.id === id)!;
+      expect(renderWrapSvg(card, { progress: 1, step: 0 }, { ...base, upToToday: true })).toContain("ถึง 1 มี.ค.");
+      expect(renderWrapSvg(card, { progress: 1, step: 0 }, { ...base, upToToday: false })).not.toContain("ถึง 1 มี.ค.");
+    }
   });
 
   test("the Brand Mark follows its toggle", () => {
@@ -184,17 +171,6 @@ describe("renderWrapSvg", () => {
   test("a finished frame is the still, and an early frame draws less", () => {
     expect(draw(1, {}, 1)).toBe(draw(1));
     expect(draw(1, {}, 0)).not.toBe(draw(1));
-  });
-
-  test("the shoe card shows the shoe's display name and its distance, and the emblem without a photo", () => {
-    const shoeStory = buildStory(input([{ ...manyRows[0]!, shoes: [{ id: "s1", distanceMeters: 12300 }] }], { shoes: [{ id: "s1", displayName: "Nike Pegasus", photoUrl: null }] }), { show: {} });
-    const card = shoeStory.find((c) => c.id === "shoe")!;
-    const base = { options: options(), measure, year: 2025, upToToday: false };
-    const svg = renderWrapSvg(card, { progress: 1, step: 0 }, base);
-    expect(svg).toContain("Nike Pegasus");
-    expect(svg).toContain("12.3");
-    expect(svg).not.toContain("<image");
-    expect(renderWrapSvg(card, { progress: 1, step: 0 }, { ...base, photoHref: "data:image/jpeg;base64,AAAA" })).toContain("<image");
   });
 
   test("the routes card draws only routes whose map is ready, inside the frame without fit-scaling", () => {
@@ -216,14 +192,5 @@ describe("renderWrapSvg", () => {
 
   test("no card carries coordinates, times of day or account data", () => {
     for (const [i] of story.entries()) expect(draw(i)).not.toMatch(/\d{1,2}:\d{2}:\d{2}Z|latitude|longitude|@/);
-  });
-
-  test("Run Type bars and dots wear the colour key's layer tone, not the raw key", () => {
-    const at = story.findIndex((c) => c.id === "runTypes");
-    for (const themeId of ["garage-blue", "dracula"] as const) {
-      const svg = draw(at, { themeId });
-      expect(svg).not.toContain('fill="sage"');
-      expect(svg).toContain(`fill="${runTypeTones("sage")[COLOR_THEMES[themeId].tone].layer}"`);
-    }
   });
 });

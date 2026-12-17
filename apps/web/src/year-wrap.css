@@ -17,6 +17,7 @@
 .wrap-position { flex: 1 1 auto; min-width: 0; text-align: center; font-size: var(--text-sm); color: rgb(255 255 255 / .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wrap-icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / .35); color: #fff; cursor: pointer; }
 .wrap-icon:disabled { opacity: .5; cursor: default; }
+.wrap-video-percent { font-size: var(--text-xs, .75rem); font-variant-numeric: tabular-nums; }
 .wrap-status { margin: 0; justify-self: center; padding: var(--space-3xs) var(--space-sm); border-radius: 999px; background: rgb(0 0 0 / .6); font-size: var(--text-sm); }
 .wrap-story-empty { background: var(--color-paper); color: var(--color-ink); }
 .wrap-empty { padding: var(--space-md); text-align: center; }

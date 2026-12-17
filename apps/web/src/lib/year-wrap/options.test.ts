@@ -10,9 +10,9 @@ test("garbage input gives the defaults, with every card on", () => {
 });
 
 test("each invalid field falls back alone and valid ones are kept", () => {
-  const parsed = parseWrapOptions({ show: { monthly: false, longest: "no", routes: false }, brand: false, style: "bogus", themeId: "nope" });
-  expect(parsed.show.monthly).toBe(false);
-  expect(parsed.show.longest).toBe(true);
+  const parsed = parseWrapOptions({ show: { persona: false, rhythm: "no", routes: false }, brand: false, style: "bogus", themeId: "nope" });
+  expect(parsed.show.persona).toBe(false);
+  expect(parsed.show.rhythm).toBe(true);
   expect(parsed.show.routes).toBe(false);
   expect(parsed.brand).toBe(false);
   expect(parsed.style).toBe("paper");
@@ -24,9 +24,9 @@ test("a size stored by the old editor is dropped", () => {
   expect("size" in parseWrapOptions({ size: "square" })).toBe(false);
 });
 
-test("the cover and the summary cannot be turned off by stored options", () => {
-  const parsed = parseWrapOptions({ show: { cover: false, summary: false } });
-  expect(parsed.show.cover).toBe(true);
+test("the opening and the summary cannot be turned off by stored options", () => {
+  const parsed = parseWrapOptions({ show: { opening: false, summary: false } });
+  expect(parsed.show.opening).toBe(true);
   expect(parsed.show.summary).toBe(true);
 });
 

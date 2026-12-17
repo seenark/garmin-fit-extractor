@@ -29,8 +29,8 @@ export interface RenderCtx {
   upToToday: boolean;
   /** Map Context rasters for cards that draw Route Shapes; absent draws no maps. */
   maps?: SummaryMaps;
-  /** The card's photo (see `photoUrl`) as a `data:` URL; null or absent draws the card's emblem. */
-  photoHref?: string | null;
+  /** Photos of a card that draws several (see `photoUrls`) as `data:` URLs by source URL; a missing or null entry draws the emblem. */
+  photoHrefs?: Readonly<Record<string, string | null>>;
   /** `@font-face` CSS with data-URL fonts for a standalone SVG; "" for inline display and tests. */
   fontFaceCss?: string;
   /** Replaces a transparent background with the theme's (a video has no alpha). */
@@ -50,12 +50,14 @@ export interface WrapCardDef<Id extends string, Data> {
    * N > 0 = interactive: `frame.step` runs 0..N, each tap steps once, a tap at N leaves the card; it never auto-advances.
    */
   steps: number;
+  /** The step count for this data when it depends on it (at most `steps`); `steps` is the ceiling. */
+  stepsOf?(data: Data): number;
   /** The card's data, or null to skip the card (no data to show). */
   build(input: WrapInput): Data | null;
   /** The SVG body (layout only; the backdrop and Brand Mark come from `renderWrapSvg`). */
   render(data: Data, frame: WrapFrame, ctx: RenderCtx): string;
-  /** An image the card draws from `ctx.photoHref`. */
-  photoUrl?(data: Data): string | null;
+  /** Images the card draws from `ctx.photoHrefs`. */
+  photoUrls?(data: Data): string[];
 }
 
 /** A built card of one story, its data bound. */
@@ -63,7 +65,7 @@ export interface StoryCard<Id extends string = string> {
   id: Id;
   title: string;
   steps: number;
-  photoUrl: string | null;
+  photoUrls: string[];
   render(frame: WrapFrame, ctx: RenderCtx): string;
 }
 
@@ -82,7 +84,7 @@ export function defineCard<Id extends string, Data>(def: WrapCardDef<Id, Data>):
     bind(input) {
       const data = def.build(input);
       if (data === null) return null;
-      return { id: def.id, title: def.title, steps: def.steps, photoUrl: def.photoUrl?.(data) ?? null, render: (frame, ctx) => def.render(data, frame, ctx) };
+      return { id: def.id, title: def.title, steps: def.stepsOf?.(data) ?? def.steps, photoUrls: def.photoUrls?.(data) ?? [], render: (frame, ctx) => def.render(data, frame, ctx) };
     },
   };
 }

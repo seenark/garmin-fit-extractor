@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { downloadPng, drawSharePhoto, shareSvgToPng } from "../../lib/share-card/raster";
+import { downloadMp4, shareVideoSupport } from "../../lib/share-card/video-file";
 import { loadShareFonts } from "../../lib/share-card/fonts";
 import type { ShareRenderContext } from "../../lib/share-card/styles";
 import type { SummaryMaps } from "../../lib/summary-card/render";
@@ -8,6 +9,7 @@ import type { WrapCardId } from "../../lib/year-wrap/cards/registry";
 import type { WrapOptions } from "../../lib/year-wrap/options";
 import { frameProgress, HOLD_MS, INITIAL_PLAYER, reducePlayer, segmentFill, type PlayerAction, type PlayerState } from "../../lib/year-wrap/player";
 import { renderWrapSvg } from "../../lib/year-wrap/render";
+import { renderWrapVideo } from "../../lib/year-wrap/video";
 import { photoDataUrl } from "../shoe-card/use-shoe-source";
 import { useInlineMaps } from "../summary/use-summary-source";
 import { WrapSettings } from "./wrap-settings";
@@ -46,6 +48,10 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   const [fonts, setFonts] = useState<ShareRenderContext | null>(null);
   const [status, setStatus] = useState<{ text: string; alert: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  // undefined while the browser is asked, null when it cannot encode H.264, else the codec string.
+  const [videoCodec, setVideoCodec] = useState<string | null | undefined>(undefined);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const videoRun = useRef<AbortController | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const press = useRef<{ timer: number | null; held: boolean }>({ timer: null, held: false });
 
@@ -74,19 +80,29 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  useEffect(() => { dispatch({ type: settingsOpen ? "pause" : "resume" }); }, [settingsOpen]);
+  useEffect(() => {
+    let active = true;
+    void shareVideoSupport(STORY_SIZE.width, STORY_SIZE.height).then((found) => { if (active) setVideoCodec(found); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => () => videoRun.current?.abort(), []);
+
+  const rendering = videoProgress !== null;
+  // The story holds still while a video renders or the sheet is open.
+  useEffect(() => { dispatch({ type: settingsOpen || rendering ? "pause" : "resume" }); }, [settingsOpen, rendering]);
   useEffect(() => { setStatus(null); }, [card.id]);
   useEffect(() => () => { if (press.current.timer !== null) clearTimeout(press.current.timer); }, []);
 
-  const [photoHref, setPhotoHref] = useState<{ url: string; href: string | null } | null>(null);
+  const photosKey = card.photoUrls.join("\n");
+  const [photoHrefs, setPhotoHrefs] = useState<{ key: string; hrefs: Record<string, string | null> } | null>(null);
   useEffect(() => {
-    const url = card.photoUrl;
-    if (!url) return;
+    if (!photosKey) return;
     let active = true;
-    void photoDataUrl(url).then((href) => { if (active) setPhotoHref({ url, href }); });
+    void Promise.all(photosKey.split("\n").map(async (url) => [url, await photoDataUrl(url)] as const))
+      .then((found) => { if (active) setPhotoHrefs({ key: photosKey, hrefs: Object.fromEntries(found) }); });
     return () => { active = false; };
-  }, [card.photoUrl]);
-  const cardPhoto = card.photoUrl && photoHref?.url === card.photoUrl ? photoHref.href : null;
+  }, [photosKey]);
+  const cardPhotos = photosKey && photoHrefs?.key === photosKey ? photoHrefs.hrefs : undefined;
 
   useEffect(() => {
     const element = canvas.current;
@@ -99,7 +115,7 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
   const inlineMaps = useInlineMaps(maps);
   const progress = reduced ? 1 : frameProgress(state, steps);
   const step = Math.min(state.step, card.steps);
-  const svg = fonts ? renderWrapSvg(card, { progress, step }, { options: rendered, measure: fonts.measure, year, upToToday, maps: inlineMaps ?? NO_MAPS, photoHref: cardPhoto }) : "";
+  const svg = fonts ? renderWrapSvg(card, { progress, step }, { options: rendered, measure: fonts.measure, year, upToToday, maps: inlineMaps ?? NO_MAPS, photoHrefs: cardPhotos }) : "";
 
   const clearTimer = () => { if (press.current.timer !== null) { clearTimeout(press.current.timer); press.current.timer = null; } };
   const onDown = () => {
@@ -128,7 +144,7 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
     setStatus(null);
     try {
       const { measure, fontFaceCss } = await loadShareFonts();
-      const standalone = renderWrapSvg(card, { progress: 1, step: card.steps }, { options: rendered, measure, year, upToToday, maps, photoHref: cardPhoto, fontFaceCss });
+      const standalone = renderWrapSvg(card, { progress: 1, step: card.steps }, { options: rendered, measure, year, upToToday, maps, photoHrefs: cardPhotos, fontFaceCss });
       const blob = await shareSvgToPng(standalone, STORY_SIZE.width, STORY_SIZE.height, backdropPhoto ? { bitmap: backdropPhoto, cropX: options.cropX, cropY: options.cropY } : null);
       const name = `year-wrap-${year}-${card.id}.png`;
       const file = new File([blob], name, { type: "image/png" });
@@ -142,6 +158,34 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
       setStatus({ text: failure instanceof Error ? failure.message : "บันทึกภาพไม่สำเร็จ ลองอีกครั้ง", alert: true });
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Renders every card into one MP4 and downloads it. Reduced motion is not read: the video always plays its animation. */
+  async function saveVideo() {
+    if (!videoCodec) return;
+    const controller = new AbortController();
+    videoRun.current = controller;
+    setStatus(null);
+    setVideoProgress(0);
+    try {
+      const { measure, fontFaceCss } = await loadShareFonts();
+      const photoSets = new Map<string, Record<string, string | null>>(await Promise.all(cards.map(async (each) => [each.id, Object.fromEntries(await Promise.all(each.photoUrls.map(async (url) => [url, await photoDataUrl(url)] as const)))] as const)));
+      const blob = await renderWrapVideo({
+        cards,
+        ctxFor: (each) => ({ options: rendered, measure, year, upToToday, maps, photoHrefs: photoSets.get(each.id), fontFaceCss, opaque: true }),
+        photo: backdropPhoto ? { bitmap: backdropPhoto, cropX: options.cropX, cropY: options.cropY } : null,
+        codec: videoCodec,
+        onProgress: (fraction) => { if (!controller.signal.aborted) setVideoProgress(fraction); },
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      downloadMp4(blob, `year-wrap-${year}.mp4`);
+      setStatus({ text: "ส่งวิดีโอให้เบราว์เซอร์แล้ว ตรวจรายการดาวน์โหลด", alert: false });
+    } catch (failure) {
+      if (!controller.signal.aborted && !isAbort(failure)) setStatus({ text: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true });
+    } finally {
+      if (videoRun.current === controller) { videoRun.current = null; setVideoProgress(null); }
     }
   }
 
@@ -166,8 +210,13 @@ export function WrapStory({ year, upToToday, cards, options, onOptions, photo, o
           <button type="button" className="wrap-icon" data-testid="wrap-close" aria-label="ปิด" onClick={onClose}>{icon("M6 6l12 12", "M18 6L6 18")}</button>
           <span className="wrap-position" role="status" aria-live="polite" data-testid="wrap-position">{card.title} · {index + 1}/{cards.length}</span>
           <button type="button" className="wrap-icon" data-testid="wrap-share" aria-label="บันทึกภาพการ์ดนี้" disabled={busy || mapsLoading || !fonts} onClick={() => void saveCard()}>{icon("M12 4v11", "M7 10l5 5 5-5", "M5 20h14")}</button>
+          {videoCodec ? <button type="button" className="wrap-icon wrap-video" data-testid="wrap-video" aria-label="บันทึกวิดีโอทั้งสตอรี่" aria-busy={rendering} disabled={rendering || busy || mapsLoading || !fonts} onClick={() => void saveVideo()}>
+            {rendering ? <span className="wrap-video-percent">{Math.floor(videoProgress * 100)}%</span> : icon("M4 6h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4z", "M17 10l4-2v8l-4-2")}
+          </button> : null}
           <button type="button" className="wrap-icon" data-testid="wrap-settings" aria-label="ตั้งค่า" onClick={() => setSettingsOpen(true)}>{icon("M4 7h10", "M18 7h2", "M4 17h2", "M10 17h10", "M16 5v4", "M8 15v4")}</button>
         </div>
+        {videoCodec === null ? <p className="wrap-status" role="status" data-testid="wrap-video-unsupported">เบราว์เซอร์นี้สร้างวิดีโอไม่ได้ แต่ยังบันทึกเป็นภาพ PNG ได้</p> : null}
+        {rendering ? <p className="wrap-status" role="status">กำลังสร้างวิดีโอ {Math.floor(videoProgress * 100)}%</p> : null}
         {status ? <p className="wrap-status" role={status.alert ? "alert" : "status"}>{status.text}</p> : null}
       </div>
     </div>
