@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CROSSFADE_SECONDS, frameAt, MIN_CARD_SECONDS, storyTimeline, TOTAL_CAP_SECONDS } from "./timeline";
+import { CROSSFADE_SECONDS, frameAt, storyTimeline } from "./timeline";
 
 const ordinary = { steps: 0 };
 const interactive = (steps: number) => ({ steps });
@@ -9,65 +9,69 @@ describe("storyTimeline", () => {
     expect(storyTimeline([])).toEqual({ entries: [], total: 0 });
   });
 
-  test("an ordinary card plays 4 s and an interactive card 6 to 8 s", () => {
-    const { entries } = storyTimeline([ordinary, interactive(1), interactive(3), interactive(9)]);
-    expect(entries.map((entry) => entry.duration)).toEqual([4, 6, 6, 8]);
+  test("an ordinary card starts the next at 5.7 s; an interactive card with N steps at 3(N+1)", () => {
+    const { entries } = storyTimeline([ordinary, interactive(7), interactive(1), ordinary]);
+    expect(entries.map((entry) => entry.start)).toEqual([0, 5.7, 5.7 + 24, 5.7 + 24 + 6]);
   });
 
-  test("consecutive cards overlap by one cross-fade, so the total is the sum minus the overlaps", () => {
-    const timeline = storyTimeline([ordinary, ordinary, ordinary]);
-    expect(timeline.entries.map((entry) => entry.start)).toEqual([0, 4 - CROSSFADE_SECONDS, 8 - 2 * CROSSFADE_SECONDS]);
-    expect(timeline.total).toBeCloseTo(12 - 2 * CROSSFADE_SECONDS, 9);
+  test("a 7-step shoe pack lasts 24 s plus the 0.3 s fade", () => {
+    expect(storyTimeline([interactive(7)]).total).toBeCloseTo(24.3, 9);
   });
 
-  test("a long story is compressed to the cap", () => {
-    const timeline = storyTimeline(Array.from({ length: 24 }, () => ordinary));
-    expect(timeline.total).toBeCloseTo(TOTAL_CAP_SECONDS, 6);
-    for (const entry of timeline.entries) expect(entry.duration).toBeGreaterThanOrEqual(MIN_CARD_SECONDS);
-  });
-
-  test("a story under the cap is untouched", () => {
-    const cards = [ordinary, interactive(2), ordinary, ordinary, interactive(4), ordinary, ordinary, ordinary, ordinary];
-    expect(storyTimeline(cards).total).toBeLessThanOrEqual(TOTAL_CAP_SECONDS);
-    expect(storyTimeline(cards).entries[0]!.duration).toBe(4);
-  });
-
-  test("compression never goes below the floor, even when that passes the cap", () => {
-    const timeline = storyTimeline(Array.from({ length: 60 }, () => interactive(3)));
-    for (const entry of timeline.entries) expect(entry.duration).toBe(MIN_CARD_SECONDS);
+  test("a 20-card story is the exact sum minus the overlaps, with no cap", () => {
+    const cards = Array.from({ length: 20 }, (_, i) => (i % 4 === 0 ? interactive(7) : ordinary));
+    const sum = 5 * (24 + CROSSFADE_SECONDS) + 15 * 6;
+    expect(storyTimeline(cards).total).toBeCloseTo(sum - 19 * CROSSFADE_SECONDS, 9);
   });
 });
 
 describe("frameAt", () => {
   const timeline = storyTimeline([ordinary, interactive(3), ordinary]);
-  const [a, b, c] = timeline.entries;
+  const [a, b] = timeline.entries;
 
-  test("an ordinary card draws in, then holds finished", () => {
+  test("an ordinary card draws in for 2 s then holds fully visible until 5.7 s with no incoming card", () => {
     expect(frameAt(timeline, 0).from.frame).toEqual({ progress: 0, step: 0 });
     expect(frameAt(timeline, 1).from.frame.progress).toBeCloseTo(.5, 9);
-    expect(frameAt(timeline, 2.5).from.frame).toEqual({ progress: 1, step: 0 });
-    expect(frameAt(timeline, 2.5).to).toBeNull();
+    for (const t of [2, 3, 4.5, 5.69]) {
+      const moment = frameAt(timeline, t);
+      expect([moment.from.index, moment.from.frame, moment.to]).toEqual([0, { progress: 1, step: 0 }, null]);
+    }
   });
 
-  test("an interactive card walks its steps 0..N by itself on equal slots", () => {
-    const slot = b!.duration / 4;
-    // b's first CROSSFADE_SECONDS are the fade from a; b's own frame is `to` there.
-    expect(frameAt(timeline, b!.start).to?.frame).toEqual({ progress: 0, step: 0 });
-    expect([1, 2, 3].map((k) => frameAt(timeline, b!.start + k * slot + .01).from.frame.step)).toEqual([1, 2, 3]);
-    expect(frameAt(timeline, b!.start + slot - .01).from.frame.step).toBe(0);
-    expect(frameAt(timeline, b!.start + slot * 2 + .5).from.frame).toEqual({ progress: .5, step: 2 });
-    expect(frameAt(timeline, b!.start + b!.duration - .1).from.frame).toEqual({ progress: 1, step: 3 });
-  });
-
-  test("the cross-fade window runs the incoming card's alpha 0 to 1 over 0.3 s and shows both frames", () => {
-    expect(frameAt(timeline, a!.start + a!.duration - CROSSFADE_SECONDS - .01).to).toBeNull();
-    const start = frameAt(timeline, b!.start);
+  test("the fade runs 5.7 to 6 s over the finished outgoing card", () => {
+    const start = frameAt(timeline, 5.7);
     expect([start.from.index, start.to?.index, start.alpha]).toEqual([0, 1, 0]);
-    expect(frameAt(timeline, b!.start + CROSSFADE_SECONDS / 2).alpha).toBeCloseTo(.5, 9);
-    // The outgoing card holds its finished picture while it fades.
-    expect(frameAt(timeline, b!.start + .1).from.frame).toEqual({ progress: 1, step: 0 });
-    const after = frameAt(timeline, b!.start + CROSSFADE_SECONDS + .01);
-    expect([after.from.index, after.to]).toEqual([1, null]);
+    expect(start.from.frame).toEqual({ progress: 1, step: 0 });
+    expect(frameAt(timeline, 5.85).alpha).toBeCloseTo(.5, 9);
+    expect(frameAt(timeline, b!.start + CROSSFADE_SECONDS + .01).to).toBeNull();
+  });
+
+  test("interactive step k begins at 3k s, draws for 1 s and holds progress 1 for its last 2 s", () => {
+    const solo = storyTimeline([interactive(3), ordinary]);
+    for (const k of [0, 1, 2, 3]) {
+      const at = (local: number) => frameAt(solo, 3 * k + local).from.frame;
+      expect(at(0)).toEqual({ progress: 0, step: k });
+      expect(at(.5).progress).toBeCloseTo(.5, 9);
+      expect(at(1.01).progress).toBe(1);
+      expect(at(2.99)).toEqual({ progress: 1, step: k });
+    }
+    expect(frameAt(solo, 11.99).from.frame).toEqual({ progress: 1, step: 3 });
+  });
+
+  test("no still frame is overlapped by a fade", () => {
+    const stills = (card: { steps: number }) => (card.steps === 0 ? [[2, 5.7]] : Array.from({ length: card.steps + 1 }, (_, k) => [3 * k + 1, 3 * k + 3]));
+    const t = storyTimeline([ordinary, interactive(2), ordinary]);
+    for (const entry of t.entries) {
+      for (const [from, to] of stills(entry)) {
+        for (let local = from!; local < to!; local += .05) {
+          const moment = frameAt(t, entry.start + local);
+          const fading = moment.to !== null && (moment.from.index === entry.index || moment.to.index === entry.index);
+          // the incoming card's first 0.3 s are its own draw-in, never a still
+          if (fading) expect(moment.to!.index === entry.index && local < CROSSFADE_SECONDS).toBe(true);
+          expect(moment.from.index === entry.index && moment.to !== null).toBe(false);
+        }
+      }
+    }
   });
 
   test("the last frame is the last card finished, and out-of-range times clamp", () => {
@@ -75,6 +79,6 @@ describe("frameAt", () => {
     expect([end.from.index, end.to, end.from.frame]).toEqual([2, null, { progress: 1, step: 0 }]);
     expect(frameAt(timeline, timeline.total + 10)).toEqual(end);
     expect(frameAt(timeline, -5)).toEqual(frameAt(timeline, 0));
-    expect(c!.start + c!.duration).toBe(timeline.total);
+    expect(a!.start + a!.duration - CROSSFADE_SECONDS).toBe(b!.start);
   });
 });
