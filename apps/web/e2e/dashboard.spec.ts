@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { wrapShortcutYear } from "../src/lib/year-wrap/model";
 
 const viewports = [{ name: "mobile", width: 390, height: 844 }];
 const themes = ["light", "dark"] as const;
@@ -9,6 +10,8 @@ const day = (offset: number) => {
   const d = new Date(); d.setDate(d.getDate() + offset);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+// The Year Wrap shortcut exists only from 1 December to 15 January, so the test asserts whichever side of that window today falls on.
+const wrapYear = wrapShortcutYear(day(0));
 const monday = day(-((new Date().getDay() + 6) % 7));
 
 const metrics = { distanceMeters: 10240, timerTimeSeconds: 3000, elapsedTimeSeconds: 3000, movingTimeSeconds: null, averageSpeedMps: 3.4, averagePaceSecondsPerKm: 293, averageHeartRateBpm: 151, averagePowerWatts: null, averageCadenceStepsPerMinute: null };
@@ -44,7 +47,7 @@ async function mock(page: Page, data: Mock) {
   page.on("response", (res) => { if (res.url().includes("/api/") && res.status() >= 400) failed.push(res.url()); });
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/runs?*", (route) => route.fulfill({ json: { items: data.runs, total: data.runs.length, limit: 1, offset: 0 } }));
-  await page.route("**/api/v2/runs/years", (route) => route.fulfill({ json: { years: [] } }));
+  await page.route("**/api/v2/runs/years", (route) => route.fulfill({ json: { years: data === full ? [wrapYear ?? new Date().getFullYear()] : [] } }));
   await page.route(`**/api/v2/runs/${RUN_ID}`, (route) => route.fulfill({ json: { ...run, view: null } }));
   await page.route("**/api/v2/plan?*", (route) => route.fulfill({ json: { phases: [], runs: [], ...data.plan } }));
   await page.route("**/api/v2/garmin/connection", (route) => route.fulfill({ json: data.connection }));
@@ -161,6 +164,9 @@ for (const theme of themes) {
       await page.goto("/");
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await expect(page.getByTestId("dash-garmin")).toContainText("ซิงก์ล่าสุด");
+      const shortcut = page.getByRole("link", { name: /\d{4} Wrap ✦/ });
+      if (wrapYear === null) await expect(shortcut).toHaveCount(0);
+      else await expect(shortcut).toHaveText(new RegExp(`${wrapYear} Wrap ✦`));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: `test-results/dashboard-${theme}-${vp.width}.png`, fullPage: true });
       expect(failed).toEqual([]);
