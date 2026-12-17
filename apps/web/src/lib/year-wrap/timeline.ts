@@ -1,18 +1,14 @@
 // The video's clock as pure data: how long each card plays, when its steps advance and where the cross-fades sit. The encoder only asks `frameAt`.
 import type { WrapFrame } from "./cards/contract";
 
-export const ORDINARY_SECONDS = 4;
-export const INTERACTIVE_MIN_SECONDS = 6;
-export const INTERACTIVE_MAX_SECONDS = 8;
-/** Seconds each interactive step gets, before the card is clamped to its min and max. */
-export const INTERACTIVE_STEP_SECONDS = 1.5;
+/** Length of an ordinary card including the cross-fade tail: a still of its own, then the fade. */
+export const ORDINARY_SECONDS = 6;
+/** Every interactive step (and the opening state) gets one slot: a draw animation, then a still. */
+export const STEP_SLOT_SECONDS = 3;
 export const CROSSFADE_SECONDS = 0.3;
-export const TOTAL_CAP_SECONDS = 75;
-/** Compression never takes a card below this. */
-export const MIN_CARD_SECONDS = 2;
-/** An ordinary card draws in over this long (the player's intro), or half its length if shorter. */
+/** An ordinary card draws in over this long (the player's intro). */
 const INTRO_SECONDS = 2;
-/** A step draws in over this long, or its whole slot if shorter. */
+/** A step draws in over this long at the start of its slot. */
 const STEP_DRAW_SECONDS = 1;
 
 export interface TimelineEntry {
@@ -28,35 +24,27 @@ export interface Timeline { entries: readonly TimelineEntry[]; total: number }
 /** One card as the timeline sees it. */
 export interface TimelineCard { steps: number }
 
-const naturalSeconds = ({ steps }: TimelineCard) => steps === 0
-  ? ORDINARY_SECONDS
-  : Math.min(INTERACTIVE_MAX_SECONDS, Math.max(INTERACTIVE_MIN_SECONDS, (steps + 1) * INTERACTIVE_STEP_SECONDS));
+const cardSeconds = ({ steps }: TimelineCard) => (steps === 0 ? ORDINARY_SECONDS : (steps + 1) * STEP_SLOT_SECONDS + CROSSFADE_SECONDS);
 
-/** Cards -> back-to-back entries that overlap by one cross-fade each. Over the cap, durations shrink in proportion (never below `MIN_CARD_SECONDS`). */
+/** Cards -> back-to-back entries that overlap by one cross-fade each, which only ever covers a card's tail after its last still. No cap: the story is as long as its cards need. */
 export function storyTimeline(cards: readonly TimelineCard[]): Timeline {
-  if (cards.length === 0) return { entries: [], total: 0 };
-  const overlap = (cards.length - 1) * CROSSFADE_SECONDS;
-  const natural = cards.map(naturalSeconds);
-  const sum = natural.reduce((a, b) => a + b, 0);
-  const scale = sum - overlap > TOTAL_CAP_SECONDS ? (TOTAL_CAP_SECONDS + overlap) / sum : 1;
   const entries: TimelineEntry[] = [];
   let start = 0;
   for (const [index, card] of cards.entries()) {
-    const duration = scale === 1 ? natural[index]! : Math.max(MIN_CARD_SECONDS, natural[index]! * scale);
+    const duration = cardSeconds(card);
     entries.push({ index, steps: card.steps, start, duration });
     start += duration - CROSSFADE_SECONDS;
   }
-  const last = entries[entries.length - 1]!;
-  return { entries, total: last.start + last.duration };
+  const last = entries[entries.length - 1];
+  return { entries, total: last ? last.start + last.duration : 0 };
 }
 
-/** The card's own frame `local` seconds in (clamped to its length): an ordinary card draws in then holds; an interactive card reaches step k at k equal slots. */
+/** The card's own frame `local` seconds in (clamped to its length): an ordinary card draws in then holds; an interactive card reaches step k at 3k s, drawing for 1 s then holding. */
 export function cardFrame(entry: TimelineEntry, local: number): WrapFrame {
   const t = Math.min(Math.max(local, 0), entry.duration);
-  if (entry.steps === 0) return { progress: Math.min(1, t / Math.min(INTRO_SECONDS, entry.duration / 2)), step: 0 };
-  const slot = entry.duration / (entry.steps + 1);
-  const step = Math.min(entry.steps, Math.floor(t / slot));
-  return { progress: Math.min(1, (t - step * slot) / Math.min(STEP_DRAW_SECONDS, slot)), step };
+  if (entry.steps === 0) return { progress: Math.min(1, t / INTRO_SECONDS), step: 0 };
+  const step = Math.min(entry.steps, Math.floor(t / STEP_SLOT_SECONDS));
+  return { progress: Math.min(1, (t - step * STEP_SLOT_SECONDS) / STEP_DRAW_SECONDS), step };
 }
 
 export interface TimelineMoment {

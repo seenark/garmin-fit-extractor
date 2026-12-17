@@ -35,21 +35,21 @@ async function mock(page: Page) {
 const story = (page: Page) => page.getByTestId("wrap-story");
 
 test("the video button renders every card into one MP4 download", async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   await mock(page);
   await page.goto("/wrap/2026");
   await expect(story(page)).toBeVisible();
   await expect(page.getByTestId("wrap-video-unsupported")).toHaveCount(0);
   const button = page.getByTestId("wrap-video");
   await expect(button).toBeEnabled();
-  const pending = page.waitForEvent("download", { timeout: 220_000 });
+  const pending = page.waitForEvent("download", { timeout: 460_000 });
   await button.click();
   await expect(button).toBeDisabled();
   const download = await pending;
   expect(download.suggestedFilename()).toBe("year-wrap-2026.mp4");
   const mp4 = await readFile((await download.path())!);
   expect(mp4.subarray(4, 8).toString()).toBe("ftyp");
-  // Several 4 s cards at 1080x1920: far more than a header and one frame.
+  // Several 6 s cards at 1080x1920: far more than a header and one frame.
   expect(mp4.length).toBeGreaterThan(100_000);
   await expect(button).toBeEnabled();
 });
