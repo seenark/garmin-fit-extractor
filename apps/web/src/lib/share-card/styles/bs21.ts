@@ -25,11 +25,11 @@ const contrast = (a: string, b: string) => {
 };
 
 interface Span { min: number; max: number }
-interface Profile { margin: number; top: number; bottom: number; gap: number; brand: number; radius: number; header: Span; congrats: Span; slip: Span; lower: Span; secondary: Span }
+interface Profile { margin: number; top: number; bottom: number; gap: number; brand: number; radius: number; splitRow: number; header: Span; congrats: Span; slip: Span; lower: Span; secondary: Span }
 const PROFILE: Record<ShareSize, Profile> = {
-  story: { margin: 60, top: 70, bottom: 50, gap: 22, brand: 56, radius: 30, header: { min: 190, max: 230 }, congrats: { min: 180, max: 220 }, slip: { min: 140, max: 180 }, lower: { min: 300, max: 1000 }, secondary: { min: 130, max: 180 } },
-  portrait: { margin: 56, top: 50, bottom: 36, gap: 18, brand: 46, radius: 26, header: { min: 150, max: 180 }, congrats: { min: 140, max: 170 }, slip: { min: 110, max: 140 }, lower: { min: 260, max: 800 }, secondary: { min: 104, max: 140 } },
-  square: { margin: 36, top: 32, bottom: 24, gap: 14, brand: 38, radius: 22, header: { min: 100, max: 120 }, congrats: { min: 56, max: 90 }, slip: { min: 90, max: 120 }, lower: { min: 300, max: 2000 }, secondary: { min: 88, max: 110 } },
+  story: { margin: 60, top: 70, bottom: 50, gap: 22, brand: 56, radius: 30, splitRow: 84, header: { min: 190, max: 230 }, congrats: { min: 180, max: 220 }, slip: { min: 140, max: 180 }, lower: { min: 300, max: 1000 }, secondary: { min: 130, max: 180 } },
+  portrait: { margin: 56, top: 50, bottom: 36, gap: 18, brand: 46, radius: 26, splitRow: 84, header: { min: 150, max: 180 }, congrats: { min: 140, max: 170 }, slip: { min: 110, max: 140 }, lower: { min: 260, max: 800 }, secondary: { min: 104, max: 140 } },
+  square: { margin: 36, top: 32, bottom: 20, gap: 14, brand: 56, radius: 22, splitRow: 60, header: { min: 100, max: 120 }, congrats: { min: 56, max: 90 }, slip: { min: 90, max: 120 }, lower: { min: 300, max: 2000 }, secondary: { min: 104, max: 130 } },
 };
 
 /** Stacks rows from `min` heights, growing each towards `max` in turn; shrinks all proportionally when they do not fit. Spare space beyond every `max` becomes extra gap, centred. */
@@ -141,13 +141,24 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   }
 
   function congrats(x: number, y: number, w: number, h: number): string {
-    const hs = Math.max(20, Math.min(h * .34, 40));
-    const head = fitText("Congratulations, Finisher!", { weight: 700, italic: true }, hs, w, measure, .55);
-    const sub = fitText("Every step brought you here.", { weight: 500, italic: false }, head.size * .72, w, measure, .6);
-    const total = head.size * .8 + 10 + sub.size * .8;
+    if (square) {
+      const hs = Math.max(20, Math.min(h * .34, 40));
+      const head = fitText("Congratulations, Finisher!", { weight: 700, italic: true }, hs, w, measure, .55);
+      const sub = fitText("Every step brought you here.", { weight: 500, italic: false }, head.size * .72, w, measure, .6);
+      const total = head.size * .8 + 10 + sub.size * .8;
+      const top = y + (h - total) / 2;
+      return text({ x, y: top + head.size * .8, text: head.text, size: head.size, fill: accentInk, weight: 700, italic: true })
+        + text({ x, y: top + head.size * .8 + 10 + sub.size * .8, text: sub.text, size: sub.size, fill: theme.ink, weight: 500 });
+    }
+    const first = fitText("Congratulations,", { weight: 700, italic: true }, Math.min(h * .27, 64), w, measure, .55);
+    const hs = first.size, line = hs * 1.02;
+    const sub = fitText("Every step brought", { weight: 500, italic: false }, hs * .56, w, measure, .6);
+    const total = hs * .8 + line + 12 + sub.size * .8 + sub.size * 1.15;
     const top = y + (h - total) / 2;
-    return text({ x, y: top + head.size * .8, text: head.text, size: head.size, fill: accentInk, weight: 700, italic: true })
-      + text({ x, y: top + head.size * .8 + 10 + sub.size * .8, text: sub.text, size: sub.size, fill: theme.ink, weight: 500 });
+    const head = (at: number, copy: string) => text({ x, y: at, text: copy, size: hs, fill: accentInk, weight: 700, italic: true });
+    const body = (at: number, copy: string) => text({ x, y: at, text: copy, size: sub.size, fill: theme.ink, weight: 500 });
+    const base = top + hs * .8 + line + 12 + sub.size * .8;
+    return head(top + hs * .8, first.text) + head(top + hs * .8 + line, "Finisher!") + body(base, sub.text) + body(base + sub.size * 1.15, "you here.");
   }
 
   const heroPanels = (x: number, y: number, w: number, h: number): string =>
@@ -179,8 +190,8 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   function splitsPanel(x: number, y: number, w: number, h: number): string {
     const list = model.splits!;
     const pad = Math.max(14, Math.min(w, h) * .06);
-    const rh = Math.min(84, (h - 2 * pad) / (list.length + 1)), fs = Math.min(rh * .52, 40);
-    const mid = x + w / 2, top = y + (h - rh * (list.length + 1)) / 2;
+    const rh = Math.min(P.splitRow, (h - 2 * P.radius) / (list.length + 1)), fs = Math.min(rh * .52, 40);
+    const mid = x + w / 2, top = y + P.radius;
     const row = (index: number, label: string, time: string, ink: string, weight: 500 | 700) => {
       const base = top + rh * index + rh / 2 + fs * .36;
       const l = fitText(label, { weight, italic: weight === 700 }, fs, w / 2 - pad - 14, measure, .6);
@@ -206,6 +217,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
   }
 
   const brandSpace = model.brandMark ? P.brand : 0;
+  const splitsNeed = model.splits ? (model.splits.length + 1) * P.splitRow + 2 * P.radius : 0;
   const avail = height - P.top - P.bottom - brandSpace;
   const hasLower = Boolean(model.route || model.splits);
   const hasSecondary = secondaryViews.length > 0;
@@ -229,7 +241,7 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
           { span: { min: 110, max: 150 }, kind: "hero" },
         ];
         if (model.timeOfDay) col.push({ span: P.slip, kind: "slip" });
-        if (model.splits) col.push({ span: { min: 150, max: 420 }, kind: "splits" });
+        if (model.splits) col.push({ span: { min: 150, max: model.route ? 420 : Math.max(150, splitsNeed) }, kind: "splits" });
         const cells = flow(col.map((c) => c.span), y, h, P.gap);
         for (const [j, c] of col.entries()) {
           const cell = cells[j]!;
@@ -241,12 +253,14 @@ function render(model: ShareCardModel, ctx: ShareRenderContext): string {
       }
     }
   } else {
-    const rows: { span: Span; kind: "header" | "congrats" | "slip" | "lower" | "secondary" }[] = [
-      { span: P.header, kind: "header" }, { span: P.congrats, kind: "congrats" },
-    ];
-    if (model.timeOfDay) rows.push({ span: P.slip, kind: "slip" });
-    if (hasLower) rows.push({ span: P.lower, kind: "lower" });
-    if (hasSecondary) rows.push({ span: P.secondary, kind: "secondary" });
+    const rows: { span: Span; kind: "header" | "congrats" | "slip" | "lower" | "secondary" }[] = [];
+    // Without a route the splits panel sizes to its table; the rows around it take the freed height.
+    const snug = !model.route && model.splits !== null;
+    const roomy = (span: Span): Span => snug ? { min: span.min, max: span.max * 1.5 } : span;
+    rows.push({ span: roomy(P.header), kind: "header" }, { span: roomy(P.congrats), kind: "congrats" });
+    if (model.timeOfDay) rows.push({ span: roomy(P.slip), kind: "slip" });
+    if (hasLower) rows.push({ span: snug ? { min: splitsNeed, max: splitsNeed } : P.lower, kind: "lower" });
+    if (hasSecondary) rows.push({ span: roomy(P.secondary), kind: "secondary" });
     const placed = flow(rows.map((row) => row.span), P.top, avail, P.gap);
     for (const [i, row] of rows.entries()) {
       const { y, h } = placed[i]!;
