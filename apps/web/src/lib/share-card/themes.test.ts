@@ -16,9 +16,9 @@ function contrast(a: string, b: string): number {
 
 const themes = Object.values(COLOR_THEMES);
 
-test("ships 38 themes with unique ids matching their keys", () => {
-  expect(themes).toHaveLength(38);
-  expect(new Set(themes.map((t) => t.id)).size).toBe(38);
+test("ships 39 themes with unique ids matching their keys", () => {
+  expect(themes).toHaveLength(39);
+  expect(new Set(themes.map((t) => t.id)).size).toBe(39);
   for (const [key, theme] of Object.entries(COLOR_THEMES)) expect<string>(theme.id).toBe(key);
 });
 

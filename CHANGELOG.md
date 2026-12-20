@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — BS21 race-slip Share Style and BS21 2026 theme
+
+- New Share Style "BS21" in a new group "สลิปงานวิ่ง": a race E-Slip layout with the title and distance as the header, the two main numbers, start and finish time of day, Route Shape with optional Map Context beside the Split table, and the three extra numbers across the bottom. Works at all three sizes, over a photo or transparent background, and as a Share Video.
+- New Color Theme "BS21 2026": navy on sky blue, last in the theme strip. Available on every card that uses Color Themes.
+
 ## Unreleased — Full route grid on the Summary Card and Year Wrap
 
 - "แยกทีละรัน" now fills the grid for the image size: up to 24 maps on 1080×1920, 20 on 1080×1350 and 16 on 1080×1080, on the Summary Card and the Year Wrap routes slide. With more runs than maps it shows Races first, then the longest runs, skips a route that repeats one already shown, and orders the maps by date. It used to show the 12 latest runs.

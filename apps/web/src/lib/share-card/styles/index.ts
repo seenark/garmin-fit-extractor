@@ -16,7 +16,7 @@ export interface ShareStyle {
   render(model: ShareCardModel, ctx: ShareRenderContext): string;
 }
 
-export type ShareStyleGroupId = "classic" | "designed" | "apps" | "sport";
+export type ShareStyleGroupId = "classic" | "designed" | "apps" | "sport" | "race";
 
 /** Display order of the style strip. Every registered style appears in exactly one group. */
 export const SHARE_STYLE_GROUPS: readonly { id: ShareStyleGroupId; name: string; styles: readonly ShareStyleId[] }[] = [
@@ -24,6 +24,7 @@ export const SHARE_STYLE_GROUPS: readonly { id: ShareStyleGroupId; name: string;
   { id: "designed", name: "ดีไซน์", styles: ["sheet", "ring", "bento", "poster", "neon", "stack", "medal", "bib", "receipt", "matrix", "scoreboard", "cover", "trail", "timeline", "swiss", "postcard"] },
   { id: "apps", name: "สไตล์แอป", styles: ["playing", "post", "chat", "feed", "bubble", "moments", "directions", "guide", "listing", "notes", "checklist", "gram", "episode", "reel", "cart", "course"] },
   { id: "sport", name: "สปอร์ตแบรนด์", styles: ["drop", "campaign", "retro", "heritage"] },
+  { id: "race", name: "สลิปงานวิ่ง", styles: ["bs21"] },
 ];
 
 export function shareStyleGroup(style: ShareStyleId): ShareStyleGroupId {
@@ -72,6 +73,7 @@ export const SHARE_STYLE_NAMES: Record<ShareStyleId, string> = {
   reel: "Reel",
   cart: "Cart",
   course: "Course",
+  bs21: "BS21",
 };
 
 /** Styles that draw no Route Shape, so they have nowhere to put Map Context. Known without loading a renderer, so the switch can say why it is off. */
@@ -121,6 +123,7 @@ const LOADERS: Record<ShareStyleId, () => Promise<ShareStyle>> = {
   reel: () => import("./reel").then((m) => m.reel),
   cart: () => import("./cart").then((m) => m.cart),
   course: () => import("./course").then((m) => m.course),
+  bs21: () => import("./bs21").then((m) => m.bs21),
 };
 
 const loaded = new Map<ShareStyleId, ShareStyle>();
