@@ -36,7 +36,8 @@ export type ColorThemeId =
   | "track"
   | "pool"
   | "sunrise"
-  | "forest-trail";
+  | "forest-trail"
+  | "bs21-2026";
 
 export interface ColorTheme {
   id: ColorThemeId;
@@ -224,6 +225,11 @@ export const COLOR_THEMES: Record<ColorThemeId, ColorTheme> = {
   "forest-trail": {
     id: "forest-trail", name: "Forest Trail", tone: "dark",
     background: "#0F1F17", surface: "#1A3125", ink: "#EDF3E6", muted: "#9DB5A2", accent: "#F2A93B", accent2: "#6BBF73",
+  },
+  // Original: Bangsaen21 2026 E-Slip, navy on sky blue
+  "bs21-2026": {
+    id: "bs21-2026", name: "BS21 2026", tone: "light",
+    background: "#4FC3F7", surface: "#8FD9F9", ink: "#14204A", muted: "#24477A", accent: "#1B2A6B", accent2: "#FFFFFF",
   },
 };
 

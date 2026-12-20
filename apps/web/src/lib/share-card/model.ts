@@ -122,6 +122,8 @@ export interface ShareCardModel {
   moment: Moment;
   /** Set only when Map Context is on, the style supports it, there is a route and the map image is ready. */
   map: { image: MapContextImage; fade: number; roundness: number } | null;
+  /** Start and finish clock time (H:MM:SS, 24-hour, browser time zone); finish is start plus elapsed time. Null without a valid startTime or duration. */
+  timeOfDay: { start: string; finish: string } | null;
   /** Translucent plate under the route (and its Map Context), set only over a photo or transparent background with a route and a value above 0. */
   plate: { opacity: number; roundness: number } | null;
 }
@@ -139,6 +141,16 @@ export function formatShareDate(localDate: string | null, startTime: string | nu
   const date = startTime ? new Date(startTime) : null;
   if (!date || Number.isNaN(date.getTime())) return null;
   return `${String(date.getDate()).padStart(2, "0")} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+const clock = (date: Date) => `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
+
+/** Start and finish time of day from startTime and the wall-clock elapsed time (timer time only when the activity has none). */
+export function formatTimeOfDay(startTime: string | null, summary: Pick<ShareInput["summary"], "elapsedTimeSeconds" | "timerTimeSeconds">): ShareCardModel["timeOfDay"] {
+  const start = startTime ? new Date(startTime) : null;
+  const duration = summary.elapsedTimeSeconds ?? summary.timerTimeSeconds;
+  if (!start || Number.isNaN(start.getTime()) || duration === null || !Number.isFinite(duration) || duration < 0) return null;
+  return { start: clock(start), finish: clock(new Date(start.getTime() + Math.round(duration) * 1000)) };
 }
 
 export function buildShareCardModel(input: ShareInput, options: ShareOptions): ShareCardModel {
@@ -163,6 +175,7 @@ export function buildShareCardModel(input: ShareInput, options: ShareOptions): S
     map: options.mapContext && SHARE_STYLE_MAP_CONTEXT[options.style] && input.mapImage && input.routeShape && options.showRoute
       ? { image: input.mapImage, fade: options.mapFade, roundness: options.mapRoundness }
       : null,
+    timeOfDay: formatTimeOfDay(input.startTime, input.summary),
     plate: options.showRoute && options.background !== "theme" && options.routeBackdrop > 0 ? { opacity: options.routeBackdrop, roundness: options.mapRoundness } : null,
   };
 }

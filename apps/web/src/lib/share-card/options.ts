@@ -41,7 +41,8 @@ export type ShareStyleId =
   | "heritage"
   | "reel"
   | "cart"
-  | "course";
+  | "course"
+  | "bs21";
 export type ShareSize = "story" | "portrait" | "square";
 export type ShareBackground = "theme" | "photo" | "transparent";
 
