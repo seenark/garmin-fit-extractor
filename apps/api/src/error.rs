@@ -31,6 +31,7 @@ pub struct ApiError {
     message: &'static str,
     file_name: Option<String>,
     account_status: Option<UserStatus>,
+    location: Option<&'static std::panic::Location<'static>>,
 }
 
 impl ApiError {
@@ -41,7 +42,17 @@ impl ApiError {
             message,
             file_name: None,
             account_status: None,
+            location: None,
         }
+    }
+
+    pub fn at(mut self, location: &'static std::panic::Location<'static>) -> Self {
+        self.location = Some(location);
+        self
+    }
+
+    pub fn location(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.location
     }
 
     pub fn with_file_name(mut self, file_name: String) -> Self {

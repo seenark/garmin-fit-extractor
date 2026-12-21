@@ -881,114 +881,19 @@ async fn deleting_during_first_snapshot_chunk_returns_unavailable_and_rolls_back
         body::Body,
         http::{Request, StatusCode, header::CONTENT_DISPOSITION},
     };
-    use garmin_fit_extractor_api::{
-        app::{AppState, router},
-        auth::{AuthState, hash_token},
-    };
-    use sha2::{Digest, Sha256};
-    use std::{path::PathBuf, sync::Arc, time::Duration};
+    use std::time::Duration;
     use tower::ServiceExt;
 
     let (pool, admin, schema) = export_test_pool().await;
-    let owner = Uuid::new_v4();
-    let id = Uuid::new_v4();
-    let source = Uuid::new_v4();
-    let session = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$1,'cancel-export-test@example.test','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','Approved')")
-        .bind(owner.to_string()).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,'2026-01-01T00:00:00Z','2099-01-01T00:00:00Z')")
-        .bind(hash_token(&session)).bind(owner.to_string()).execute(&pool).await.unwrap();
-    let input = include_bytes!("fixtures/runs/native_export_consumers.fit");
-    let run = activity(id, (0..2048).map(|index| index % 8));
-    let legacy = garmin_fit_extractor_api::fit::normalize::normalize(
-        &garmin_fit_extractor_api::fit::raw::decode_raw(input).unwrap(),
-        "",
-    );
-    sqlx::query("INSERT INTO runs_sources(id,owner_id,sha256,size_bytes,bytes,integrity) VALUES($1,$2,$3,$4,$5,'verified')")
-        .bind(source.to_string()).bind(owner.to_string()).bind(Sha256::digest(input).to_vec())
-        .bind(input.len() as i64).bind(input.as_slice()).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO runs_activities(id,owner_id,source_id,session_index,start_time,end_time,start_order,end_order,summary,observation_group_id,observation_fingerprint,desired_versions,processing_status) VALUES($1,$2,$3,0,$4,$5,$4::timestamptz,$5::timestamptz,$6::jsonb,$1,$7,'{}','ready')")
-        .bind(id.to_string()).bind(owner.to_string()).bind(source.to_string())
-        .bind(run["normalized"]["startTime"].as_str().unwrap())
-        .bind(run["normalized"]["endTime"].as_str().unwrap())
-        .bind(run["normalized"]["summary"].to_string()).bind(Sha256::digest(input).to_vec())
-        .execute(&pool).await.unwrap();
-    let mut revisions = Vec::new();
-    for stage in ["decoded", "normalized", "analysis"] {
-        let revision = Uuid::new_v4().to_string();
-        let archive = (stage != "analysis").then(|| serde_json::to_vec(&run[stage]).unwrap());
-        let payload = if let Some(document) = archive.as_ref() {
-            let mut metadata = if stage == "decoded" {
-                json!({"schemaVersion":"2.0.0"})
-            } else {
-                json!({"schemaVersion":"2.0.0","startTime":run[stage]["startTime"],"endTime":run[stage]["endTime"],"summary":run[stage]["summary"],"subtype":run[stage]["subtype"]})
-            };
-            metadata["documents"] = json!({"archive":{"byteLength":document.len(),"sha256":format!("{:x}",Sha256::digest(document)),"chunkCount":document.len().div_ceil(65536)}});
-            metadata
-        } else {
-            run[stage].clone()
-        };
-        sqlx::query("INSERT INTO runs_revisions(id,owner_id,activity_id,stage,generation,versions,input_revision_ids,payload,legacy_projection,validation) VALUES($1,$2,$3,$4,1,'{}','[]',$5::jsonb,$6::jsonb,'{}')")
-            .bind(&revision).bind(owner.to_string()).bind(id.to_string()).bind(stage)
-            .bind(payload.to_string()).bind((stage == "normalized").then(|| serde_json::to_string(&legacy).unwrap()))
-            .execute(&pool).await.unwrap();
-        if let Some(document) = archive {
-            for (position, chunk) in document.chunks(65536).enumerate() {
-                sqlx::query("INSERT INTO runs_revision_chunks(revision_id,owner_id,document,position,payload) VALUES($1,$2,'archive',$3,$4)")
-                    .bind(&revision).bind(owner.to_string()).bind(position as i64).bind(chunk)
-                    .execute(&pool).await.unwrap();
-            }
-        }
-        revisions.push(revision);
-    }
-    let manifest = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO runs_manifests(id,owner_id,activity_id,decoded_revision_id,normalized_revision_id,analysis_revision_id,generation,versions) VALUES($1,$2,$3,$4,$5,$6,1,$7::jsonb)")
-        .bind(&manifest).bind(owner.to_string()).bind(id.to_string())
-        .bind(&revisions[0]).bind(&revisions[1]).bind(&revisions[2])
-        .bind(json!({"observationRule":OBSERVATION_RULE}).to_string()).execute(&pool).await.unwrap();
-    sqlx::query("UPDATE runs_activities SET current_manifest_id=$1 WHERE id=$2")
-        .bind(&manifest)
-        .bind(id.to_string())
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO runs_estimates(id,owner_id,activity_id,evidence_cutoff,computed_at,generation,manifest_id,payload) VALUES($1,$2,$3,$4,'2026-01-01T00:00:00Z',1,$5,$6::jsonb)")
-        .bind(Uuid::new_v4().to_string()).bind(owner.to_string()).bind(id.to_string())
-        .bind(run["normalized"]["endTime"].as_str().unwrap()).bind(&manifest)
-        .bind(run["historicalThresholds"].to_string()).execute(&pool).await.unwrap();
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            auth: Arc::new(AuthState::new(None)),
-            app_origin: None,
-        },
-        PathBuf::from("nonexistent-test-static"),
-    );
+    let (owner, id, session) = seed_exportable_run(&pool, 2048).await;
+    let app = export_app(&pool);
     let selection = json!({"activityIds":[id],"mode":"full","includeLocation":false,"includeDeviceIdentifiers":false});
 
     // Without a tombstone, the native archive OutputWrite failure retains its storage error code.
     sqlx::raw_sql("CREATE FUNCTION first_snapshot_chunk() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test export storage failure'; END $$; CREATE TRIGGER first_snapshot_chunk BEFORE INSERT ON runs_export_chunks FOR EACH ROW EXECUTE FUNCTION first_snapshot_chunk()")
         .execute(&pool).await.unwrap();
-    let failed = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v2/runs/exports")
-                .header("cookie", format!("garmin_fit_session={session}"))
-                .header("content-type", "application/json")
-                .body(Body::from(selection.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    let failed_body: Value = serde_json::from_slice(
-        &axum::body::to_bytes(failed.into_body(), 1024 * 1024)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let (failed_status, failed_body) = post_export(app.clone(), &session, id).await;
+    assert_eq!(failed_status, 500);
     assert_eq!(failed_body["error"]["code"], "RUNS_STORAGE_FAILED");
 
     // Block the real first materialized INSERT, not a mocked serializer callback.
@@ -1128,7 +1033,7 @@ async fn deleting_during_first_snapshot_chunk_returns_unavailable_and_rolls_back
     admin.close().await;
 }
 
-async fn seed_exportable_run(pool: &sqlx::PgPool) -> (Uuid, Uuid, String) {
+async fn seed_exportable_run(pool: &sqlx::PgPool, samples: usize) -> (Uuid, Uuid, String) {
     use garmin_fit_extractor_api::auth::hash_token;
     use sha2::{Digest, Sha256};
     let owner = Uuid::new_v4();
@@ -1140,7 +1045,7 @@ async fn seed_exportable_run(pool: &sqlx::PgPool) -> (Uuid, Uuid, String) {
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,'2026-01-01T00:00:00Z','2099-01-01T00:00:00Z')")
         .bind(hash_token(&session)).bind(owner.to_string()).execute(pool).await.unwrap();
     let input = include_bytes!("fixtures/runs/native_export_consumers.fit");
-    let run = activity(id, (0..64).map(|index| index % 8));
+    let run = activity(id, (0..samples).map(|index| index % 8));
     let legacy = garmin_fit_extractor_api::fit::normalize::normalize(
         &garmin_fit_extractor_api::fit::raw::decode_raw(input).unwrap(),
         "",
@@ -1242,7 +1147,7 @@ fn export_app(pool: &sqlx::PgPool) -> axum::Router {
 #[tokio::test]
 async fn concurrent_exports_for_one_owner_both_succeed() {
     let (pool, admin, schema) = export_test_pool().await;
-    let (_, id, session) = seed_exportable_run(&pool).await;
+    let (_, id, session) = seed_exportable_run(&pool, 64).await;
     let app = export_app(&pool);
     let (first, second) = tokio::join!(
         post_export(app.clone(), &session, id),
@@ -1261,7 +1166,7 @@ async fn concurrent_exports_for_one_owner_both_succeed() {
 #[tokio::test]
 async fn export_waiting_on_an_exclusive_owner_lock_returns_busy() {
     let (pool, admin, schema) = export_test_pool().await;
-    let (owner, id, session) = seed_exportable_run(&pool).await;
+    let (owner, id, session) = seed_exportable_run(&pool, 64).await;
     let app = export_app(&pool);
     let mut holder = admin.begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")

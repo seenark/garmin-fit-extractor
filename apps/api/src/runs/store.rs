@@ -41,25 +41,28 @@ pub(crate) fn database_error(_: sqlx::Error) -> ApiError {
 }
 #[track_caller]
 pub(crate) fn invalid() -> ApiError {
-    let at = std::panic::Location::caller();
-    tracing::warn!(file = at.file(), line = at.line(), "run document rejected");
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "INVALID_RUN_DOCUMENT",
         "Run document failed semantic validation.",
     )
+    .at(std::panic::Location::caller())
 }
 pub(crate) fn parse(text: &str) -> Result<Value, ApiError> {
     serde_json::from_str(text).map_err(|_| invalid())
 }
-pub(crate) fn timestamp(value: &Value) -> Result<DateTime<Utc>, ApiError> {
-    let text = value.as_str().ok_or_else(invalid)?;
+pub(crate) fn parse_timestamp(value: &Value) -> Option<DateTime<Utc>> {
+    let text = value.as_str()?;
     if !text.ends_with('Z') && !text.ends_with("+00:00") {
-        return Err(invalid());
+        return None;
     }
     DateTime::parse_from_rfc3339(text)
+        .ok()
         .map(|v| v.with_timezone(&Utc))
-        .map_err(|_| invalid())
+}
+#[track_caller]
+pub(crate) fn timestamp(value: &Value) -> Result<DateTime<Utc>, ApiError> {
+    parse_timestamp(value).ok_or_else(|| invalid())
 }
 pub(crate) async fn owner_lock(
     tx: &mut Transaction<'_, Postgres>,
@@ -152,11 +155,11 @@ pub(crate) async fn observation_identity(
     let fingerprint = decode_hash(
         normalized["observationFingerprint"]
             .as_str()
-            .ok_or_else(invalid)?,
+            .ok_or_else(|| invalid())?,
     )?;
     let strong = normalized["observationStrong"]
         .as_bool()
-        .ok_or_else(invalid)?;
+        .ok_or_else(|| invalid())?;
     let peer = if strong {
         sqlx::query("SELECT id,observation_group_id FROM runs_activities WHERE owner_id=$1 AND observation_fingerprint=$2 AND id<>$3 ORDER BY id LIMIT 1")
             .bind(owner).bind(&fingerprint).bind(activity).fetch_optional(&mut **tx).await.map_err(database_error)?
@@ -186,7 +189,7 @@ pub(crate) async fn observation_identity(
     // incoming and outgoing claims already recorded in its evidence array.
     let retained: Vec<String> = sqlx::query_scalar("SELECT item::text FROM runs_activities a CROSS JOIN LATERAL jsonb_array_elements(a.duplicate_evidence) item JOIN runs_activities peer ON peer.owner_id=a.owner_id AND peer.id=item->>'activityId' WHERE a.owner_id=$1 AND a.id=$2 AND peer.id<>$2 AND ((item->>'rule'=$3 AND item->>'strength'='strong' AND $4 AND peer.observation_fingerprint=$5) OR (item->>'rule'='exact-boundaries-v1' AND item->>'strength'='weak' AND peer.start_order=$6::timestamptz AND peer.end_order=$7::timestamptz AND NOT ($4 AND peer.observation_fingerprint=$5)))")
         .bind(owner).bind(activity).bind(super::stream::OBSERVATION_RULE).bind(strong).bind(&fingerprint).bind(normalized["startTime"].as_str()).bind(normalized["endTime"].as_str()).fetch_all(&mut **tx).await.map_err(database_error)?;
-    let claims = evidence.as_array_mut().ok_or_else(invalid)?;
+    let claims = evidence.as_array_mut().ok_or_else(|| invalid())?;
     for claim in retained {
         let claim = parse(&claim)?;
         if !claims.contains(&claim) {
@@ -273,7 +276,7 @@ async fn accept_staged(
     invalidate_cutoffs(
         &mut tx,
         &owner,
-        normalized["endTime"].as_str().ok_or_else(invalid)?,
+        normalized["endTime"].as_str().ok_or_else(|| invalid())?,
     )
     .await
     .map_err(database_error)?;

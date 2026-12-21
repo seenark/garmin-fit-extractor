@@ -480,9 +480,9 @@ const MAX_SEGMENTS_LIMIT: i64 = 30;
 fn page_bounds(
     offset: Option<i64>,
     limit: Option<i64>,
-    (name, default, max): (&str, i64, i64),
+    (name, max): (&str, i64),
 ) -> Result<(usize, usize), String> {
-    let limit = limit.unwrap_or(default);
+    let limit = limit.unwrap_or(max);
     if !(1..=max).contains(&limit) {
         return Err(format!("{name}Limit must be between 1 and {max}."));
     }
@@ -514,15 +514,11 @@ fn project_activity(activity: &mut Value, args: &ActivityArguments) -> Result<()
     {
         return Err("include must list each of \"laps\" and \"segments\" at most once.".into());
     }
-    let laps_page = page_bounds(
-        args.laps_offset,
-        args.laps_limit,
-        ("laps", 10, MAX_LAPS_LIMIT),
-    )?;
+    let laps_page = page_bounds(args.laps_offset, args.laps_limit, ("laps", MAX_LAPS_LIMIT))?;
     let segments_page = page_bounds(
         args.segments_offset,
         args.segments_limit,
-        ("segments", 30, MAX_SEGMENTS_LIMIT),
+        ("segments", MAX_SEGMENTS_LIMIT),
     )?;
     let Some(object) = activity.as_object_mut() else {
         return Ok(());
