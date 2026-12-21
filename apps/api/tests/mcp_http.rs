@@ -910,14 +910,9 @@ async fn get_activity_samples_returns_recorded_records_refuses_over_cap_and_isol
     );
     assert!(ten["rows"].as_array().unwrap().len() > rows.len().min(2));
 
-    // The cap is 600 rows at 1 s and 200 rows at 5/10/30 s: exactly the span is served, one more
-    // second is an error that names the largest allowed window, never a truncated answer.
-    for (resolution, span, cap) in [
-        (1, 600, 600),
-        (5, 1000, 200),
-        (10, 2000, 200),
-        (30, 6000, 200),
-    ] {
+    // The window is 600 s at 1 s and 1,000 / 2,000 / 6,000 s at 5 / 10 / 30 s: exactly the span is
+    // served, one more second is an error that names the largest allowed window in seconds.
+    for (resolution, span) in [(1, 600), (5, 1000), (10, 2000), (30, 6000)] {
         let at_cap = call(
             &app,
             a,
@@ -936,9 +931,9 @@ async fn get_activity_samples_returns_recorded_records_refuses_over_cap_and_isol
         assert_eq!(over["isError"], true);
         let text = over["content"][0]["text"].as_str().unwrap();
         assert!(
-            text.contains(&format!("{span} s"))
-                && text.contains(&format!("at most {cap} rows"))
-                && text.contains(&format!("toElapsed at most {span}")),
+            text.contains(&format!("at most {span} s"))
+                && text.contains(&format!("toElapsed at most {span}"))
+                && !text.contains("rows"),
             "{text}"
         );
     }
@@ -3604,7 +3599,14 @@ async fn get_activity_is_an_overview_and_pages_laps_and_segments_on_request() {
     for (arguments, expected) in [
         (json!({"lapsLimit":11}), "between 1 and 10"),
         (json!({"segmentsLimit":31}), "between 1 and 30"),
-        (json!({"include":["x"]}), "laps"),
+        (
+            json!({"include":["foo"]}),
+            "Unknown include value \"foo\"; allowed: laps, segments.",
+        ),
+        (
+            json!({"include":["laps","segments","laps"]}),
+            "include lists \"laps\" more than once.",
+        ),
     ] {
         let result = get(arguments).await;
         let text = error_message(&result);

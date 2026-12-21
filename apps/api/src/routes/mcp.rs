@@ -504,15 +504,20 @@ fn page(items: Vec<Value>, (offset, limit): (usize, usize)) -> Value {
 fn project_activity(activity: &mut Value, args: &ActivityArguments) -> Result<(), String> {
     let include = args.include.as_deref().unwrap_or_default();
     let wants = |section: &str| include.iter().any(|name| name == section);
-    let mut unique = include.to_vec();
-    unique.sort();
-    unique.dedup();
-    if unique.len() != include.len()
-        || include
-            .iter()
-            .any(|name| !matches!(name.as_str(), "laps" | "segments"))
+    if let Some(unknown) = include
+        .iter()
+        .find(|name| !matches!(name.as_str(), "laps" | "segments"))
     {
-        return Err("include must list each of \"laps\" and \"segments\" at most once.".into());
+        return Err(format!(
+            "Unknown include value {unknown:?}; allowed: laps, segments."
+        ));
+    }
+    if let Some((_, repeated)) = include
+        .iter()
+        .enumerate()
+        .find(|(index, name)| include[..*index].contains(name))
+    {
+        return Err(format!("include lists {repeated:?} more than once."));
     }
     let laps_page = page_bounds(args.laps_offset, args.laps_limit, ("laps", MAX_LAPS_LIMIT))?;
     let segments_page = page_bounds(
@@ -669,7 +674,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let (from, to) = (args.from_elapsed, args.to_elapsed);
             let too_wide = || {
                 format!(
-                    "At {resolution} s resolution one call returns at most {rows} rows: a window of at most {allowed} s, so toElapsed at most {} for this fromElapsed. Request a narrower window or a coarser resolution.",
+                    "At {resolution} s resolution a window is at most {allowed} s, so toElapsed at most {} for this fromElapsed. Request a narrower window or a coarser resolution.",
                     from + allowed
                 )
             };
@@ -1608,7 +1613,7 @@ fn tools() -> Vec<(Tool, Value)> {
         ),
         tool(
             Tool::GetActivity,
-            "Get the coach JSON for one Run Activity (quality, threshold, zones, matched workout, provenance). Default is an overview with lapCount and segmentCount; include adds laps and segments, paged. Read them before asking for samples. localDate is the activity's local calendar date, not import time or UTC.",
+            "Get the coach JSON for one Run Activity (quality, threshold, zones, matched workout, provenance). Default is an overview with lapCount and segmentCount; include adds laps and segments. Page with lapsOffset/lapsLimit (max 10) and segmentsOffset/segmentsLimit (max 30), following nextOffset. Read them before asking for samples. localDate is the activity's local calendar date, not import time or UTC.",
             json!({
                 "activityId": {"type": "string", "description": "From list_activities."},
                 "include": {"type": "array", "items": {"type": "string", "enum": ["laps", "segments"]}, "description": "Sections to add."},
