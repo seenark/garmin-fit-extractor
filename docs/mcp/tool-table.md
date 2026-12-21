@@ -49,7 +49,7 @@ A `tools/call` for a tool outside the token's scopes gets HTTP 403 with a `WWW-A
 | `list_activities` | 1-50 rows per call, default 10; `nextOffset` pages |
 | `get_activity` | laps 10 per page, segments 30 per page; `nextOffset` pages each section |
 | Busy account | export-backed tools may return `EXPORT_BUSY` (retry after a few seconds) while an import or deletion holds the account |
-| `get_activity_samples` | 600 rows at 1 s; 200 rows when aggregated (5, 10, 30 s with min and max); window at most 600 s at 1 s, 1,000 / 2,000 / 6,000 s at 5 / 10 / 30 s; wider windows are refused, not truncated |
+| `get_activity_samples` | window at most 600 s at 1 s, 1,000 / 2,000 / 6,000 s at 5 / 10 / 30 s; wider windows are refused, not truncated. At 1 s a window returns at most 600 recorded rows. Aggregated windows (5, 10, 30 s with min and max) hold 200 intervals, plus one extra row wherever an interval splits at a lap, segment, pause or gap boundary |
 | `get_plan` | at most 400 days |
 | Batches | 1-100 operations; all-or-nothing |
 | `sync_garmin` | once per 5 minutes per account; waits up to 30 s, then returns a `jobId` for `get_sync_status` |

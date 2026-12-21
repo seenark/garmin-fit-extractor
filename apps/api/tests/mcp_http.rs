@@ -972,6 +972,31 @@ async fn get_activity_samples_returns_recorded_records_refuses_over_cap_and_isol
 }
 
 #[tokio::test]
+async fn a_window_within_the_limit_is_served_even_past_200_intervals() {
+    let (app, pool) = app().await;
+    let alice = runner(&pool, "Approved").await;
+    let (activity, _) = import_fit(
+        &pool,
+        &alice,
+        include_bytes!("fixtures/runs/garmin_lt_pause.fit"),
+    )
+    .await;
+    let (_, tokens) = connect(&app, &alice).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    // A window off the interval grid touches 201 intervals; the window is within the 1,000 s limit.
+    let window = payload(
+        &call(
+            &app,
+            access,
+            "get_activity_samples",
+            json!({"activityId":activity,"fromElapsed":2.5,"toElapsed":1002.5,"resolutionSeconds":5,"metrics":["hr"]}),
+        )
+        .await,
+    );
+    assert_eq!(window["rows"].as_array().unwrap().len(), 201, "{window}");
+}
+
+#[tokio::test]
 async fn get_activity_samples_ignores_the_owner_export_lock_and_creates_no_export() {
     let (app, pool) = app().await;
     let alice = runner(&pool, "Approved").await;

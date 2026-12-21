@@ -687,8 +687,11 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             .await
             .map_err(error_text)??;
             let table = columnar(&window, &metrics, resolution == 1);
-            if table["rows"].as_array().map_or(0, Vec::len) > rows {
-                return Err(too_wide());
+            let returned = table["rows"].as_array().map_or(0, Vec::len);
+            if resolution == 1 && returned > rows {
+                return Err(format!(
+                    "This window holds {returned} recorded rows, more than {rows}: the activity records more than once per second. Request a narrower window or a coarser resolution."
+                ));
             }
             Ok(table)
         }
