@@ -455,14 +455,14 @@ pub async fn activity_samples(
     let owner_text = owner.to_string();
     let activity_text = activity.to_string();
     let mut transaction = pool.begin().await.or_internal()?;
-    sqlx::query("SET TRANSACTION READ ONLY")
+    sqlx::query("SET LOCAL statement_timeout='30s'")
         .execute(&mut *transaction)
         .await
         .or_internal()?;
     let row = sqlx::query(readable_runs!(
         "m.normalized_revision_id,n.payload::text AS normalized,r.payload::text AS analysis",
         "a.id=$2",
-        ""
+        " FOR SHARE OF a"
     ))
     .bind(&owner_text)
     .bind(&activity_text)
@@ -473,7 +473,6 @@ pub async fn activity_samples(
     let Some(row) = row else {
         return Err(missing_run(&mut transaction, &owner_text, &[activity_text]).await);
     };
-    drop(transaction);
     let revision: String = row.try_get("normalized_revision_id").or_internal()?;
     let metadata: Value =
         serde_json::from_str(&row.try_get::<String, _>("normalized").or_internal()?)
@@ -483,26 +482,26 @@ pub async fn activity_samples(
     if metadata["schemaVersion"] != "2.0.0" || !analysis.is_object() {
         return Err(invalid_selection());
     }
-    let read_pool = pool.clone();
-    let normalized: Value = tokio::task::spawn_blocking(move || {
-        let reader = super::stream::RevisionReader::new(
-            read_pool,
+    let (normalized, transaction) = tokio::task::spawn_blocking(move || {
+        let transaction = Rc::new(RefCell::new(transaction));
+        let reader = super::stream::RevisionReader::new_transaction(
+            Rc::clone(&transaction),
             owner_text,
             revision,
             "analysisInput",
             &metadata["documents"]["analysisInput"],
         )?;
-        serde_json::from_reader(reader).or_internal()
+        let normalized: Value = serde_json::from_reader(reader).or_internal()?;
+        let transaction = Rc::try_unwrap(transaction)
+            .map_err(|_| failed("samples transaction still shared"))?
+            .into_inner();
+        Ok::<_, ApiError>((normalized, transaction))
     })
     .await
     .or_internal()??;
-    Ok(sample_window(
-        &normalized,
-        &analysis,
-        window,
-        resolution,
-        metrics,
-    ))
+    let result = sample_window(&normalized, &analysis, window, resolution, metrics);
+    transaction.rollback().await.or_internal()?;
+    Ok(result)
 }
 
 fn sample_window(
