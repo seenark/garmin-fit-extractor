@@ -579,7 +579,12 @@ pub fn start_worker(pool: PgPool) {
             }
             if Instant::now() >= next_scan {
                 if let Err(error) = scan_versions(&pool).await {
-                    tracing::warn!(code = error.code(), "Runs version scan failed");
+                    tracing::warn!(
+                        code = error.code(),
+                        file = error.location().map(|at| at.file()),
+                        line = error.location().map(|at| at.line()),
+                        "Runs version scan failed"
+                    );
                 }
                 next_scan = Instant::now() + Duration::from_secs(60);
             }
@@ -587,7 +592,12 @@ pub fn start_worker(pool: PgPool) {
                 Ok(true) => {}
                 Ok(false) => sleep(Duration::from_secs(1)).await,
                 Err(error) => {
-                    tracing::warn!(code = error.code(), "Runs job failed");
+                    tracing::warn!(
+                        code = error.code(),
+                        file = error.location().map(|at| at.file()),
+                        line = error.location().map(|at| at.line()),
+                        "Runs job failed"
+                    );
                     sleep(Duration::from_secs(1)).await;
                 }
             }

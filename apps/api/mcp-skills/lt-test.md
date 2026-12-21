@@ -19,7 +19,7 @@ Runner's Garage uses the last 20 minutes (from the 10-minute Lap to the end) for
 ## Saving the result
 
 1. Find the run with `list_activities`. The runner chooses which run is the test; if two runs could be, ask. Never pick the fastest 30 minutes from history.
-2. Read it with `get_activity` and check the three manual Laps and the Data Quality.
+2. Read the run with `get_activity` and `get_activity.include` `["laps"]`. Check the three manual Laps and the Data Quality.
 3. Save it with `set_lt_test_run`. If the Laps do not show the start (only Auto Laps, or a missing Lap), ask the runner when the test started and pass `set_lt_test_run.windowStartMinute`.
 4. If it returns LT_TEST_NEEDS_CONFIRMATION, tell the runner what it found. Retry with `set_lt_test_run.confirm` only after they agree.
 

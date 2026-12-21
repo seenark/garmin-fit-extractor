@@ -26,13 +26,12 @@ pub const OBSERVATION_RULE: &str = "exact-stream-v3";
 const RECORD_BYTES: usize = 2 * 1024 * 1024;
 #[track_caller]
 fn invalid() -> ApiError {
-    let at = std::panic::Location::caller();
-    tracing::warn!(file = at.file(), line = at.line(), "run document rejected");
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "INVALID_RUN_DOCUMENT",
         "Run document failed semantic validation.",
     )
+    .at(std::panic::Location::caller())
 }
 fn storage() -> ApiError {
     ApiError::new(
@@ -531,8 +530,8 @@ impl Native {
         bitmap[number as usize / 64] & (1u64 << (number % 64)) != 0
     }
     fn rr_value(&self, reference: &Value) -> Result<Option<f64>, ApiError> {
-        let fields = self.rr_fields.as_ref().ok_or_else(invalid)?;
-        let number = reference["fieldNumber"].as_u64().ok_or_else(invalid)?;
+        let fields = self.rr_fields.as_ref().ok_or_else(|| invalid())?;
+        let number = reference["fieldNumber"].as_u64().ok_or_else(|| invalid())?;
         let mut candidates = fields.iter().filter(|field| {
             field.number as u64 == number
                 && reference["byteOffset"]
@@ -542,7 +541,7 @@ impl Native {
                     .as_u64()
                     .is_none_or(|parent| field.component == Some(parent))
         });
-        let field = candidates.next().ok_or_else(invalid)?;
+        let field = candidates.next().ok_or_else(|| invalid())?;
         if candidates.next().is_some() {
             return Err(invalid());
         }
@@ -550,10 +549,10 @@ impl Native {
             Some(value) => value
                 .as_u64()
                 .and_then(|n| usize::try_from(n).ok())
-                .ok_or_else(invalid)?,
-            None => field.values.len().checked_sub(1).ok_or_else(invalid)?,
+                .ok_or_else(|| invalid())?,
+            None => field.values.len().checked_sub(1).ok_or_else(|| invalid())?,
         };
-        field.values.get(index).copied().ok_or_else(invalid)
+        field.values.get(index).copied().ok_or_else(|| invalid())
     }
 }
 #[derive(Default)]
@@ -587,12 +586,12 @@ impl Lineage {
         let global = value["globalMessageNumber"]
             .as_u64()
             .filter(|n| *n <= u16::MAX as u64)
-            .ok_or_else(invalid)? as u16;
+            .ok_or_else(|| invalid())? as u16;
         let mut native = Native {
             global,
             ..Native::default()
         };
-        let fields = value["fields"].as_array().ok_or_else(invalid)?;
+        let fields = value["fields"].as_array().ok_or_else(|| invalid())?;
         if fields.len() > 512 {
             return Err(invalid());
         }
@@ -600,7 +599,7 @@ impl Lineage {
             let number = field["fieldNumber"]
                 .as_u64()
                 .filter(|n| *n <= 255)
-                .ok_or_else(invalid)? as u8;
+                .ok_or_else(|| invalid())? as u8;
             let valid = match field["validity"].as_str() {
                 Some("valid" | "mixed") => !field["value"].is_null(),
                 Some("invalid") => false,
@@ -716,8 +715,8 @@ impl Lineage {
         let index = value["messageIndex"]
             .as_u64()
             .and_then(|n| usize::try_from(n).ok())
-            .ok_or_else(invalid)?;
-        let message = self.messages.get(index).ok_or_else(invalid)?;
+            .ok_or_else(|| invalid())?;
+        let message = self.messages.get(index).ok_or_else(|| invalid())?;
         if value["globalMessageNumber"].as_u64() != Some(message.global as u64) {
             return Err(invalid());
         }
@@ -730,7 +729,7 @@ impl Lineage {
         let number = value["fieldNumber"]
             .as_u64()
             .filter(|n| *n <= 255)
-            .ok_or_else(invalid)? as u8;
+            .ok_or_else(|| invalid())? as u8;
         let identity = value.get("developerIdentity").unwrap_or(&Value::Null);
         let exists = if identity.is_null() {
             Native::bit(
@@ -894,8 +893,8 @@ impl SourceProof {
         let global = value["globalMessageNumber"]
             .as_u64()
             .and_then(|n| u16::try_from(n).ok())
-            .ok_or_else(invalid)?;
-        let fields = value["fields"].as_array().ok_or_else(invalid)?;
+            .ok_or_else(|| invalid())?;
+        let fields = value["fields"].as_array().ok_or_else(|| invalid())?;
         if fields.len() > 512 {
             return Err(invalid());
         }
@@ -942,7 +941,7 @@ impl SourceProof {
             let number = field["fieldNumber"]
                 .as_u64()
                 .and_then(|n| u8::try_from(n).ok())
-                .ok_or_else(invalid)?;
+                .ok_or_else(|| invalid())?;
             if !matches!(
                 field["validity"].as_str(),
                 Some("valid" | "mixed" | "invalid")
@@ -1023,7 +1022,7 @@ impl SourceProof {
                 }
             }
             if safe {
-                let coordinates = coordinates.ok_or_else(invalid)?;
+                let coordinates = coordinates.ok_or_else(|| invalid())?;
                 let value = if matches!((global, number), (78, 0) | (132, 9)) {
                     let values = match &field["value"] {
                         Value::Array(items) => items.iter().map(Value::as_f64).collect::<Vec<_>>(),
@@ -1046,7 +1045,7 @@ impl SourceProof {
                     SourceNumber::Rr(position, field["value"].is_array())
                 } else if let Some(items) = field["value"].as_array() {
                     SourceNumber::Array(items.iter().map(source_numeric).collect())
-                } else if let Ok(time) = timestamp(&field["value"]) {
+                } else if let Some(time) = parse_timestamp(&field["value"]) {
                     SourceNumber::Date(time)
                 } else if let Some((kind, code)) = source_enum(global, number, field) {
                     SourceNumber::Enum(kind, code)
@@ -1067,7 +1066,7 @@ impl SourceProof {
                         rr.valid[number as usize / 64] |= 1u64 << (number % 64);
                     }
                     if number == 253 {
-                        rr.timestamp = timestamp(&field["value"]).ok();
+                        rr.timestamp = parse_timestamp(&field["value"]);
                     }
                     if number == 0 {
                         rr.fractional_timestamp = field["value"].as_f64();
@@ -1225,7 +1224,9 @@ impl SourceProof {
         Ok(())
     }
     pub fn observe_sample(&mut self, value: &Value) -> Result<(), ApiError> {
-        let sources = value["sourceReferences"].as_object().ok_or_else(invalid)?;
+        let sources = value["sourceReferences"]
+            .as_object()
+            .ok_or_else(|| invalid())?;
         self.observed_samples = true;
         let timestamp_reference = &value["sourceReferences"]["timestamp"];
         let selected_clock = self
@@ -1567,7 +1568,7 @@ impl SourceProof {
             &mut all_eligible,
             &mut previous_end,
             |reference, require_valid| {
-                let (message, field) = self.field(reference).ok_or_else(invalid)?;
+                let (message, field) = self.field(reference).ok_or_else(|| invalid())?;
                 if require_valid {
                     let present = match &field.value {
                         SourceNumber::Date(_) => true,
@@ -1581,7 +1582,7 @@ impl SourceProof {
                         return Err(invalid());
                     }
                 }
-                message.rr.as_deref().ok_or_else(invalid)
+                message.rr.as_deref().ok_or_else(|| invalid())
             },
             |index| {
                 self.messages
@@ -1730,7 +1731,7 @@ fn source_payload(source: &SourceNumber, value: &Value, message: Option<&SourceF
     match source {
         SourceNumber::Scalar(None) => value.is_null(),
         SourceNumber::Scalar(Some(number)) => value.as_f64() == Some(*number),
-        SourceNumber::Date(time) => timestamp(value).ok() == Some(*time),
+        SourceNumber::Date(time) => parse_timestamp(value) == Some(*time),
         SourceNumber::Enum(kind, code) => value.as_str().is_some_and(|text| {
             fitparser::profile::get_field_variant_as_string(*kind, *code) == text
         }),
@@ -1816,7 +1817,7 @@ fn source_values<'a>(
     }
 }
 fn source_seconds(value: &Value) -> Option<f64> {
-    timestamp(value).ok().map(source_utc_seconds)
+    parse_timestamp(value).map(source_utc_seconds)
 }
 fn source_utc_seconds(time: DateTime<Utc>) -> f64 {
     time.timestamp() as f64 + f64::from(time.timestamp_subsec_nanos()) / 1_000_000_000.0
@@ -1857,14 +1858,18 @@ fn validate_native_reference(
     }
     Ok(())
 }
-fn timestamp(value: &Value) -> Result<DateTime<Utc>, ApiError> {
-    let text = value.as_str().ok_or_else(invalid)?;
+fn parse_timestamp(value: &Value) -> Option<DateTime<Utc>> {
+    let text = value.as_str()?;
     if !text.ends_with('Z') && !text.ends_with("+00:00") {
-        return Err(invalid());
+        return None;
     }
     DateTime::parse_from_rfc3339(text)
+        .ok()
         .map(|t| t.with_timezone(&Utc))
-        .map_err(|_| invalid())
+}
+#[track_caller]
+fn timestamp(value: &Value) -> Result<DateTime<Utc>, ApiError> {
+    parse_timestamp(value).ok_or_else(|| invalid())
 }
 fn numeric(value: &Value, negative: bool) -> Result<(), ApiError> {
     if !value.is_null()
@@ -1972,15 +1977,19 @@ impl<'a> Validation<'a> {
         }
         match kind {
             "samples" => {
-                let expected_source = self.next_sample().ok_or_else(invalid)? as u64;
+                let expected_source = self.next_sample().ok_or_else(|| invalid())? as u64;
                 if value.get("timestamp").is_none() || value.get("elapsedSeconds").is_none() {
                     return Err(invalid());
                 }
-                let sources = value["sourceReferences"].as_object().ok_or_else(invalid)?;
+                let sources = value["sourceReferences"]
+                    .as_object()
+                    .ok_or_else(|| invalid())?;
                 let mut source_index = None;
                 for reference in sources.values() {
                     let native = self.lineage.reference(reference, false)?;
-                    let index = reference["messageIndex"].as_u64().ok_or_else(invalid)?;
+                    let index = reference["messageIndex"]
+                        .as_u64()
+                        .ok_or_else(|| invalid())?;
                     if native.global != 20 || source_index.is_some_and(|previous| previous != index)
                     {
                         return Err(invalid());
@@ -2006,7 +2015,7 @@ impl<'a> Validation<'a> {
                     if value[key].is_number() {
                         let source = &value["sourceReferences"][key];
                         let native = self.lineage.reference(source, true)?;
-                        let field = source["fieldNumber"].as_u64().ok_or_else(invalid)?;
+                        let field = source["fieldNumber"].as_u64().ok_or_else(|| invalid())?;
                         let fields: &[u64] = match key {
                             "speedMps" | "paceSecondsPerKm" => &[73, 6],
                             "heartRateBpm" => &[3],
@@ -2037,8 +2046,9 @@ impl<'a> Validation<'a> {
                     {
                         return Err(invalid());
                     }
-                    let elapsed = (time - self.start).num_microseconds().ok_or_else(invalid)?
-                        as f64
+                    let elapsed = (time - self.start)
+                        .num_microseconds()
+                        .ok_or_else(|| invalid())? as f64
                         / 1_000_000.0;
                     if value["elapsedSeconds"]
                         .as_f64()
@@ -2141,7 +2151,7 @@ fn validate_rr<'a>(
     if !source["developerIdentity"].is_null() {
         return Err(invalid());
     }
-    let source_field = source["fieldNumber"].as_u64().ok_or_else(invalid)?;
+    let source_field = source["fieldNumber"].as_u64().ok_or_else(|| invalid())?;
     if !matches!((native.global, source_field), (78, 0) | (132, 9))
         || value["provenance"]["kind"] != "recorded_rr"
         || value["provenance"]["messageNumber"].as_u64() != Some(native.global as u64)
@@ -2157,14 +2167,14 @@ fn validate_rr<'a>(
             _ => return Err(invalid()),
         }
     }
-    let eligible = value["timingEligible"].as_bool().ok_or_else(invalid)?;
+    let eligible = value["timingEligible"].as_bool().ok_or_else(|| invalid())?;
     if !eligible {
         *rr_all_eligible = false;
         *rr_previous_end = None;
     }
     let method = value["provenance"]["timingMethod"]
         .as_str()
-        .ok_or_else(invalid)?;
+        .ok_or_else(|| invalid())?;
     if method == "unanchored" {
         if eligible
             || !value["timestamp"].is_null()
@@ -2202,7 +2212,7 @@ fn validate_rr<'a>(
         }
         let index = reference_value["messageIndex"]
             .as_u64()
-            .ok_or_else(invalid)?;
+            .ok_or_else(|| invalid())?;
         if anchor_index.is_some_and(|previous| previous != index) {
             return Err(invalid());
         }
@@ -2215,9 +2225,12 @@ fn validate_rr<'a>(
     }) {
         return Err(invalid());
     }
-    let anchor_native = message(anchor_index.ok_or_else(invalid)? as usize).ok_or_else(invalid)?;
-    let base = anchor_native.timestamp.ok_or_else(invalid)?;
-    let fraction = anchor_native.fractional_timestamp.ok_or_else(invalid)?;
+    let anchor_native =
+        message(anchor_index.ok_or_else(|| invalid())? as usize).ok_or_else(|| invalid())?;
+    let base = anchor_native.timestamp.ok_or_else(|| invalid())?;
+    let fraction = anchor_native
+        .fractional_timestamp
+        .ok_or_else(|| invalid())?;
     if !fraction.is_finite() || fraction < 0.0 {
         return Err(invalid());
     }
@@ -2225,17 +2238,19 @@ fn validate_rr<'a>(
         .checked_add_signed(chrono::Duration::microseconds(
             (fraction * 1_000_000.0).round() as i64,
         ))
-        .ok_or_else(invalid)?;
+        .ok_or_else(|| invalid())?;
     if (proved - anchor)
         .num_microseconds()
-        .ok_or_else(invalid)?
+        .ok_or_else(|| invalid())?
         .abs()
         > 1000
     {
         return Err(invalid());
     }
     let from = value["startElapsedSeconds"].as_f64();
-    let to = value["endElapsedSeconds"].as_f64().ok_or_else(invalid)?;
+    let to = value["endElapsedSeconds"]
+        .as_f64()
+        .ok_or_else(|| invalid())?;
     match (rr, from) {
         (Some(rr), Some(from)) if (to - from - rr / 1000.0).abs() <= 0.001 => {}
         (None, None) if !eligible => {}
@@ -2248,17 +2263,20 @@ fn validate_rr<'a>(
         return Err(invalid());
     }
     let end = timestamp(&value["timestamp"])?;
-    let elapsed = (end - start).num_microseconds().ok_or_else(invalid)? as f64 / 1_000_000.0;
+    let elapsed = (end - start).num_microseconds().ok_or_else(|| invalid())? as f64 / 1_000_000.0;
     if (elapsed - to).abs() > 0.001 {
         return Err(invalid());
     }
-    let counter = native.rr_value(source)?.ok_or_else(invalid)?;
+    let counter = native.rr_value(source)?.ok_or_else(|| invalid())?;
     let anchor_counter = anchor_native
         .rr_value(&references["eventCounter"])?
-        .ok_or_else(invalid)?;
-    let counter_elapsed =
-        (anchor - start).num_microseconds().ok_or_else(invalid)? as f64 / 1_000_000.0 + counter
-            - anchor_counter;
+        .ok_or_else(|| invalid())?;
+    let counter_elapsed = (anchor - start)
+        .num_microseconds()
+        .ok_or_else(|| invalid())? as f64
+        / 1_000_000.0
+        + counter
+        - anchor_counter;
     if (counter_elapsed - to).abs() > 0.001 {
         // A fresh native timestamp proves an ineligible reset/gap endpoint.
         // It cannot establish counter continuity or make that row eligible.
@@ -2287,7 +2305,7 @@ fn validate_rr<'a>(
         }
     }
     if eligible {
-        let from = from.ok_or_else(invalid)?;
+        let from = from.ok_or_else(|| invalid())?;
         if from < 0.0 || to > duration + 0.001 {
             return Err(invalid());
         }
@@ -2329,7 +2347,7 @@ impl Scan {
             .copied())
     }
     fn byte(&mut self) -> Result<u8, ApiError> {
-        let value = self.peek()?.ok_or_else(invalid)?;
+        let value = self.peek()?.ok_or_else(|| invalid())?;
         self.input.consume(1);
         self.position += 1;
         Ok(value)
@@ -2452,7 +2470,7 @@ fn root_spans(path: &Path) -> Result<BTreeMap<String, (u64, u64)>, ApiError> {
 }
 fn span_reader(path: &Path, offset: u64, length: u64) -> Result<io::Take<File>, ApiError> {
     let mut file = File::open(path).map_err(|_| storage())?;
-    let end = offset.checked_add(length).ok_or_else(invalid)?;
+    let end = offset.checked_add(length).ok_or_else(|| invalid())?;
     if end > file.metadata().map_err(|_| storage())?.len() {
         return Err(invalid());
     }
@@ -2633,7 +2651,7 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
         }
         numeric(&metadata["summary"][key], false)?;
     }
-    let duration = (end - start).num_microseconds().ok_or_else(invalid)? as f64 / 1_000_000.0;
+    let duration = (end - start).num_microseconds().ok_or_else(|| invalid())? as f64 / 1_000_000.0;
     let mut validation = Validation {
         lineage: &lineage,
         start,
@@ -2692,7 +2710,7 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
         *metadata
             .get_mut("summary")
             .and_then(|summary| summary.get_mut("sourceReferences"))
-            .ok_or_else(invalid)? = references;
+            .ok_or_else(|| invalid())? = references;
     }
     observation.update(validation.sample_hash.finalize());
     observation.update(validation.lap_hash.finalize());
@@ -2708,7 +2726,7 @@ pub fn split_run(path: &Path, directory: &Path) -> Result<StagedRun, ApiError> {
         .map_or(0, |v| v.round() as i32);
     metadata
         .as_object_mut()
-        .ok_or_else(invalid)?
+        .ok_or_else(|| invalid())?
         .remove("session");
     let analysis_input=output.finish(analysis_path,json!({"projectionVersion":PROJECTION_VERSION,"counts":projection_counts,"omittedMetadata":["sourceReferences","extensions","warnings","session","deviceReportedThresholds","unknown-root-fields"],"retainedResolution":"all-original-samples-and-rr"}))?;
     metadata["analysisInputSha256"] = json!(analysis_input.sha256);

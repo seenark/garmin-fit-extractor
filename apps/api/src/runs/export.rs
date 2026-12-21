@@ -76,6 +76,40 @@ fn internal() -> ApiError {
         "The export could not be completed.",
     )
 }
+#[track_caller]
+fn failed(reason: impl std::fmt::Display) -> ApiError {
+    tracing::error!(site = %std::panic::Location::caller(), %reason, "export failed");
+    internal()
+}
+
+trait OrInternal<T> {
+    fn or_internal(self) -> Result<T, ApiError>;
+}
+impl<T, E: std::fmt::Display> OrInternal<T> for Result<T, E> {
+    #[track_caller]
+    fn or_internal(self) -> Result<T, ApiError> {
+        match self {
+            Ok(value) => Ok(value),
+            Err(error) => Err(failed(error)),
+        }
+    }
+}
+impl<T> OrInternal<T> for Option<T> {
+    #[track_caller]
+    fn or_internal(self) -> Result<T, ApiError> {
+        match self {
+            Some(value) => Ok(value),
+            None => Err(failed("missing value")),
+        }
+    }
+}
+fn busy() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "EXPORT_BUSY",
+        "The account is busy with another operation. Try again in a few seconds.",
+    )
+}
 fn validate_selection(request: &ExportRequest) -> Result<(), ApiError> {
     if request.activity_ids.is_empty()
         || request.activity_ids.iter().collect::<HashSet<_>>().len() != request.activity_ids.len()
@@ -90,6 +124,12 @@ fn validate_selection(request: &ExportRequest) -> Result<(), ApiError> {
 macro_rules! affected_tombstones {
     ($ids:literal) => {concat!(
         "EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.owner_id=$1 AND (t.activity_id=ANY(", $ids, "::text[]) OR EXISTS(SELECT 1 FROM runs_activities deleted JOIN runs_activities affected ON affected.owner_id=deleted.owner_id AND affected.end_order BETWEEN deleted.end_order AND deleted.end_order+interval '7 days' WHERE deleted.owner_id=$1 AND deleted.id=t.activity_id AND affected.id=ANY(", $ids, "::text[])) OR EXISTS(SELECT 1 FROM runs_estimates estimate JOIN runs_estimate_dependencies dependency ON dependency.estimate_id=estimate.id AND dependency.owner_id=estimate.owner_id WHERE estimate.owner_id=$1 AND estimate.activity_id=ANY(", $ids, "::text[]) AND dependency.activity_id=t.activity_id)))"
+    )};
+}
+// The readiness rule for exporting a run: current manifest, all three revisions and a fresh estimate.
+macro_rules! readable_runs {
+    ($columns:literal, $id:literal, $lock:literal) => {concat!(
+        "SELECT ", $columns, " FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id AND m.activity_id=a.id JOIN runs_revisions d ON d.id=m.decoded_revision_id AND d.owner_id=a.owner_id AND d.activity_id=a.id AND d.stage='decoded' JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=a.owner_id AND n.activity_id=a.id AND n.stage='normalized' JOIN runs_revisions r ON r.id=m.analysis_revision_id AND r.owner_id=a.owner_id AND r.activity_id=a.id AND r.stage='analysis' JOIN runs_estimates e ON e.activity_id=a.id AND e.owner_id=a.owner_id AND e.manifest_id=m.id AND e.generation=a.history_generation AND e.evidence_cutoff=a.end_time WHERE a.owner_id=$1 AND ", $id, " AND m.versions->>'observationRule'=$3", $lock
     )};
 }
 const AFFECTED_TOMBSTONES: &str = concat!("SELECT ", affected_tombstones!("$2"));
@@ -155,67 +195,77 @@ fn check_creation(cancel: &watch::Receiver<bool>) -> io::Result<()> {
     Ok(())
 }
 
+async fn missing_run(
+    transaction: &mut Transaction<'static, Postgres>,
+    owner: &str,
+    ids: &[String],
+) -> ApiError {
+    let owned: i64 = match sqlx::query_scalar("SELECT count(*) FROM (SELECT id FROM runs_activities WHERE owner_id=$1 AND id=ANY($2) UNION SELECT id FROM extractions WHERE user_id=$1 AND id=ANY($2)) AS selected")
+        .bind(owner).bind(ids).fetch_one(&mut **transaction).await
+    {
+        Ok(owned) => owned,
+        Err(error) => return failed(error),
+    };
+    if owned != ids.len() as i64 {
+        return ApiError::not_found();
+    }
+    match sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM extractions WHERE user_id=$1 AND id=ANY($2))",
+    )
+    .bind(owner)
+    .bind(ids)
+    .fetch_one(&mut **transaction)
+    .await
+    {
+        Ok(true) => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "LEGACY_EXPORT_UNSUPPORTED",
+            "Original source and a compatible export revision are unavailable.",
+        ),
+        Ok(false) => not_ready(),
+        Err(error) => failed(error),
+    }
+}
+
 pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Result<Value, ApiError> {
     validate_selection(&request)?;
     let ids: Arc<Vec<_>> = Arc::new(request.activity_ids.iter().map(Uuid::to_string).collect());
     let owner = owner.to_string();
-    let mut transaction = pool.begin().await.map_err(|_| internal())?;
+    let mut transaction = pool.begin().await.or_internal()?;
     sqlx::query("SET LOCAL statement_timeout='5s'")
         .execute(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .or_internal()?;
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))")
         .bind(&owner)
         .execute(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
-    let rows = sqlx::query("SELECT a.id,m.id AS manifest_id,m.decoded_revision_id,m.normalized_revision_id,m.analysis_revision_id,e.id AS estimate_id FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id AND m.activity_id=a.id JOIN runs_revisions d ON d.id=m.decoded_revision_id AND d.owner_id=a.owner_id AND d.activity_id=a.id AND d.stage='decoded' JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=a.owner_id AND n.activity_id=a.id AND n.stage='normalized' JOIN runs_revisions r ON r.id=m.analysis_revision_id AND r.owner_id=a.owner_id AND r.activity_id=a.id AND r.stage='analysis' JOIN runs_estimates e ON e.activity_id=a.id AND e.owner_id=a.owner_id AND e.manifest_id=m.id AND e.generation=a.history_generation AND e.evidence_cutoff=a.end_time WHERE a.owner_id=$1 AND a.id=ANY($2) AND m.versions->>'observationRule'=$3 FOR SHARE OF a")
-        .bind(&owner).bind(&*ids).bind(OBSERVATION_RULE).fetch_all(&mut *transaction).await.map_err(|_|internal())?;
+        .map_err(|error| match &error {
+            sqlx::Error::Database(database) if database.code().as_deref() == Some("57014") => {
+                busy()
+            }
+            _ => failed(&error),
+        })?;
+    let rows = sqlx::query(readable_runs!("a.id,m.id AS manifest_id,m.decoded_revision_id,m.normalized_revision_id,m.analysis_revision_id,e.id AS estimate_id", "a.id=ANY($2)", " FOR SHARE OF a"))
+        .bind(&owner).bind(&*ids).bind(OBSERVATION_RULE).fetch_all(&mut *transaction).await.or_internal()?;
     if rows.len() != ids.len() {
-        let owned:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT id FROM runs_activities WHERE owner_id=$1 AND id=ANY($2) UNION SELECT id FROM extractions WHERE user_id=$1 AND id=ANY($2)) AS selected")
-            .bind(&owner).bind(&*ids).fetch_one(&mut *transaction).await.map_err(|_|internal())?;
-        if owned != ids.len() as i64 {
-            return Err(ApiError::not_found());
-        }
-        let legacy: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM extractions WHERE user_id=$1 AND id=ANY($2))",
-        )
-        .bind(&owner)
-        .bind(&*ids)
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(|_| internal())?;
-        if legacy {
-            return Err(ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "LEGACY_EXPORT_UNSUPPORTED",
-                "Original source and a compatible export revision are unavailable.",
-            ));
-        }
-        return Err(not_ready());
+        return Err(missing_run(&mut transaction, &owner, &ids).await);
     }
     let mut by_id = BTreeMap::new();
     for row in rows {
-        by_id.insert(row.try_get::<String, _>("id").map_err(|_| internal())?, row);
+        by_id.insert(row.try_get::<String, _>("id").or_internal()?, row);
     }
     let mut pins = Vec::with_capacity(ids.len());
     let mut manifests = Vec::with_capacity(ids.len());
     for id in ids.iter() {
         let row = by_id.remove(id).ok_or_else(invalid_selection)?;
-        manifests.push(
-            row.try_get::<String, _>("manifest_id")
-                .map_err(|_| internal())?,
-        );
+        manifests.push(row.try_get::<String, _>("manifest_id").or_internal()?);
         pins.push(Pin {
             id: id.clone(),
-            decoded: row.try_get("decoded_revision_id").map_err(|_| internal())?,
-            normalized: row
-                .try_get("normalized_revision_id")
-                .map_err(|_| internal())?,
-            analysis: row
-                .try_get("analysis_revision_id")
-                .map_err(|_| internal())?,
-            estimate: row.try_get("estimate_id").map_err(|_| internal())?,
+            decoded: row.try_get("decoded_revision_id").or_internal()?,
+            normalized: row.try_get("normalized_revision_id").or_internal()?,
+            analysis: row.try_get("analysis_revision_id").or_internal()?,
+            estimate: row.try_get("estimate_id").or_internal()?,
         });
     }
     let generated_at = Utc::now();
@@ -225,7 +275,7 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     let token = Uuid::new_v4().to_string();
     let mode = mode_name(request.mode);
     sqlx::query("INSERT INTO runs_exports(token,owner_id,activity_ids,manifest_ids,byte_length,mode,meta,generated_at,expires_at) VALUES($1,$2,$3,$4,0,$5,'{}'::jsonb,$6,$7::timestamptz)")
-        .bind(&token).bind(&owner).bind(&*ids).bind(&manifests).bind(mode).bind(&generated).bind(&expires).execute(&mut *transaction).await.map_err(|_|internal())?;
+        .bind(&token).bind(&owner).bind(&*ids).bind(&manifests).bind(mode).bind(&generated).bind(&expires).execute(&mut *transaction).await.or_internal()?;
     let mut contexts = Vec::new();
     if request.mode == ExportMode::Coach {
         for id in ids.iter() {
@@ -260,18 +310,18 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
                 run_types: &run_types,
             },
         )?;
-        writer.inner.write_all(b"\n").map_err(|_| internal())?;
-        writer.inner.flush().map_err(|_| internal())?;
+        writer.inner.write_all(b"\n").or_internal()?;
+        writer.inner.flush().or_internal()?;
         Ok::<_, ApiError>((
             Rc::try_unwrap(writer.inner.transaction)
-                .map_err(|_| internal())?
+                .map_err(|_| failed("snapshot transaction still shared"))?
                 .into_inner(),
             writer.inner.length,
             omissions,
         ))
     })
     .await
-    .map_err(|_| internal())?
+    .or_internal()?
     {
         Ok(snapshot) => snapshot,
         Err(error) => {
@@ -294,21 +344,21 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     check_creation(&publication_cancel).map_err(|_| unavailable())?;
     sqlx::query("UPDATE runs_exports SET byte_length=$2,meta=$3::jsonb WHERE token=$1")
         .bind(&token)
-        .bind(i64::try_from(byte_length).map_err(|_| internal())?)
+        .bind(i64::try_from(byte_length).or_internal()?)
         .bind(meta.to_string())
         .execute(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
+        .or_internal()?;
     let cancelled: bool = sqlx::query_scalar(AFFECTED_TOMBSTONES)
         .bind(&owner)
         .bind(&*ids)
         .fetch_one(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
+        .or_internal()?;
     if cancelled || check_creation(&publication_cancel).is_err() {
         return Err(unavailable());
     }
-    transaction.commit().await.map_err(|_| internal())?;
+    transaction.commit().await.or_internal()?;
     Ok(
         json!({"token":token,"generatedAt":generated,"expiresAt":expires,"byteLength":byte_length,"privacyOmissions":meta["privacyOmissions"],"downloadUrl":format!("/api/v2/runs/exports/{token}")}),
     )
@@ -333,12 +383,12 @@ async fn read_export(
         },
     )
     .await?;
-    let token = created["token"].as_str().ok_or_else(internal)?;
+    let token = created["token"].as_str().or_internal()?;
     let response = serve(pool, owner, token).await?;
     let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024 * 1024)
         .await
-        .map_err(|_| internal())?;
-    let document: Value = serde_json::from_slice(&bytes).map_err(|_| internal())?;
+        .or_internal()?;
+    let document: Value = serde_json::from_slice(&bytes).or_internal()?;
     // Best effort: a still-registered read keeps the row until it expires on its own.
     let _ = sqlx::query("DELETE FROM runs_exports WHERE token=$1 AND owner_id=$2 AND COALESCE(meta->'activeReads','[]'::jsonb)='[]'::jsonb")
         .bind(token)
@@ -402,15 +452,56 @@ pub async fn activity_samples(
     resolution: u32,
     metrics: &[&'static str],
 ) -> Result<Result<Value, String>, ApiError> {
-    let document = read_export(pool, owner, activity, ExportMode::Full).await?;
-    let full = &document["activities"][0];
-    Ok(sample_window(
-        &full["normalized"],
-        &full["analysis"],
-        window,
-        resolution,
-        metrics,
+    let owner_text = owner.to_string();
+    let activity_text = activity.to_string();
+    let mut transaction = pool.begin().await.or_internal()?;
+    sqlx::query("SET LOCAL statement_timeout='30s'")
+        .execute(&mut *transaction)
+        .await
+        .or_internal()?;
+    let row = sqlx::query(readable_runs!(
+        "m.normalized_revision_id,n.payload::text AS normalized,r.payload::text AS analysis",
+        "a.id=$2",
+        " FOR SHARE OF a"
     ))
+    .bind(&owner_text)
+    .bind(&activity_text)
+    .bind(OBSERVATION_RULE)
+    .fetch_optional(&mut *transaction)
+    .await
+    .or_internal()?;
+    let Some(row) = row else {
+        return Err(missing_run(&mut transaction, &owner_text, &[activity_text]).await);
+    };
+    let revision: String = row.try_get("normalized_revision_id").or_internal()?;
+    let metadata: Value =
+        serde_json::from_str(&row.try_get::<String, _>("normalized").or_internal()?)
+            .or_internal()?;
+    let analysis: Value =
+        serde_json::from_str(&row.try_get::<String, _>("analysis").or_internal()?).or_internal()?;
+    if metadata["schemaVersion"] != "2.0.0" || !analysis.is_object() {
+        return Err(invalid_selection());
+    }
+    let (normalized, transaction) = tokio::task::spawn_blocking(move || {
+        let transaction = Rc::new(RefCell::new(transaction));
+        let reader = super::stream::RevisionReader::new_transaction(
+            Rc::clone(&transaction),
+            owner_text,
+            revision,
+            "analysisInput",
+            &metadata["documents"]["analysisInput"],
+        )?;
+        let normalized: Value = serde_json::from_reader(reader).or_internal()?;
+        let transaction = Rc::try_unwrap(transaction)
+            .map_err(|_| failed("samples transaction still shared"))?
+            .into_inner();
+        Ok::<_, ApiError>((normalized, transaction))
+    })
+    .await
+    .or_internal()??;
+    let result = sample_window(&normalized, &analysis, window, resolution, metrics);
+    transaction.rollback().await.or_internal()?;
+    Ok(result)
 }
 
 fn sample_window(
@@ -580,7 +671,7 @@ pub fn snapshot(
             safe["analysis"]["thresholds"] =
                 super::thresholds::export_projection(&safe["analysis"]["thresholds"]);
         }
-        omissions.extend(removed.as_array().ok_or_else(internal)?.iter().cloned());
+        omissions.extend(removed.as_array().or_internal()?.iter().cloned());
         safe["shoes"] = activity.get("shoes").cloned().unwrap_or_else(|| json!([]));
         safe["runType"] = activity.get("runType").cloned().unwrap_or(Value::Null);
         if request.mode == ExportMode::Full {
@@ -614,7 +705,7 @@ pub fn snapshot(
     document["activities"] = Value::Array(output);
     document["privacyOmissions"] = Value::Array(omissions);
     document["transformations"] = Value::Array(transformations);
-    let mut bytes = serde_json::to_vec_pretty(&document).map_err(|_| internal())?;
+    let mut bytes = serde_json::to_vec_pretty(&document).or_internal()?;
     bytes.push(b'\n');
     Ok(bytes)
 }
@@ -792,43 +883,40 @@ async fn read_lease(
         return Err(unavailable());
     }
     let owner = owner.to_string();
-    let mut transaction = pool.begin().await.map_err(|_| internal())?;
+    let mut transaction = pool.begin().await.or_internal()?;
     sqlx::query("SET LOCAL statement_timeout='30s'")
         .execute(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
+        .or_internal()?;
     sqlx::query("SET LOCAL idle_in_transaction_session_timeout='5s'")
         .execute(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
+        .or_internal()?;
     sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))")
         .bind(&owner)
         .execute(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
+        .or_internal()?;
     let row=sqlx::query("SELECT activity_ids,manifest_ids,byte_length,mode,extract(epoch FROM expires_at-clock_timestamp())::double precision AS remaining FROM runs_exports WHERE token=$1 AND owner_id=$2 AND NOT revoked AND expires_at>clock_timestamp() AND meta->>'policyVersion'=$3")
-        .bind(token).bind(&owner).bind(privacy::POLICY_VERSION).fetch_optional(&mut *transaction).await.map_err(|_|internal())?.ok_or_else(unavailable)?;
+        .bind(token).bind(&owner).bind(privacy::POLICY_VERSION).fetch_optional(&mut *transaction).await.or_internal()?.ok_or_else(unavailable)?;
     let ids = row
         .try_get::<Vec<String>, _>("activity_ids")
-        .map_err(|_| internal())?;
+        .or_internal()?;
     let pinned = row
         .try_get::<Vec<String>, _>("manifest_ids")
-        .map_err(|_| internal())?;
-    let length = u64::try_from(
-        row.try_get::<i64, _>("byte_length")
-            .map_err(|_| internal())?,
-    )
-    .map_err(|_| unavailable())?;
-    let mode = row.try_get::<String, _>("mode").map_err(|_| internal())?;
+        .or_internal()?;
+    let length = u64::try_from(row.try_get::<i64, _>("byte_length").or_internal()?)
+        .map_err(|_| unavailable())?;
+    let mode = row.try_get::<String, _>("mode").or_internal()?;
     let activities =
         sqlx::query("SELECT id FROM runs_activities WHERE owner_id=$1 AND id=ANY($2) FOR SHARE")
             .bind(&owner)
             .bind(&ids)
             .fetch_all(&mut *transaction)
             .await
-            .map_err(|_| internal())?;
+            .or_internal()?;
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM unnest($2::text[],$3::text[]) AS pin(activity_id,manifest_id) JOIN runs_manifests m ON m.owner_id=$1 AND m.activity_id=pin.activity_id AND m.id=pin.manifest_id")
-        .bind(&owner).bind(&ids).bind(&pinned).fetch_one(&mut *transaction).await.map_err(|_|internal())?;
+        .bind(&owner).bind(&ids).bind(&pinned).fetch_one(&mut *transaction).await.or_internal()?;
     if length == 0
         || ids.is_empty()
         || ids.iter().collect::<HashSet<_>>().len() != ids.len()
@@ -844,13 +932,13 @@ async fn read_lease(
         .bind(&ids)
         .fetch_one(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
+        .or_internal()?;
     if deleted {
         return Err(unavailable());
     }
     // Transport budget, not a client throttle. TTL remains the upper bound.
     let seconds = (30 + length.div_ceil(5 * 1024 * 1024)) as f64;
-    let remaining = row.try_get::<f64, _>("remaining").map_err(|_| internal())?;
+    let remaining = row.try_get::<f64, _>("remaining").or_internal()?;
     if !remaining.is_finite() || remaining <= 0.0 {
         return Err(unavailable());
     }
@@ -880,12 +968,12 @@ fn export_response(body: Body, length: u64, mode: &str) -> Result<Response, ApiE
     );
     response.headers_mut().insert(
         header::CONTENT_LENGTH,
-        HeaderValue::from_str(&length.to_string()).map_err(|_| internal())?,
+        HeaderValue::from_str(&length.to_string()).or_internal()?,
     );
     response.headers_mut().insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&format!("attachment; filename=\"runs-{mode}.json\""))
-            .map_err(|_| internal())?,
+            .or_internal()?,
     );
     Ok(response)
 }
@@ -893,7 +981,7 @@ fn export_response(body: Body, length: u64, mode: &str) -> Result<Response, ApiE
 pub async fn serve_head(pool: &PgPool, owner: Uuid, token: &str) -> Result<Response, ApiError> {
     let (lease, mode) = read_lease(pool, owner, token).await?;
     let length = lease.length;
-    lease.transaction.rollback().await.map_err(|_| internal())?;
+    lease.transaction.rollback().await.or_internal()?;
     export_response(Body::empty(), length, &mode)
 }
 
@@ -902,10 +990,9 @@ pub async fn serve(pool: &PgPool, owner: Uuid, token: &str) -> Result<Response, 
     let length = snapshot.length;
     let registry_id = Uuid::new_v4();
     let id = registry_id.to_string();
-    let identity = serde_json::to_string(super::reader_process().map_err(|_| internal())?)
-        .map_err(|_| internal())?;
+    let identity = serde_json::to_string(super::reader_process().or_internal()?).or_internal()?;
     let registered=sqlx::query("UPDATE runs_exports SET meta=jsonb_set(jsonb_set(meta,'{activeReads}',COALESCE(meta->'activeReads','[]'::jsonb)||jsonb_build_array($3::text),true),'{readProcesses}',COALESCE(meta->'readProcesses','{}'::jsonb)||jsonb_build_object($3::text,$4::jsonb),true) WHERE token=$1 AND owner_id=$2 AND NOT revoked AND expires_at>clock_timestamp() AND meta->>'policyVersion'=$5 AND jsonb_typeof(COALESCE(meta->'activeReads','[]'::jsonb))='array' AND jsonb_typeof(COALESCE(meta->'readProcesses','{}'::jsonb))='object'")
-        .bind(&snapshot.token).bind(&snapshot.owner).bind(&id).bind(identity).bind(privacy::POLICY_VERSION).execute(&mut *snapshot.transaction).await.map_err(|_|internal())?;
+        .bind(&snapshot.token).bind(&snapshot.owner).bind(&id).bind(identity).bind(privacy::POLICY_VERSION).execute(&mut *snapshot.transaction).await.or_internal()?;
     if registered.rows_affected() != 1 {
         return Err(unavailable());
     }
@@ -918,13 +1005,9 @@ pub async fn serve(pool: &PgPool, owner: Uuid, token: &str) -> Result<Response, 
     });
     READERS
         .lock()
-        .map_err(|_| internal())?
+        .or_internal()?
         .insert(registry_id, Arc::downgrade(&guard));
-    snapshot
-        .transaction
-        .commit()
-        .await
-        .map_err(|_| internal())?;
+    snapshot.transaction.commit().await.or_internal()?;
     monitor_read(
         pool.clone(),
         snapshot.owner.clone(),
@@ -1275,7 +1358,7 @@ struct CoachContext {
 pub async fn field_test_threshold(pool: &PgPool, owner: Uuid) -> Result<Value, ApiError> {
     let (current, _) = super::field_test_current::current(pool, owner)
         .await
-        .map_err(|_| internal())?;
+        .or_internal()?;
     let edges = current
         .as_ref()
         .and_then(|current| current.lthr_bpm)
@@ -1293,13 +1376,12 @@ async fn coach_context(
 ) -> Result<CoachContext, ApiError> {
     let zone_choice = hr_zones::choice(pool, owner).await?;
     let plan = sqlx::query("SELECT title,kind,slot,date::text AS date,target_duration_seconds,target_distance_meters,intensity,notes,match_source FROM planned_workouts WHERE owner_id=$1 AND matched_run_activity_id=$2")
-        .bind(owner).bind(activity).fetch_optional(&mut **transaction).await.map_err(|_| internal())?
+        .bind(owner).bind(activity).fetch_optional(&mut **transaction).await.or_internal()?
         .map(|row| -> Result<Value, sqlx::Error> {
             Ok(json!({"title":row.try_get::<String,_>("title")?,"kind":row.try_get::<String,_>("kind")?,"slot":row.try_get::<Option<String>,_>("slot")?,"date":row.try_get::<String,_>("date")?,"targetDurationSeconds":row.try_get::<Option<i32>,_>("target_duration_seconds")?,"targetDistanceMeters":row.try_get::<Option<i32>,_>("target_distance_meters")?,"intensity":row.try_get::<Option<String>,_>("intensity")?,"notes":row.try_get::<Option<String>,_>("notes")?,"matchSource":row.try_get::<String,_>("match_source")?}))
         })
-        .transpose().map_err(|_| internal())?;
-    let field_test =
-        field_test_threshold(pool, Uuid::parse_str(owner).map_err(|_| internal())?).await?;
+        .transpose().or_internal()?;
+    let field_test = field_test_threshold(pool, Uuid::parse_str(owner).or_internal()?).await?;
     Ok(CoachContext {
         field_test,
         zone_choice,
@@ -1316,16 +1398,12 @@ async fn run_type_value(
     activity: &str,
 ) -> Result<Value, ApiError> {
     let row = sqlx::query("SELECT COALESCE(own.name,pt.name) AS name, CASE WHEN own.id IS NOT NULL THEN a.run_type_source WHEN pt.id IS NOT NULL THEN 'plan' END AS source FROM runs_activities a LEFT JOIN run_types own ON own.id=a.run_type_id AND own.owner_id=a.owner_id LEFT JOIN LATERAL (SELECT rt.id,rt.name FROM planned_workouts p JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) pt ON true WHERE a.owner_id=$1 AND a.id=$2")
-        .bind(owner).bind(activity).fetch_optional(&mut **transaction).await.map_err(|_| internal())?;
+        .bind(owner).bind(activity).fetch_optional(&mut **transaction).await.or_internal()?;
     let Some(row) = row else {
         return Ok(Value::Null);
     };
-    let name = row
-        .try_get::<Option<String>, _>("name")
-        .map_err(|_| internal())?;
-    let source = row
-        .try_get::<Option<String>, _>("source")
-        .map_err(|_| internal())?;
+    let name = row.try_get::<Option<String>, _>("name").or_internal()?;
+    let source = row.try_get::<Option<String>, _>("source").or_internal()?;
     Ok(name.map_or(Value::Null, |name| json!({"name":name,"source":source})))
 }
 
@@ -1336,12 +1414,12 @@ async fn shoe_rows(
     activity: &str,
 ) -> Result<Vec<(Value, Option<f64>, String)>, ApiError> {
     sqlx::query(sqlx::AssertSqlSafe(format!("SELECT s.brand,s.model,s.nickname,{} AS name,u.distance_meters FROM shoe_usages u JOIN shoes s ON s.id=u.shoe_id AND s.owner_id=u.owner_id WHERE u.owner_id=$1 AND u.activity_id=$2", crate::routes::shoes::DISPLAY_NAME_SQL)))
-        .bind(owner).bind(activity).fetch_all(&mut **transaction).await.map_err(|_| internal())?
+        .bind(owner).bind(activity).fetch_all(&mut **transaction).await.or_internal()?
         .into_iter()
         .map(|row| -> Result<_, sqlx::Error> {
             Ok((json!({"brand":row.try_get::<String,_>("brand")?,"model":row.try_get::<String,_>("model")?,"nickname":row.try_get::<Option<String>,_>("nickname")?}), row.try_get::<Option<f64>,_>("distance_meters")?, row.try_get::<String,_>("name")?))
         })
-        .collect::<Result<_, _>>().map_err(|_| internal())
+        .collect::<Result<_, _>>().or_internal()
 }
 
 /// Export `shoes` array: whole-activity usages take the activity distance; distance desc, then name.
@@ -1765,24 +1843,24 @@ impl<W: Write> Write for PrettyWriter<W> {
 }
 
 fn encoded<W: Write + ?Sized>(writer: &mut W, value: &Value) -> Result<(), ApiError> {
-    serde_json::to_writer(writer, value).map_err(|_| internal())
+    serde_json::to_writer(writer, value).or_internal()
 }
 fn literal<W: Write + ?Sized>(writer: &mut W, bytes: &[u8]) -> Result<(), ApiError> {
-    writer.write_all(bytes).map_err(|_| internal())
+    writer.write_all(bytes).or_internal()
 }
 fn merge_omissions(
     counts: &mut BTreeMap<(String, String), u64>,
     rows: Value,
 ) -> Result<(), ApiError> {
     let Value::Array(rows) = rows else {
-        return Err(internal());
+        return Err(failed("omission rows are not an array"));
     };
     for row in rows {
         let key = (
-            row["category"].as_str().ok_or_else(internal)?.to_owned(),
-            row["pathPattern"].as_str().ok_or_else(internal)?.to_owned(),
+            row["category"].as_str().or_internal()?.to_owned(),
+            row["pathPattern"].as_str().or_internal()?.to_owned(),
         );
-        *counts.entry(key).or_default() += row["count"].as_u64().ok_or_else(internal)?;
+        *counts.entry(key).or_default() += row["count"].as_u64().or_internal()?;
     }
     Ok(())
 }
@@ -1871,13 +1949,12 @@ fn write_snapshot(
     literal(writer, b"{\"activities\":[")?;
     for (index, pin) in pins.iter().enumerate() {
         let row = {
-            let mut transaction = transaction.try_borrow_mut().map_err(|_| internal())?;
+            let mut transaction = transaction.try_borrow_mut().or_internal()?;
             tokio::runtime::Handle::current().block_on(sqlx::query("SELECT d.payload::text AS decoded,n.payload::text AS normalized,r.payload::text AS analysis,e.payload::text AS history FROM runs_revisions d,runs_revisions n,runs_revisions r,runs_estimates e WHERE d.id=$1 AND n.id=$2 AND r.id=$3 AND e.id=$4 AND d.owner_id=$5 AND n.owner_id=$5 AND r.owner_id=$5 AND e.owner_id=$5")
-                .bind(&pin.decoded).bind(&pin.normalized).bind(&pin.analysis).bind(&pin.estimate).bind(owner).fetch_one(&mut **transaction)).map_err(|_|internal())?
+                .bind(&pin.decoded).bind(&pin.normalized).bind(&pin.analysis).bind(&pin.estimate).bind(owner).fetch_one(&mut **transaction)).or_internal()?
         };
         let parse = |key| -> Result<Value, ApiError> {
-            serde_json::from_str(&row.try_get::<String, _>(key).map_err(|_| internal())?)
-                .map_err(|_| internal())
+            serde_json::from_str(&row.try_get::<String, _>(key).or_internal()?).or_internal()
         };
         let decoded = parse("decoded")?;
         let normalized = parse("normalized")?;
@@ -2057,7 +2134,7 @@ fn write_coach(
             &[],
             json!({"endTime":normalized["endTime"],"startTime":normalized["startTime"],"subtype":normalized["subtype"],"summary":normalized["summary"]}),
         )?
-        .ok_or_else(internal)?;
+        .or_internal()?;
     literal(writer, b"{\"endTime\":")?;
     encoded(writer, &root["endTime"])?;
     literal(writer, b",\"id\":")?;
@@ -2144,7 +2221,7 @@ fn write_coach(
     merge_omissions(omissions, projection.finish_checked()?)?;
     let extras = coach.extras(&root["summary"], field_test, plan);
     literal(writer, b"]")?;
-    for (key, value) in extras.as_object().ok_or_else(internal)? {
+    for (key, value) in extras.as_object().or_internal()? {
         literal(writer, b",")?;
         encoded(writer, &json!(key))?;
         literal(writer, b":")?;
