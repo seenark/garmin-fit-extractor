@@ -727,7 +727,7 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     assert_eq!(lean["schemaVersion"], "2.2.0");
     assert_eq!(lean["activities"][0]["id"], activity);
     assert!(lean["activities"][0].get("samples").is_none());
-    assert!(lean["activities"][0]["laps"].is_array());
+    assert!(lean["activities"][0].get("laps").is_none());
     // includeSamples was dropped: samples come only from get_activity_samples.
     let refused = call(
         &app,
@@ -969,6 +969,48 @@ async fn get_activity_samples_returns_recorded_records_refuses_over_cap_and_isol
             .unwrap()
             .contains("NOT_FOUND")
     );
+}
+
+#[tokio::test]
+async fn get_activity_samples_ignores_the_owner_export_lock_and_creates_no_export() {
+    let (app, pool) = app().await;
+    let alice = runner(&pool, "Approved").await;
+    let (activity, _) = import(&pool, &alice).await;
+    let (_, a) = connect(&app, &alice).await;
+    let a = a["access_token"].as_str().unwrap();
+    let owner = alice.id.to_string();
+    let exports = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM runs_exports WHERE owner_id=$1")
+            .bind(&owner)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = exports().await;
+
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(&owner)
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let samples = call(
+        &app,
+        a,
+        "get_activity_samples",
+        json!({"activityId":activity,"fromElapsed":10,"toElapsed":70,"resolutionSeconds":1,"metrics":["hr"]}),
+    )
+    .await;
+    lock.rollback().await.unwrap();
+
+    assert_eq!(samples["isError"], false, "{samples}");
+    let samples = payload(&samples);
+    assert_eq!(
+        samples["columns"],
+        json!(["elapsedSeconds", "timerRunning", "heartRateBpm"])
+    );
+    assert!(!samples["rows"].as_array().unwrap().is_empty());
+    assert_eq!(exports().await, before);
 }
 
 async fn http_json(
@@ -2936,7 +2978,9 @@ async fn a_result_over_40000_characters_is_an_error_that_says_how_to_narrow() {
     .await;
     let text = error_message(&month);
     assert!(
-        text.contains("40000") && text.contains("Narrow the request"),
+        text.contains("40000")
+            && text.contains("Narrow the request")
+            && text.contains("get_activity: fewer include sections"),
         "{text}"
     );
     assert!(month.get("structuredContent").is_none());
@@ -3459,6 +3503,88 @@ async fn get_activity_returns_shoe_usages_with_source() {
         doc["activities"][0]["shoeUsages"],
         json!([{"shoeId":shoe,"displayName":"Daily","distanceMeters":null,"source":"Manual"}])
     );
+}
+
+#[tokio::test]
+async fn get_activity_is_an_overview_and_pages_laps_and_segments_on_request() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (_, tokens) = connect_with(&app, &who, "activities:read").await;
+    let ro = tokens["access_token"].as_str().unwrap();
+    let (activity, _) = import(&pool, &who).await;
+    let get = |extra: Value| {
+        let mut arguments = json!({"activityId": activity});
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let app = &app;
+        async move { call(app, ro, "get_activity", arguments).await }
+    };
+
+    let overview = payload(&get(json!({})).await);
+    let overview = &overview["activities"][0];
+    for key in ["laps", "lapStats", "segments"] {
+        assert!(overview.get(key).is_none(), "{key}");
+    }
+    assert!(overview["shoeUsages"].is_array());
+    let (lap_count, segment_count) = (
+        overview["lapCount"].as_u64().unwrap() as usize,
+        overview["segmentCount"].as_u64().unwrap() as usize,
+    );
+    assert!(lap_count > 0);
+
+    let mut indexes = Vec::new();
+    let mut offset = 0;
+    loop {
+        let doc =
+            payload(&get(json!({"include":["laps"],"lapsLimit":1,"lapsOffset":offset})).await);
+        assert!(doc["activities"][0].get("segments").is_none());
+        let laps = &doc["activities"][0]["laps"];
+        assert_eq!(laps["total"], lap_count);
+        for lap in laps["items"].as_array().unwrap() {
+            indexes.push(lap["index"].as_u64().unwrap());
+            assert_eq!(lap["stats"]["index"], lap["index"]);
+        }
+        let text = laps.to_string();
+        assert!(!text.contains("sourceReferences") && !text.contains("coverage"));
+        match laps["nextOffset"].as_u64() {
+            Some(next) => offset = next,
+            None => break,
+        }
+    }
+    assert_eq!(indexes, (0..lap_count as u64).collect::<Vec<_>>());
+
+    let both = payload(
+        &get(json!({"include":["segments","laps"],"segmentsLimit":1,"lapsLimit":2,"lapsOffset":lap_count})).await,
+    );
+    let both = &both["activities"][0];
+    assert_eq!(both["laps"]["items"], json!([]));
+    assert!(both["laps"]["nextOffset"].is_null());
+    assert_eq!(both["segments"]["total"], segment_count);
+    assert_eq!(
+        both["segments"]["items"].as_array().unwrap().len(),
+        segment_count.min(1)
+    );
+
+    for bad in [
+        json!({"include":["samples"]}),
+        json!({"include":["laps","laps"]}),
+        json!({"include":["laps"],"lapsLimit":11}),
+        json!({"include":["segments"],"segmentsLimit":31}),
+        json!({"include":["laps"],"lapsOffset":-1}),
+    ] {
+        assert_eq!(get(bad).await["isError"], true);
+    }
+    for (arguments, expected) in [
+        (json!({"lapsLimit":11}), "between 1 and 10"),
+        (json!({"segmentsLimit":31}), "between 1 and 30"),
+        (json!({"include":["x"]}), "laps"),
+    ] {
+        let result = get(arguments).await;
+        let text = error_message(&result);
+        assert!(text.contains(expected), "{text}");
+    }
 }
 
 #[tokio::test]

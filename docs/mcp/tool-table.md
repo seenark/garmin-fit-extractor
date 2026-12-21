@@ -10,7 +10,7 @@ Reference for the tools `POST /mcp` serves (garmin-fit-extractor-878, garmin-fit
 |---|---|---|---|---|
 | `read_skill` | Read an AI Skill (handle `analyze-run`, `plan-training`, `lt-test` or `shoes`): a step-by-step guide for a whole job. The tool description lists the skills the token may read, one line each; reading returns a `<handle> (Runner's Garage <version>)` header and the Markdown body. An unknown or unavailable handle is a tool error listing the available handles | **handle** (enum of the available handles) | `activities:read` | T/F/T/F |
 | `list_activities` | Run Activity summaries, newest first | from, to (`YYYY-MM-DD`), limit (1-50, default 10), offset, missingRunType (only runs with no Run Type; rows carry `runType` and `runTypeSource` user/ai/plan) | `activities:read` | T/F/T/F |
-| `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity, including its effective Run Type (`runType`, `runTypeId`, `runTypeSource`) and its Shoe Usage (`shoeUsages` with `shoeId`, for `set_run_shoes`; the export `shoes` key is omitted) | **activityId** | `activities:read` | T/F/T/F |
+| `get_activity` | Coach JSON (schema 2.2.0, no samples) of one Run Activity; default is an overview with `lapCount` and `segmentCount`, `include` adds `laps` (each with its `stats`) and `segments` as `{items,total,nextOffset}` pages, including its effective Run Type (`runType`, `runTypeId`, `runTypeSource`) and its Shoe Usage (`shoeUsages` with `shoeId`, for `set_run_shoes`; the export `shoes` key is omitted) | **activityId**, include (`laps`, `segments`), lapsOffset, lapsLimit (1-10, default 10), segmentsOffset, segmentsLimit (1-30, default 30) | `activities:read` | T/F/T/F |
 | `get_activity_samples` | Raw time-series rows for one narrow window | **activityId**, **fromElapsed**, **toElapsed**, **resolutionSeconds** (1, 5, 10, 30), metrics | `activities:read` | T/F/T/F |
 | `get_thresholds` | Current Field-test Threshold and zone edges | none | `activities:read` | T/F/T/F |
 | `get_plan` | Planned Workouts, Training Phases, weekly sums and Run Types for at most 400 days | **from**, **to** | `activities:read` | T/F/T/F |
@@ -47,6 +47,8 @@ A `tools/call` for a tool outside the token's scopes gets HTTP 403 with a `WWW-A
 | Request body | 4 MiB |
 | Tool result text | 40,000 characters; larger results come back as a tool error |
 | `list_activities` | 1-50 rows per call, default 10; `nextOffset` pages |
+| `get_activity` | laps 10 per page, segments 30 per page; `nextOffset` pages each section |
+| Busy account | export-backed tools may return `EXPORT_BUSY` (retry after a few seconds) while an import or deletion holds the account |
 | `get_activity_samples` | 600 rows at 1 s; 200 rows when aggregated (5, 10, 30 s with min and max); window at most 600 s at 1 s, 1,000 / 2,000 / 6,000 s at 5 / 10 / 30 s; wider windows are refused, not truncated |
 | `get_plan` | at most 400 days |
 | Batches | 1-100 operations; all-or-nothing |

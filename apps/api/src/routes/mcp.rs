@@ -427,7 +427,7 @@ fn tool_result(outcome: Result<Value, String>) -> CallToolResult {
             let text = value.to_string();
             if text.chars().count() > RESULT_CHAR_LIMIT {
                 failure(format!(
-                    "The result is larger than {RESULT_CHAR_LIMIT} characters. Narrow the request (list_activities: smaller limit and use offset; get_plan: a shorter date range; get_activity_samples: a shorter window or coarser resolutionSeconds) and call again."
+                    "The result is larger than {RESULT_CHAR_LIMIT} characters. Narrow the request (list_activities: smaller limit and use offset; get_plan: a shorter date range; get_activity_samples: a shorter window or coarser resolutionSeconds; get_activity: fewer include sections, or page laps/segments with lapsOffset/lapsLimit and segmentsOffset/segmentsLimit) and call again."
                 ))
             } else {
                 let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
@@ -467,6 +467,98 @@ struct ListArguments {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ActivityArguments {
     activity_id: String,
+    include: Option<Vec<String>>,
+    laps_offset: Option<i64>,
+    laps_limit: Option<i64>,
+    segments_offset: Option<i64>,
+    segments_limit: Option<i64>,
+}
+
+const MAX_LAPS_LIMIT: i64 = 10;
+const MAX_SEGMENTS_LIMIT: i64 = 30;
+
+fn page_bounds(
+    offset: Option<i64>,
+    limit: Option<i64>,
+    (name, default, max): (&str, i64, i64),
+) -> Result<(usize, usize), String> {
+    let limit = limit.unwrap_or(default);
+    if !(1..=max).contains(&limit) {
+        return Err(format!("{name}Limit must be between 1 and {max}."));
+    }
+    let offset = offset.unwrap_or(0);
+    if offset < 0 {
+        return Err(format!("{name}Offset must be 0 or more."));
+    }
+    Ok((offset as usize, limit as usize))
+}
+
+fn page(items: Vec<Value>, (offset, limit): (usize, usize)) -> Value {
+    let total = items.len();
+    let items: Vec<Value> = items.into_iter().skip(offset).take(limit).collect();
+    let next = offset + items.len();
+    json!({"items": items, "total": total, "nextOffset": (next < total).then_some(next)})
+}
+
+/// Replaces the coach activity's laps, lapStats and segments with counts, plus the requested pages.
+fn project_activity(activity: &mut Value, args: &ActivityArguments) -> Result<(), String> {
+    let include = args.include.as_deref().unwrap_or_default();
+    let wants = |section: &str| include.iter().any(|name| name == section);
+    let mut unique = include.to_vec();
+    unique.sort();
+    unique.dedup();
+    if unique.len() != include.len()
+        || include
+            .iter()
+            .any(|name| !matches!(name.as_str(), "laps" | "segments"))
+    {
+        return Err("include must list each of \"laps\" and \"segments\" at most once.".into());
+    }
+    let laps_page = page_bounds(
+        args.laps_offset,
+        args.laps_limit,
+        ("laps", 10, MAX_LAPS_LIMIT),
+    )?;
+    let segments_page = page_bounds(
+        args.segments_offset,
+        args.segments_limit,
+        ("segments", 30, MAX_SEGMENTS_LIMIT),
+    )?;
+    let Some(object) = activity.as_object_mut() else {
+        return Ok(());
+    };
+    let take = |object: &mut serde_json::Map<String, Value>, key: &str| match object.remove(key) {
+        Some(Value::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    let (laps, stats, segments) = (
+        take(object, "laps"),
+        take(object, "lapStats"),
+        take(object, "segments"),
+    );
+    object.insert("lapCount".into(), json!(laps.len()));
+    object.insert("segmentCount".into(), json!(segments.len()));
+    if wants("laps") {
+        let laps = laps
+            .into_iter()
+            .map(|mut lap| {
+                lap.as_object_mut()
+                    .map(|lap| lap.remove("sourceReferences"));
+                if let Some(summary) = lap.get_mut("summary").and_then(Value::as_object_mut) {
+                    summary.remove("sourceReferences");
+                    summary.remove("coverage");
+                }
+                let stat = stats.iter().find(|stat| stat["index"] == lap["index"]);
+                lap["stats"] = stat.cloned().unwrap_or(Value::Null);
+                lap
+            })
+            .collect();
+        object.insert("laps".into(), page(laps, laps_page));
+    }
+    if wants("segments") {
+        object.insert("segments".into(), page(segments, segments_page));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -545,6 +637,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
                 coach.remove("shoes");
                 coach.insert("shoeUsages".into(), usages);
             }
+            project_activity(&mut document["activities"][0], &args)?;
             Ok(document)
         }
         Tool::GetActivitySamples => {
@@ -1516,8 +1609,15 @@ fn tools() -> Vec<(Tool, Value)> {
         ),
         tool(
             Tool::GetActivity,
-            "Get the coach JSON for one Run Activity (laps, segments, quality, threshold, zones, matched workout, provenance); read laps and segments before asking for samples. localDate is the activity's local calendar date, not import time or UTC.",
-            json!({"activityId": {"type": "string", "description": "From list_activities."}}),
+            "Get the coach JSON for one Run Activity (quality, threshold, zones, matched workout, provenance). Default is an overview with lapCount and segmentCount; include adds laps and segments, paged. Read them before asking for samples. localDate is the activity's local calendar date, not import time or UTC.",
+            json!({
+                "activityId": {"type": "string", "description": "From list_activities."},
+                "include": {"type": "array", "items": {"type": "string", "enum": ["laps", "segments"]}, "description": "Sections to add."},
+                "lapsOffset": {"type": "integer", "minimum": 0, "description": "Skip this many laps; use nextOffset."},
+                "lapsLimit": {"type": "integer", "minimum": 1, "maximum": MAX_LAPS_LIMIT, "description": "Default 10."},
+                "segmentsOffset": {"type": "integer", "minimum": 0, "description": "Skip this many segments; use nextOffset."},
+                "segmentsLimit": {"type": "integer", "minimum": 1, "maximum": MAX_SEGMENTS_LIMIT, "description": "Default 30."},
+            }),
             &["activityId"],
         ),
         tool(

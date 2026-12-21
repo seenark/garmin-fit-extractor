@@ -76,6 +76,13 @@ fn internal() -> ApiError {
         "The export could not be completed.",
     )
 }
+fn busy() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "EXPORT_BUSY",
+        "The account is busy with another operation. Try again in a few seconds.",
+    )
+}
 fn validate_selection(request: &ExportRequest) -> Result<(), ApiError> {
     if request.activity_ids.is_empty()
         || request.activity_ids.iter().collect::<HashSet<_>>().len() != request.activity_ids.len()
@@ -164,11 +171,16 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
         .execute(&mut *transaction)
         .await
         .map_err(|_| internal())?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))")
         .bind(&owner)
         .execute(&mut *transaction)
         .await
-        .map_err(|_| internal())?;
+        .map_err(|error| match &error {
+            sqlx::Error::Database(database) if database.code().as_deref() == Some("57014") => {
+                busy()
+            }
+            _ => internal(),
+        })?;
     let rows = sqlx::query("SELECT a.id,m.id AS manifest_id,m.decoded_revision_id,m.normalized_revision_id,m.analysis_revision_id,e.id AS estimate_id FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id AND m.activity_id=a.id JOIN runs_revisions d ON d.id=m.decoded_revision_id AND d.owner_id=a.owner_id AND d.activity_id=a.id AND d.stage='decoded' JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=a.owner_id AND n.activity_id=a.id AND n.stage='normalized' JOIN runs_revisions r ON r.id=m.analysis_revision_id AND r.owner_id=a.owner_id AND r.activity_id=a.id AND r.stage='analysis' JOIN runs_estimates e ON e.activity_id=a.id AND e.owner_id=a.owner_id AND e.manifest_id=m.id AND e.generation=a.history_generation AND e.evidence_cutoff=a.end_time WHERE a.owner_id=$1 AND a.id=ANY($2) AND m.versions->>'observationRule'=$3 FOR SHARE OF a")
         .bind(&owner).bind(&*ids).bind(OBSERVATION_RULE).fetch_all(&mut *transaction).await.map_err(|_|internal())?;
     if rows.len() != ids.len() {
@@ -402,11 +414,80 @@ pub async fn activity_samples(
     resolution: u32,
     metrics: &[&'static str],
 ) -> Result<Result<Value, String>, ApiError> {
-    let document = read_export(pool, owner, activity, ExportMode::Full).await?;
-    let full = &document["activities"][0];
+    let owner_text = owner.to_string();
+    let activity_text = activity.to_string();
+    let mut transaction = pool.begin().await.map_err(|_| internal())?;
+    sqlx::query("SET TRANSACTION READ ONLY")
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| internal())?;
+    let row = sqlx::query("SELECT m.normalized_revision_id,n.payload::text AS normalized,r.payload::text AS analysis FROM runs_activities a JOIN runs_manifests m ON m.id=a.current_manifest_id AND m.owner_id=a.owner_id AND m.activity_id=a.id JOIN runs_revisions d ON d.id=m.decoded_revision_id AND d.owner_id=a.owner_id AND d.activity_id=a.id AND d.stage='decoded' JOIN runs_revisions n ON n.id=m.normalized_revision_id AND n.owner_id=a.owner_id AND n.activity_id=a.id AND n.stage='normalized' JOIN runs_revisions r ON r.id=m.analysis_revision_id AND r.owner_id=a.owner_id AND r.activity_id=a.id AND r.stage='analysis' JOIN runs_estimates e ON e.activity_id=a.id AND e.owner_id=a.owner_id AND e.manifest_id=m.id AND e.generation=a.history_generation AND e.evidence_cutoff=a.end_time WHERE a.owner_id=$1 AND a.id=$2 AND m.versions->>'observationRule'=$3")
+        .bind(&owner_text)
+        .bind(&activity_text)
+        .bind(OBSERVATION_RULE)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| internal())?;
+    let Some(row) = row else {
+        let owned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_activities WHERE owner_id=$1 AND id=$2) OR EXISTS(SELECT 1 FROM extractions WHERE user_id=$1 AND id=$2)")
+            .bind(&owner_text)
+            .bind(&activity_text)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|_| internal())?;
+        if !owned {
+            return Err(ApiError::not_found());
+        }
+        let legacy: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM extractions WHERE user_id=$1 AND id=$2)",
+        )
+        .bind(&owner_text)
+        .bind(&activity_text)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(|_| internal())?;
+        if legacy {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "LEGACY_EXPORT_UNSUPPORTED",
+                "Original source and a compatible export revision are unavailable.",
+            ));
+        }
+        return Err(not_ready());
+    };
+    drop(transaction);
+    let revision: String = row
+        .try_get("normalized_revision_id")
+        .map_err(|_| internal())?;
+    let metadata: Value = serde_json::from_str(
+        &row.try_get::<String, _>("normalized")
+            .map_err(|_| internal())?,
+    )
+    .map_err(|_| internal())?;
+    let analysis: Value = serde_json::from_str(
+        &row.try_get::<String, _>("analysis")
+            .map_err(|_| internal())?,
+    )
+    .map_err(|_| internal())?;
+    if metadata["schemaVersion"] != "2.0.0" || !analysis.is_object() {
+        return Err(invalid_selection());
+    }
+    let read_pool = pool.clone();
+    let normalized: Value = tokio::task::spawn_blocking(move || {
+        let reader = super::stream::RevisionReader::new(
+            read_pool,
+            owner_text,
+            revision,
+            "analysisInput",
+            &metadata["documents"]["analysisInput"],
+        )?;
+        serde_json::from_reader(reader).map_err(|_| internal())
+    })
+    .await
+    .map_err(|_| internal())??;
     Ok(sample_window(
-        &full["normalized"],
-        &full["analysis"],
+        &normalized,
+        &analysis,
         window,
         resolution,
         metrics,
