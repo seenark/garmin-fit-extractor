@@ -947,11 +947,11 @@ fn summary(
             average.into(),
             json!(
                 (seconds > 0.0)
-                    .then(|| weighted / seconds)
+                    .then_some(weighted / seconds)
                     .filter(|n| n.is_finite())
             ),
         );
-        coverage.insert(average.into(),json!({"coveredSeconds":seconds,"windowSeconds":to-from,"fraction":(to>from).then(||seconds/(to-from))}));
+        coverage.insert(average.into(),json!({"coveredSeconds":seconds,"windowSeconds":to-from,"fraction":(to>from).then_some(seconds/(to-from))}));
     }
     derived.insert(
         "averagePaceSecondsPerKm".into(),

@@ -1202,7 +1202,7 @@ impl Mean {
         }
     }
     fn get(&self) -> Option<f64> {
-        (self.seconds > 0.0).then(|| self.sum / self.seconds)
+        (self.seconds > 0.0).then_some(self.sum / self.seconds)
     }
 }
 
