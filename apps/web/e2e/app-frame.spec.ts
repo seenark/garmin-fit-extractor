@@ -81,6 +81,7 @@ test("the back button does not move while the page pushes in", async ({ page }) 
 test("back returns to the list at the scroll position it was left at", async ({ page }) => {
   const { runPath } = await seed(page, "frame-scroll");
   await page.goto("/history");
+  await expect(page.locator(`a[href="${runPath}"]`)).toBeVisible();
   await tall(page);
   await scrollTo(page, 420);
   await page.evaluate(path => document.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)!.click(), runPath);
