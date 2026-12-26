@@ -54,41 +54,40 @@ describe("Year Lines timing", () => {
   });
 });
 
-describe("Year Lines runs and area", () => {
-  test("a far-away run counts but has no path and does not move the framing", () => {
-    const home = [drawn("2025-01-01"), drawn("2025-02-01", 13.75, 100.55)];
-    const without = story(home);
-    const withFar = story([...home, drawn("2025-03-01", 18.8, 99, { distanceMeters: 42000 })]);
-    expect(withFar.runs[2]!.path).toBeNull();
-    expect(withFar.runs.slice(0, 2).map((run) => run.path)).toEqual(without.runs.map((run) => run.path));
-    expect(linesAt(withFar, options, 12)).toMatchObject({ runCount: 3, distanceMeters: 52000 });
+describe("Year Lines runs and lines", () => {
+  /** Edges of the line's bounding box, rounded: left, right, top, bottom. */
+  const edges = (path: { points: readonly (readonly [number, number])[] } | null) => {
+    const xs = path!.points.map(([x]) => x), ys = path!.points.map(([, y]) => y);
+    return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(Math.round);
+  };
+  const shaped = (points: [number, number][]) => row("2025-01-01", { routeShape: { points } });
+
+  test("the same shape run in different places and sizes lands on the same pixels", () => {
+    const [home, far] = story([drawn("2025-01-01"), drawn("2025-02-01", 18.8, 99, { routeShape: { points: [[0.3, 0.35], [0.5, 0.45], [0.7, 0.65]] } })]).runs;
+    for (const [i, [x, y]] of home!.path!.points.entries()) {
+      expect(far!.path!.points[i]![0]).toBeCloseTo(x, 6);
+      expect(far!.path!.points[i]![1]).toBeCloseTo(y, 6);
+    }
   });
 
-  const drawnFlags = (rows: SummaryRow[]) => story(rows).runs.map((run) => run.path !== null);
-
-  test("the area with the most runs wins over one with more distance", () => {
-    expect(drawnFlags([
-      drawn("2025-01-01", 18.8, 99, { distanceMeters: 30000 }), drawn("2025-01-02", 18.8, 99, { distanceMeters: 30000 }),
-      drawn("2025-02-01"), drawn("2025-02-02"), drawn("2025-02-03"),
-    ])).toEqual([false, false, true, true, true]);
+  test("each line fills the box on its longer side, centred, and keeps its shape", () => {
+    // The box is 936 x 880 at (72, 200), so its centre is (540, 640).
+    const [wide, tall] = story([shaped([[0, 0.4], [1, 0.6]]), shaped([[0.45, 0], [0.55, 1]])]).runs;
+    expect(edges(wide!.path)).toEqual([72, 1008, 546, 734]);
+    expect(edges(tall!.path)).toEqual([496, 584, 200, 1080]);
   });
 
-  test("equal run counts go to the larger total distance", () => {
-    expect(drawnFlags([drawn("2025-01-01"), drawn("2025-02-01", 18.8, 99, { distanceMeters: 6000 })])).toEqual([false, true]);
+  test("a run with a Route Shape but no map frame draws; one without a Route Shape only counts", () => {
+    const built = story([shaped([[0, 0], [1, 1]]), row("2025-01-02")]);
+    expect(built.runs.map((run) => run.path !== null)).toEqual([true, false]);
+    expect(linesAt(built, options, 12)).toMatchObject({ runCount: 2, distanceMeters: 10000 });
   });
 
-  test("equal counts and distance go to the earlier run, whatever the row order", () => {
-    expect(drawnFlags([drawn("2025-02-01", 18.8, 99), drawn("2025-01-01")])).toEqual([true, false]);
-    expect(story([drawn("2025-02-01", 18.8, 99), drawn("2025-01-01")]).runs.map((run) => run.month)).toEqual([0, 1]);
+  test("runs play in date order whatever the row order", () => {
+    expect(story([drawn("2025-02-01"), drawn("2025-01-01")]).runs.map((run) => run.month)).toEqual([0, 1]);
   });
 
-  test("runs without a route or a map frame count without a path", () => {
-    const built = story([drawn("2025-01-01"), row("2025-01-02"), row("2025-01-03", { routeShape: { points: [[0, 0], [1, 1]] } })]);
-    expect(built.runs.map((run) => run.path !== null)).toEqual([true, false, false]);
-    expect(linesAt(built, options, 12)).toMatchObject({ runCount: 3, distanceMeters: 15000 });
-  });
-
-  test("a year with no drawable run has no Year Lines, even when other years do", () => {
+  test("a year with no Route Shape has no Year Lines, even when other years do", () => {
     expect(buildLines(input([row("2025-01-01"), drawn("2024-05-01"), drawn("2026-05-01")]))).toBeNull();
   });
 
@@ -96,30 +95,6 @@ describe("Year Lines runs and area", () => {
     const built = story([drawn("2024-12-31"), drawn("2025-01-01"), drawn("2026-01-01")]);
     expect(built.runs).toHaveLength(1);
     expect(built.totals.distanceMeters).toBe(5000);
-  });
-
-  test("every line stays inside the box", () => {
-    const built = story([drawn("2025-01-01"), drawn("2025-02-01", 13.8, 100.5), drawn("2025-03-01", 13.7, 100.62)]);
-    for (const [x, y] of built.runs.flatMap((run) => run.path!.points)) {
-      expect(x).toBeGreaterThanOrEqual(LINES_BOX.x - 0.001);
-      expect(x).toBeLessThanOrEqual(LINES_BOX.x + LINES_BOX.width + 0.001);
-      expect(y).toBeGreaterThanOrEqual(LINES_BOX.y - 0.001);
-      expect(y).toBeLessThanOrEqual(LINES_BOX.y + LINES_BOX.height + 0.001);
-    }
-  });
-
-  test("the same roads in different map frames land on the same pixels", () => {
-    const road: [number, number][] = [[100.5, 13.7], [100.51, 13.72], [100.53, 13.71]];
-    const along = (north: number, south: number, west: number, east: number) => row("2025-01-01", {
-      routeShape: { points: road.map(([lon, lat]) => [(lon - west) / (east - west), (north - lat) / (north - south)]) },
-      mapFrame: { status: "available", frame: { north, south, west, east }, tilesUrl: "/t.pmtiles" },
-    });
-    const [first, second] = story([along(13.73, 13.69, 100.49, 100.54), along(13.8, 13.65, 100.4, 100.56)]).runs;
-    for (const [i, [x, y]] of first!.path!.points.entries()) {
-      const [otherX, otherY] = second!.path!.points[i]!;
-      expect(Math.abs(x - otherX)).toBeLessThan(1);
-      expect(Math.abs(y - otherY)).toBeLessThan(1);
-    }
   });
 });
 

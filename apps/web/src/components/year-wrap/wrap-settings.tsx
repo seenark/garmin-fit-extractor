@@ -9,7 +9,7 @@ import { Sheet } from "../sheet";
 interface Props {
   options: WrapOptions;
   photo: ImageBitmap | null;
-  /** The year holds a drawable run, so Year Lines can be chosen. */
+  /** The year holds a Route Shape, so Year Lines can be chosen. */
   linesAvailable: boolean;
   onChange: (patch: Partial<WrapOptions>) => void;
   onPhoto: (photo: ImageBitmap) => void;
