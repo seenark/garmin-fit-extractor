@@ -191,10 +191,10 @@ struct Measure {
 
 impl Measure {
     fn lthr(&self) -> Option<f64> {
-        (self.hr_seconds > 0.0).then(|| self.hr_sum / self.hr_seconds)
+        (self.hr_seconds > 0.0).then_some(self.hr_sum / self.hr_seconds)
     }
     fn pace(&self) -> Option<f64> {
-        (self.moving > 0.0 && self.distance > 0.0).then(|| self.moving / self.distance * 1000.0)
+        (self.moving > 0.0 && self.distance > 0.0).then_some(self.moving / self.distance * 1000.0)
     }
 }
 
