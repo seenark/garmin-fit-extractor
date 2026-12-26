@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { COLOR_THEMES } from "../share-card/themes";
 import type { SummaryRow } from "../summary-card/summary-api";
 import type { WrapInput } from "./cards/contract";
-import { buildLines, LINES_BOX, linesAt, linesFigures, taglineParts } from "./lines";
+import { buildLines, LINES_BOX, linesAt, linesFigures, raceColors, taglineParts } from "./lines";
 
 let seq = 0;
 const row = (localDate: string, extra: Partial<SummaryRow> = {}): SummaryRow => ({
@@ -81,6 +82,24 @@ describe("Year Lines runs and lines", () => {
     const built = story([shaped([[0, 0], [1, 1]]), row("2025-01-02")]);
     expect(built.runs.map((run) => run.path !== null)).toEqual([true, false]);
     expect(linesAt(built, options, 12)).toMatchObject({ runCount: 2, distanceMeters: 10000 });
+  });
+
+  test("runs with a Race Run Type are races, in English or Thai", () => {
+    const typed = (name: string) => drawn("2025-01-01", 13.7, 100.5, { runType: { name } as SummaryRow["runType"] });
+    expect(story([typed("Race"), typed("แข่ง 10K"), typed("Easy"), drawn("2025-01-01")]).runs.map((run) => run.race)).toEqual([true, true, false, false]);
+  });
+
+  test("races never share a hue with each other or with the accent, in any theme", () => {
+    for (const theme of Object.values(COLOR_THEMES)) {
+      for (const count of [1, 6, 12]) {
+        const hues = raceColors(theme, count).map((color) => Number(/ ([\d.]+)\)$/.exec(color)![1])).sort((a, b) => a - b);
+        const gaps = hues.map((hue, i) => (i ? hue - hues[i - 1]! : hue + 360 - hues[count - 1]!));
+        // Evenly spread with the accent's own slot left empty: one gap is double.
+        const step = 360 / (count + 1);
+        expect(Math.min(...gaps)).toBeGreaterThan(step - 0.2);
+        expect(Math.max(...gaps)).toBeCloseTo(count === 1 ? 360 : 2 * step, 0);
+      }
+    }
   });
 
   test("runs play in date order whatever the row order", () => {
