@@ -81,24 +81,13 @@ function bucketsFor({ from, to }: SummaryRange, days: number, rows: readonly Sum
   return { bucketKind, buckets };
 }
 
-/** The rows that can be drawn (a Route Shape and an available map frame), in the order given. */
-export function drawableRoutes(rows: readonly SummaryRow[]): SummaryRoute[] {
-  const routes: SummaryRoute[] = [];
-  for (const row of rows) {
-    if (row.mapFrame.status === "available" && row.routeShape) {
-      routes.push({ id: row.id, localDate: row.localDate, distanceMeters: row.distanceMeters ?? 0, runTypeName: row.runType?.name ?? null, points: row.routeShape.points, frame: row.mapFrame.frame, tilesUrl: row.mapFrame.tilesUrl });
-    }
-  }
-  return routes;
-}
-
 /**
  * Overlay projection. A run's routeShape lives in its own unit square whose edges are its MapFrame, equirectangular (see route_shape.rs
  * `outline`): lon = west + x·(east−west), lat = north − y·(north−south). The union frame is the bounding box of all frames, grown
  * around its centre to a square in that same space (lon scaled by cos(mid latitude)), which is the square `mapCamera` expects.
  * Points go unit → lon/lat through their own frame → unit of the union frame.
  */
-export function overlayFor(routes: readonly SummaryRoute[]): SummaryModel["overlay"] {
+function overlayFor(routes: readonly SummaryRoute[]): SummaryModel["overlay"] {
   if (routes.length === 0) return null;
   const west = Math.min(...routes.map((r) => r.frame.west)), east = Math.max(...routes.map((r) => r.frame.east));
   const south = Math.min(...routes.map((r) => r.frame.south)), north = Math.max(...routes.map((r) => r.frame.north));
@@ -139,7 +128,12 @@ export function buildSummaryModel(rows: readonly SummaryRow[], range: SummaryRan
     groups.set(key, group);
   }
 
-  const routes = drawableRoutes(sorted);
+  const routes: SummaryRoute[] = [];
+  for (const row of sorted) {
+    if (row.mapFrame.status === "available" && row.routeShape) {
+      routes.push({ id: row.id, localDate: row.localDate, distanceMeters: row.distanceMeters ?? 0, runTypeName: row.runType?.name ?? null, points: row.routeShape.points, frame: row.mapFrame.frame, tilesUrl: row.mapFrame.tilesUrl });
+    }
+  }
 
   return {
     range, days,

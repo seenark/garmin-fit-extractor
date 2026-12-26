@@ -77,7 +77,7 @@ export function WrapScreen({ year }: { year: number }) {
   const input = useMemo<WrapInput | null>(() => loaded ? { year, today, rows: loaded.rows, previousYears: loaded.previous, shoes: loaded.shoes } : null, [loaded, year, today]);
   const cards = useMemo(() => input ? buildStory(input, { show: options.show }) : [], [input, options.show]);
   const lines = useMemo(() => input ? buildLines(input) : null, [input]);
-  // A year with no drawable run plays the story; the stored format stays.
+  // A year with no Route Shape plays the story; the stored format stays.
   const playsLines = options.format === "lines" && lines !== null;
   // The routes card's maps are made here, once, so neither the live story nor a PNG runs with maps missing.
   const routes = !playsLines && input && cards.some((card) => card.id === "routes") ? yearFacts(input).summary : null;

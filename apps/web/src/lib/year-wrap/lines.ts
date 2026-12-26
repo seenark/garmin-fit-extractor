@@ -1,7 +1,6 @@
 // Pure Year Lines model: the Year Wrap input -> its runs, and a moment in seconds -> what is on screen. No DOM, no I/O.
 import { formatNumber } from "../formatters";
-import { fitRoute, type RouteBox } from "../share-card/styles/parts/route";
-import { drawableRoutes, overlayFor, type SummaryRoute } from "../summary-card/model";
+import { fitRoute, type RouteBox, type RoutePoints } from "../share-card/styles/parts/route";
 import type { WrapInput } from "./cards/contract";
 import { isUpToToday, yearFacts, type WrapTotals } from "./model";
 import type { LinesOptions } from "./options";
@@ -24,59 +23,29 @@ export interface LinesMoment {
   intro: number;
 }
 
-/** Where the lines are fitted. */
+/** Every line fills this box on its own, so runs from different places pile up. */
 export const LINES_BOX: RouteBox = { x: 72, y: 200, width: 936, height: 880 };
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-/** Frame centres this close belong to one area. */
-const AREA_METERS = 25_000;
-const EARTH_METERS = 6_371_000;
 /** Seconds after the lines finish: the flash and the still. */
 const FINALE_SECONDS = 3.2;
 
 const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value));
 const ease = (value: number) => 1 - (1 - clamp(value)) ** 3;
 
-/** Great-circle distance between two [lat, lon] pairs in radians. */
-function metersBetween([latA, lonA]: readonly [number, number], [latB, lonB]: readonly [number, number]): number {
-  const h = Math.sin((latB - latA) / 2) ** 2 + Math.cos(latA) * Math.cos(latB) * Math.sin((lonB - lonA) / 2) ** 2;
-  return 2 * EARTH_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
+function pathOf(shape: RoutePoints): LinesPath {
+  const points = fitRoute(shape, LINES_BOX);
+  let length = 0;
+  const lengths = points.map(([x, y], i) => (length += i ? Math.hypot(x - points[i - 1]![0], y - points[i - 1]![1]) : 0));
+  return { points, lengths };
 }
 
-/** The routes of the area with the most runs; ties go to the larger total distance, then the earlier run. */
-function busiestArea(routes: readonly SummaryRoute[]): SummaryRoute[] {
-  const radians = Math.PI / 180;
-  const centres = routes.map(({ frame }) => [(frame.north + frame.south) / 2 * radians, (frame.west + frame.east) / 2 * radians] as const);
-  let best: SummaryRoute[] = [], bestDistance = 0;
-  for (const centre of centres) {
-    const group = routes.filter((_, i) => metersBetween(centre, centres[i]!) <= AREA_METERS);
-    const distance = group.reduce((sum, route) => sum + route.distanceMeters, 0);
-    if (group.length > best.length || (group.length === best.length && distance > bestDistance)) { best = group; bestDistance = distance; }
-  }
-  return best;
-}
-
-/** The lines of `routes` on one picture, by route id. */
-function pathsOf(routes: readonly SummaryRoute[]): Map<string, LinesPath> {
-  const placed = overlayFor(routes)!.routes;
-  const fitted = fitRoute(placed.flatMap((route) => route.points), LINES_BOX);
-  let from = 0;
-  return new Map(placed.map((route) => {
-    const points = fitted.slice(from, from += route.points.length);
-    let length = 0;
-    const lengths = points.map(([x, y], i) => (length += i ? Math.hypot(x - points[i - 1]![0], y - points[i - 1]![1]) : 0));
-    return [route.id, { points, lengths }];
-  }));
-}
-
-/** Null when no run of the year is drawable. */
+/** Null when no run of the year has a Route Shape. */
 export function buildLines(input: WrapInput): LinesStory | null {
   const { rows, totals } = yearFacts(input);
   // The order buildSummaryModel sums in, so a full count equals the totals.
   const sorted = [...rows].sort((a, b) => (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0));
-  const routes = drawableRoutes(sorted);
-  if (routes.length === 0) return null;
-  const paths = pathsOf(busiestArea(routes));
+  if (!sorted.some((row) => row.routeShape)) return null;
   const lastMonth = isUpToToday(input.year, input.today) ? Number(input.today.slice(5, 7)) - 1 : 11;
   return {
     year: input.year,
@@ -87,7 +56,7 @@ export function buildLines(input: WrapInput): LinesStory | null {
       distanceMeters: row.distanceMeters ?? 0,
       timerSeconds: row.timerTimeSeconds ?? 0,
       elevationGainMeters: row.elevationGainMeters ?? 0,
-      path: paths.get(row.id) ?? null,
+      path: row.routeShape && pathOf(row.routeShape.points),
     })),
   };
 }
