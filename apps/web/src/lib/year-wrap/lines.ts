@@ -1,13 +1,15 @@
 // Pure Year Lines model: the Year Wrap input -> its runs, and a moment in seconds -> what is on screen. No DOM, no I/O.
+import { isRaceRunType } from "../emblem";
 import { formatNumber } from "../formatters";
 import { fitRoute, type RouteBox, type RoutePoints } from "../share-card/styles/parts/route";
 import type { WrapInput } from "./cards/contract";
 import { isUpToToday, yearFacts, type WrapTotals } from "./model";
+import type { ColorTheme } from "../share-card/themes";
 import type { LinesOptions } from "./options";
 
 /** A Route Shape in frame pixels; lengths[i] is the distance along the line up to points[i]. */
 export interface LinesPath { points: readonly (readonly [number, number])[]; lengths: readonly number[] }
-export interface LinesRun { month: number /* 0..11 */; distanceMeters: number; timerSeconds: number; elevationGainMeters: number; path: LinesPath | null }
+export interface LinesRun { month: number /* 0..11 */; distanceMeters: number; timerSeconds: number; elevationGainMeters: number; /** Drawn in its own colour and kept. */ race: boolean; path: LinesPath | null }
 export interface LinesStory { year: number; runs: readonly LinesRun[]; totals: WrapTotals; rangeLabel: string }
 export interface LiveLine { run: number; /** 0..1 of the line drawn, eased */ drawn: number; /** 1 = full accent .. 0 = gone */ glow: number }
 export interface LinesMoment {
@@ -56,6 +58,7 @@ export function buildLines(input: WrapInput): LinesStory | null {
       distanceMeters: row.distanceMeters ?? 0,
       timerSeconds: row.timerTimeSeconds ?? 0,
       elevationGainMeters: row.elevationGainMeters ?? 0,
+      race: row.runType !== null && isRaceRunType(row.runType.name),
       path: row.routeShape && pathOf(row.routeShape.points),
     })),
   };
@@ -97,6 +100,16 @@ export function linesAt(story: LinesStory, options: Pick<LinesOptions, "seconds"
     flash: !complete ? 0 : after < 0.5 ? ease(after / 0.5) : 1 - 0.72 * ease((after - 0.5) / 1.4),
     intro: ease(seconds / 0.8),
   };
+}
+
+/** One colour per race: hues spread evenly around the wheel, leaving out the accent every other run is drawn in. */
+export function raceColors({ accent, tone }: Pick<ColorTheme, "accent" | "tone">, count: number): string[] {
+  const [r, g, b] = [1, 3, 5].map((i) => (parseInt(accent.slice(i, i + 2), 16) / 255) ** 2.2) as [number, number, number];
+  // OKLab, for the accent's hue only.
+  const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+  const hue = Math.atan2(0.026 * l + 0.7828 * m - 0.8087 * s, 1.978 * l - 2.4286 * m + 0.4506 * s) * 180 / Math.PI;
+  const shade = tone === "dark" ? "0.78 0.17" : "0.52 0.19";
+  return Array.from({ length: count }, (_, i) => `oklch(${shade} ${((hue + 360 * (i + 1) / (count + 1) + 360) % 360).toFixed(1)})`);
 }
 
 /** Splits the closing line on `*`: odd parts take the accent, so an unmatched `*` accents the rest. */

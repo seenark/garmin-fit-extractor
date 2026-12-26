@@ -3,7 +3,7 @@ import { BRAND_MARK } from "../share-card/model";
 import { COLOR_THEMES, type ColorTheme } from "../share-card/themes";
 import { STORY_SIZE } from "./cards/contract";
 import { LINES_FONT_FAMILY } from "./lines-fonts";
-import { linesAt, linesFigures, taglineParts, type LinesPath, type LinesStory } from "./lines";
+import { linesAt, linesFigures, raceColors, taglineParts, type LinesPath, type LinesStory, type LiveLine } from "./lines";
 import type { LinesOptions } from "./options";
 
 export interface LinesLook { lines: LinesOptions; brand: boolean }
@@ -63,6 +63,7 @@ function trace(context: CanvasRenderingContext2D, { points, lengths }: LinesPath
 export function createLinesPainter(canvas: HTMLCanvasElement, story: LinesStory): LinesPainter {
   const context = context2d(canvas);
   const lineCount = story.runs.reduce((count, run) => count + (run.path ? 1 : 0), 0);
+  const races = story.runs.flatMap((run, i) => (run.race && run.path ? [i] : []));
   const settled = layer();
   settled.lineJoin = settled.lineCap = "round";
   settled.lineWidth = lineCount < 40 ? 4 : 2;
@@ -82,8 +83,8 @@ export function createLinesPainter(canvas: HTMLCanvasElement, story: LinesStory)
       inked = 0;
     }
     for (; inked < upTo; inked++) {
-      const { path } = story.runs[inked]!;
-      if (!path) continue;
+      const { path, race } = story.runs[inked]!;
+      if (!path || race) continue;
       settled.beginPath();
       for (const point of path.points) settled.lineTo(...point);
       settled.stroke();
@@ -100,6 +101,29 @@ export function createLinesPainter(canvas: HTMLCanvasElement, story: LinesStory)
       tintedRuns = inked;
     }
     return tinted.canvas;
+  };
+
+  const line = ({ run, drawn, glow }: LiveLine, color: string, body: number, halo: boolean) => {
+    context.strokeStyle = color;
+    const head = trace(context, story.runs[run]!.path!, drawn);
+    if (halo) {
+      for (const [width, alpha] of HALO) {
+        context.globalAlpha = alpha * glow;
+        context.lineWidth = width;
+        context.stroke();
+      }
+    }
+    context.globalAlpha = body;
+    context.lineWidth = 6.5;
+    context.stroke();
+    if (drawn < 1) {
+      context.globalAlpha = 1;
+      context.beginPath();
+      context.arc(...head, 10, 0, 2 * Math.PI);
+      context.fill();
+      context.lineWidth = 5;
+      context.stroke();
+    }
   };
 
   /** Shrinks the whole text, never clips it, when it is wider than `max`. */
@@ -155,29 +179,14 @@ export function createLinesPainter(canvas: HTMLCanvasElement, story: LinesStory)
       }
 
       context.lineJoin = context.lineCap = "round";
-      context.strokeStyle = accent;
       context.fillStyle = background;
-      for (const { run, drawn, glow } of moment.live) {
-        const head = trace(context, story.runs[run]!.path!, drawn);
-        if (look.lines.glow) {
-          for (const [width, alpha] of HALO) {
-            context.globalAlpha = alpha * glow;
-            context.lineWidth = width;
-            context.stroke();
-          }
-        }
-        context.globalAlpha = glow;
-        context.lineWidth = 6.5;
-        context.stroke();
-        if (drawn < 1) {
-          context.globalAlpha = 1;
-          context.beginPath();
-          context.arc(...head, 10, 0, 2 * Math.PI);
-          context.fill();
-          context.lineWidth = 5;
-          context.stroke();
-        }
-      }
+      for (const live of moment.live) if (!story.runs[live.run]!.race) line(live, accent, live.glow, look.lines.glow);
+      // Races go on top of every other line, and stay in their colour once drawn.
+      const colors = raceColors(theme, races.length);
+      races.forEach((run, i) => {
+        const live = moment.live.find((other) => other.run === run) ?? (run < moment.settled ? { run, drawn: 1, glow: 0 } : null);
+        if (live) line(live, colors[i]!, 1, look.lines.glow && live.glow > 0);
+      });
 
       context.globalAlpha = moment.intro;
       text("YEAR IN RUNNING", MARGIN, 1226, 600, 40, accent);
