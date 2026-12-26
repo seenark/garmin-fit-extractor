@@ -96,6 +96,9 @@ test("the chosen format, length and closing line survive a reload, and each form
   await format(page, "เส้นทางทั้งปี").click();
   await lengthInput(page).fill("20");
   await taglineInput(page).fill("วิ่ง *รอบปี* ของฉัน");
+  await settings(page).getByRole("button", { name: "ปิด" }).click();
+  await expect(settings(page)).toHaveCount(0);
+  await expect(page.getByTestId("wrap-settings")).toBeFocused();
 
   await page.reload();
   await expect(lines(page)).toBeVisible();

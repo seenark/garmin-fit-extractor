@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../lib/api";
 import { todayIso } from "../../lib/calendar-model";
 import { formatApiError } from "../../lib/copy";
@@ -86,12 +86,18 @@ export function WrapScreen({ year }: { year: number }) {
   // Held here so that switching the format inside the sheet keeps it open over the other player.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = () => setSettingsOpen(true);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  // The sheet returns focus to the button that opened it, which is gone once the format was switched.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    return () => { if (document.activeElement === document.body) settingsButton.current?.focus(); };
+  }, [settingsOpen]);
 
   if (cards.length > 0) {
     return <>
       {playsLines
-        ? <YearLines key={year} story={lines} options={options} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
-        : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />}
+        ? <YearLines key={year} story={lines} options={options} settingsOpen={settingsOpen} settingsButton={settingsButton} onSettings={openSettings} onClose={close} />
+        : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} settingsButton={settingsButton} onSettings={openSettings} onClose={close} />}
       {settingsOpen ? <WrapSettings options={options} photo={photo} linesAvailable={lines !== null} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
     </>;
   }

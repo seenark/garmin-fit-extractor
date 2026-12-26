@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { downloadPng } from "../../lib/share-card/raster";
 import { downloadMp4, shareVideoSupport } from "../../lib/share-card/video-file";
 import { STORY_SIZE } from "../../lib/year-wrap/cards/contract";
@@ -133,13 +133,14 @@ interface TopProps {
   onImage: () => void;
   onVideo: () => void;
   onSettings: () => void;
+  settingsButton: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   /** More status lines. */
   children?: ReactNode;
 }
 
 /** The chrome over the stage: progress segments, close, position, save and settings buttons, status lines. */
-export function WrapTop({ segments, position, saves, notReady, imageLabel, videoLabel, onImage, onVideo, onSettings, onClose, children }: TopProps) {
+export function WrapTop({ segments, position, saves, notReady, imageLabel, videoLabel, onImage, onVideo, onSettings, settingsButton, onClose, children }: TopProps) {
   const { status, busy, videoCodec, videoProgress } = saves;
   const rendering = videoProgress !== null;
   return <div className="wrap-top">
@@ -151,7 +152,7 @@ export function WrapTop({ segments, position, saves, notReady, imageLabel, video
       {videoCodec ? <button type="button" className="wrap-icon wrap-video" data-testid="wrap-video" aria-label={videoLabel} aria-busy={rendering} disabled={rendering || busy || notReady} onClick={onVideo}>
         {rendering ? <span className="wrap-video-percent">{Math.floor(videoProgress * 100)}%</span> : icon("M4 6h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4z", "M17 10l4-2v8l-4-2")}
       </button> : null}
-      <button type="button" className="wrap-icon" data-testid="wrap-settings" aria-label="ตั้งค่า" onClick={onSettings}>{icon("M4 7h10", "M18 7h2", "M4 17h2", "M10 17h10", "M16 5v4", "M8 15v4")}</button>
+      <button ref={settingsButton} type="button" className="wrap-icon" data-testid="wrap-settings" aria-label="ตั้งค่า" onClick={onSettings}>{icon("M4 7h10", "M18 7h2", "M4 17h2", "M10 17h10", "M16 5v4", "M8 15v4")}</button>
     </div>
     {videoCodec === null ? <p className="wrap-status" role="status" data-testid="wrap-video-unsupported">เบราว์เซอร์นี้สร้างวิดีโอไม่ได้ แต่ยังบันทึกเป็นภาพ PNG ได้</p> : null}
     {rendering ? <p className="wrap-status" role="status">กำลังสร้างวิดีโอ {Math.floor(videoProgress * 100)}%</p> : null}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { STORY_SIZE } from "../../lib/year-wrap/cards/contract";
 import { linesAt, linesFigures, type LinesStory } from "../../lib/year-wrap/lines";
 import { renderLinesPng, renderLinesVideo } from "../../lib/year-wrap/lines-export";
@@ -15,11 +15,12 @@ interface Props {
   options: WrapOptions;
   settingsOpen: boolean;
   onSettings: () => void;
+  settingsButton: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }
 
 /** The full-screen Year Lines player: plays once on a canvas, press-and-hold pause, tap to replay, PNG and MP4. */
-export function YearLines({ story, options, settingsOpen, onSettings, onClose }: Props) {
+export function YearLines({ story, options, settingsOpen, onSettings, settingsButton, onClose }: Props) {
   const { seconds } = options.lines;
   const look = useMemo<LinesLook>(() => ({ lines: options.lines, brand: options.brand }), [options.lines, options.brand]);
   const reduced = useReducedMotion();
@@ -106,7 +107,7 @@ export function YearLines({ story, options, settingsOpen, onSettings, onClose }:
         position="เส้นทางทั้งปี" saves={saves} notReady={fonts !== "ready"} imageLabel="บันทึกภาพสุดท้าย" videoLabel="บันทึกวิดีโอ"
         onImage={() => void saves.saveImage(() => renderLinesPng(story, look), `year-lines-${story.year}.png`)}
         onVideo={() => void saves.saveVideo((job) => renderLinesVideo({ story, look, ...job }), `year-lines-${story.year}.mp4`)}
-        onSettings={onSettings} onClose={onClose}>
+        onSettings={onSettings} settingsButton={settingsButton} onClose={onClose}>
         {fonts === "failed" ? <p className="wrap-status" role="alert">โหลดแบบอักษรไม่สำเร็จ <button type="button" className="quiet" onClick={loadFonts}>ลองอีกครั้ง</button></p> : null}
       </WrapTop>
     </div>

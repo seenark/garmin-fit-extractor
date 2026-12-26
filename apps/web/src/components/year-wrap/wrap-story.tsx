@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 import { drawSharePhoto, shareSvgToPng } from "../../lib/share-card/raster";
 import { loadShareFonts } from "../../lib/share-card/fonts";
 import type { ShareRenderContext } from "../../lib/share-card/styles";
@@ -23,13 +23,14 @@ interface Props {
   mapsLoading: boolean;
   settingsOpen: boolean;
   onSettings: () => void;
+  settingsButton: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }
 
 const NO_MAPS: SummaryMaps = { separate: new Map(), overlay: null };
 
 /** The full-screen 9:16 story: live SVG of the current card, tap zones, press-and-hold pause, segmented progress and per-card PNG. */
-export function WrapStory({ year, upToToday, cards, options, photo, maps, mapsLoading, settingsOpen, onSettings, onClose }: Props) {
+export function WrapStory({ year, upToToday, cards, options, photo, maps, mapsLoading, settingsOpen, onSettings, settingsButton, onClose }: Props) {
   const steps = useMemo(() => cards.map((card) => card.steps), [cards]);
   const [state, dispatch] = useReducer((current: PlayerState, action: PlayerAction) => reducePlayer(current, action, steps), INITIAL_PLAYER);
   const reduced = useReducedMotion();
@@ -137,7 +138,7 @@ export function WrapStory({ year, upToToday, cards, options, photo, maps, mapsLo
           <span style={{ transform: `scaleX(${reduced && i === index ? 1 : segmentFill({ ...state, index }, i, steps)})` }} />
         </span>)}
         position={<>{card.title} · {index + 1}/{cards.length}</>} saves={saves} notReady={mapsLoading || !fonts} imageLabel="บันทึกภาพการ์ดนี้" videoLabel="บันทึกวิดีโอทั้งสตอรี่"
-        onImage={saveCard} onVideo={saveVideo} onSettings={onSettings} onClose={onClose} />
+        onImage={saveCard} onVideo={saveVideo} onSettings={onSettings} settingsButton={settingsButton} onClose={onClose} />
     </div>
   </div>;
 }
