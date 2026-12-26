@@ -37,7 +37,8 @@ export type ColorThemeId =
   | "pool"
   | "sunrise"
   | "forest-trail"
-  | "bs21-2026";
+  | "bs21-2026"
+  | "sand";
 
 export interface ColorTheme {
   id: ColorThemeId;
@@ -230,6 +231,11 @@ export const COLOR_THEMES: Record<ColorThemeId, ColorTheme> = {
   "bs21-2026": {
     id: "bs21-2026", name: "BS21 2026", tone: "light",
     background: "#4FC3F7", surface: "#8FD9F9", ink: "#14204A", muted: "#24477A", accent: "#1B2A6B", accent2: "#FFFFFF",
+  },
+  // Original: burnt orange on warm paper; the default of Year Lines
+  "sand": {
+    id: "sand", name: "Sand", tone: "light",
+    background: "#F6F1EC", surface: "#F3E6DF", ink: "#14120F", muted: "#7B716A", accent: "#E8501A", accent2: "#A8431F",
   },
 };
 

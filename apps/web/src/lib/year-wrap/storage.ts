@@ -8,7 +8,7 @@ export function loadWrapOptions(): WrapOptions {
     const stored = localStorage.getItem(WRAP_OPTIONS_KEY);
     return parseWrapOptions(stored === null ? null : JSON.parse(stored));
   } catch {
-    return { ...DEFAULT_WRAP_OPTIONS, show: { ...DEFAULT_WRAP_OPTIONS.show } };
+    return { ...DEFAULT_WRAP_OPTIONS, show: { ...DEFAULT_WRAP_OPTIONS.show }, lines: { ...DEFAULT_WRAP_OPTIONS.lines } };
   }
 }
 
