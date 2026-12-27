@@ -3,11 +3,14 @@ import "../share.css";
 import "../summary.css";
 import "../year-wrap.css";
 import { WrapMessage, WrapScreen } from "../components/year-wrap/wrap-screen";
-import { WRAP_FORMATS, type WrapFormat } from "../lib/year-wrap/options";
+import type { WrapFormat } from "../lib/year-wrap/options";
+
+// Listed here, not imported: this file is in the main bundle, and options.ts would bring every card with it.
+const FORMATS: readonly WrapFormat[] = ["story", "lines", "months"];
 
 export const Route = createFileRoute("/_authenticated/wrap/$year")({
   // No format: the runner is asked for one.
-  validateSearch: (search: Record<string, unknown>): { format?: WrapFormat } => ({ format: WRAP_FORMATS.find((format) => format === search.format) }),
+  validateSearch: (search: Record<string, unknown>): { format?: WrapFormat } => ({ format: FORMATS.find((format) => format === search.format) }),
   staticData: { parent: { to: "/calendar", title: "ปฏิทิน", label: "กลับไปปฏิทิน" } },
   component: WrapRoute,
 });

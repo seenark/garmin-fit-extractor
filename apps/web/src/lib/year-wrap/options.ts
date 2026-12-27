@@ -5,8 +5,7 @@ import type { SummaryOptions } from "../summary-card/options";
 import { CARD_ENTRIES, DEFAULT_SHOW, type WrapCardId } from "./cards/registry";
 
 /** `story`: the cards. `lines`: Year Lines, every route piling up. `months`: Year Months, the routes by month and then on a globe. */
-export const WRAP_FORMATS = ["story", "lines", "months"] as const;
-export type WrapFormat = (typeof WRAP_FORMATS)[number];
+export type WrapFormat = "story" | "lines" | "months";
 /** The formats that are one clip. */
 export type ClipId = Exclude<WrapFormat, "story">;
 export const CLIP_SECONDS = { min: 8, max: 30 } as const;
