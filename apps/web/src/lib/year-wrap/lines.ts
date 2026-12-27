@@ -9,14 +9,19 @@ import type { LinesOptions } from "./options";
 
 /** A Route Shape in frame pixels; lengths[i] is the distance along the line up to points[i]. */
 export interface LinesPath { points: readonly (readonly [number, number])[]; lengths: readonly number[] }
-export interface LinesRun { month: number /* 0..11 */; distanceMeters: number; timerSeconds: number; elevationGainMeters: number; /** Drawn in its own colour and kept. */ race: boolean; path: LinesPath | null }
+export interface LinesRun { localDate: string; month: number /* 0..11 */; distanceMeters: number; timerSeconds: number; elevationGainMeters: number; /** Drawn in its own colour and kept. */ race: boolean; path: LinesPath | null }
 export interface LinesStory { year: number; runs: readonly LinesRun[]; totals: WrapTotals; rangeLabel: string }
 export interface LiveLine { run: number; /** 0..1 of the line drawn, eased */ drawn: number; /** 1 = full accent .. 0 = gone */ glow: number }
-export interface LinesMoment {
+/** How far the year has been drawn at one moment. */
+export interface PlayedRuns {
+  /** Every run is drawn and the counters hold the exact totals. */
+  complete: boolean;
   /** runs[0..settled) have finished drawing and stay as ink lines. */
   settled: number;
   live: readonly LiveLine[]; // only runs with a path
   runCount: number; distanceMeters: number; timerSeconds: number; elevationGainMeters: number | null;
+}
+export interface LinesMoment extends PlayedRuns {
   /** Month name or the range, e.g. "AUG" or "JAN – DEC". */
   label: string;
   /** 0..1 accent tint of all settled lines during the finale. */
@@ -28,22 +33,22 @@ export interface LinesMoment {
 /** Every line fills this box on its own, so runs from different places pile up. */
 export const LINES_BOX: RouteBox = { x: 72, y: 200, width: 936, height: 880 };
 
-const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+export const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 /** Seconds after the lines finish: the flash and the still. */
 const FINALE_SECONDS = 3.2;
 
-const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value));
-const ease = (value: number) => 1 - (1 - clamp(value)) ** 3;
+export const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value));
+export const ease = (value: number) => 1 - (1 - clamp(value)) ** 3;
 
-function pathOf(shape: RoutePoints): LinesPath {
-  const points = fitRoute(shape, LINES_BOX);
+function pathOf(shape: RoutePoints, box: RouteBox): LinesPath {
+  const points = fitRoute(shape, box);
   let length = 0;
   const lengths = points.map(([x, y], i) => (length += i ? Math.hypot(x - points[i - 1]![0], y - points[i - 1]![1]) : 0));
   return { points, lengths };
 }
 
-/** Null when no run of the year has a Route Shape. */
-export function buildLines(input: WrapInput): LinesStory | null {
+/** Null when no run of the year has a Route Shape. `boxOf` gives the box a month's lines fill. */
+export function buildLines(input: WrapInput, boxOf: (month: number) => RouteBox = () => LINES_BOX): LinesStory | null {
   const { rows, totals } = yearFacts(input);
   // The order buildSummaryModel sums in, so a full count equals the totals.
   const sorted = [...rows].sort((a, b) => (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0));
@@ -53,21 +58,24 @@ export function buildLines(input: WrapInput): LinesStory | null {
     year: input.year,
     totals,
     rangeLabel: lastMonth === 0 ? MONTHS[0]! : `${MONTHS[0]} – ${MONTHS[lastMonth]}`,
-    runs: sorted.map((row) => ({
-      month: Number(row.localDate.slice(5, 7)) - 1,
-      distanceMeters: row.distanceMeters ?? 0,
-      timerSeconds: row.timerTimeSeconds ?? 0,
-      elevationGainMeters: row.elevationGainMeters ?? 0,
-      race: row.runType !== null && isRaceRunType(row.runType.name),
-      path: row.routeShape && pathOf(row.routeShape.points),
-    })),
+    runs: sorted.map((row) => {
+      const month = Number(row.localDate.slice(5, 7)) - 1;
+      return {
+        localDate: row.localDate,
+        month,
+        distanceMeters: row.distanceMeters ?? 0,
+        timerSeconds: row.timerTimeSeconds ?? 0,
+        elevationGainMeters: row.elevationGainMeters ?? 0,
+        race: row.runType !== null && isRaceRunType(row.runType.name),
+        path: row.routeShape && pathOf(row.routeShape.points, boxOf(month)),
+      };
+    }),
   };
 }
 
-export function linesAt(story: LinesStory, options: Pick<LinesOptions, "seconds" | "month">, seconds: number): LinesMoment {
-  const { runs, totals } = story;
+/** Draws the runs one after another, overlapping, over the first `build` seconds. */
+export function playRuns({ runs, totals }: LinesStory, build: number, seconds: number): PlayedRuns {
   const n = runs.length;
-  const build = options.seconds - FINALE_SECONDS;
   const each = clamp(7 * build / n, 0.6, 1.5);
   // Set by the clock, not by each run's progress: rounding must not leave the last run unfinished.
   const complete = seconds >= build;
@@ -90,14 +98,22 @@ export function linesAt(story: LinesStory, options: Pick<LinesOptions, "seconds"
       live.push({ run: i, drawn: p * (2 - p), glow });
     }
   }
-  const after = seconds - build;
   return {
-    settled, live, runCount,
+    complete, settled, live, runCount,
     distanceMeters: complete ? totals.distanceMeters : distanceMeters,
     timerSeconds: complete ? totals.timerSeconds : timerSeconds,
     elevationGainMeters: complete || totals.elevationGainMeters === null ? totals.elevationGainMeters : elevationGainMeters,
-    label: options.month && !complete ? MONTHS[runs[Math.max(0, runCount - 1)]!.month]! : story.rangeLabel,
-    flash: !complete ? 0 : after < 0.5 ? ease(after / 0.5) : 1 - 0.72 * ease((after - 0.5) / 1.4),
+  };
+}
+
+export function linesAt(story: LinesStory, options: Pick<LinesOptions, "seconds" | "month">, seconds: number): LinesMoment {
+  const build = options.seconds - FINALE_SECONDS;
+  const played = playRuns(story, build, seconds);
+  const after = seconds - build;
+  return {
+    ...played,
+    label: options.month && !played.complete ? MONTHS[story.runs[Math.max(0, played.runCount - 1)]!.month]! : story.rangeLabel,
+    flash: !played.complete ? 0 : after < 0.5 ? ease(after / 0.5) : 1 - 0.72 * ease((after - 0.5) / 1.4),
     intro: ease(seconds / 0.8),
   };
 }

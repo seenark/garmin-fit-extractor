@@ -3,9 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadShareFonts } from "../../lib/share-card/fonts";
 import { STORY_SIZE, type StoryCard } from "../../lib/year-wrap/cards/contract";
 import type { WrapCardId } from "../../lib/year-wrap/cards/registry";
-import type { LinesStory } from "../../lib/year-wrap/lines";
+import type { Clip } from "../../lib/year-wrap/clips";
 import { loadLinesFonts } from "../../lib/year-wrap/lines-fonts";
-import { createLinesPainter } from "../../lib/year-wrap/lines-paint";
 import type { WrapFormat, WrapOptions } from "../../lib/year-wrap/options";
 import { renderWrapSvg } from "../../lib/year-wrap/render";
 
@@ -14,14 +13,16 @@ interface Props {
   upToToday: boolean;
   /** The story's last card: the opening is nearly empty, so it says little about the format. */
   summary: StoryCard<WrapCardId>;
-  lines: LinesStory;
+  clips: readonly Clip[];
   options: WrapOptions;
 }
 
+/** The latest format to be added, marked as new. */
+const NEWEST: WrapFormat = "months";
+
 /** The first thing Year Wrap asks: which format to play. Each choice shows the runner's own year in it. */
-export function WrapChooser({ year, upToToday, summary, lines, options }: Props) {
+export function WrapChooser({ year, upToToday, summary, clips, options }: Props) {
   const [svg, setSvg] = useState("");
-  const canvas = useRef<HTMLCanvasElement>(null);
 
   // A preview that cannot be drawn stays blank; the choice works without it.
   useEffect(() => {
@@ -32,16 +33,13 @@ export function WrapChooser({ year, upToToday, summary, lines, options }: Props)
       const shown: WrapOptions = options.background === "photo" ? { ...options, background: "theme" } : options;
       setSvg(renderWrapSvg(summary, { progress: 1, step: summary.steps }, { options: shown, measure, year, upToToday, maps: { separate: new Map(), overlay: null } }));
     }).catch(() => {});
-    void loadLinesFonts().then(() => {
-      if (active) createLinesPainter(canvas.current!, lines).draw({ lines: options.lines, brand: options.brand }, options.lines.seconds);
-    }).catch(() => {});
     return () => { active = false; };
-  }, [year, upToToday, summary, lines, options]);
+  }, [year, upToToday, summary, options]);
 
   const choice = (format: WrapFormat, name: string, about: string, preview: ReactNode) =>
-    <Link to="/wrap/$year" params={{ year: String(year) }} search={{ format }} className="wrap-choice" aria-label={`${name}: ${about}`}>
+    <Link key={format} to="/wrap/$year" params={{ year: String(year) }} search={{ format }} className="wrap-choice" aria-label={`${name}${format === NEWEST ? " (ใหม่)" : ""}: ${about}`}>
       <span className="wrap-choice-preview" aria-hidden="true">{preview}</span>
-      <strong>{name}</strong>
+      <strong>{name}{format === NEWEST ? <span className="wrap-choice-new">ใหม่</span> : null}</strong>
       <span className="wrap-choice-about">{about}</span>
     </Link>;
 
@@ -50,7 +48,25 @@ export function WrapChooser({ year, upToToday, summary, lines, options }: Props)
     <p>เลือกแบบที่อยากดู</p>
     <div className="wrap-choices">
       {choice("story", "สตอรี่", "เล่าทั้งปีทีละการ์ด", <span className="wrap-svg" dangerouslySetInnerHTML={{ __html: svg }} />)}
-      {choice("lines", "เส้นทางทั้งปี", "ทุกเส้นทางในคลิปเดียว", <canvas ref={canvas} className="wrap-lines" width={STORY_SIZE.width} height={STORY_SIZE.height} />)}
+      {clips.map((clip) => choice(clip.id, clip.name, clip.about, <ClipPreview clip={clip} options={options} />))}
     </div>
   </div>;
+}
+
+/** A clip's final picture, drawn once it scrolls into view: each painter holds full-size layers. */
+function ClipPreview({ clip, options }: { clip: Clip; options: WrapOptions }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      void loadLinesFonts().then(() => {
+        if (active) clip.createPainter(canvas.current!).draw(options, options[clip.id].seconds);
+      }).catch(() => {});
+    });
+    observer.observe(canvas.current!);
+    return () => { active = false; observer.disconnect(); };
+  }, [clip, options]);
+  return <canvas ref={canvas} className="wrap-lines" width={STORY_SIZE.width} height={STORY_SIZE.height} />;
 }

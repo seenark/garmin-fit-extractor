@@ -8,7 +8,7 @@ import { listShoes } from "../../lib/shoes-api";
 import type { SummaryRow } from "../../lib/summary-card/summary-api";
 import type { WrapInput } from "../../lib/year-wrap/cards/contract";
 import { buildStory } from "../../lib/year-wrap/cards/registry";
-import { buildLines } from "../../lib/year-wrap/lines";
+import { buildClips } from "../../lib/year-wrap/clips";
 import { isUpToToday, yearFacts, type WrapShoe } from "../../lib/year-wrap/model";
 import type { WrapFormat, WrapOptions } from "../../lib/year-wrap/options";
 import { loadWrapOptions, saveWrapOptions } from "../../lib/year-wrap/storage";
@@ -18,7 +18,7 @@ import { useRouteMaps } from "../summary/use-summary-maps";
 import { WrapChooser } from "./wrap-chooser";
 import { WrapSettings } from "./wrap-settings";
 import { WrapStory } from "./wrap-story";
-import { YearLines } from "./year-lines";
+import { YearClip } from "./year-clip";
 
 type Fetched = { key: string; rows: SummaryRow[]; previous: WrapInput["previousYears"]; shoes: WrapShoe[] | null } | { key: string; error: string };
 
@@ -77,11 +77,11 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
   const loaded = current && "rows" in current ? current : null;
   const input = useMemo<WrapInput | null>(() => loaded ? { year, today, rows: loaded.rows, previousYears: loaded.previous, shoes: loaded.shoes } : null, [loaded, year, today]);
   const cards = useMemo(() => input ? buildStory(input, { show: options.show }) : [], [input, options.show]);
-  const lines = useMemo(() => input ? buildLines(input) : null, [input]);
+  const clips = useMemo(() => input ? buildClips(input) : [], [input]);
   // A year with no Route Shape has only the story, so there is nothing to ask.
-  const playsLines = format === "lines" && lines !== null;
+  const clip = clips.find(({ id }) => id === format);
   // The routes card's maps are made here, once, so neither the live story nor a PNG runs with maps missing.
-  const routes = !playsLines && input && cards.some((card) => card.id === "routes") ? yearFacts(input).summary : null;
+  const routes = !clip && input && cards.some((card) => card.id === "routes") ? yearFacts(input).summary : null;
   const { maps, loading: mapsLoading } = useRouteMaps(routes, options.routeLayout, "story");
   const change = useCallback((patch: Partial<WrapOptions>) => setOptions((previous) => ({ ...previous, ...patch })), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -89,15 +89,15 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
   // Going back to the choice with the sheet open must not reopen it in the next player.
   useEffect(() => setSettingsOpen(false), [format]);
 
-  if (cards.length > 0 && lines && !format) {
-    return <WrapMessage><WrapChooser year={year} upToToday={isUpToToday(year, today)} summary={cards.at(-1)!} lines={lines} options={options} /></WrapMessage>;
+  if (cards.length > 0 && clips.length > 0 && !format) {
+    return <WrapMessage><WrapChooser year={year} upToToday={isUpToToday(year, today)} summary={cards.at(-1)!} clips={clips} options={options} /></WrapMessage>;
   }
   if (cards.length > 0) {
     return <>
-      {playsLines
-        ? <YearLines key={year} story={lines} options={options} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
+      {clip
+        ? <YearClip key={`${clip.id}-${year}`} clip={clip} options={options} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
         : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />}
-      {settingsOpen ? <WrapSettings options={options} photo={photo} format={playsLines ? "lines" : "story"} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? <WrapSettings options={options} photo={photo} format={clip?.id ?? "story"} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
     </>;
   }
   return <WrapMessage busy={!current}>{
