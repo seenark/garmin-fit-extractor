@@ -9,8 +9,8 @@ import { Sheet } from "../sheet";
 interface Props {
   options: WrapOptions;
   photo: ImageBitmap | null;
-  /** The year holds a Route Shape, so Year Lines can be chosen. */
-  linesAvailable: boolean;
+  /** The format on screen. */
+  format: WrapFormat;
   onChange: (patch: Partial<WrapOptions>) => void;
   onPhoto: (photo: ImageBitmap) => void;
   onClose: () => void;
@@ -23,27 +23,19 @@ const LAYOUTS: { id: WrapOptions["routeLayout"]; name: string }[] = [
   { id: "separate", name: "แยกทีละรัน" }, { id: "overlay", name: "ซ้อนบนแผนที่เดียว" },
 ];
 
-const FORMATS: { id: WrapFormat; name: string }[] = [
-  { id: "story", name: "สตอรี่" }, { id: "lines", name: "เส้นทางทั้งปี" },
-];
 const LINES_TOGGLES: { key: "glow" | "month" | "elevation"; name: string }[] = [
   { key: "glow", name: "เส้นเรืองแสง" }, { key: "month", name: "เดือน" }, { key: "elevation", name: "ความสูงสะสม" },
 ];
 
-/** Every look option of the wrap, in one sheet over the player: the format first, then that format's own options. */
-export function WrapSettings({ options, photo, linesAvailable, onChange, onPhoto, onClose }: Props) {
+/** Every look option of the format on screen, in one sheet over its player. */
+export function WrapSettings({ options, photo, format, onChange, onPhoto, onClose }: Props) {
   const brand = <label className="share-toggle">
     <span>Brand Mark</span>
     <input type="checkbox" checked={options.brand} onChange={(event) => onChange({ brand: event.currentTarget.checked })} />
   </label>;
   return <Sheet title="ตั้งค่า" onClose={onClose} testId="wrap-settings-sheet">
     <div className="wrap-settings">
-      {linesAvailable ? <section className="share-section"><h3>รูปแบบ</h3>
-        <div className="share-strip" role="radiogroup" aria-label="รูปแบบ">
-          {FORMATS.map(({ id, name }) => <button key={id} type="button" role="radio" aria-checked={id === options.format} className="share-chip" onClick={() => onChange({ format: id })}>{name}</button>)}
-        </div>
-      </section> : null}
-      {linesAvailable && options.format === "lines" ? <LinesSettings lines={options.lines} onChange={(patch) => onChange({ lines: { ...options.lines, ...patch } })} brand={brand} /> : <>
+      {format === "lines" ? <LinesSettings lines={options.lines} onChange={(patch) => onChange({ lines: { ...options.lines, ...patch } })} brand={brand} /> : <>
         <section className="share-section"><h3>ธีมสี</h3>
           <ThemeChips value={options.themeId} onChange={(themeId) => onChange({ themeId })} />
         </section>

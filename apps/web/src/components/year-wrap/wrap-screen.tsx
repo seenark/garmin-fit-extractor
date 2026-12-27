@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError } from "../../lib/api";
 import { todayIso } from "../../lib/calendar-model";
 import { formatApiError } from "../../lib/copy";
@@ -10,11 +10,12 @@ import type { WrapInput } from "../../lib/year-wrap/cards/contract";
 import { buildStory } from "../../lib/year-wrap/cards/registry";
 import { buildLines } from "../../lib/year-wrap/lines";
 import { isUpToToday, yearFacts, type WrapShoe } from "../../lib/year-wrap/model";
-import type { WrapOptions } from "../../lib/year-wrap/options";
+import type { WrapFormat, WrapOptions } from "../../lib/year-wrap/options";
 import { loadWrapOptions, saveWrapOptions } from "../../lib/year-wrap/storage";
 import { MAX_EARLIER_YEARS } from "../../lib/year-wrap/cards/time-machine";
 import { getYearRows, listRunYears } from "../../lib/year-wrap/years";
 import { useRouteMaps } from "../summary/use-summary-maps";
+import { WrapChooser } from "./wrap-chooser";
 import { WrapSettings } from "./wrap-settings";
 import { WrapStory } from "./wrap-story";
 import { YearLines } from "./year-lines";
@@ -41,8 +42,8 @@ export function WrapMessage({ children, busy = false }: { children: ReactNode; b
   </div>;
 }
 
-/** Year Wrap for one calendar year: loads the year and plays its story, or Year Lines. */
-export function WrapScreen({ year }: { year: number }) {
+/** Year Wrap for one calendar year: loads the year, then asks for a format until `format` names one. */
+export function WrapScreen({ year, format }: { year: number; format: WrapFormat | undefined }) {
   const today = useMemo(() => todayIso(), []);
   const close = useCloseWrap();
   const [options, setOptions] = useState<WrapOptions>(loadWrapOptions);
@@ -77,28 +78,26 @@ export function WrapScreen({ year }: { year: number }) {
   const input = useMemo<WrapInput | null>(() => loaded ? { year, today, rows: loaded.rows, previousYears: loaded.previous, shoes: loaded.shoes } : null, [loaded, year, today]);
   const cards = useMemo(() => input ? buildStory(input, { show: options.show }) : [], [input, options.show]);
   const lines = useMemo(() => input ? buildLines(input) : null, [input]);
-  // A year with no Route Shape plays the story; the stored format stays.
-  const playsLines = options.format === "lines" && lines !== null;
+  // A year with no Route Shape has only the story, so there is nothing to ask.
+  const playsLines = format === "lines" && lines !== null;
   // The routes card's maps are made here, once, so neither the live story nor a PNG runs with maps missing.
   const routes = !playsLines && input && cards.some((card) => card.id === "routes") ? yearFacts(input).summary : null;
   const { maps, loading: mapsLoading } = useRouteMaps(routes, options.routeLayout, "story");
   const change = useCallback((patch: Partial<WrapOptions>) => setOptions((previous) => ({ ...previous, ...patch })), []);
-  // Held here so that switching the format inside the sheet keeps it open over the other player.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openSettings = () => setSettingsOpen(true);
-  const settingsButton = useRef<HTMLButtonElement>(null);
-  // The sheet returns focus to the button that opened it, which is gone once the format was switched.
-  useEffect(() => {
-    if (!settingsOpen) return;
-    return () => { if (document.activeElement === document.body) settingsButton.current?.focus(); };
-  }, [settingsOpen]);
+  // Going back to the choice with the sheet open must not reopen it in the next player.
+  useEffect(() => setSettingsOpen(false), [format]);
 
+  if (cards.length > 0 && lines && !format) {
+    return <WrapMessage><WrapChooser year={year} upToToday={isUpToToday(year, today)} summary={cards.at(-1)!} lines={lines} options={options} /></WrapMessage>;
+  }
   if (cards.length > 0) {
     return <>
       {playsLines
-        ? <YearLines key={year} story={lines} options={options} settingsOpen={settingsOpen} settingsButton={settingsButton} onSettings={openSettings} onClose={close} />
-        : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} settingsButton={settingsButton} onSettings={openSettings} onClose={close} />}
-      {settingsOpen ? <WrapSettings options={options} photo={photo} linesAvailable={lines !== null} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
+        ? <YearLines key={year} story={lines} options={options} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
+        : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />}
+      {settingsOpen ? <WrapSettings options={options} photo={photo} format={playsLines ? "lines" : "story"} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
     </>;
   }
   return <WrapMessage busy={!current}>{

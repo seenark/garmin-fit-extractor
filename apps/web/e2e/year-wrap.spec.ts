@@ -85,7 +85,7 @@ async function visited(page: Page) {
 
 /** Opens the story and waits for its first frame. */
 async function openStory(page: Page, year = 2026) {
-  await page.goto(`/wrap/${year}`);
+  await page.goto(`/wrap/${year}?format=story`);
   await expect(story(page)).toBeVisible();
   await expect(segments(page).first()).toBeVisible();
 }

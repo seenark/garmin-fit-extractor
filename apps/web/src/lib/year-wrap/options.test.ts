@@ -42,15 +42,13 @@ test("the route layout is kept when valid and falls back alone otherwise", () =>
 test("options stored before Year Lines keep the story settings and get its defaults", () => {
   const parsed = parseWrapOptions({ themeId: "nord", style: "glass", brand: false });
   expect(parsed).toEqual({ ...DEFAULT_WRAP_OPTIONS, themeId: "nord", style: "glass", brand: false });
-  expect(parsed.format).toBe("story");
   expect(parsed.lines).toMatchObject({ seconds: 12, themeId: "sand" });
 });
 
 test("each invalid Year Lines field falls back alone", () => {
   const valid: LinesOptions = { seconds: 30, tagline: "", themeId: "nord", glow: false, month: false, elevation: false };
-  expect(parseWrapOptions({ format: "lines", lines: valid })).toMatchObject({ format: "lines", lines: valid, themeId: DEFAULT_WRAP_OPTIONS.themeId });
+  expect(parseWrapOptions({ lines: valid })).toMatchObject({ lines: valid, themeId: DEFAULT_WRAP_OPTIONS.themeId });
   for (const seconds of [7, 31, 12.5, "12", NaN]) expect(parseWrapOptions({ lines: { ...valid, seconds } }).lines).toEqual({ ...valid, seconds: 12 });
   for (const tagline of ["ก".repeat(41), "two\nlines", 5]) expect(parseWrapOptions({ lines: { ...valid, tagline } }).lines).toEqual({ ...valid, tagline: DEFAULT_WRAP_OPTIONS.lines.tagline });
   expect(parseWrapOptions({ lines: { ...valid, themeId: "nope" } }).lines).toEqual({ ...valid, themeId: "sand" });
-  expect(parseWrapOptions({ format: "reel", lines: valid }).format).toBe("story");
 });

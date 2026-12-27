@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Year Lines and the Year Wrap format choice
+
+- Opening a Year Wrap now asks which format to play, each shown with the runner's own year. Closing a player returns to the choice. A year with no Route Shape opens the story directly.
+- New format "เส้นทางทั้งปี" (Year Lines): every route of the year draws in date order and piles up in one clip while the totals count up. Each race keeps its own colour. The runner sets the length (8 to 30 s, default 12), the closing line, the Color Theme and which parts show, and saves an MP4 or a PNG.
+- New Color Theme "Sand", available on every card that uses Color Themes.
+
 ## Unreleased — BS21 race-slip Share Style and BS21 2026 theme
 
 - New Share Style "BS21" in a new group "สลิปงานวิ่ง": a race E-Slip layout with the title and distance as the header, the two main numbers, start and finish time of day, Route Shape with optional Map Context beside the Split table, and the three extra numbers across the bottom. Works at all three sizes, over a photo or transparent background, and as a Share Video.
