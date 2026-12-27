@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { STORY_SIZE } from "../../lib/year-wrap/cards/contract";
-import { linesAt, linesFigures, type LinesStory } from "../../lib/year-wrap/lines";
-import { renderLinesPng, renderLinesVideo } from "../../lib/year-wrap/lines-export";
+import { renderClipPng, renderClipVideo } from "../../lib/year-wrap/clip-export";
+import type { Clip, ClipPainter } from "../../lib/year-wrap/clips";
 import { loadLinesFonts } from "../../lib/year-wrap/lines-fonts";
-import { createLinesPainter, type LinesLook, type LinesPainter } from "../../lib/year-wrap/lines-paint";
 import type { WrapOptions } from "../../lib/year-wrap/options";
 import { usePress, useReducedMotion, useSaves, WrapTop } from "./wrap-shared";
 
@@ -11,17 +10,17 @@ import { usePress, useReducedMotion, useSaves, WrapTop } from "./wrap-shared";
 type Hold = "hold" | "key" | "sheet" | "video" | "loading";
 
 interface Props {
-  story: LinesStory;
+  clip: Clip;
   options: WrapOptions;
   settingsOpen: boolean;
   onSettings: () => void;
   onClose: () => void;
 }
 
-/** The full-screen Year Lines player: plays once on a canvas, press-and-hold pause, tap to replay, PNG and MP4. */
-export function YearLines({ story, options, settingsOpen, onSettings, onClose }: Props) {
-  const { seconds } = options.lines;
-  const look = useMemo<LinesLook>(() => ({ lines: options.lines, brand: options.brand }), [options.lines, options.brand]);
+/** The full-screen player of a clip format: plays once on a canvas, press-and-hold pause, tap to replay, PNG and MP4. */
+export function YearClip({ clip, options, settingsOpen, onSettings, onClose }: Props) {
+  const { seconds } = options[clip.id];
+  const testId = `year-${clip.id}`;
   const reduced = useReducedMotion();
   const saves = useSaves();
   const rendering = saves.videoProgress !== null;
@@ -30,13 +29,13 @@ export function YearLines({ story, options, settingsOpen, onSettings, onClose }:
   const [ended, setEnded] = useState(reduced);
   const canvas = useRef<HTMLCanvasElement>(null);
   const segment = useRef<HTMLSpanElement>(null);
-  const painter = useRef<LinesPainter | null>(null);
+  const painter = useRef<ClipPainter | null>(null);
   /** Seconds into the video. It lives outside React state: a frame draws without rendering. */
   const time = useRef(0);
 
   const hold = useCallback((reason: Hold, on: boolean) => setHolds((current) => current.includes(reason) === on ? current : on ? [...current, reason] : current.filter((each) => each !== reason)), []);
   const draw = () => {
-    painter.current?.draw(look, time.current);
+    painter.current?.draw(options, time.current);
     if (segment.current) segment.current.style.transform = `scaleX(${time.current / seconds})`;
   };
 
@@ -55,9 +54,9 @@ export function YearLines({ story, options, settingsOpen, onSettings, onClose }:
 
   useEffect(() => {
     if (fonts !== "ready") return;
-    painter.current = createLinesPainter(canvas.current!, story);
-  }, [fonts, story]);
-  useEffect(draw, [fonts, story, look, reduced]);
+    painter.current = clip.createPainter(canvas.current!);
+  }, [fonts, clip]);
+  useEffect(draw, [fonts, clip, options, reduced]);
 
   useEffect(() => { hold("loading", fonts !== "ready"); }, [fonts, hold]);
   useEffect(() => { hold("sheet", settingsOpen); }, [settingsOpen, hold]);
@@ -91,21 +90,16 @@ export function YearLines({ story, options, settingsOpen, onSettings, onClose }:
   const keyPaused = holds.includes("key");
   const press = usePress((held) => hold("hold", held));
 
-  const summary = useMemo(() => {
-    const end = linesAt(story, options.lines, options.lines.seconds);
-    return [`เส้นทางทั้งปี ${story.year}: ${end.runCount} ครั้ง`, ...linesFigures(end, options.lines.elevation).map(({ label, value }) => `${label} ${value}`)].join(", ");
-  }, [story, options.lines]);
-
-  return <div className="wrap-story" role="region" aria-label={`Year Wrap ${story.year}`} data-testid="year-lines" data-state={ended ? "ended" : holds.length > 0 ? "paused" : "playing"} data-holding={holds.includes("hold")}>
+  return <div className="wrap-story" role="region" aria-label={`Year Wrap ${clip.year}`} data-testid={testId} data-state={ended ? "ended" : holds.length > 0 ? "paused" : "playing"} data-holding={holds.includes("hold")}>
     <div className="wrap-stage" aria-busy={fonts === "loading"}>
-      <canvas ref={canvas} className="wrap-lines" data-testid="year-lines-canvas" role="img" aria-label={summary} width={STORY_SIZE.width} height={STORY_SIZE.height} />
-      {reduced ? null : <button type="button" className="wrap-zone wrap-zone-full" data-testid="year-lines-zone" aria-label={ended ? "เล่นอีกครั้ง" : keyPaused ? "เล่นต่อ" : "หยุดชั่วคราว"}
+      <canvas ref={canvas} className="wrap-lines" data-testid={`${testId}-canvas`} role="img" aria-label={clip.summary(options)} width={STORY_SIZE.width} height={STORY_SIZE.height} />
+      {reduced ? null : <button type="button" className="wrap-zone wrap-zone-full" data-testid={`${testId}-zone`} aria-label={ended ? "เล่นอีกครั้ง" : keyPaused ? "เล่นต่อ" : "หยุดชั่วคราว"}
         {...press(() => { if (ended) replay(); else hold("key", false); }, () => { if (ended) replay(); else hold("key", !keyPaused); })} />}
       <WrapTop
         segments={<span className="wrap-segment" data-testid="wrap-segment" data-state={ended ? "done" : "active"}><span ref={segment} style={{ transform: "scaleX(0)" }} /></span>}
-        position="เส้นทางทั้งปี" saves={saves} notReady={fonts !== "ready"} imageLabel="บันทึกภาพสุดท้าย" videoLabel="บันทึกวิดีโอ"
-        onImage={() => void saves.saveImage(() => renderLinesPng(story, look), `year-lines-${story.year}.png`)}
-        onVideo={() => void saves.saveVideo((job) => renderLinesVideo({ story, look, ...job }), `year-lines-${story.year}.mp4`)}
+        position={clip.name} saves={saves} notReady={fonts !== "ready"} imageLabel="บันทึกภาพสุดท้าย" videoLabel="บันทึกวิดีโอ"
+        onImage={() => void saves.saveImage(() => renderClipPng(clip, options), `${testId}-${clip.year}.png`)}
+        onVideo={() => void saves.saveVideo((job) => renderClipVideo({ clip, options, ...job }), `${testId}-${clip.year}.mp4`)}
         onSettings={onSettings} onClose={onClose}>
         {fonts === "failed" ? <p className="wrap-status" role="alert">โหลดแบบอักษรไม่สำเร็จ <button type="button" className="quiet" onClick={loadFonts}>ลองอีกครั้ง</button></p> : null}
       </WrapTop>

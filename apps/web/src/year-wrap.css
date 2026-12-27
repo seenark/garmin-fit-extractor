@@ -1,4 +1,4 @@
-/* Year Wrap players (story and Year Lines): a full-screen 9:16 stage over everything. The settings sheet reuses share.css controls; the year picker is the Calendar's. */
+/* Year Wrap players (the story and the clips): a full-screen 9:16 stage over everything. The settings sheet reuses share.css controls; the year picker is the Calendar's. */
 .wrap-story { position: fixed; inset: 0; z-index: calc(var(--z-sticky) + 30); background: #000; color: #fff; display: grid; place-items: center; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .wrap-stage { position: relative; height: min(100dvh, calc(100vw * 16 / 9)); width: min(100vw, calc(100dvh * 9 / 16)); aspect-ratio: 9 / 16; container-type: size; overflow: hidden; }
 .wrap-photo, .wrap-svg, .wrap-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -29,12 +29,17 @@
 .wrap-empty { padding: var(--space-md); text-align: center; }
 .wrap-empty-close { position: absolute; top: max(var(--space-2xs), env(safe-area-inset-top)); left: var(--space-sm); background: var(--color-paper-2); color: var(--color-ink); }
 .wrap-chooser { display: grid; gap: var(--space-xs); justify-items: center; }
+/* The choice scrolls under its close button; the other messages stay centred. */
+.wrap-story-empty:has(.wrap-chooser) { place-items: start center; overflow-y: auto; overscroll-behavior: contain; }
+.wrap-story-empty:has(.wrap-chooser) .wrap-empty { margin-block: auto; padding-top: calc(env(safe-area-inset-top) + 3.5rem); padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-md)); }
+.wrap-story-empty:has(.wrap-chooser) .wrap-empty-close { position: fixed; z-index: 1; }
 .wrap-chooser h1, .wrap-chooser p { margin: 0; }
 .wrap-chooser p { color: var(--color-muted); }
 .wrap-choices { display: grid; grid-template-columns: repeat(2, minmax(0, min(11rem, 28dvh))); gap: var(--space-sm); margin-top: var(--space-sm); }
 .wrap-choice { display: grid; gap: var(--space-3xs); align-content: start; color: var(--color-ink); text-decoration: none; border-radius: var(--radius-control); -webkit-tap-highlight-color: transparent; }
 .wrap-choice:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: 4px; }
 .wrap-choice-preview { position: relative; display: block; aspect-ratio: 9 / 16; margin-bottom: var(--space-2xs); overflow: hidden; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-2); }
+.wrap-choice-new { margin-left: var(--space-3xs); padding: 0 var(--space-2xs); border-radius: 999px; background: var(--color-accent); color: var(--color-paper); font-size: var(--text-xs, .75rem); font-weight: var(--font-weight-semibold); }
 .wrap-choice-about { font-size: var(--text-sm); color: var(--color-muted); }
 .wrap-settings { display: grid; gap: var(--space-sm); }
 .wrap-settings .share-section { display: grid; gap: var(--space-xs); }

@@ -3,11 +3,11 @@ import "../share.css";
 import "../summary.css";
 import "../year-wrap.css";
 import { WrapMessage, WrapScreen } from "../components/year-wrap/wrap-screen";
-import type { WrapFormat } from "../lib/year-wrap/options";
+import { WRAP_FORMATS, type WrapFormat } from "../lib/year-wrap/options";
 
 export const Route = createFileRoute("/_authenticated/wrap/$year")({
   // No format: the runner is asked for one.
-  validateSearch: (search: Record<string, unknown>): { format?: WrapFormat } => ({ format: search.format === "story" || search.format === "lines" ? search.format : undefined }),
+  validateSearch: (search: Record<string, unknown>): { format?: WrapFormat } => ({ format: WRAP_FORMATS.find((format) => format === search.format) }),
   staticData: { parent: { to: "/calendar", title: "ปฏิทิน", label: "กลับไปปฏิทิน" } },
   component: WrapRoute,
 });

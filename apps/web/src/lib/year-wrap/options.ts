@@ -4,15 +4,18 @@ import { COLOR_THEMES, type ColorThemeId } from "../share-card/themes";
 import type { SummaryOptions } from "../summary-card/options";
 import { CARD_ENTRIES, DEFAULT_SHOW, type WrapCardId } from "./cards/registry";
 
-/** `story`: the cards. `lines`: Year Lines, one short video of every route of the year. */
-export type WrapFormat = "story" | "lines";
-export const LINES_SECONDS = { min: 8, max: 30 } as const;
+/** `story`: the cards. `lines`: Year Lines, every route piling up. `months`: Year Months, the routes by month and then on a globe. */
+export const WRAP_FORMATS = ["story", "lines", "months"] as const;
+export type WrapFormat = (typeof WRAP_FORMATS)[number];
+/** The formats that are one clip. */
+export type ClipId = Exclude<WrapFormat, "story">;
+export const CLIP_SECONDS = { min: 8, max: 30 } as const;
 /** Longest closing line, its `*` markers included. */
 export const TAGLINE_MAX = 40;
 
 /** Look of Year Lines. The Brand Mark is the story's own option. */
 export interface LinesOptions {
-  /** Whole seconds within LINES_SECONDS. */
+  /** Whole seconds within CLIP_SECONDS. */
   seconds: number;
   /** One line; words between `*` take the accent colour. May be empty. */
   tagline: string;
@@ -20,8 +23,19 @@ export interface LinesOptions {
   glow: boolean; month: boolean; elevation: boolean;
 }
 
+/** Look of Year Months. The Brand Mark is the story's own option. */
+export interface MonthsOptions {
+  /** Whole seconds within CLIP_SECONDS. */
+  seconds: number;
+  themeId: ColorThemeId;
+  elevation: boolean;
+  /** Ends on the globe; off, it ends on the twelve months. */
+  globe: boolean;
+}
+
 export interface WrapOptions {
   lines: LinesOptions;
+  months: MonthsOptions;
   /** Which cards are on. The opening and the summary are always true. */
   show: Record<WrapCardId, boolean>;
   brand: boolean;
@@ -34,6 +48,7 @@ export interface WrapOptions {
 
 export const DEFAULT_WRAP_OPTIONS: Readonly<WrapOptions> = Object.freeze({
   lines: Object.freeze({ seconds: 12, tagline: "ทุกเส้นคือ *หนึ่งวันที่ออกไปวิ่ง*", themeId: "sand", glow: true, month: true, elevation: true }),
+  months: Object.freeze({ seconds: 14, themeId: "sand", elevation: true, globe: true }),
   show: Object.freeze({ ...DEFAULT_SHOW }),
   brand: true,
   routeLayout: "separate",
@@ -48,28 +63,46 @@ const LAYOUTS = ["separate", "overlay"] as const;
 /** One line of at most TAGLINE_MAX characters; a Thai cluster is never split. */
 export const cleanTagline = (text: string): string => graphemes(text.replace(/\s+/g, " ")).slice(0, TAGLINE_MAX).join("");
 
+const record = (value: unknown) => typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+const parseSeconds = (value: unknown, fallback: number) =>
+  typeof value === "number" && Number.isInteger(value) && value >= CLIP_SECONDS.min && value <= CLIP_SECONDS.max ? value : fallback;
+const parseTheme = (value: unknown, fallback: ColorThemeId) =>
+  typeof value === "string" && Object.hasOwn(COLOR_THEMES, value) ? value as ColorThemeId : fallback;
+
+function parseMonthsOptions(value: unknown): MonthsOptions {
+  const input = record(value);
+  const fallback = DEFAULT_WRAP_OPTIONS.months;
+  return {
+    seconds: parseSeconds(input.seconds, fallback.seconds),
+    themeId: parseTheme(input.themeId, fallback.themeId),
+    elevation: typeof input.elevation === "boolean" ? input.elevation : fallback.elevation,
+    globe: typeof input.globe === "boolean" ? input.globe : fallback.globe,
+  };
+}
+
 function parseLinesOptions(value: unknown): LinesOptions {
-  const input = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+  const input = record(value);
   const fallback = DEFAULT_WRAP_OPTIONS.lines;
   const flag = (key: "glow" | "month" | "elevation") => typeof input[key] === "boolean" ? input[key] : fallback[key];
-  const { seconds, tagline, themeId } = input;
+  const { tagline } = input;
   return {
-    seconds: typeof seconds === "number" && Number.isInteger(seconds) && seconds >= LINES_SECONDS.min && seconds <= LINES_SECONDS.max ? seconds : fallback.seconds,
+    seconds: parseSeconds(input.seconds, fallback.seconds),
     tagline: typeof tagline === "string" && cleanTagline(tagline) === tagline ? tagline : fallback.tagline,
-    themeId: typeof themeId === "string" && Object.hasOwn(COLOR_THEMES, themeId) ? themeId as ColorThemeId : fallback.themeId,
+    themeId: parseTheme(input.themeId, fallback.themeId),
     glow: flag("glow"), month: flag("month"), elevation: flag("elevation"),
   };
 }
 
 /** Each field validates alone so one bad stored value never resets the rest. A stored `size` from the old editor is ignored: every card is 9:16. */
 export function parseWrapOptions(value: unknown): WrapOptions {
-  const input = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
-  const shown = typeof input.show === "object" && input.show !== null ? input.show as Record<string, unknown> : {};
+  const input = record(value);
+  const shown = record(input.show);
   const show = { ...DEFAULT_WRAP_OPTIONS.show };
   for (const { id, fixed } of CARD_ENTRIES) if (!fixed && typeof shown[id] === "boolean") show[id] = shown[id];
   const shared = parseShareOptions({ theme: input.themeId, background: input.background, cropX: input.cropX, cropY: input.cropY });
   return {
     lines: parseLinesOptions(input.lines),
+    months: parseMonthsOptions(input.months),
     show,
     brand: typeof input.brand === "boolean" ? input.brand : DEFAULT_WRAP_OPTIONS.brand,
     routeLayout: LAYOUTS.find((layout) => layout === input.routeLayout) ?? DEFAULT_WRAP_OPTIONS.routeLayout,

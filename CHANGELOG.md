@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Year Months, the third Year Wrap format
+
+- New format "12 เดือน" (Year Months): every route of the year draws into its own month in a grid of twelve while the totals count up, then all of them wrap around a turning globe that stops at the longest one. The runner sets the length (8 to 30 s, default 14), the Color Theme, and whether elevation and the globe show, and saves an MP4 or a PNG.
+- The Year Wrap format choice now scrolls and marks the newest format.
+
 ## Unreleased — Year Lines and the Year Wrap format choice
 
 - Opening a Year Wrap now asks which format to play, each shown with the runner's own year. Closing a player returns to the choice. A year with no Route Shape opens the story directly.

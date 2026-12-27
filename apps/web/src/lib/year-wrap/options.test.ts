@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_WRAP_OPTIONS, parseWrapOptions, type LinesOptions } from "./options";
+import { DEFAULT_WRAP_OPTIONS, parseWrapOptions, type LinesOptions, type MonthsOptions } from "./options";
 import { WRAP_OPTIONS_KEY } from "./storage";
 import { SHARE_OPTIONS_KEY } from "../share-card/storage";
 import { SUMMARY_OPTIONS_KEY } from "../summary-card/storage";
@@ -43,6 +43,14 @@ test("options stored before Year Lines keep the story settings and get its defau
   const parsed = parseWrapOptions({ themeId: "nord", style: "glass", brand: false });
   expect(parsed).toEqual({ ...DEFAULT_WRAP_OPTIONS, themeId: "nord", style: "glass", brand: false });
   expect(parsed.lines).toMatchObject({ seconds: 12, themeId: "sand" });
+});
+
+test("each invalid Year Months field falls back alone, apart from Year Lines", () => {
+  const valid: MonthsOptions = { seconds: 20, themeId: "nord", elevation: false, globe: false };
+  expect(parseWrapOptions({ months: valid })).toEqual({ ...DEFAULT_WRAP_OPTIONS, months: valid });
+  expect(parseWrapOptions({ months: { ...valid, seconds: 7 } }).months).toEqual({ ...valid, seconds: 14 });
+  expect(parseWrapOptions({ months: { ...valid, themeId: "nope" } }).months).toEqual({ ...valid, themeId: "sand" });
+  expect(parseWrapOptions({ months: { ...valid, globe: "no" } }).months).toEqual({ ...valid, globe: true });
 });
 
 test("each invalid Year Lines field falls back alone", () => {

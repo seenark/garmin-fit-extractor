@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { HIDEABLE_CARDS } from "../../lib/year-wrap/cards/registry";
-import { cleanTagline, LINES_SECONDS, type LinesOptions, type WrapFormat, type WrapOptions } from "../../lib/year-wrap/options";
+import { cleanTagline, CLIP_SECONDS, type LinesOptions, type MonthsOptions, type WrapFormat, type WrapOptions } from "../../lib/year-wrap/options";
 import { BackgroundPicker } from "../share/background-picker";
 import { PhotoCrop } from "../share/photo-crop";
 import { ThemeChips } from "../share/theme-chips";
@@ -27,6 +27,10 @@ const LINES_TOGGLES: { key: "glow" | "month" | "elevation"; name: string }[] = [
   { key: "glow", name: "เส้นเรืองแสง" }, { key: "month", name: "เดือน" }, { key: "elevation", name: "ความสูงสะสม" },
 ];
 
+const MONTHS_TOGGLES: { key: "elevation" | "globe"; name: string }[] = [
+  { key: "elevation", name: "ความสูงสะสม" }, { key: "globe", name: "ลูกโลกปิดท้าย" },
+];
+
 /** Every look option of the format on screen, in one sheet over its player. */
 export function WrapSettings({ options, photo, format, onChange, onPhoto, onClose }: Props) {
   const brand = <label className="share-toggle">
@@ -35,7 +39,8 @@ export function WrapSettings({ options, photo, format, onChange, onPhoto, onClos
   </label>;
   return <Sheet title="ตั้งค่า" onClose={onClose} testId="wrap-settings-sheet">
     <div className="wrap-settings">
-      {format === "lines" ? <LinesSettings lines={options.lines} onChange={(patch) => onChange({ lines: { ...options.lines, ...patch } })} brand={brand} /> : <>
+      {format === "lines" ? <LinesSettings lines={options.lines} onChange={(patch) => onChange({ lines: { ...options.lines, ...patch } })} brand={brand} />
+        : format === "months" ? <MonthsSettings months={options.months} onChange={(patch) => onChange({ months: { ...options.months, ...patch } })} brand={brand} /> : <>
         <section className="share-section"><h3>ธีมสี</h3>
           <ThemeChips value={options.themeId} onChange={(themeId) => onChange({ themeId })} />
         </section>
@@ -63,6 +68,34 @@ export function WrapSettings({ options, photo, format, onChange, onPhoto, onClos
   </Sheet>;
 }
 
+function SecondsSection({ value, onChange }: { value: number; onChange: (seconds: number) => void }) {
+  const id = useId();
+  return <section className="share-section">
+    <div className="share-section-head">
+      <h3><label htmlFor={id}>ความยาว</label></h3>
+      <output htmlFor={id}>{value} วินาที</output>
+    </div>
+    <input id={id} className="wrap-range" type="range" min={CLIP_SECONDS.min} max={CLIP_SECONDS.max} step={1} value={value} aria-valuetext={`${value} วินาที`}
+      onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
+  </section>;
+}
+
+function MonthsSettings({ months, onChange, brand }: { months: MonthsOptions; onChange: (patch: Partial<MonthsOptions>) => void; brand: ReactNode }) {
+  return <>
+    <section className="share-section"><h3>ธีมสี</h3>
+      <ThemeChips value={months.themeId} onChange={(themeId) => onChange({ themeId })} />
+    </section>
+    <SecondsSection value={months.seconds} onChange={(seconds) => onChange({ seconds })} />
+    <div className="share-panel wrap-settings-panel">
+      {MONTHS_TOGGLES.map(({ key, name }) => <label key={key} className="share-toggle">
+        <span>{name}</span>
+        <input type="checkbox" checked={months[key]} onChange={(event) => onChange({ [key]: event.currentTarget.checked })} />
+      </label>)}
+      {brand}
+    </div>
+  </>;
+}
+
 function LinesSettings({ lines, onChange, brand }: { lines: LinesOptions; onChange: (patch: Partial<LinesOptions>) => void; brand: ReactNode }) {
   const id = useId();
   // The text of an input method still composing: cutting it then would break the composition, so it is cleaned once composed.
@@ -75,14 +108,7 @@ function LinesSettings({ lines, onChange, brand }: { lines: LinesOptions; onChan
     <section className="share-section"><h3>ธีมสี</h3>
       <ThemeChips value={lines.themeId} onChange={(themeId) => onChange({ themeId })} />
     </section>
-    <section className="share-section">
-      <div className="share-section-head">
-        <h3><label htmlFor={`${id}-seconds`}>ความยาว</label></h3>
-        <output htmlFor={`${id}-seconds`}>{lines.seconds} วินาที</output>
-      </div>
-      <input id={`${id}-seconds`} className="wrap-range" type="range" min={LINES_SECONDS.min} max={LINES_SECONDS.max} step={1} value={lines.seconds} aria-valuetext={`${lines.seconds} วินาที`}
-        onChange={(event) => onChange({ seconds: event.currentTarget.valueAsNumber })} />
-    </section>
+    <SecondsSection value={lines.seconds} onChange={(seconds) => onChange({ seconds })} />
     <section className="share-section"><h3><label htmlFor={`${id}-tagline`}>ข้อความปิดท้าย</label></h3>
       <input id={`${id}-tagline`} className="wrap-text" type="text" value={composing ?? lines.tagline} aria-describedby={`${id}-hint`}
         onChange={(event) => {
