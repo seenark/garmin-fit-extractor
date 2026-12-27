@@ -45,8 +45,8 @@ const lines = (page: Page) => page.getByTestId("year-lines");
 const zone = (page: Page) => page.getByTestId("year-lines-zone");
 const story = (page: Page) => page.getByTestId("wrap-story");
 const settings = (page: Page) => page.getByRole("dialog", { name: "ตั้งค่า" });
-const formats = (page: Page) => settings(page).getByRole("radiogroup", { name: "รูปแบบ", exact: true });
-const format = (page: Page, name: "สตอรี่" | "เส้นทางทั้งปี") => formats(page).getByRole("radio", { name });
+const chooser = (page: Page) => page.getByTestId("wrap-chooser");
+const choose = (page: Page, name: "สตอรี่" | "เส้นทางทั้งปี") => chooser(page).getByRole("link", { name }).click();
 const checkbox = (page: Page, name: string) => settings(page).getByRole("checkbox", { name, exact: true });
 const themeRadio = (page: Page, name: string) => settings(page).getByRole("radiogroup", { name: "ธีมสี" }).getByRole("radio", { name, exact: true });
 const lengthInput = (page: Page) => settings(page).getByRole("slider", { name: "ความยาว" });
@@ -54,9 +54,8 @@ const taglineInput = (page: Page) => settings(page).getByRole("textbox", { name:
 
 /** Opens Year Lines on a stopped clock, so only runFor moves playback. */
 async function openPaused(page: Page) {
-  await preset(page, { format: "lines" });
   await page.clock.pauseAt(new Date(NOW.getTime() + 1000));
-  await page.goto("/wrap/2026");
+  await page.goto("/wrap/2026?format=lines");
   // The save button is ready once the fonts are, and playback with it.
   await expect(page.getByTestId("wrap-share")).toBeEnabled();
 }
@@ -72,28 +71,44 @@ async function closeSettings(page: Page) {
   await expect(settings(page)).toHaveCount(0);
 }
 
-test("the chosen format, length and closing line survive a reload, and each format keeps its own settings", async ({ page }) => {
+test("opening a year asks for the format, and closing a player returns to the choice", async ({ page }) => {
+  await mock(page);
+  await page.goto("/calendar");
+  await page.getByRole("button", { name: "สรุปทั้งปี" }).click();
+  await page.getByRole("dialog", { name: "สรุปทั้งปี" }).getByRole("button", { name: "2026" }).click();
+  await expect(chooser(page)).toBeVisible();
+  await expect(story(page)).toHaveCount(0);
+
+  await choose(page, "เส้นทางทั้งปี");
+  await expect(lines(page)).toBeVisible();
+  await page.reload();
+  await expect(lines(page)).toBeVisible();
+  await page.goBack();
+  await choose(page, "สตอรี่");
+  await expect(story(page)).toBeVisible();
+  await page.getByTestId("wrap-close").click();
+  await expect(chooser(page)).toBeVisible();
+  await page.getByTestId("wrap-close").click();
+  await expect(page).toHaveURL(/\/calendar$/);
+});
+
+test("each format keeps its own settings across a reload, and the sheet offers no format", async ({ page }) => {
   await mock(page);
   await page.goto("/wrap/2026");
-  await expect(story(page)).toBeVisible();
+  await choose(page, "สตอรี่");
   await page.getByTestId("wrap-settings").click();
-  await expect(format(page, "สตอรี่")).toBeChecked();
+  await expect(settings(page).getByRole("radiogroup", { name: "รูปแบบ", exact: true })).toHaveCount(0);
   await checkbox(page, "เส้นทางวิ่ง").uncheck();
   await settings(page).getByRole("radio", { name: "Glass", exact: true }).click();
-
-  await format(page, "เส้นทางทั้งปี").click();
-  await expect(settings(page)).toBeVisible();
+  // Back with the sheet open: the next player starts without it.
+  await page.goBack();
+  await choose(page, "เส้นทางทั้งปี");
   await expect(lines(page)).toBeVisible();
-  await expect(story(page)).toHaveCount(0);
+  await expect(settings(page)).toHaveCount(0);
+
+  await page.getByTestId("wrap-settings").click();
   await expect(settings(page).getByRole("radiogroup", { name: "สไตล์ภาพ" })).toHaveCount(0);
   await expect(checkbox(page, "เส้นทางวิ่ง")).toHaveCount(0);
-
-  await format(page, "สตอรี่").click();
-  await expect(story(page)).toBeVisible();
-  await expect(settings(page).getByRole("radio", { name: "Glass", exact: true })).toBeChecked();
-  await expect(checkbox(page, "เส้นทางวิ่ง")).not.toBeChecked();
-
-  await format(page, "เส้นทางทั้งปี").click();
   await lengthInput(page).fill("20");
   await taglineInput(page).fill("วิ่ง *รอบปี* ของฉัน");
   await settings(page).getByRole("button", { name: "ปิด" }).click();
@@ -101,23 +116,23 @@ test("the chosen format, length and closing line survive a reload, and each form
   await expect(page.getByTestId("wrap-settings")).toBeFocused();
 
   await page.reload();
-  await expect(lines(page)).toBeVisible();
   await page.getByTestId("wrap-settings").click();
-  await expect(format(page, "เส้นทางทั้งปี")).toBeChecked();
   await expect(lengthInput(page)).toHaveValue("20");
   await expect(taglineInput(page)).toHaveValue("วิ่ง *รอบปี* ของฉัน");
+  await page.goto("/wrap/2026?format=story");
+  await page.getByTestId("wrap-settings").click();
+  await expect(settings(page).getByRole("radio", { name: "Glass", exact: true })).toBeChecked();
+  await expect(checkbox(page, "เส้นทางวิ่ง")).not.toBeChecked();
 });
 
-test("a year with no drawable run shows the story without a format choice and keeps the stored format", async ({ page }) => {
+test("a year with no Route Shape plays the story without asking, even on a Year Lines link", async ({ page }) => {
   await mock(page, NO_ROUTES);
-  await preset(page, { format: "lines" });
-  await page.goto("/wrap/2026");
-  await expect(story(page)).toBeVisible();
-  await expect(lines(page)).toHaveCount(0);
-  await page.getByTestId("wrap-settings").click();
-  await expect(settings(page)).toBeVisible();
-  await expect(formats(page)).toHaveCount(0);
-  expect((await stored(page)).format).toBe("lines");
+  for (const path of ["/wrap/2026", "/wrap/2026?format=lines"]) {
+    await page.goto(path);
+    await expect(story(page)).toBeVisible();
+    await expect(chooser(page)).toHaveCount(0);
+    await expect(lines(page)).toHaveCount(0);
+  }
 });
 
 test("plays once, rests at the end, replays on a tap and holds while pressed", async ({ page }) => {
@@ -172,11 +187,10 @@ test("changing the length replays from the start; turning the glow off does not"
 
 test("the Year Lines Color Theme is stored apart from the story's", async ({ page }) => {
   await mock(page);
-  await page.goto("/wrap/2026");
-  await expect(story(page)).toBeVisible();
-  await page.getByTestId("wrap-settings").click();
+  await page.goto("/wrap/2026?format=lines");
+  await expect(lines(page)).toBeVisible();
   const storyTheme = (await stored(page)).themeId;
-  await format(page, "เส้นทางทั้งปี").click();
+  await page.getByTestId("wrap-settings").click();
   await expect(themeRadio(page, "Sand")).toBeChecked();
   await themeRadio(page, "Nord").click();
   await expect(themeRadio(page, "Nord")).toBeChecked();
@@ -186,9 +200,8 @@ test("the Year Lines Color Theme is stored apart from the story's", async ({ pag
 
 test("the image button saves the final picture as a 1080x1920 PNG", async ({ page }) => {
   await mock(page);
-  await preset(page, { format: "lines" });
   await page.addInitScript(() => { navigator.canShare = () => false; });
-  await page.goto("/wrap/2026");
+  await page.goto("/wrap/2026?format=lines");
   await expect(lines(page)).toBeVisible();
   const pending = page.waitForEvent("download");
   await page.getByTestId("wrap-share").click();
@@ -202,8 +215,8 @@ test("the image button saves the final picture as a 1080x1920 PNG", async ({ pag
 test("the video button saves an MP4 as long as the chosen length", async ({ page }) => {
   test.setTimeout(180_000);
   await mock(page);
-  await preset(page, { format: "lines", lines: { seconds: 8 } });
-  await page.goto("/wrap/2026");
+  await preset(page, { lines: { seconds: 8 } });
+  await page.goto("/wrap/2026?format=lines");
   await expect(lines(page)).toBeVisible();
   const pending = page.waitForEvent("download", { timeout: 160_000 });
   await page.getByTestId("wrap-video").click();
@@ -219,12 +232,11 @@ test("the video button saves an MP4 as long as the chosen length", async ({ page
 
 test("without WebCodecs the reason is shown and the PNG still saves", async ({ page }) => {
   await mock(page);
-  await preset(page, { format: "lines" });
   await page.addInitScript(() => {
     delete (window as { VideoEncoder?: unknown }).VideoEncoder;
     navigator.canShare = () => false;
   });
-  await page.goto("/wrap/2026");
+  await page.goto("/wrap/2026?format=lines");
   await expect(lines(page)).toBeVisible();
   await expect(page.getByTestId("wrap-video-unsupported")).toContainText("สร้างวิดีโอไม่ได้");
   await expect(page.getByTestId("wrap-video")).toHaveCount(0);

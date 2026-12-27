@@ -21,7 +21,6 @@ export interface LinesOptions {
 }
 
 export interface WrapOptions {
-  format: WrapFormat;
   lines: LinesOptions;
   /** Which cards are on. The opening and the summary are always true. */
   show: Record<WrapCardId, boolean>;
@@ -34,7 +33,6 @@ export interface WrapOptions {
 }
 
 export const DEFAULT_WRAP_OPTIONS: Readonly<WrapOptions> = Object.freeze({
-  format: "story",
   lines: Object.freeze({ seconds: 12, tagline: "ทุกเส้นคือ *หนึ่งวันที่ออกไปวิ่ง*", themeId: "sand", glow: true, month: true, elevation: true }),
   show: Object.freeze({ ...DEFAULT_SHOW }),
   brand: true,
@@ -71,7 +69,6 @@ export function parseWrapOptions(value: unknown): WrapOptions {
   for (const { id, fixed } of CARD_ENTRIES) if (!fixed && typeof shown[id] === "boolean") show[id] = shown[id];
   const shared = parseShareOptions({ theme: input.themeId, background: input.background, cropX: input.cropX, cropY: input.cropY });
   return {
-    format: input.format === "lines" ? "lines" : "story",
     lines: parseLinesOptions(input.lines),
     show,
     brand: typeof input.brand === "boolean" ? input.brand : DEFAULT_WRAP_OPTIONS.brand,
