@@ -11,37 +11,14 @@ const ME = "/api/v1/auth/me";
 const HOME_DATA = ["/api/v2/runs?", "/api/v2/plan?", "/api/v2/lt/current", "/api/v2/garmin/connection", "/api/v2/garmin/sync/latest"];
 const SETTINGS_DATA = ["/api/v2/settings/hr-zone-source", "/api/v2/settings/hr-zones"];
 
-type Timing = { path: string; startedAt: number; finishedAt?: number };
-
-interface ApiRecorder {
-  timings: Timing[];
-  start: () => void;
-  table: () => string;
-  me: () => Timing[];
-}
-
-/** Records when each /api request starts and finishes, in ms from the navigation start. */
-function recordApi(page: Page): ApiRecorder {
-  const timings: Timing[] = [];
-  const origin = { at: 0 };
-  const byRequest = new Map<unknown, Timing>();
+/** Every /api request the page makes, in the order it starts. */
+function recordApi(page: Page) {
+  const paths: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (!url.pathname.startsWith("/api/")) return;
-    const timing = { path: url.pathname + url.search, startedAt: Date.now() - origin.at };
-    byRequest.set(request, timing);
-    timings.push(timing);
+    if (url.pathname.startsWith("/api/")) paths.push(url.pathname + url.search);
   });
-  page.on("requestfinished", (request) => {
-    const timing = byRequest.get(request);
-    if (timing) timing.finishedAt = Date.now() - origin.at;
-  });
-  return {
-    timings,
-    start: () => { origin.at = Date.now(); },
-    table: () => timings.map((t) => `${String(t.startedAt).padStart(6)} → ${String(t.finishedAt ?? "?").padStart(6)}  ${t.path}`).join("\n"),
-    me: () => timings.filter((t) => t.path === ME),
-  };
+  return paths;
 }
 
 async function report(label: string, table: string) {
@@ -52,45 +29,65 @@ async function signedInState(browser: Browser, user: string, query = "") {
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   await signIn(page, `${user}${query}`);
-  await page.waitForLoadState("load");
+  // The app requests early only with this hint, which it writes after /auth/me answers; "load" can come first.
+  await page.waitForFunction(() => localStorage.getItem("rg-session-hint") === "1");
   const state = await context.storageState();
   await context.close();
   return state;
 }
 
-function expectStartedBeforeMeFinished(rec: ApiRecorder, patterns: string[]) {
-  const [me] = rec.me();
-  expect(me?.finishedAt, "auth/me finished").toBeDefined();
+/**
+ * Opens `url` with the session check's answer held back until every data request has started.
+ * A request that waits for the session never starts, so it is named as missing. No clocks are compared.
+ */
+async function gotoHoldingSessionCheck(page: Page, url: string, paths: string[], patterns: string[]) {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  await page.route(`**${ME}`, async (route) => {
+    await released;
+    await route.continue();
+  });
+  try {
+    // "commit", so that a page whose load waits for the session still fails below with the missing names.
+    await page.goto(url, { waitUntil: "commit" });
+    await expect
+      .poll(() => patterns.filter((pattern) => !paths.some((path) => path.includes(pattern))), {
+        message: "data requests that did not start while auth/me was held",
+        timeout: 30_000,
+        intervals: [50],
+      })
+      .toEqual([]);
+  } finally {
+    release();
+  }
+}
+
+function expectRequestedOnce(paths: string[], patterns: string[]) {
   for (const pattern of patterns) {
-    const hits = rec.timings.filter((t) => t.path.includes(pattern));
-    expect(hits, `${pattern} requested exactly once\n${rec.table()}`).toHaveLength(1);
-    expect(hits[0].startedAt, `${pattern} must start before auth/me completes\n${rec.table()}`).toBeLessThan(me.finishedAt!);
+    expect(paths.filter((path) => path.includes(pattern)), `${pattern} requested exactly once\n${paths.join("\n")}`).toHaveLength(1);
   }
 }
 
 test("signed-in home starts its data requests before the session check finishes", async ({ browser }) => {
   const state = await signedInState(browser, `pl-home-${Date.now()}`);
   const { context, page } = await newThrottledMobilePage(browser, state);
-  const rec = recordApi(page);
-  rec.start();
-  await page.goto("/");
+  const paths = recordApi(page);
+  await gotoHoldingSessionCheck(page, "/", paths, HOME_DATA);
   await expect(page.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("dash-garmin").getByRole("status")).toHaveCount(0, { timeout: 30_000 });
-  await report("home signed-in", rec.table());
-  expectStartedBeforeMeFinished(rec, HOME_DATA);
-  expect(rec.me(), "auth/me asked once").toHaveLength(1);
+  await report("home signed-in", paths.join("\n"));
+  expectRequestedOnce(paths, HOME_DATA);
+  expect(paths.filter((path) => path === ME), "auth/me asked once").toHaveLength(1);
   await context.close();
 });
 
 test("signed-out home asks only for the session and shows the landing page", async ({ browser }) => {
   const { context, page } = await newThrottledMobilePage(browser);
-  const rec = recordApi(page);
-  rec.start();
+  const paths = recordApi(page);
   await page.goto("/");
   await expect(page.getByTestId("landing-feature").first()).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1500);
-  await report("home signed-out", rec.table());
-  expect(rec.timings.map((t) => t.path)).toEqual([ME]);
+  await report("home signed-out", paths.join("\n"));
+  expect(paths).toEqual([ME]);
   await expect(page.getByTestId("dashboard")).toHaveCount(0);
   await context.close();
 });
@@ -99,12 +96,11 @@ test("a stale signed-in hint never shows data to a signed-out visitor", async ({
   const state = await signedInState(browser, `pl-stale-${Date.now()}`);
   // Keep the localStorage hint but drop the session cookie.
   const { context: staleContext, page: stalePage } = await newThrottledMobilePage(browser, { cookies: [], origins: state.origins });
-  const rec = recordApi(stalePage);
-  rec.start();
+  const paths = recordApi(stalePage);
   await stalePage.goto("/");
   await expect(stalePage.getByTestId("landing-feature").first()).toBeVisible({ timeout: 30_000 });
   await stalePage.waitForTimeout(1500);
-  await report("home stale hint, no session", rec.table());
+  await report("home stale hint, no session", paths.join("\n"));
   await expect(stalePage.getByTestId("dashboard")).toHaveCount(0);
   await expect(stalePage.getByTestId("dash-run-link")).toHaveCount(0);
   await staleContext.close();
@@ -115,11 +111,11 @@ test("a stale signed-in hint never shows data to a signed-out visitor", async ({
   await again.page.goto("/");
   await again.page.goto("/");
   await expect(again.page.getByTestId("landing-feature").first()).toBeVisible({ timeout: 30_000 });
-  second.timings.length = 0;
+  second.length = 0;
   await again.page.reload();
   await expect(again.page.getByTestId("landing-feature").first()).toBeVisible({ timeout: 30_000 });
   await again.page.waitForTimeout(1000);
-  expect(second.timings.map((t) => t.path)).toEqual([ME]);
+  expect(second).toEqual([ME]);
   await again.context.close();
 });
 
@@ -135,15 +131,14 @@ test("a pending account still sees its status screen", async ({ browser }) => {
 test("settings starts its data requests before the session check and does not shift", async ({ browser }) => {
   const state = await signedInState(browser, `pl-settings-${Date.now()}`);
   const { context, page } = await newThrottledMobilePage(browser, state);
-  const rec = recordApi(page);
-  rec.start();
-  await page.goto("/settings");
+  const paths = recordApi(page);
+  await gotoHoldingSessionCheck(page, "/settings", paths, SETTINGS_DATA);
   await expect(page.getByRole("heading", { name: "ขอบเขต HR Zone" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("radio", { name: /ค่าจากนาฬิกา/ })).toBeEnabled({ timeout: 30_000 });
   const cls = await settledCls(page);
-  await report("settings signed-in", `${rec.table()}\nCLS ${cls}`);
-  expectStartedBeforeMeFinished(rec, SETTINGS_DATA);
-  expect(rec.me(), "auth/me asked once").toHaveLength(1);
+  await report("settings signed-in", `${paths.join("\n")}\nCLS ${cls}`);
+  expectRequestedOnce(paths, SETTINGS_DATA);
+  expect(paths.filter((path) => path === ME), "auth/me asked once").toHaveLength(1);
   expect(cls, JSON.stringify(await layoutShiftSources(page))).toBeLessThanOrEqual(BUDGET);
   await context.close();
 });
@@ -166,20 +161,18 @@ test("history and run detail start their data requests before the session check 
   await seed.close();
 
   const history = await newThrottledMobilePage(browser, state);
-  const historyRec = recordApi(history.page);
-  historyRec.start();
-  await history.page.goto("/history?offset=0&order=desc");
+  const historyPaths = recordApi(history.page);
+  await gotoHoldingSessionCheck(history.page, "/history?offset=0&order=desc", historyPaths, ["/api/v2/runs?"]);
   await expect(history.page.getByTestId("history-table")).toBeVisible({ timeout: 30_000 });
-  await report("history signed-in", historyRec.table());
-  expectStartedBeforeMeFinished(historyRec, ["/api/v2/runs?"]);
+  await report("history signed-in", historyPaths.join("\n"));
+  expectRequestedOnce(historyPaths, ["/api/v2/runs?"]);
   await history.context.close();
 
   const detail = await newThrottledMobilePage(browser, state);
-  const detailRec = recordApi(detail.page);
-  detailRec.start();
-  await detail.page.goto(`/extractions/${runId}`);
+  const detailPaths = recordApi(detail.page);
+  await gotoHoldingSessionCheck(detail.page, `/extractions/${runId}`, detailPaths, [`/api/v2/runs/${runId}`]);
   await expect(detail.page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
-  await report("run detail signed-in", detailRec.table());
-  expectStartedBeforeMeFinished(detailRec, [`/api/v2/runs/${runId}`]);
+  await report("run detail signed-in", detailPaths.join("\n"));
+  expectRequestedOnce(detailPaths, [`/api/v2/runs/${runId}`]);
   await detail.context.close();
 });
