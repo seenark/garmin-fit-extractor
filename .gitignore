@@ -26,5 +26,6 @@ migration-artifacts/
 sample-sources/
 backups/
 apps/web/.e2e-dist-*/
+apps/web/e2e/zz-*
 map-data/
 ssh.md

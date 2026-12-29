@@ -11,7 +11,15 @@ Every change runs these stages in order, one stage at a time:
 
 The stage skills are user-invoked: a stage starts when the user (or chief-mate) sends `/skill:<name>`. When the next stage's skill is not loaded in your context, stop and ask the user to run `/skill:<name>`; the stage still runs.
 
-Advance to the next stage only after the current stage's completion condition holds. Skip or merge a stage only when the user explicitly says so for that change. A message from chief-mate that says "I agree" or "I approve" counts as the user's approval for that stage.
+Advance to the next stage only after the current stage's completion condition holds. Skip or merge a stage only when the user explicitly says so for that change; "fix it and deploy" asks for the outcome and still runs every stage. A message from chief-mate that says "I agree" or "I approve" counts as the user's approval for that stage.
+
+In grill, ask only when a choice changes what the user sees, costs money, is hard to reverse, or affects privacy. List every other decision as "I will do this" for the user to object to.
+
+## Tests
+
+- The second random failure of the same test opens a ticket before anyone reruns it again.
+- Name a temporary browser spec `apps/web/e2e/zz-*`; Git ignores it.
+- A bug caused by an unusual data shape adds that shape to the synthetic dataset (`apps/api/tests/fixtures/runs/year_dataset.py`).
 
 ## Agent skills
 
