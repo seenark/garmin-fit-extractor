@@ -1,4 +1,4 @@
-# Keep the rust image tag in Dockerfile on the same version.
+# Keep the rust image tag in Dockerfile and mise.toml on the same version.
 [toolchain]
 channel = "1.101.0"
 profile = "minimal"
