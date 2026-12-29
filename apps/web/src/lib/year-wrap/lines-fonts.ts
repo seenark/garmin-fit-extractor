@@ -10,6 +10,7 @@ async function loadLinesFaces(): Promise<void> {
     [files.latin600, "600", LATIN_RANGE],
     [files.thai600, "600", THAI_RANGE],
     [files.latin800, "800", LATIN_RANGE],
+    [files.thai800, "800", THAI_RANGE],
   ] as const).map(([url, weight, unicodeRange]) => new FontFace(LINES_FONT_FAMILY, `url(${url}) format('woff2')`, { weight, unicodeRange }));
   await Promise.all(faces.map((face) => face.load()));
   for (const face of faces) document.fonts.add(face);

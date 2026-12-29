@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_WRAP_OPTIONS, parseWrapOptions, type LinesOptions, type MonthsOptions } from "./options";
+import { cleanArtText, DEFAULT_WRAP_OPTIONS, parseWrapOptions, type LinesOptions, type MonthsOptions, type PhotoClipOptions } from "./options";
 import { WRAP_OPTIONS_KEY } from "./storage";
 import { SHARE_OPTIONS_KEY } from "../share-card/storage";
 import { SUMMARY_OPTIONS_KEY } from "../summary-card/storage";
@@ -59,4 +59,26 @@ test("each invalid Year Lines field falls back alone", () => {
   for (const seconds of [7, 31, 12.5, "12", NaN]) expect(parseWrapOptions({ lines: { ...valid, seconds } }).lines).toEqual({ ...valid, seconds: 12 });
   for (const tagline of ["ก".repeat(41), "two\nlines", 5]) expect(parseWrapOptions({ lines: { ...valid, tagline } }).lines).toEqual({ ...valid, tagline: DEFAULT_WRAP_OPTIONS.lines.tagline });
   expect(parseWrapOptions({ lines: { ...valid, themeId: "nope" } }).lines).toEqual({ ...valid, themeId: "sand" });
+});
+
+test("options stored before the photo clips keep every earlier setting and get their defaults", () => {
+  const { lines, months } = parseWrapOptions({ lines: { seconds: 20, tagline: "x" }, months: { globe: false } });
+  const { grid, cover, art, provinces } = DEFAULT_WRAP_OPTIONS;
+  expect(parseWrapOptions({ style: "glass", lines, months })).toEqual({ ...DEFAULT_WRAP_OPTIONS, style: "glass", lines, months, grid, cover, art, provinces });
+});
+
+test("each invalid field of a photo clip falls back alone, and an empty text is kept", () => {
+  for (const id of ["cover", "art"] as const) {
+    const fallback = DEFAULT_WRAP_OPTIONS[id];
+    const valid: PhotoClipOptions = { seconds: 20, themeId: "nord", text: "", background: "theme", cropX: 0, cropY: 1 };
+    expect(parseWrapOptions({ [id]: valid })).toEqual({ ...DEFAULT_WRAP_OPTIONS, [id]: valid });
+    for (const [key, bad] of [["seconds", 7], ["themeId", "nope"], ["text", "ก".repeat(41)], ["background", "transparent"], ["cropX", 1.1], ["cropY", NaN]] as const) {
+      expect(parseWrapOptions({ [id]: { ...valid, [key]: bad } })[id]).toEqual({ ...valid, [key]: fallback[key] });
+    }
+  }
+});
+
+test("the words of Year Art keep four lines of 16 characters, never half a Thai cluster", () => {
+  expect(cleanArtText("a\r\nb\nc\nd\ne")).toBe("a\nb\nc\nd");
+  expect(cleanArtText(`${"กี่".repeat(17)}\n  two   words`)).toBe(`${"กี่".repeat(16)}\n two words`);
 });

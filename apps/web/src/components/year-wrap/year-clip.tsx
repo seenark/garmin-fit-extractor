@@ -12,13 +12,14 @@ type Hold = "hold" | "key" | "sheet" | "video" | "loading";
 interface Props {
   clip: Clip;
   options: WrapOptions;
+  photo: ImageBitmap | null;
   settingsOpen: boolean;
   onSettings: () => void;
   onClose: () => void;
 }
 
 /** The full-screen player of a clip format: plays once on a canvas, press-and-hold pause, tap to replay, PNG and MP4. */
-export function YearClip({ clip, options, settingsOpen, onSettings, onClose }: Props) {
+export function YearClip({ clip, options, photo, settingsOpen, onSettings, onClose }: Props) {
   const { seconds } = options[clip.id];
   const testId = `year-${clip.id}`;
   const reduced = useReducedMotion();
@@ -35,7 +36,7 @@ export function YearClip({ clip, options, settingsOpen, onSettings, onClose }: P
 
   const hold = useCallback((reason: Hold, on: boolean) => setHolds((current) => current.includes(reason) === on ? current : on ? [...current, reason] : current.filter((each) => each !== reason)), []);
   const draw = () => {
-    painter.current?.draw(options, time.current);
+    painter.current?.draw(options, time.current, photo);
     if (segment.current) segment.current.style.transform = `scaleX(${time.current / seconds})`;
   };
 
@@ -56,7 +57,7 @@ export function YearClip({ clip, options, settingsOpen, onSettings, onClose }: P
     if (fonts !== "ready") return;
     painter.current = clip.createPainter(canvas.current!);
   }, [fonts, clip]);
-  useEffect(draw, [fonts, clip, options, reduced]);
+  useEffect(draw, [fonts, clip, options, photo, reduced]);
 
   useEffect(() => { hold("loading", fonts !== "ready"); }, [fonts, hold]);
   useEffect(() => { hold("sheet", settingsOpen); }, [settingsOpen, hold]);
@@ -79,7 +80,7 @@ export function YearClip({ clip, options, settingsOpen, onSettings, onClose }: P
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [running, seconds]);
+  }, [running, seconds, options, photo]);
 
   const replay = () => {
     time.current = 0;
@@ -98,8 +99,8 @@ export function YearClip({ clip, options, settingsOpen, onSettings, onClose }: P
       <WrapTop
         segments={<span className="wrap-segment" data-testid="wrap-segment" data-state={ended ? "done" : "active"}><span ref={segment} style={{ transform: "scaleX(0)" }} /></span>}
         position={clip.name} saves={saves} notReady={fonts !== "ready"} imageLabel="บันทึกภาพสุดท้าย" videoLabel="บันทึกวิดีโอ"
-        onImage={() => void saves.saveImage(() => renderClipPng(clip, options), `${testId}-${clip.year}.png`)}
-        onVideo={() => void saves.saveVideo((job) => renderClipVideo({ clip, options, ...job }), `${testId}-${clip.year}.mp4`)}
+        onImage={() => void saves.saveImage(() => renderClipPng(clip, options, photo), `${testId}-${clip.year}.png`)}
+        onVideo={() => void saves.saveVideo((job) => renderClipVideo({ clip, options, photo, ...job }), `${testId}-${clip.year}.mp4`)}
         onSettings={onSettings} onClose={onClose}>
         {fonts === "failed" ? <p className="wrap-status" role="alert">โหลดแบบอักษรไม่สำเร็จ <button type="button" className="quiet" onClick={loadFonts}>ลองอีกครั้ง</button></p> : null}
       </WrapTop>

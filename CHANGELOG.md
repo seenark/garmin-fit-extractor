@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — four more Year Wrap formats
+
+- "ตารางเส้นทาง" (Year Grid): every route of the year in its own cell, in date order, while the totals count up. Races stay in the accent colour; without a race, the longest run does.
+- "ปกประจำปี" (Year Cover): the year counts up over the runner's photo and ends on distance, runs and hours. It works for a year without routes too, so such a year now asks for the format instead of opening the story directly.
+- "ภาพกับเส้นทาง" (Year Art): routes draw around the runner's own words, up to four lines, over a photo or a Color Theme. Repeated routes are left out, races and the longest runs come first.
+- "จังหวัดที่ไปวิ่ง" (Year Provinces): a map of Thailand coloured by where each run started, with the distance per province and the count out of 77. Runs outside Thailand or without GPS are not on it.
+- Each has its own length (8 to 30 s) and Color Theme, and saves an MP4 or a PNG. A photo stays in the browser and is never uploaded.
+
 ## Unreleased — Year Months, the third Year Wrap format
 
 - New format "12 เดือน" (Year Months): every route of the year draws into its own month in a grid of twelve while the totals count up, then all of them wrap around a turning globe that stops at the longest one. The runner sets the length (8 to 30 s, default 14), the Color Theme, and whether elevation and the globe show, and saves an MP4 or a PNG.

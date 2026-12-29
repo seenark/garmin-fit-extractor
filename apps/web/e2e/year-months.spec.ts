@@ -14,7 +14,7 @@ async function mock(page: Page) {
   await page.route("**/api/v2/runs/years", (route) => route.fulfill({ json: { years: [2026] } }));
   await page.route("**/api/v2/runs/summary**", (route) => route.fulfill({ json: { from: "2026-01-01", to: "2026-12-31", items: RUNS.map(([localDate, distanceMeters], i) => ({
     id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, localDate, legacy: false, distanceMeters, timerTimeSeconds: distanceMeters * 0.3, elevationGainMeters: 100, runType: null, shoes: [],
-    routeShape: { points: [[0, 0], [.5, .8], [1, .2]] }, mapFrame: { status: "unavailable", reason: "no_gps" },
+    routeShape: { points: [[0, 0], [.5, .8], [1, .2]] }, mapFrame: { status: "available", frame: { north: 13.735, south: 13.725, west: 100.535, east: 100.545 }, tilesUrl: "/map/tiles.pmtiles" },
   })) } }));
   await page.route("**/api/v2/shoes", (route) => route.fulfill({ json: { shoes: [] } }));
 }
@@ -22,11 +22,15 @@ async function mock(page: Page) {
 const months = (page: Page) => page.getByTestId("year-months");
 const settings = (page: Page) => page.getByRole("dialog", { name: "ตั้งค่า" });
 
-test("the choice offers three formats and reaches the newest on a short screen", async ({ page }) => {
+test("the choice offers all seven formats, marks the new ones and reaches the last on a short screen", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 480 });
   await mock(page);
   await page.goto("/wrap/2026");
-  await expect(page.getByTestId("wrap-chooser").getByRole("link")).toHaveCount(3);
+  await expect(page.getByTestId("wrap-chooser").getByRole("link")).toHaveCount(7);
+  await expect(page.getByTestId("wrap-chooser").getByRole("link", { name: "(ใหม่)" })).toHaveCount(4);
+  await page.getByRole("link", { name: "จังหวัดที่ไปวิ่ง" }).click();
+  await expect(page.getByTestId("year-provinces")).toBeVisible();
+  await page.goBack();
   await page.getByRole("link", { name: "12 เดือน" }).click();
   await expect(months(page)).toBeVisible();
   await expect(page.getByTestId("year-months-canvas")).toHaveAttribute("aria-label", /12 เดือน 2026: 3 ครั้ง, ระยะรวม 36 km/);
