@@ -1,3 +1,4 @@
+#![warn(clippy::map_err_ignore)]
 use std::{
     io::{self, Read, Seek, SeekFrom},
     ops::Range,
@@ -44,7 +45,8 @@ pub async fn parse(mut multipart: Multipart) -> Result<Vec<InputItem>, ApiError>
     let mut rejected_inputs = Vec::new();
     while let Some(mut field) = tokio::time::timeout_at(deadline, multipart.next_field())
         .await
-        .map_err(|_| timeout())?
+        // Hidden: `Elapsed` says nothing beyond IMPORT_TIMEOUT.
+        .map_err(|_elapsed| timeout())?
         .map_err(multipart_error)?
     {
         if field.name() != Some("files") {
@@ -63,7 +65,7 @@ pub async fn parse(mut multipart: Multipart) -> Result<Vec<InputItem>, ApiError>
         let mut bytes = Vec::new();
         while let Some(chunk) = tokio::time::timeout_at(deadline, field.chunk())
             .await
-            .map_err(|_| timeout())?
+            .map_err(|_elapsed| timeout())?
             .map_err(multipart_error)?
         {
             if rejection.is_none() && bytes.len().saturating_add(chunk.len()) > MAX_FILE_BYTES {
@@ -79,7 +81,9 @@ pub async fn parse(mut multipart: Multipart) -> Result<Vec<InputItem>, ApiError>
     }
     tokio::task::spawn_blocking(move || stage_uploads(uploads, &rejected_inputs))
         .await
-        .map_err(|_| {
+        .map_err(|error| {
+            // Not the error itself: a panic message can quote the file.
+            tracing::error!(panicked = error.is_panic(), "import staging worker failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "IMPORT_FAILED",
@@ -274,7 +278,8 @@ fn stage_archive(
         };
         let mut archive = match zip::ZipArchive::new(reader) {
             Ok(archive) => archive,
-            Err(_) => {
+            Err(error) => {
+                tracing::warn!(cause = %error, "archive member could not be opened");
                 if expected_fit {
                     budget.add_fit()?;
                 }
@@ -284,7 +289,8 @@ fn stage_archive(
         };
         let mut member = match archive.by_index(0) {
             Ok(member) => member,
-            Err(_) => {
+            Err(error) => {
+                tracing::warn!(cause = %error, "archive member could not be opened");
                 if expected_fit {
                     budget.add_fit()?;
                 }
@@ -342,7 +348,8 @@ fn stage_archive(
             let count = match member.read(&mut chunk[..remaining]) {
                 Ok(0) => break,
                 Ok(count) => count,
-                Err(_) => {
+                Err(error) => {
+                    tracing::warn!(cause = %error.kind(), "archive member could not be read");
                     problem = Some("ARCHIVE_MEMBER_INVALID");
                     break;
                 }

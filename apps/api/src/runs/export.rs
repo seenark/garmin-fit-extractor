@@ -1,3 +1,4 @@
+#![warn(clippy::map_err_ignore)]
 use super::{
     privacy::{self, Document, Policy, Projection},
     stream::{
@@ -7,6 +8,7 @@ use super::{
     zones as hr_zones,
 };
 use crate::error::ApiError;
+use crate::garmin::database_cause;
 use axum::{
     body::{Body, Bytes},
     http::{HeaderValue, StatusCode, header},
@@ -76,16 +78,154 @@ fn internal() -> ApiError {
         "The export could not be completed.",
     )
 }
+mod cause {
+    use std::{borrow::Cow, fmt, io};
+
+    /// Why an export failed, safe to log: a literal or an error's category, never its own text.
+    #[derive(Clone, Debug)]
+    pub(super) struct Cause(Cow<'static, str>);
+    impl Cause {
+        pub(super) fn context(self, context: &'static str) -> Self {
+            Self(format!("{context}: {}", self.0).into())
+        }
+    }
+    impl fmt::Display for Cause {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str(&self.0)
+        }
+    }
+    impl std::error::Error for Cause {}
+    impl From<&'static str> for Cause {
+        fn from(reason: &'static str) -> Self {
+            Self(reason.into())
+        }
+    }
+    impl From<&sqlx::Error> for Cause {
+        fn from(error: &sqlx::Error) -> Self {
+            Self(crate::garmin::database_cause(error).into())
+        }
+    }
+    impl From<sqlx::Error> for Cause {
+        fn from(error: sqlx::Error) -> Self {
+            Self::from(&error)
+        }
+    }
+    impl From<serde_json::Error> for Cause {
+        fn from(error: serde_json::Error) -> Self {
+            if error.is_io() {
+                return io::Error::from(error).into();
+            }
+            Self(
+                format!(
+                    "json: {:?} at line {} column {}",
+                    error.classify(),
+                    error.line(),
+                    error.column()
+                )
+                .into(),
+            )
+        }
+    }
+    impl From<io::Error> for Cause {
+        fn from(error: io::Error) -> Self {
+            if let Some(inner) = error.get_ref() {
+                if let Some(cause) = inner.downcast_ref::<Self>() {
+                    return cause.clone();
+                }
+                // The stream readers report fixed `RUNS_*` codes; only that shape passes.
+                let code = inner.to_string();
+                if code.starts_with("RUNS_")
+                    && code.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+                {
+                    return Self(code.into());
+                }
+            }
+            Self(format!("io: {}", error.kind()).into())
+        }
+    }
+    impl From<axum::Error> for Cause {
+        fn from(error: axum::Error) -> Self {
+            match error.into_inner().downcast::<io::Error>() {
+                Ok(error) => (*error).into(),
+                Err(_) => "response body failed".into(),
+            }
+        }
+    }
+    impl From<tokio::task::JoinError> for Cause {
+        fn from(error: tokio::task::JoinError) -> Self {
+            // A panic message can quote data.
+            if error.is_panic() {
+                "task panicked".into()
+            } else {
+                "task cancelled".into()
+            }
+        }
+    }
+    impl From<tokio::time::error::Elapsed> for Cause {
+        fn from(_: tokio::time::error::Elapsed) -> Self {
+            "deadline elapsed".into()
+        }
+    }
+    impl From<uuid::Error> for Cause {
+        fn from(_: uuid::Error) -> Self {
+            "invalid uuid".into()
+        }
+    }
+    impl From<std::num::TryFromIntError> for Cause {
+        fn from(_: std::num::TryFromIntError) -> Self {
+            "integer out of range".into()
+        }
+    }
+    impl From<axum::http::header::InvalidHeaderValue> for Cause {
+        fn from(_: axum::http::header::InvalidHeaderValue) -> Self {
+            "invalid header value".into()
+        }
+    }
+    impl From<std::cell::BorrowMutError> for Cause {
+        fn from(_: std::cell::BorrowMutError) -> Self {
+            "export transaction busy".into()
+        }
+    }
+    impl<T> From<std::sync::PoisonError<T>> for Cause {
+        fn from(_: std::sync::PoisonError<T>) -> Self {
+            "lock poisoned".into()
+        }
+    }
+}
+use cause::Cause;
+
+/// An `io::Error` whose reason survives the next conversion into a `Cause`.
+fn io_error(cause: impl Into<Cause>) -> io::Error {
+    io::Error::other(cause.into())
+}
 #[track_caller]
-fn failed(reason: impl std::fmt::Display) -> ApiError {
+fn failed(reason: impl Into<Cause>) -> ApiError {
+    let reason = reason.into();
     tracing::error!(site = %std::panic::Location::caller(), %reason, "export failed");
     internal()
 }
 
+#[track_caller]
+fn recovery_failed(cause: impl Into<Cause>) -> ApiError {
+    let cause = cause.into();
+    tracing::error!(
+        site = %std::panic::Location::caller(),
+        %cause,
+        "export reader recovery failed"
+    );
+    super::store::delete_incomplete()
+}
+/// For the download body, whose errors reach no handler that could log them.
+#[track_caller]
+fn stream_failed(reason: &'static str, cause: impl Into<Cause>) -> io::Error {
+    let cause = cause.into();
+    tracing::error!(site = %std::panic::Location::caller(), %cause, "{reason}");
+    io_error(reason)
+}
 trait OrInternal<T> {
     fn or_internal(self) -> Result<T, ApiError>;
 }
-impl<T, E: std::fmt::Display> OrInternal<T> for Result<T, E> {
+impl<T, E: Into<Cause>> OrInternal<T> for Result<T, E> {
     #[track_caller]
     fn or_internal(self) -> Result<T, ApiError> {
         match self {
@@ -176,7 +316,20 @@ fn monitor_creation(pool: PgPool, owner: String, ids: Arc<Vec<String>>) -> watch
             };
             let cancelled = tokio::select! {
                 _=signal.closed()=>return,
-                result=tokio::time::timeout(Duration::from_secs(5),check)=>!matches!(result,Ok(Ok(false))),
+                result=tokio::time::timeout(Duration::from_secs(5),check)=>match result {
+                    Ok(Ok(cancelled)) => cancelled,
+                    Ok(Err(error)) => {
+                        tracing::error!(
+                            cause = %database_cause(&error),
+                            "export creation monitor failed"
+                        );
+                        true
+                    }
+                    Err(elapsed) => {
+                        tracing::error!(cause = %elapsed, "export creation monitor failed");
+                        true
+                    }
+                },
             };
             if cancelled {
                 let _ = signal.send(true);
@@ -190,7 +343,7 @@ fn monitor_creation(pool: PgPool, owner: String, ids: Arc<Vec<String>>) -> watch
 
 fn check_creation(cancel: &watch::Receiver<bool>) -> io::Result<()> {
     if *cancel.borrow() || cancel.has_changed().is_err() {
-        return Err(io::Error::other("export creation cancelled"));
+        return Err(io_error("export creation cancelled"));
     }
     Ok(())
 }
@@ -314,7 +467,8 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
         writer.inner.flush().or_internal()?;
         Ok::<_, ApiError>((
             Rc::try_unwrap(writer.inner.transaction)
-                .map_err(|_| failed("snapshot transaction still shared"))?
+                // Hidden: the error is the transaction handle itself; `failed` logs the reason.
+                .map_err(|_shared| failed("snapshot transaction still shared"))?
                 .into_inner(),
             writer.inner.length,
             omissions,
@@ -341,7 +495,8 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
         }
     };
     let meta = json!({"privacyOmissions":omissions,"policyVersion":privacy::POLICY_VERSION});
-    check_creation(&publication_cancel).map_err(|_| unavailable())?;
+    // Hidden: the only cause is a cancelled creation, which "unavailable" already says.
+    check_creation(&publication_cancel).map_err(|_cancelled| unavailable())?;
     sqlx::query("UPDATE runs_exports SET byte_length=$2,meta=$3::jsonb WHERE token=$1")
         .bind(&token)
         .bind(i64::try_from(byte_length).or_internal()?)
@@ -493,7 +648,7 @@ pub async fn activity_samples(
         )?;
         let normalized: Value = serde_json::from_reader(reader).or_internal()?;
         let transaction = Rc::try_unwrap(transaction)
-            .map_err(|_| failed("samples transaction still shared"))?
+            .map_err(|_shared| failed("samples transaction still shared"))?
             .into_inner();
         Ok::<_, ApiError>((normalized, transaction))
     })
@@ -806,7 +961,20 @@ fn monitor_read(
             let live = tokio::select! {
                 _=signal.closed()=>return,
                 _=tokio::time::sleep_until(deadline.into())=>false,
-                result=tokio::time::timeout(Duration::from_secs(5),check)=>matches!(result,Ok(Ok(true))),
+                result=tokio::time::timeout(Duration::from_secs(5),check)=>match result {
+                    Ok(Ok(live)) => live,
+                    Ok(Err(error)) => {
+                        tracing::error!(
+                            cause = %database_cause(&error),
+                            "export download monitor failed"
+                        );
+                        false
+                    }
+                    Err(elapsed) => {
+                        tracing::error!(cause = %elapsed, "export download monitor failed");
+                        false
+                    }
+                },
             };
             if !live {
                 let _ = signal.send(true);
@@ -824,18 +992,18 @@ fn monitor_read(
 pub(crate) async fn recover_readers(pool: &PgPool, owner: Option<&str>) -> Result<(), ApiError> {
     let mut connection = ReadConnection::acquire(pool)
         .await
-        .map_err(|_| super::store::delete_incomplete())?;
+        .map_err(|error| recovery_failed(error))?;
     let rows=sqlx::query("SELECT token,meta::text AS meta FROM runs_exports WHERE ($1::text IS NULL OR owner_id=$1) AND COALESCE(meta->'activeReads','[]'::jsonb)<>'[]'::jsonb")
-        .bind(owner).fetch_all(&mut *connection.connection).await.map_err(|_|super::store::delete_incomplete())?;
+        .bind(owner).fetch_all(&mut *connection.connection).await.map_err(|error|recovery_failed(error))?;
     for row in rows {
         let token: String = row
             .try_get("token")
-            .map_err(|_| super::store::delete_incomplete())?;
+            .map_err(|error| recovery_failed(error))?;
         let text: String = row
             .try_get("meta")
-            .map_err(|_| super::store::delete_incomplete())?;
-        let meta: Value =
-            serde_json::from_str(&text).map_err(|_| super::store::delete_incomplete())?;
+            .map_err(|error| recovery_failed(error))?;
+        let meta: Value = serde_json::from_str(&text)
+            .map_err(|error| recovery_failed(Cause::from(error).context("unreadable meta")))?;
         let Some(ids) = meta["activeReads"].as_array() else {
             continue;
         };
@@ -858,7 +1026,7 @@ pub(crate) async fn recover_readers(pool: &PgPool, owner: Option<&str>) -> Resul
                 continue;
             }
             sqlx::query("UPDATE runs_exports SET meta=jsonb_set(jsonb_set(meta,'{activeReads}',COALESCE(meta->'activeReads','[]'::jsonb)-$2::text,true),'{readProcesses}',COALESCE(meta->'readProcesses','{}'::jsonb)-$2::text,true) WHERE token=$1 AND meta->'readProcesses'->$2::text=$3::jsonb")
-                .bind(&token).bind(id).bind(process.to_string()).execute(&mut *connection.connection).await.map_err(|_|super::store::delete_incomplete())?;
+                .bind(&token).bind(id).bind(process.to_string()).execute(&mut *connection.connection).await.map_err(|error|recovery_failed(error))?;
             if local_drained
                 && let Ok(key) = Uuid::parse_str(id)
                 && let Ok(mut readers) = READERS.lock()
@@ -870,7 +1038,7 @@ pub(crate) async fn recover_readers(pool: &PgPool, owner: Option<&str>) -> Resul
     connection
         .finish()
         .await
-        .map_err(|_| super::store::delete_incomplete())?;
+        .map_err(|error| recovery_failed(error))?;
     Ok(())
 }
 
@@ -906,7 +1074,8 @@ async fn read_lease(
         .try_get::<Vec<String>, _>("manifest_ids")
         .or_internal()?;
     let length = u64::try_from(row.try_get::<i64, _>("byte_length").or_internal()?)
-        .map_err(|_| unavailable())?;
+        // Hidden: only a negative stored length fails here, and that row is unusable.
+        .map_err(|_negative| unavailable())?;
     let mode = row.try_get::<String, _>("mode").or_internal()?;
     let activities =
         sqlx::query("SELECT id FROM runs_activities WHERE owner_id=$1 AND id=ANY($2) FOR SHARE")
@@ -1028,7 +1197,7 @@ pub async fn serve(pool: &PgPool, owner: Uuid, token: &str) -> Result<Response, 
     let inner = stream::try_unfold(lease, |mut lease| async move {
         let mut cancel = lease.guard.cancel.clone();
         if *cancel.borrow() {
-            return Err(io::Error::other("export revoked"));
+            return Err(io_error("export revoked"));
         }
         let fetch = async {
             let mut connection = ReadConnection::acquire(&lease.pool).await?;
@@ -1039,34 +1208,34 @@ pub async fn serve(pool: &PgPool, owner: Uuid, token: &str) -> Result<Response, 
         };
         let row = tokio::select! {
             biased;
-            _=cancel.changed()=>return Err(io::Error::other("export revoked")),
+            _=cancel.changed()=>return Err(io_error("export revoked")),
             result=tokio::time::timeout(Duration::from_secs(30),fetch)=>result
-                .map_err(|_|io::Error::other("export read timed out"))?.map_err(|_|io::Error::other("export read failed"))?.ok_or_else(||io::Error::other("export revoked"))?,
+                .map_err(|elapsed|stream_failed("export read timed out",elapsed))?.map_err(|error|stream_failed("export read failed",error))?.ok_or_else(||io_error("export revoked"))?,
         };
         if *cancel.borrow() {
-            return Err(io::Error::other("export revoked"));
+            return Err(io_error("export revoked"));
         }
         let declared = row
             .try_get::<i64, _>("byte_length")
-            .map_err(|_| io::Error::other("export integrity failed"))?;
+            .map_err(|error| stream_failed("export integrity failed", error))?;
         if u64::try_from(declared).ok() != Some(lease.length) {
-            return Err(io::Error::other("export integrity failed"));
+            return Err(io_error("export integrity failed"));
         }
         let bytes = row
             .try_get::<Option<Vec<u8>>, _>("payload")
-            .map_err(|_| io::Error::other("export integrity failed"))?;
+            .map_err(|error| stream_failed("export integrity failed", error))?;
         if lease.offset == lease.length {
             if bytes.is_some() {
-                return Err(io::Error::other("export integrity failed"));
+                return Err(io_error("export integrity failed"));
             }
             return Ok(None);
         }
-        let bytes = bytes.ok_or_else(|| io::Error::other("export incomplete"))?;
+        let bytes = bytes.ok_or_else(|| io_error("export incomplete"))?;
         if bytes.is_empty()
             || bytes.len() > CHUNK_BYTES
             || bytes.len() as u64 > lease.length - lease.offset
         {
-            return Err(io::Error::other("export integrity failed"));
+            return Err(io_error("export integrity failed"));
         }
         lease.offset += bytes.len() as u64;
         lease.position += 1;
@@ -1692,7 +1861,7 @@ impl Write for SnapshotWriter {
             self.length = self
                 .length
                 .checked_add(n as u64)
-                .ok_or_else(|| io::Error::other("export length overflow"))?;
+                .ok_or_else(|| io_error("export length overflow"))?;
             bytes = &bytes[n..];
             if self.buffer.len() == CHUNK_BYTES {
                 self.flush()?;
@@ -1708,7 +1877,8 @@ impl Write for SnapshotWriter {
         let mut transaction = self
             .transaction
             .try_borrow_mut()
-            .map_err(|_| io::Error::other("export transaction busy"))?;
+            // Hidden: `BorrowMutError` says no more than "busy".
+            .map_err(|_busy| io_error("export transaction busy"))?;
         tokio::runtime::Handle::current()
             .block_on(
                 sqlx::query(
@@ -1719,7 +1889,8 @@ impl Write for SnapshotWriter {
                 .bind(self.buffer.as_slice())
                 .execute(&mut **transaction),
             )
-            .map_err(|_| io::Error::other("export storage failed"))?;
+            // The caller logs this cause, so it carries the database category.
+            .map_err(|error| io_error(Cause::from(error).context("export storage failed")))?;
         self.position += 1;
         self.buffer.clear();
         Ok(())
@@ -1795,7 +1966,7 @@ impl<W: Write> Write for PrettyWriter<W> {
                     let empty = self
                         .empty
                         .pop()
-                        .ok_or_else(|| io::Error::other("invalid export JSON"))?;
+                        .ok_or_else(|| io_error("invalid export JSON"))?;
                     if !empty {
                         self.newline()?;
                     }
@@ -2253,6 +2424,34 @@ fn write_coach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logged_causes_carry_no_error_text() {
+        let secret = "runner@example.com";
+        let json = serde_json::from_str::<u64>(&format!("\"{secret}\"")).unwrap_err();
+        assert!(json.to_string().contains(secret));
+        assert_eq!(
+            Cause::from(json).to_string(),
+            "json: Data at line 1 column 20"
+        );
+        assert!(
+            !Cause::from(io::Error::other(secret))
+                .to_string()
+                .contains(secret)
+        );
+        // A literal reason survives the trip through `serde_json` and `io::Error`.
+        struct Failing;
+        impl Write for Failing {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io_error("export length overflow"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let error = serde_json::to_writer(Failing, &1).unwrap_err();
+        assert_eq!(Cause::from(error).to_string(), "export length overflow");
+    }
 
     /// 120 s at 1 Hz: easy 3 m/s at 140 bpm, an 18 s stride (40..58) at 5 m/s, HR 150 in lap two.
     fn synthetic() -> Value {
