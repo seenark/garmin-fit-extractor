@@ -18,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from generate import U8, U16, U32, data, definition, message, wrap  # noqa: E402
+from generate import U8, U16, U32, data, definition, message, wrap
 
 S32 = 0x85
 FIT_EPOCH = datetime(1989, 12, 31, tzinfo=timezone.utc)

@@ -11,7 +11,6 @@ const ME = "/api/v1/auth/me";
 const HOME_DATA = ["/api/v2/runs?", "/api/v2/plan?", "/api/v2/lt/current", "/api/v2/garmin/connection", "/api/v2/garmin/sync/latest"];
 const SETTINGS_DATA = ["/api/v2/settings/hr-zone-source", "/api/v2/settings/hr-zones"];
 
-/** Every /api request the page makes, in the order it starts. */
 function recordApi(page: Page) {
   const paths: string[] = [];
   page.on("request", (request) => {

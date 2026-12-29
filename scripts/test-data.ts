@@ -6,9 +6,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const generator = resolve(import.meta.dir, "../apps/api/tests/fixtures/runs/year_dataset.py");
-// The server's limits for one import request.
+// The server's limit for one import request.
 const maxBatchFiles = 10;
-const maxBatchBytes = 100 * 1024 * 1024;
 const readyTimeoutMs = 10 * 60_000;
 
 export type Manifest = {
@@ -77,27 +76,18 @@ async function hasWorkout(target: Target, { date, title }: Manifest["plannedWork
 
 async function upload(target: Target, manifest: Manifest, directory: string): Promise<Record<string, string>> {
   const ids: Record<string, string> = {};
-  let form = new FormData();
-  let files = 0;
-  let bytes = 0;
-  const send = async () => {
+  for (let start = 0; start < manifest.runs.length; start += maxBatchFiles) {
+    const form = new FormData();
+    for (const { file } of manifest.runs.slice(start, start + maxBatchFiles)) {
+      form.append("files", Bun.file(join(directory, file)), file);
+    }
     const report = await api<{ items: ImportItem[] }>(target, "/api/v2/runs/imports", { method: "POST", body: form });
     const failed = report.items.filter((item) => !item.activityId || !["imported", "duplicate"].includes(item.status));
     if (failed.length) {
       throw new Error(`Import failed: ${failed.map((item) => `${item.name} (${item.reason ?? item.status})`).join(", ")}`);
     }
     for (const item of report.items) ids[item.name] = item.activityId!;
-    form = new FormData();
-    files = bytes = 0;
-  };
-  for (const { file } of manifest.runs) {
-    const content = Bun.file(join(directory, file));
-    if (files === maxBatchFiles || bytes + content.size > maxBatchBytes) await send();
-    form.append("files", content, file);
-    files++;
-    bytes += content.size;
   }
-  if (files) await send();
   return ids;
 }
 

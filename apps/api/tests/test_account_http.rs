@@ -1,4 +1,3 @@
-//! `test-account` run as a real process; its credentials are then used the way a client uses them.
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -153,7 +152,6 @@ struct Other {
     date: String,
 }
 
-/// Another runner with one imported run.
 async fn other_runner(pool: &PgPool) -> Other {
     let id = Uuid::new_v4();
     let session = Uuid::new_v4().to_string();
@@ -363,7 +361,6 @@ async fn one_account_that_admin_can_switch_off_and_reset_replaces() {
         .execute(&pool)
         .await
         .unwrap();
-    // The refused runs left the data and issued nothing.
     assert!(has_workout(&app, &second.token, date).await);
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id=$1")
         .bind(&id)
