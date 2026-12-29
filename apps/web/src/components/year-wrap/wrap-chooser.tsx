@@ -17,8 +17,7 @@ interface Props {
   options: WrapOptions;
 }
 
-/** The latest format to be added, marked as new. */
-const NEWEST: WrapFormat = "months";
+const NEWEST: ReadonlySet<WrapFormat> = new Set(["grid", "cover", "art", "provinces"]);
 
 /** The first thing Year Wrap asks: which format to play. Each choice shows the runner's own year in it. */
 export function WrapChooser({ year, upToToday, summary, clips, options }: Props) {
@@ -37,9 +36,9 @@ export function WrapChooser({ year, upToToday, summary, clips, options }: Props)
   }, [year, upToToday, summary, options]);
 
   const choice = (format: WrapFormat, name: string, about: string, preview: ReactNode) =>
-    <Link key={format} to="/wrap/$year" params={{ year: String(year) }} search={{ format }} className="wrap-choice" aria-label={`${name}${format === NEWEST ? " (ใหม่)" : ""}: ${about}`}>
+    <Link key={format} to="/wrap/$year" params={{ year: String(year) }} search={{ format }} className="wrap-choice" aria-label={`${name}${NEWEST.has(format) ? " (ใหม่)" : ""}: ${about}`}>
       <span className="wrap-choice-preview" aria-hidden="true">{preview}</span>
-      <strong>{name}{format === NEWEST ? <span className="wrap-choice-new">ใหม่</span> : null}</strong>
+      <strong>{name}{NEWEST.has(format) ? <span className="wrap-choice-new">ใหม่</span> : null}</strong>
       <span className="wrap-choice-about">{about}</span>
     </Link>;
 
@@ -62,7 +61,7 @@ function ClipPreview({ clip, options }: { clip: Clip; options: WrapOptions }) {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
       void loadLinesFonts().then(() => {
-        if (active) clip.createPainter(canvas.current!).draw(options, options[clip.id].seconds);
+        if (active) clip.createPainter(canvas.current!).draw(options, options[clip.id].seconds, null);
       }).catch(() => {});
     });
     observer.observe(canvas.current!);

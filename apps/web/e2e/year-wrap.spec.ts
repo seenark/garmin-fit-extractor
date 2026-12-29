@@ -90,7 +90,7 @@ async function openStory(page: Page, year = 2026) {
   await expect(segments(page).first()).toBeVisible();
 }
 
-test("the Calendar offers only years with runs; opening one plays the story with its opening first", async ({ page }) => {
+test("the Calendar offers only years with runs; opening one asks for the format, and the story starts with its opening", async ({ page }) => {
   await mock(page);
   await page.goto("/calendar");
   await page.getByRole("button", { name: "สรุปทั้งปี" }).click();
@@ -98,6 +98,7 @@ test("the Calendar offers only years with runs; opening one plays the story with
   await expect(picker.getByRole("button", { name: /^\d{4}$/ })).toHaveText(["2026", "2025", "2024"]);
   await picker.getByRole("button", { name: "2026" }).click();
   await expect(page).toHaveURL(/\/wrap\/2026$/);
+  await page.getByTestId("wrap-chooser").getByRole("link", { name: "สตอรี่" }).click();
 
   await expect(story(page)).toHaveAttribute("data-card", "opening");
   await expect(segments(page)).toHaveCount(SPARSE_STORY.length + 1);
@@ -108,7 +109,7 @@ test("the Calendar offers only years with runs; opening one plays the story with
   await expect(story(page)).toContainText("ถึง 2 ธ.ค.");
 
   await page.reload();
-  await expect(page).toHaveURL(/\/wrap\/2026$/);
+  await expect(page).toHaveURL(/\/wrap\/2026\?format=story$/);
   await expect(story(page)).toHaveAttribute("data-card", "opening");
 });
 
@@ -352,7 +353,7 @@ test("under reduced motion a card shows its finished picture at once", async ({ 
   await mock(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.pauseAt(new Date(NOW.getTime() + 1000));
-  await page.goto("/wrap/2026");
+  await page.goto("/wrap/2026?format=story");
   await expect(story(page)).toHaveAttribute("data-card", "opening");
   await expect(story(page)).toContainText("ปี 2026 ของคุณ");
   await expect(story(page)).toContainText("ถึง 2 ธ.ค.");
@@ -405,7 +406,7 @@ test("a finished year compares with the earlier years only; the time machine nev
   expect([...calls].sort()).toEqual(["2024-01-01", "2025-01-01", "2026-01-01"]);
 
   calls.length = 0;
-  await page.goto("/wrap/2025");
+  await page.goto("/wrap/2025?format=story");
   await expect(story(page)).toHaveAttribute("data-card", "opening");
   await expect(story(page)).not.toContainText("ถึงวันนี้");
   await goTo(page, "timeMachine");

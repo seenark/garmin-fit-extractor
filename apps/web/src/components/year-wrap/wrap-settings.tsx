@@ -1,6 +1,6 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ChangeEvent, type CompositionEvent, type ReactNode } from "react";
 import { HIDEABLE_CARDS } from "../../lib/year-wrap/cards/registry";
-import { cleanTagline, CLIP_SECONDS, type LinesOptions, type MonthsOptions, type WrapFormat, type WrapOptions } from "../../lib/year-wrap/options";
+import { ART_TEXT_MAX, cleanArtText, cleanTagline, CLIP_SECONDS, type ClipId, type PhotoClipOptions, type WrapFormat, type WrapOptions } from "../../lib/year-wrap/options";
 import { BackgroundPicker } from "../share/background-picker";
 import { PhotoCrop } from "../share/photo-crop";
 import { ThemeChips } from "../share/theme-chips";
@@ -23,13 +23,13 @@ const LAYOUTS: { id: WrapOptions["routeLayout"]; name: string }[] = [
   { id: "separate", name: "แยกทีละรัน" }, { id: "overlay", name: "ซ้อนบนแผนที่เดียว" },
 ];
 
-const LINES_TOGGLES: { key: "glow" | "month" | "elevation"; name: string }[] = [
-  { key: "glow", name: "เส้นเรืองแสง" }, { key: "month", name: "เดือน" }, { key: "elevation", name: "ความสูงสะสม" },
-];
-
-const MONTHS_TOGGLES: { key: "elevation" | "globe"; name: string }[] = [
-  { key: "elevation", name: "ความสูงสะสม" }, { key: "globe", name: "ลูกโลกปิดท้าย" },
-];
+const CLIP_TOGGLES: { readonly [Id in ClipId]: readonly { key: BooleanKey<WrapOptions[Id]>; name: string }[] } = {
+  lines: [{ key: "glow", name: "เส้นเรืองแสง" }, { key: "month", name: "เดือน" }, { key: "elevation", name: "ความสูงสะสม" }],
+  months: [{ key: "elevation", name: "ความสูงสะสม" }, { key: "globe", name: "ลูกโลกปิดท้าย" }],
+  grid: [{ key: "elevation", name: "ความสูงสะสม" }],
+  cover: [], art: [], provinces: [],
+};
+type BooleanKey<T> = { [Key in keyof T]: T[Key] extends boolean ? Key : never }[keyof T];
 
 /** Every look option of the format on screen, in one sheet over its player. */
 export function WrapSettings({ options, photo, format, onChange, onPhoto, onClose }: Props) {
@@ -39,8 +39,7 @@ export function WrapSettings({ options, photo, format, onChange, onPhoto, onClos
   </label>;
   return <Sheet title="ตั้งค่า" onClose={onClose} testId="wrap-settings-sheet">
     <div className="wrap-settings">
-      {format === "lines" ? <LinesSettings lines={options.lines} onChange={(patch) => onChange({ lines: { ...options.lines, ...patch } })} brand={brand} />
-        : format === "months" ? <MonthsSettings months={options.months} onChange={(patch) => onChange({ months: { ...options.months, ...patch } })} brand={brand} /> : <>
+      {format !== "story" ? <ClipSettings id={format} options={options} photo={photo} onChange={onChange} onPhoto={onPhoto} brand={brand} /> : <>
         <section className="share-section"><h3>ธีมสี</h3>
           <ThemeChips value={options.themeId} onChange={(themeId) => onChange({ themeId })} />
         </section>
@@ -80,51 +79,51 @@ function SecondsSection({ value, onChange }: { value: number; onChange: (seconds
   </section>;
 }
 
-function MonthsSettings({ months, onChange, brand }: { months: MonthsOptions; onChange: (patch: Partial<MonthsOptions>) => void; brand: ReactNode }) {
+function ClipSettings<Id extends ClipId>({ id, options, photo, onChange, onPhoto, brand }: Pick<Props, "options" | "photo" | "onChange" | "onPhoto"> & { id: Id; brand: ReactNode }) {
+  const look = options[id];
+  const patch = (change: object) => onChange({ [id]: { ...look, ...change } });
+  const words = id === "cover" || id === "art" ? options[id] as PhotoClipOptions : null;
   return <>
     <section className="share-section"><h3>ธีมสี</h3>
-      <ThemeChips value={months.themeId} onChange={(themeId) => onChange({ themeId })} />
+      <ThemeChips value={look.themeId} onChange={(themeId) => patch({ themeId })} />
     </section>
-    <SecondsSection value={months.seconds} onChange={(seconds) => onChange({ seconds })} />
+    {words ? <section className="share-section"><h3>พื้นหลัง</h3>
+      <BackgroundPicker opaque value={words.background} photo={photo} onChange={(background) => patch({ background })} onPhoto={onPhoto} />
+      {photo && words.background === "photo" ? <PhotoCrop options={words} onChange={patch} /> : null}
+    </section> : null}
+    <SecondsSection value={look.seconds} onChange={(seconds) => patch({ seconds })} />
+    {id === "lines" ? <TextSection label="ข้อความปิดท้าย" hint="ใส่ * ครอบคำที่อยากให้เป็นสีเน้น" value={options.lines.tagline} clean={cleanTagline} onChange={(tagline) => patch({ tagline })} /> : null}
+    {id === "cover" ? <TextSection label="ข้อความ" hint="เว้นว่างได้" value={options.cover.text} clean={cleanTagline} onChange={(text) => patch({ text })} /> : null}
+    {id === "art" ? <TextSection label="ข้อความ" hint={`สูงสุด ${ART_TEXT_MAX.lines} บรรทัด บรรทัดละ ${ART_TEXT_MAX.line} ตัวอักษร เว้นว่างได้`} rows={ART_TEXT_MAX.lines} value={options.art.text} clean={cleanArtText} onChange={(text) => patch({ text })} /> : null}
     <div className="share-panel wrap-settings-panel">
-      {MONTHS_TOGGLES.map(({ key, name }) => <label key={key} className="share-toggle">
+      {CLIP_TOGGLES[id].map(({ key, name }) => <label key={String(key)} className="share-toggle">
         <span>{name}</span>
-        <input type="checkbox" checked={months[key]} onChange={(event) => onChange({ [key]: event.currentTarget.checked })} />
+        <input type="checkbox" checked={look[key] as boolean} onChange={(event) => patch({ [key]: event.currentTarget.checked })} />
       </label>)}
       {brand}
     </div>
   </>;
 }
 
-function LinesSettings({ lines, onChange, brand }: { lines: LinesOptions; onChange: (patch: Partial<LinesOptions>) => void; brand: ReactNode }) {
+function TextSection({ label, hint, value, rows, clean, onChange }: { label: string; hint: string; value: string; rows?: number; clean: (text: string) => string; onChange: (text: string) => void }) {
   const id = useId();
   // The text of an input method still composing: cutting it then would break the composition, so it is cleaned once composed.
   const [composing, setComposing] = useState<string | null>(null);
   const commit = (text: string) => {
     setComposing(null);
-    onChange({ tagline: cleanTagline(text) });
+    onChange(clean(text));
   };
-  return <>
-    <section className="share-section"><h3>ธีมสี</h3>
-      <ThemeChips value={lines.themeId} onChange={(themeId) => onChange({ themeId })} />
-    </section>
-    <SecondsSection value={lines.seconds} onChange={(seconds) => onChange({ seconds })} />
-    <section className="share-section"><h3><label htmlFor={`${id}-tagline`}>ข้อความปิดท้าย</label></h3>
-      <input id={`${id}-tagline`} className="wrap-text" type="text" value={composing ?? lines.tagline} aria-describedby={`${id}-hint`}
-        onChange={(event) => {
-          const { value } = event.currentTarget;
-          if ((event.nativeEvent as InputEvent).isComposing) setComposing(value);
-          else commit(value);
-        }}
-        onCompositionEnd={(event) => commit(event.currentTarget.value)} />
-      <p id={`${id}-hint`} className="share-hint">ใส่ * ครอบคำที่อยากให้เป็นสีเน้น</p>
-    </section>
-    <div className="share-panel wrap-settings-panel">
-      {LINES_TOGGLES.map(({ key, name }) => <label key={key} className="share-toggle">
-        <span>{name}</span>
-        <input type="checkbox" checked={lines[key]} onChange={(event) => onChange({ [key]: event.currentTarget.checked })} />
-      </label>)}
-      {brand}
-    </div>
-  </>;
+  const field = {
+    id, className: "wrap-text", value: composing ?? value, "aria-describedby": `${id}-hint`,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const { value: text } = event.currentTarget;
+      if ((event.nativeEvent as InputEvent).isComposing) setComposing(text);
+      else commit(text);
+    },
+    onCompositionEnd: (event: CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => commit(event.currentTarget.value),
+  };
+  return <section className="share-section"><h3><label htmlFor={id}>{label}</label></h3>
+    {rows ? <textarea {...field} rows={rows} /> : <input {...field} type="text" />}
+    <p id={`${id}-hint`} className="share-hint">{hint}</p>
+  </section>;
 }

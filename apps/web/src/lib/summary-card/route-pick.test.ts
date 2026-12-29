@@ -59,6 +59,13 @@ describe("pickRoutes", () => {
     expect(pick([a, b, c])).toEqual([b.id, c.id, a.id]);
   });
 
+  test("a route without a map frame repeats nothing", () => {
+    const framed = route("2026-01-01", 10_000, { at: 0 });
+    const bare = route("2026-01-02", 10_000, { frame: null });
+    const other = route("2026-01-03", 10_000, { frame: null });
+    expect(pick([framed, bare, other])).toEqual([framed.id, bare.id, other.id]);
+  });
+
   test("fewer routes than cells returns all of them", () => {
     expect(pickRoutes([route("2026-01-01", 5000, { at: 0 }), route("2026-01-02", 6000, { at: 3 })], 24)).toHaveLength(2);
     expect(pickRoutes([], 24)).toEqual([]);

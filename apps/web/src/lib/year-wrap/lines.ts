@@ -40,19 +40,22 @@ const FINALE_SECONDS = 3.2;
 export const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value));
 export const ease = (value: number) => 1 - (1 - clamp(value)) ** 3;
 
-function pathOf(shape: RoutePoints, box: RouteBox): LinesPath {
+/** A Route Shape scaled to fill `box`, its proportions kept. */
+export function pathOf(shape: RoutePoints, box: RouteBox): LinesPath {
   const points = fitRoute(shape, box);
   let length = 0;
   const lengths = points.map(([x, y], i) => (length += i ? Math.hypot(x - points[i - 1]![0], y - points[i - 1]![1]) : 0));
   return { points, lengths };
 }
 
-/** Null when no run of the year has a Route Shape. `boxOf` gives the box a month's lines fill. */
-export function buildLines(input: WrapInput, boxOf: (month: number) => RouteBox = () => LINES_BOX): LinesStory | null {
+/** Null when no run of the year has a Route Shape. `boxOf` gives the box a line fills, from its month, its place among the runs with a Route Shape in date order, and how many those are. */
+export function buildLines(input: WrapInput, boxOf: (month: number, route: number, routes: number) => RouteBox = () => LINES_BOX): LinesStory | null {
   const { rows, totals } = yearFacts(input);
   // The order buildSummaryModel sums in, so a full count equals the totals.
   const sorted = [...rows].sort((a, b) => (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0));
-  if (!sorted.some((row) => row.routeShape)) return null;
+  const routes = sorted.filter((row) => row.routeShape).length;
+  if (routes === 0) return null;
+  let route = 0;
   const lastMonth = isUpToToday(input.year, input.today) ? Number(input.today.slice(5, 7)) - 1 : 11;
   return {
     year: input.year,
@@ -67,7 +70,7 @@ export function buildLines(input: WrapInput, boxOf: (month: number) => RouteBox 
         timerSeconds: row.timerTimeSeconds ?? 0,
         elevationGainMeters: row.elevationGainMeters ?? 0,
         race: row.runType !== null && isRaceRunType(row.runType.name),
-        path: row.routeShape && pathOf(row.routeShape.points, boxOf(month)),
+        path: row.routeShape && pathOf(row.routeShape.points, boxOf(month, route++, routes)),
       };
     }),
   };

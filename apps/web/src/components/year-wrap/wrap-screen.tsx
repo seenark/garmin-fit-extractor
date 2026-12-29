@@ -8,7 +8,8 @@ import { listShoes } from "../../lib/shoes-api";
 import type { SummaryRow } from "../../lib/summary-card/summary-api";
 import type { WrapInput } from "../../lib/year-wrap/cards/contract";
 import { buildStory } from "../../lib/year-wrap/cards/registry";
-import { buildClips } from "../../lib/year-wrap/clips";
+import { buildClips, buildProvincesClip } from "../../lib/year-wrap/clips";
+import { loadProvinces, type ProvinceMap } from "../../lib/year-wrap/provinces-map";
 import { isUpToToday, yearFacts, type WrapShoe } from "../../lib/year-wrap/model";
 import type { WrapFormat, WrapOptions } from "../../lib/year-wrap/options";
 import { loadWrapOptions, saveWrapOptions } from "../../lib/year-wrap/storage";
@@ -77,9 +78,19 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
   const loaded = current && "rows" in current ? current : null;
   const input = useMemo<WrapInput | null>(() => loaded ? { year, today, rows: loaded.rows, previousYears: loaded.previous, shoes: loaded.shoes } : null, [loaded, year, today]);
   const cards = useMemo(() => input ? buildStory(input, { show: options.show }) : [], [input, options.show]);
+  const [provinces, setProvinces] = useState<ProvinceMap | null>();
+  useEffect(() => {
+    if (!input) return;
+    let active = true;
+    setProvinces(undefined);
+    const inThailand = input.rows.some(({ mapFrame }) => mapFrame.status === "available");
+    void (inThailand ? loadProvinces() : Promise.resolve(null)).catch(() => null).then((map) => { if (active) setProvinces(map); });
+    return () => { active = false; };
+  }, [input]);
   const clips = useMemo(() => input ? buildClips(input) : [], [input]);
-  // A year with no Route Shape has only the story, so there is nothing to ask.
-  const clip = clips.find(({ id }) => id === format);
+  const provincesClip = useMemo(() => input && provinces ? buildProvincesClip(input, provinces) : null, [input, provinces]);
+  const offered = useMemo(() => provincesClip ? [...clips, provincesClip] : clips, [clips, provincesClip]);
+  const clip = offered.find(({ id }) => id === format);
   // The routes card's maps are made here, once, so neither the live story nor a PNG runs with maps missing.
   const routes = !clip && input && cards.some((card) => card.id === "routes") ? yearFacts(input).summary : null;
   const { maps, loading: mapsLoading } = useRouteMaps(routes, options.routeLayout, "story");
@@ -89,20 +100,20 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
   // Going back to the choice with the sheet open must not reopen it in the next player.
   useEffect(() => setSettingsOpen(false), [format]);
 
-  if (cards.length > 0 && clips.length > 0 && !format) {
-    return <WrapMessage><WrapChooser year={year} upToToday={isUpToToday(year, today)} summary={cards.at(-1)!} clips={clips} options={options} /></WrapMessage>;
+  if (cards.length > 0 && offered.length > 0 && !format) {
+    return <WrapMessage><WrapChooser year={year} upToToday={isUpToToday(year, today)} summary={cards.at(-1)!} clips={offered} options={options} /></WrapMessage>;
   }
-  if (cards.length > 0) {
+  if (cards.length > 0 && !(format === "provinces" && provinces === undefined)) {
     return <>
       {clip
-        ? <YearClip key={`${clip.id}-${year}`} clip={clip} options={options} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
+        ? <YearClip key={`${clip.id}-${year}`} clip={clip} options={options} photo={photo} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
         : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />}
       {settingsOpen ? <WrapSettings options={options} photo={photo} format={clip?.id ?? "story"} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
     </>;
   }
-  return <WrapMessage busy={!current}>{
+  return <WrapMessage busy={!current || cards.length > 0}>{
     current && "error" in current ? <p role="alert">{current.error} <button type="button" className="quiet" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></p>
-      : loaded ? <p role="status">ไม่มีการวิ่งในปี {year}</p>
+      : loaded && cards.length === 0 ? <p role="status">ไม่มีการวิ่งในปี {year}</p>
       : <p role="status">กำลังโหลดข้อมูลสรุป…</p>
   }</WrapMessage>;
 }

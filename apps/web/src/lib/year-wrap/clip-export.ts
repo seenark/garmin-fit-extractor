@@ -7,9 +7,10 @@ import { loadLinesFonts } from "./lines-fonts";
 import type { WrapOptions } from "./options";
 import { encodeCanvasVideo } from "./video";
 
-export async function renderClipVideo({ clip, options, codec, onProgress, signal }: {
+export async function renderClipVideo({ clip, options, photo, codec, onProgress, signal }: {
   clip: Clip;
   options: WrapOptions;
+  photo: ImageBitmap | null;
   /** From `shareVideoSupport(1080, 1920)`. */
   codec: string;
   onProgress: (fraction: number) => void;
@@ -25,15 +26,15 @@ export async function renderClipVideo({ clip, options, codec, onProgress, signal
     signal,
     drawFrame: (context, frame) => {
       painter ??= clip.createPainter(context.canvas);
-      painter.draw(options, frame / fps);
+      painter.draw(options, frame / fps, photo);
     },
   });
 }
 
 /** The final picture. */
-export async function renderClipPng(clip: Clip, options: WrapOptions): Promise<Blob> {
+export async function renderClipPng(clip: Clip, options: WrapOptions, photo: ImageBitmap | null): Promise<Blob> {
   await loadLinesFonts();
   const { canvas } = createLayer();
-  clip.createPainter(canvas).draw(options, options[clip.id].seconds);
+  clip.createPainter(canvas).draw(options, options[clip.id].seconds, photo);
   return canvasToPng(canvas);
 }

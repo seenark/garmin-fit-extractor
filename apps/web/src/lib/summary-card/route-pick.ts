@@ -11,7 +11,8 @@ export const REPEAT_DISTANCE = 0.1;
 /** The effective Run Type name that ranks a run ahead of every other. */
 export const RACE_RUN_TYPE = "Race";
 
-export interface PickableRoute { localDate: string; distanceMeters: number; runTypeName: string | null; frame: MapFrame }
+/** `frame` is null for a run without a map frame; such a run repeats no other. */
+export interface PickableRoute { localDate: string; distanceMeters: number; runTypeName: string | null; frame: MapFrame | null }
 
 function overlap(a: MapFrame, b: MapFrame): number {
   const w = Math.min(a.east, b.east) - Math.max(a.west, b.west);
@@ -23,7 +24,8 @@ function overlap(a: MapFrame, b: MapFrame): number {
 }
 
 const repeats = (a: PickableRoute, b: PickableRoute) =>
-  overlap(a.frame, b.frame) >= REPEAT_OVERLAP && Math.abs(a.distanceMeters - b.distanceMeters) <= REPEAT_DISTANCE * Math.max(a.distanceMeters, b.distanceMeters);
+  a.frame !== null && b.frame !== null && overlap(a.frame, b.frame) >= REPEAT_OVERLAP
+  && Math.abs(a.distanceMeters - b.distanceMeters) <= REPEAT_DISTANCE * Math.max(a.distanceMeters, b.distanceMeters);
 
 /** Races first, then the rest; each longest first, earlier date on a tie. Skips repeats of a picked route. Returns at most `cells`, oldest first. */
 export function pickRoutes<T extends PickableRoute>(routes: readonly T[], cells: number): T[] {

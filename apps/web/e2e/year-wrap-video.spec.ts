@@ -37,7 +37,7 @@ const story = (page: Page) => page.getByTestId("wrap-story");
 test("the video button renders every card into one MP4 download", async ({ page }) => {
   test.setTimeout(480_000);
   await mock(page);
-  await page.goto("/wrap/2026");
+  await page.goto("/wrap/2026?format=story");
   await expect(story(page)).toBeVisible();
   await expect(page.getByTestId("wrap-video-unsupported")).toHaveCount(0);
   const button = page.getByTestId("wrap-video");
@@ -61,7 +61,7 @@ test("without WebCodecs the video button is hidden, the reason is shown and the 
     delete (window as { VideoEncoder?: unknown }).VideoEncoder;
     navigator.canShare = () => false;
   });
-  await page.goto("/wrap/2026");
+  await page.goto("/wrap/2026?format=story");
   await expect(story(page)).toBeVisible();
   await expect(page.getByTestId("wrap-video-unsupported")).toContainText("สร้างวิดีโอไม่ได้");
   await expect(page.getByTestId("wrap-video")).toHaveCount(0);

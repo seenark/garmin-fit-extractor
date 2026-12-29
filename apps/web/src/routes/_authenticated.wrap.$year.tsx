@@ -6,7 +6,7 @@ import { WrapMessage, WrapScreen } from "../components/year-wrap/wrap-screen";
 import type { WrapFormat } from "../lib/year-wrap/options";
 
 // Listed here, not imported: this file is in the main bundle, and options.ts would bring every card with it.
-const FORMATS: readonly WrapFormat[] = ["story", "lines", "months"];
+const FORMATS: readonly WrapFormat[] = ["story", "lines", "months", "grid", "cover", "art", "provinces"];
 
 export const Route = createFileRoute("/_authenticated/wrap/$year")({
   // No format: the runner is asked for one.

@@ -125,14 +125,12 @@ test("each format keeps its own settings across a reload, and the sheet offers n
   await expect(checkbox(page, "เส้นทางวิ่ง")).not.toBeChecked();
 });
 
-test("a year with no Route Shape plays the story without asking, even on a Year Lines link", async ({ page }) => {
+test("a Year Lines link to a year with no Route Shape plays the story", async ({ page }) => {
   await mock(page, NO_ROUTES);
-  for (const path of ["/wrap/2026", "/wrap/2026?format=lines"]) {
-    await page.goto(path);
-    await expect(story(page)).toBeVisible();
-    await expect(chooser(page)).toHaveCount(0);
-    await expect(lines(page)).toHaveCount(0);
-  }
+  await page.goto("/wrap/2026?format=lines");
+  await expect(story(page)).toBeVisible();
+  await expect(chooser(page)).toHaveCount(0);
+  await expect(lines(page)).toHaveCount(0);
 });
 
 test("plays once, rests at the end, replays on a tap and holds while pressed", async ({ page }) => {
