@@ -5,7 +5,7 @@ description: Drive and prove Runner's Garage (garmin-fit-extractor) end to end �
 
 # Verify Runner's Garage
 
-Surface: web UI (Thai-language SPA, TanStack Router) served by the Axum API, backed by PostgreSQL 18. Also exists: `apps/admin` (admin PWA at `/admin/`), a Rust-only CLI path, and an MCP endpoint (`/mcp`, needs `GARMIN_FIT_APP_ORIGIN`) — not covered here.
+Surface: web UI (Thai-language SPA, TanStack Router) served by the Axum API, backed by PostgreSQL 18. Also exists: `apps/admin` (admin PWA at `/admin/`, not covered here), a Rust-only CLI path (not covered here), and an MCP endpoint (`/mcp`; launch.sh sets `GARMIN_FIT_APP_ORIGIN` to the verify URL, and `scripts/check-app.ts` calls it).
 
 Needs on PATH: `cargo`, `bun`, `jq`, `curl`, `lsof`, PostgreSQL 18 binaries (`initdb`, `pg_ctl`, `createdb`, `psql`), Playwright chromium (`cd apps/web && bunx --no-env-file playwright install chromium` once).
 
@@ -37,6 +37,28 @@ bun --no-env-file $S/drive.ts import path/to/other.fit   # optional fixture over
 ```
 Each run uses the cookie of user `verify`; re-running `import` with the same bytes yields `duplicate`, not `imported` (identical bytes dedupe per owner) — relaunch for a clean DB, or pass another fixture from `apps/api/tests/fixtures/runs/`. Handles used (stable): nav button `getByRole("button",{name:"เพิ่ม",exact:true})` → dialog `เพิ่ม` → button `เพิ่มไฟล์`, dialog `เพิ่มไฟล์`, label `เลือกไฟล์ FIT หรือ ZIP`, `data-testid` `add-files-submit`, `batch-result` (`data-status`), `history-table` with `a.runs-row-link`, detail radiogroup `เลือกข้อมูลที่แสดง`, status badge `.runs-processing .status-badge` = `พร้อมอ่าน`, `run-distance`, 5 × `.rd-stats > div.rd-stat`, button `เมนูเพิ่มเติม` → menuitem `AI-coach JSON` → dialog `AI-coach JSON` (`เตรียม Coach JSON`, `ตรวจ snapshot ก่อน Copy`, `Copy Coach JSON`). Per-feature recipes: `features/README.md`. For ad-hoc driving use the same `chromium` import as `drive.ts`; the repo's own Playwright specs live in `apps/web/e2e/` (mostly mocked API; `scripts/e2e.ts` is the full suite and needs a disposable `TEST_DATABASE_URL` + `PGDATA`).
 
+## Test data (required before deploy)
+
+Load the synthetic dataset (every data shape that has broken before) into the running instance, then **look at the surface you changed with it** in a browser. Do not deploy a user-visible change without that look.
+
+```bash
+B=http://127.0.0.1:3199
+TEST_DATA_SESSION=$(curl -s -o /dev/null -c - "$B/api/v1/auth/test-login?user=dataset" | awk '$6=="garmin_fit_session"{print $7}') \
+  bun --no-env-file scripts/test-data.ts --base-url $B
+```
+Then open `$B/api/v1/auth/test-login?user=dataset` and go to the changed page. The dataset follows the current Thai week; `--reference-date YYYY-MM-DD` picks another. Needs `python3`.
+
+## Signed-in check (what a deploy runs)
+
+`scripts/check-app.ts` signs in as the Test Account, reloads its dataset when the week has changed, opens Home, the half marathon and Year Wrap, and calls MCP `list_activities`, `get_activity` and `get_activity_samples`. Against the launched instance it takes credentials from the debug `test-account` binary beside the API binary:
+
+```bash
+source $S/env.sh
+TEST_ACCOUNT_COMMAND="DATABASE_URL=$VERIFY_DATABASE_URL GARMIN_FIT_APP_ORIGIN=$VERIFY_URL $(dirname "$(cat "$VERIFY_DIR/api.bin")")/test-account" \
+  bun --no-env-file scripts/check-app.ts --base-url $VERIFY_URL
+```
+A failure prints `check failed at <step>: <reason>` and exits 1. `scripts/check-production.sh` runs the same check on production over SSH; `scripts/deploy.sh` calls it.
+
 ## Evidence
 
 Written to `test-results/verify/<feature>/` (gitignored; **survives cleanup**): numbered screenshots (`1-history-before`, `2-file-selected`, `3-imported`, `4-detail`, `5-export`), `db.txt` (row counts before/after), `coach.json` (exact clipboard text). Proof standard:
@@ -57,5 +79,5 @@ SIGTERM (then SIGKILL after 5 s) to the recorded API pid, `pg_ctl stop` on the p
 
 - One instance at a time per port pair; use `VERIFY_API_PORT`/`VERIFY_PG_PORT` for parallel runs.
 - `drive.ts` asserts a single `batch-result` row: only `garmin_run.fit`, `garmin_run.zip` and other one-run fixtures work as the override. Multi-member ZIPs or failing fixtures need the recipe in `features/import-runs.md`.
-- Garmin sync, Google OAuth and MCP are not scripted (need external services / extra config). The admin PWA has a recipe only (`features/admin-approval.md`).
+- Garmin sync and Google OAuth are not scripted (need external services). MCP is scripted only for the three read tools in `scripts/check-app.ts`. The admin PWA has a recipe only (`features/admin-approval.md`).
 - Surfaces with no feature file yet (all reachable offline): Home `/`, plan calendar `/calendar` (Run Types sheet), Shoes `/shoes`, `/shoes/<id>`, `/shoes/unassigned`, LT `/lt`, Share Card editor `/extractions/<id>/share`, Summary Card `/summary?from=&to=`, Settings `/settings` (account self-deletion), Privacy Policy `/privacy` and the consent screen. Map Context needs `GARMIN_FIT_MAP_TILES` (a `.pmtiles` file); without it the Map tool shows `แผนที่ยังไม่พร้อม`.

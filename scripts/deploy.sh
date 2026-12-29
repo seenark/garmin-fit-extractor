@@ -93,5 +93,13 @@ fi
 # 7. pin the deployed image in .env so a manual `docker compose up` converges to it
 remote "sed -i -e 's|^GARMIN_FIT_IMAGE=.*|GARMIN_FIT_IMAGE=$IMAGE_REPO|' -e 's|^GARMIN_FIT_TAG=.*|GARMIN_FIT_TAG=$tag|' .env"
 
-# 8. summary
-echo "deploy: OK sha=$sha image=$IMAGE_REPO:$tag dump=$HOST:$dump"
+# 8. signed-in check with the Test Account, then summary. No rollback here: migrations may already
+# have run, and the health check above passed.
+summary="sha=$sha image=$IMAGE_REPO:$tag dump=$HOST:$dump"
+if ! "$(dirname "${BASH_SOURCE[0]}")/check-production.sh" </dev/null; then
+  echo "deploy: post-deploy check failed. The new version IS live and was not rolled back." >&2
+  echo "deploy: repeat the check with scripts/check-production.sh" >&2
+  echo "deploy: $summary" >&2
+  exit 1
+fi
+echo "deploy: OK $summary"
