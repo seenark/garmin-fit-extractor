@@ -24,7 +24,7 @@ COPY apps/admin ./apps/admin
 WORKDIR /app/apps/admin
 RUN bun run build
 
-FROM rust:1.94-bookworm AS rust-build
+FROM rust:1.101.0-bookworm AS rust-build
 WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
@@ -51,6 +51,7 @@ RUN groupadd --gid 10001 garmin-fit \
 COPY --from=rust-build /app/target/release/garmin-fit-extractor-api /usr/local/bin/garmin-fit-extractor-api
 COPY --from=rust-build /app/target/release/runs-reset /usr/local/bin/runs-reset
 COPY --from=rust-build /app/target/release/admin-hash /usr/local/bin/admin-hash
+COPY --from=rust-build /app/target/release/test-account /usr/local/bin/test-account
 COPY --from=web-build /app/apps/web/dist /app/public
 COPY --from=admin-build /app/apps/admin/dist /app/public/admin
 

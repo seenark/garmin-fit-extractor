@@ -17,7 +17,7 @@ use url::{Url, form_urlencoded};
 
 use crate::{
     app::AppState,
-    auth::{SESSION_COOKIE, session_user},
+    auth::{SESSION_COOKIE, TEST_ACCOUNT_ID, session_user},
     db::{self, OAuthAuthorizationCode, OAuthGrant, OAuthLoginRequest},
     model::UserStatus,
 };
@@ -573,7 +573,8 @@ async fn valid_session_user(
         .await
         .map_err(|_| OAuthProtocolError("server_error"))?;
     match user {
-        Some(user) if user.status != UserStatus::Approved => {
+        // The Test Account's session lasts one hour; a grant made here would outlive it (ADR 0019).
+        Some(user) if user.status != UserStatus::Approved || user.id == TEST_ACCOUNT_ID => {
             Err(OAuthProtocolError("access_denied"))
         }
         // Needs the policy checkbox: send them through the web sign-in again, which records it.
