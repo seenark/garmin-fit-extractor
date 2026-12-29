@@ -246,6 +246,12 @@ _Avoid_: intensity, Detected Segment, ประเภทที่ระบบเ
 ตัวตนของเจ้าของระบบที่ตั้งค่าจาก env (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`) แยกจากผู้ใช้ Google และไม่มีแถวใน users เห็นได้เฉพาะอีเมล ชื่อ สถานะ และวันที่สมัคร ไม่เห็นข้อมูลการวิ่ง ตาราง หรือ key
 _Avoid_: ผู้ใช้ที่มี flag admin
 
+### บัญชีทดสอบ
+
+**Test Account**:
+บัญชีผู้ใช้บน production ที่มีแต่ข้อมูลสมมติ ใช้ตรวจแอปหลัง deploy มีสิทธิ์เท่าผู้ใช้ทั่วไปและเห็นเฉพาะข้อมูลของตัวเอง ไม่ใช่ Admin และไม่ผูก Garmin
+_Avoid_: บัญชีจริงของเจ้าของระบบ, test-login, demo account
+
 ### AI ที่เชื่อมผ่าน MCP
 
 **AI Skill**:
