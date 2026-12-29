@@ -678,9 +678,20 @@ pub async fn delete_user_account(
     confirm_email: &str,
     actor: &str,
 ) -> Result<(), crate::error::ApiError> {
+    let unavailable = |_| crate::error::ApiError::service_unavailable();
+    let mut tx = pool.begin().await.map_err(unavailable)?;
+    delete_user_in_transaction(&mut tx, id, confirm_email, actor).await?;
+    tx.commit().await.map_err(unavailable)
+}
+
+pub async fn delete_user_in_transaction(
+    tx: &mut sqlx::PgConnection,
+    id: &str,
+    confirm_email: &str,
+    actor: &str,
+) -> Result<(), crate::error::ApiError> {
     use crate::error::ApiError;
     let unavailable = |_| ApiError::service_unavailable();
-    let mut tx = pool.begin().await.map_err(unavailable)?;
     let (email, status) = sqlx::query_as::<_, (String, String)>(
         "SELECT email, status FROM users WHERE id = $1 FOR UPDATE",
     )
@@ -698,7 +709,7 @@ pub async fn delete_user_account(
         .await
         .map_err(unavailable)?;
     audit_row(
-        &mut tx,
+        tx,
         actor,
         (id, &email),
         &status,
@@ -706,6 +717,5 @@ pub async fn delete_user_account(
         &timestamp_now(),
     )
     .await
-    .map_err(unavailable)?;
-    tx.commit().await.map_err(unavailable)
+    .map_err(unavailable)
 }

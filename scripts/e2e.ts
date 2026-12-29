@@ -151,6 +151,22 @@ async function waitForAdmin(admin: ManagedProcess): Promise<void> {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
+/** Writes straight to the terminal, so each result shows as it finishes. */
+async function runPlaywright(
+  app: "web" | "admin",
+  environment: Record<string, string | undefined>,
+  args: readonly string[],
+): Promise<void> {
+  const child = Bun.spawn(
+    [bunx, "--no-env-file", "--no-install", "playwright", "test", "--config=playwright.config.ts", ...args],
+    { cwd: resolve(repositoryRoot, "apps", app), env: environment, stdout: "inherit", stderr: "inherit", stdin: "ignore" },
+  );
+  const exitCode = await child.exited;
+  if (exitCode !== 0) {
+    throw new Error(`Playwright (${app}) exited with code ${exitCode}.`);
+  }
+}
+
 async function run(): Promise<void> {
   const { databaseUrl, pgdata } = testDatabaseConfiguration();
   await verifyTestDatabase(databaseUrl, pgdata);
@@ -166,7 +182,8 @@ async function run(): Promise<void> {
   };
   const cliArgs = process.argv.slice(2);
   const testMode = cliArgs.includes("--test");
-  const playwrightArgs = cliArgs.filter((argument) => argument !== "--" && argument !== "--test");
+  const adminOnly = cliArgs.includes("--admin");
+  const playwrightArgs = cliArgs.filter((argument) => !["--", "--test", "--admin"].includes(argument));
   const started: ManagedProcess[] = [];
   let failure: unknown;
 
@@ -265,45 +282,15 @@ async function run(): Promise<void> {
     await waitForHealth(api, web);
     await waitForAdmin(admin);
 
-    const playwright = startProcess(
-      "Playwright",
-      [
-        bunx,
-        "--no-env-file",
-        "--no-install",
-        "playwright",
-        "test",
-        "--config=playwright.config.ts",
-        ...playwrightArgs,
-      ],
-      {
+    if (!adminOnly) {
+      await runPlaywright("web", {
         ...environment,
         PLAYWRIGHT_BASE_URL: `http://${webAddress}`,
         PLAYWRIGHT_PROD_URL: `http://${apiAddress}`,
-      },
-      resolve(repositoryRoot, "apps/web"),
-    );
-    started.push(playwright);
-
-    const exitCode = await playwright.child.exited;
-    if (exitCode !== 0) {
-      throw new Error(`Playwright exited with code ${exitCode}.`);
+      }, playwrightArgs);
     }
-
-    if (playwrightArgs.length > 0) {
-      return;
-    }
-
-    const adminPlaywright = startProcess(
-      "Playwright (admin)",
-      [bunx, "--no-env-file", "--no-install", "playwright", "test", "--config=playwright.config.ts"],
-      { ...environment, PLAYWRIGHT_BASE_URL: `http://${adminAddress}` },
-      resolve(repositoryRoot, "apps/admin"),
-    );
-    started.push(adminPlaywright);
-    const adminExitCode = await adminPlaywright.child.exited;
-    if (adminExitCode !== 0) {
-      throw new Error(`Admin Playwright exited with code ${adminExitCode}.`);
+    if (adminOnly || playwrightArgs.length === 0) {
+      await runPlaywright("admin", { ...environment, PLAYWRIGHT_BASE_URL: `http://${adminAddress}` }, playwrightArgs);
     }
   } catch (error) {
     failure = error;

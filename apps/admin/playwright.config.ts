@@ -6,6 +6,7 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   retries: 0,
+  maxFailures: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: "list",
   timeout: 60_000,

@@ -1,3 +1,4 @@
+#![warn(clippy::map_err_ignore)]
 use crate::{
     app::AppState,
     auth::AuthenticatedUser,
@@ -97,14 +98,17 @@ async fn connection_json(state: &AppState, owner: &str) -> Result<Value, ApiErro
     .bind(owner)
     .fetch_optional(&state.db)
     .await
-    .map_err(GarminError::from)?;
+    .map_err(|error| ApiError::from(GarminError::from(error)))?;
     let Some(row) = row else {
         return Ok(json!({ "status": "none", "keyExpiresOn": null, "daysLeft": null }));
     };
-    let expires: NaiveDate = row
-        .get::<String, _>("key_expires_on")
-        .parse()
-        .map_err(|_| GarminError::Database)?;
+    let expires: NaiveDate =
+        row.get::<String, _>("key_expires_on")
+            .parse()
+            .map_err(|error: chrono::ParseError| {
+                tracing::error!(cause = %error, "stored Garmin key expiry date is unreadable");
+                GarminError::Database
+            })?;
     let (status, days_left) = status(expires, Utc::now().date_naive());
     // A key that no longer decrypts (server secret changed) cannot sync; the owner must enter it again.
     match garmin::decrypt(
@@ -136,13 +140,14 @@ async fn save(
     body: Result<Json<SaveBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     require_configured(&state)?;
-    let Json(body) = body.map_err(|_| invalid("apiKey and keyExpiresOn are required."))?;
+    // Hidden here and below: these are rejections of client input, and their text can quote it.
+    let Json(body) = body.map_err(|_rejection| invalid("apiKey and keyExpiresOn are required."))?;
     let api_key = body.api_key.trim();
     if api_key.is_empty() || api_key.len() > 512 || !api_key.is_ascii() {
         return Err(invalid("apiKey is not valid."));
     }
     let expires = NaiveDate::parse_from_str(&body.key_expires_on, "%Y-%m-%d")
-        .map_err(|_| invalid("keyExpiresOn must be a valid YYYY-MM-DD date."))?;
+        .map_err(|_error| invalid("keyExpiresOn must be a valid YYYY-MM-DD date."))?;
     let today = Utc::now().date_naive();
     if expires < today || (expires - today).num_days() > 400 {
         return Err(invalid(
@@ -168,7 +173,7 @@ async fn save(
     .bind(now)
     .execute(&state.db)
     .await
-    .map_err(GarminError::from)?;
+    .map_err(|error| ApiError::from(GarminError::from(error)))?;
     garmin::cache_token(&state, &owner, &token, token_exp).await?;
     connection_json(&state, &owner).await.map(Json)
 }
@@ -182,7 +187,7 @@ async fn remove(
         .bind(user_id.to_string())
         .execute(&state.db)
         .await
-        .map_err(GarminError::from)?;
+        .map_err(|error| ApiError::from(GarminError::from(error)))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -208,7 +213,7 @@ struct SyncBody {
 fn date(text: Option<String>) -> Result<Option<NaiveDate>, ApiError> {
     text.map(|t| NaiveDate::parse_from_str(&t, "%Y-%m-%d"))
         .transpose()
-        .map_err(|_| invalid("from and to must be valid YYYY-MM-DD dates."))
+        .map_err(|_error| invalid("from and to must be valid YYYY-MM-DD dates."))
 }
 
 async fn start_sync(
@@ -216,7 +221,7 @@ async fn start_sync(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     body: Result<Json<SyncBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<SyncJob>), ApiError> {
-    let Json(body) = body.map_err(|_| invalid("kind must be incremental or backfill."))?;
+    let Json(body) = body.map_err(|_rejection| invalid("kind must be incremental or backfill."))?;
     let owner = user_id.to_string();
     let (from, to) = (date(body.from)?, date(body.to)?);
     // Inside the window the latest job is the answer; a range is an explicit request and never limited.
@@ -225,11 +230,11 @@ async fn start_sync(
         && to.is_none()
         && garmin_sync::claim_incremental_sync(&state, &owner)
             .await
-            .map_err(|_| GarminError::Database)?
+            .map_err(|error| ApiError::from(GarminError::from(error)))?
             .is_err()
         && let Some(job) = garmin_sync::latest_job(&state, &owner)
             .await
-            .map_err(|_| GarminError::Database)?
+            .map_err(|error| ApiError::from(GarminError::from(error)))?
             .job
     {
         return Ok((StatusCode::ACCEPTED, Json(job)));
@@ -243,10 +248,11 @@ async fn sync_status(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(id): Path<String>,
 ) -> Result<Json<SyncJob>, ApiError> {
-    let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found())?;
+    // Hidden: a malformed id is the client's, and reads as not found.
+    let id = Uuid::parse_str(&id).map_err(|_error| ApiError::not_found())?;
     garmin_sync::job_status(&state, &user_id.to_string(), id)
         .await
-        .map_err(|_| GarminError::Database)?
+        .map_err(|error| ApiError::from(GarminError::from(error)))?
         .map(Json)
         .ok_or_else(ApiError::not_found)
 }
@@ -258,6 +264,6 @@ async fn latest_sync(
     Ok(Json(
         garmin_sync::latest_job(&state, &user_id.to_string())
             .await
-            .map_err(|_| GarminError::Database)?,
+            .map_err(|error| ApiError::from(GarminError::from(error)))?,
     ))
 }

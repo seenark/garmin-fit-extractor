@@ -27,8 +27,26 @@ function precache(): Plugin {
   };
 }
 
+const ENTRY_LIMIT_BYTES = 210_000;
+
+/** The entry script delays every first paint; importing a page's code from a route file quietly grows it. */
+function entryBudget(): Plugin {
+  return {
+    name: "rg-entry-budget",
+    apply: "build",
+    // Not generateBundle: Vite adds its preload map to the entry after that hook.
+    writeBundle(_, bundle) {
+      for (const item of Object.values(bundle)) {
+        if (item.type !== "chunk" || !item.isEntry) continue;
+        const size = Buffer.byteLength(item.code);
+        if (size > ENTRY_LIMIT_BYTES) this.error(`${item.fileName} is ${size} bytes; the entry script limit is ${ENTRY_LIMIT_BYTES} bytes.`);
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), precache()],
+  plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), precache(), entryBudget()],
   server: {
     allowedHosts: ["garmin2.codesook.dev"],
     proxy: {

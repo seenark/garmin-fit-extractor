@@ -7,6 +7,7 @@
     "packages/*"
   ],
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "dev": "bun --filter @garmin-fit-extractor/web dev & cargo run -p garmin-fit-extractor-api",
     "build": "bun --no-env-file run --filter '*' build && cargo build --locked --workspace",
     "test": "bun --no-env-file scripts/e2e.ts --test",

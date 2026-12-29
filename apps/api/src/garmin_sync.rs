@@ -2,6 +2,7 @@
 //! downloads each Original FIT ZIP and feeds it through the normal Runs import pipeline.
 //! `start_sync` / `job_status` / `latest_job` are the service seam shared by HTTP and the MCP tool.
 //! Errors stored on a job are fixed codes only; a key or token never reaches a job row or a response.
+#![warn(clippy::map_err_ignore)]
 use std::{collections::HashSet, time::Duration};
 
 use chrono::{Days, NaiveDate, Utc};
@@ -140,6 +141,13 @@ impl From<&GarminError> for JobError {
     }
 }
 
+impl From<sqlx::Error> for JobError {
+    #[track_caller]
+    fn from(error: sqlx::Error) -> Self {
+        Self::from(&GarminError::from(error))
+    }
+}
+
 /// Same four buckets as an upload's Import Result.
 #[derive(Serialize)]
 pub struct Counts {
@@ -199,8 +207,9 @@ impl From<GarminError> for SyncError {
     }
 }
 impl From<sqlx::Error> for SyncError {
-    fn from(_: sqlx::Error) -> Self {
-        Self::Garmin(GarminError::Database)
+    #[track_caller]
+    fn from(error: sqlx::Error) -> Self {
+        Self::Garmin(error.into())
     }
 }
 
@@ -549,29 +558,34 @@ impl Garmin<'_> {
                 .send()
                 .await;
             let mut wait = BACKOFF_BASE * 2u32.pow(attempt);
-            if let Ok(response) = sent {
-                let code = response.status();
-                if code == reqwest::StatusCode::UNAUTHORIZED {
-                    if renewed {
-                        return Err(GarminError::KeyRejected);
+            let cause = match sent {
+                Ok(response) => {
+                    let code = response.status();
+                    if code == reqwest::StatusCode::UNAUTHORIZED {
+                        if renewed {
+                            tracing::warn!("garmin refused a renewed token");
+                            return Err(GarminError::KeyRejected);
+                        }
+                        renewed = true;
+                        self.token = garmin::renew_token(self.state, self.owner).await?;
+                        continue;
                     }
-                    renewed = true;
-                    self.token = garmin::renew_token(self.state, self.owner).await?;
-                    continue;
+                    if code != reqwest::StatusCode::TOO_MANY_REQUESTS && !code.is_server_error() {
+                        return Ok(response);
+                    }
+                    if let Some(seconds) = response
+                        .headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
+                    {
+                        wait = Duration::from_secs(seconds).min(MAX_RETRY_AFTER);
+                    }
+                    code.canonical_reason().unwrap_or("server error")
                 }
-                if code != reqwest::StatusCode::TOO_MANY_REQUESTS && !code.is_server_error() {
-                    return Ok(response);
-                }
-                if let Some(seconds) = response
-                    .headers()
-                    .get(reqwest::header::RETRY_AFTER)
-                    .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
-                {
-                    wait = Duration::from_secs(seconds).min(MAX_RETRY_AFTER);
-                }
-            }
+                Err(error) => garmin::transport_cause(&error),
+            };
             if attempt >= MAX_RETRIES {
-                return Err(GarminError::Unavailable);
+                return Err(garmin::unavailable(cause));
             }
             attempt += 1;
             tokio::time::sleep(wait).await;
@@ -581,10 +595,16 @@ impl Garmin<'_> {
     async fn json(&mut self, path: &str) -> Result<Vec<Value>, GarminError> {
         let response = self.get(path).await?;
         if !response.status().is_success() {
-            return Err(GarminError::Unavailable);
+            return Err(garmin::unavailable(format_args!(
+                "data request status {}",
+                response.status().as_u16()
+            )));
         }
         let bytes = garmin::read_capped(response, import::MAX_FILE_BYTES).await?;
-        serde_json::from_slice(&bytes).map_err(|_| GarminError::Unavailable)
+        // The category only: serde's message can quote the response body.
+        serde_json::from_slice(&bytes).map_err(|error| {
+            garmin::unavailable(format_args!("unreadable response: {:?}", error.classify()))
+        })
     }
 }
 
@@ -594,11 +614,18 @@ async fn run_job(state: AppState, owner: String, id: Uuid, from: NaiveDate, to: 
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(HEARTBEAT_EVERY).await;
-                let _ = sqlx::query("UPDATE garmin_sync_jobs SET heartbeat_at=now() WHERE id=$1 AND owner_id=$2 AND state='running'")
+                if let Err(error) = sqlx::query("UPDATE garmin_sync_jobs SET heartbeat_at=now() WHERE id=$1 AND owner_id=$2 AND state='running'")
                     .bind(id)
                     .bind(&owner)
                     .execute(&state.db)
-                    .await;
+                    .await
+                {
+                    tracing::warn!(
+                        job = %id,
+                        cause = %garmin::database_cause(&error),
+                        "garmin sync heartbeat failed"
+                    );
+                }
             }
         })
     };
@@ -608,7 +635,14 @@ async fn run_job(state: AppState, owner: String, id: Uuid, from: NaiveDate, to: 
         .execute(&state.db)
         .await
         .map(|r| r.rows_affected() == 1)
-        .unwrap_or(false);
+        .unwrap_or_else(|error| {
+            tracing::error!(
+                job = %id,
+                cause = %garmin::database_cause(&error),
+                "garmin sync job could not start"
+            );
+            false
+        });
     if claimed {
         let result = execute(&state, &owner, id, from, to).await;
         finish(&state, id, &owner, &started, result).await;
@@ -637,6 +671,13 @@ async fn finish(
     .bind(fatal)
     .fetch_optional(&state.db)
     .await;
+    if let Err(error) = &finished {
+        tracing::error!(
+            job = %id,
+            cause = %garmin::database_cause(error),
+            "garmin sync result could not be saved"
+        );
+    }
     if success
         && matches!(&finished, Ok(Some(row)) if JobState::parse(&row.get::<String, _>("state")) == JobState::Succeeded)
     {
@@ -657,12 +698,12 @@ async fn execute(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<(), JobError> {
-    let user: Uuid = owner.parse().map_err(|_| JobError::Database)?;
+    // Hidden: the owner id is the server's own formatted UUID, so the parse error adds nothing.
+    let user: Uuid = owner.parse().map_err(|_error| JobError::Database)?;
     let kind: String = sqlx::query_scalar("SELECT kind FROM garmin_sync_jobs WHERE id=$1")
         .bind(id)
         .fetch_one(&state.db)
-        .await
-        .map_err(|_| JobError::Database)?;
+        .await?;
     let kind = Kind::parse(&kind);
     let fatal = |e: GarminError| JobError::from(&e);
     let token = garmin::access_token(state, owner).await.map_err(fatal)?;
@@ -711,13 +752,15 @@ async fn execute(
             if let (Kind::Incremental, Outcome::Imported, Some(Some(run))) =
                 (kind, processed.outcome, &processed.new_receipt)
             {
-                let mut conn = state.db.acquire().await.map_err(|_| JobError::Database)?;
-                crate::shoe_auto::on_sync_import(&mut conn, owner, run)
-                    .await
-                    .map_err(|_| JobError::Database)?;
+                let mut conn = state.db.acquire().await?;
+                crate::shoe_auto::on_sync_import(&mut conn, owner, run).await?;
             }
             if let (Outcome::Failed, Some(reason)) = (processed.outcome, &processed.reason) {
-                tracing::warn!(garmin_activity_id = garmin_id, reason = %reason, "garmin activity failed to import");
+                tracing::warn!(
+                    garmin_activity_id = garmin_id,
+                    reason = %reason,
+                    "garmin activity failed to import"
+                );
             }
             if let Some(run) = processed.new_receipt {
                 let reason = processed.reason.as_deref().map(|reason| (id, reason));
@@ -826,7 +869,14 @@ async fn process(
     let staged = match tokio::task::spawn_blocking(move || import::stage(vec![upload])).await {
         Ok(Ok(staged)) => staged,
         Ok(Err(error)) => return Ok(Processed::failed(Failure::Staging(error.code()))),
-        Err(_) => return Ok(Processed::failed(Failure::Staging("STAGING_FAILED"))),
+        Err(error) => {
+            tracing::error!(
+                garmin_activity_id = garmin_id,
+                panicked = error.is_panic(),
+                "garmin file staging worker failed"
+            );
+            return Ok(Processed::failed(Failure::Staging("STAGING_FAILED")));
+        }
     };
     let report = match import_with_admission(api.state, user, staged).await {
         Ok(report) => report,
@@ -856,7 +906,11 @@ async fn process(
     };
     if count("unsupported") > 0 {
         let reason = reason_of("unsupported").unwrap_or_else(|| "UNSUPPORTED".into());
-        tracing::warn!(garmin_activity_id = garmin_id, reason = %reason, "garmin activity skipped as unsupported");
+        tracing::warn!(
+            garmin_activity_id = garmin_id,
+            reason = %reason,
+            "garmin activity skipped as unsupported"
+        );
         return Ok(Processed::skipped(reason, run));
     }
     let reason = reason_of("failed");
@@ -886,12 +940,18 @@ async fn import_with_admission(
                     ingest::ImportOrigin::GarminSync,
                 )
                 .await
-                .map_err(|_| Failure::ImportFailed);
+                .map_err(|error| {
+                    tracing::warn!(code = error.code(), "garmin import call failed");
+                    Failure::ImportFailed
+                });
             }
             Err(error) if error.code() == "IMPORT_BUSY" => {
                 tokio::time::sleep(Duration::from_secs(1)).await
             }
-            Err(_) => return Err(Failure::ImportFailed),
+            Err(error) => {
+                tracing::warn!(code = error.code(), "garmin import admission failed");
+                return Err(Failure::ImportFailed);
+            }
         }
     }
     Err(Failure::ImportBusy)
@@ -911,8 +971,7 @@ async fn record(state: &AppState, owner: &str, id: Uuid, outcome: Outcome) -> Re
     .bind(bump(|o| matches!(o, Outcome::SkippedUnsupported)))
     .bind(bump(|o| matches!(o, Outcome::Failed)))
     .execute(&state.db)
-    .await
-    .map_err(|_| JobError::Database)?;
+    .await?;
     if updated.rows_affected() == 0 {
         return Err(JobError::Interrupted);
     }
@@ -938,8 +997,7 @@ async fn receipt(
     .bind(reason.map(|(job, _)| job))
     .bind(reason.map(|(_, reason)| reason))
     .execute(&state.db)
-    .await
-    .map_err(|_| JobError::Database)?;
+    .await?;
     Ok(())
 }
 

@@ -1,5 +1,6 @@
 //! Garmin Personal API credentials: encrypted key storage and the key -> access-token exchange.
 //! `garmin_sync` calls `access_token` for data requests. Nothing here may log or return the key or a token.
+#![warn(clippy::map_err_ignore)]
 use aes_gcm::{
     Aes256Gcm, KeyInit,
     aead::{Aead, Payload},
@@ -32,9 +33,56 @@ pub enum GarminError {
 }
 
 impl From<sqlx::Error> for GarminError {
-    fn from(_: sqlx::Error) -> Self {
+    #[track_caller]
+    fn from(error: sqlx::Error) -> Self {
+        tracing::error!(
+            site = %std::panic::Location::caller(),
+            cause = %database_cause(&error),
+            "garmin database error"
+        );
         Self::Database
     }
+}
+
+/// Category of a database failure; its messages and details can carry row values.
+pub(crate) fn database_cause(error: &sqlx::Error) -> String {
+    match error {
+        sqlx::Error::Database(database) => format!(
+            "sqlstate {} constraint {}",
+            database.code().as_deref().unwrap_or("none"),
+            database.constraint().unwrap_or("none")
+        ),
+        sqlx::Error::Io(error) => format!("io: {}", error.kind()),
+        sqlx::Error::Tls(_) => "tls".into(),
+        sqlx::Error::Protocol(_) => "protocol".into(),
+        sqlx::Error::PoolTimedOut => "pool timed out".into(),
+        sqlx::Error::PoolClosed => "pool closed".into(),
+        sqlx::Error::RowNotFound => "row not found".into(),
+        sqlx::Error::ColumnNotFound(_)
+        | sqlx::Error::ColumnDecode { .. }
+        | sqlx::Error::Decode(_) => "decode".into(),
+        _ => "other".into(),
+    }
+}
+
+/// Category of an HTTP failure; the error's own text carries the request URL.
+pub(crate) fn transport_cause(error: &reqwest::Error) -> &'static str {
+    if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect failed"
+    } else if error.is_body() || error.is_decode() {
+        "body read failed"
+    } else {
+        "request failed"
+    }
+}
+
+/// `Unavailable` with the reason logged: a category only, never a URL, body or token.
+#[track_caller]
+pub(crate) fn unavailable(cause: impl std::fmt::Display) -> GarminError {
+    tracing::warn!(site = %std::panic::Location::caller(), %cause, "garmin unavailable");
+    GarminError::Unavailable
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -85,7 +133,7 @@ pub fn encrypt(
                 aad: owner.as_bytes(),
             },
         )
-        .map_err(|_| GarminError::Unavailable)?;
+        .map_err(|_error| unavailable("encryption failed"))?;
     Ok((ciphertext, nonce.to_vec()))
 }
 
@@ -95,7 +143,8 @@ pub fn decrypt(
     ciphertext: &[u8],
     nonce: &[u8],
 ) -> Result<String, GarminError> {
-    let nonce = <[u8; 12]>::try_from(nonce).map_err(|_| GarminError::KeyUnreadable)?;
+    // Hidden: the cipher error is opaque, and the plaintext must never be logged.
+    let nonce = <[u8; 12]>::try_from(nonce).map_err(|_error| GarminError::KeyUnreadable)?;
     let plain = cipher(state)?
         .decrypt(
             &nonce.into(),
@@ -104,8 +153,8 @@ pub fn decrypt(
                 aad: owner.as_bytes(),
             },
         )
-        .map_err(|_| GarminError::KeyUnreadable)?;
-    String::from_utf8(plain).map_err(|_| GarminError::KeyUnreadable)
+        .map_err(|_error| GarminError::KeyUnreadable)?;
+    String::from_utf8(plain).map_err(|_error| GarminError::KeyUnreadable)
 }
 
 /// Exchanges a Personal API key for an access token (raw JWT); returns it with its `exp` (epoch seconds).
@@ -117,19 +166,24 @@ pub async fn exchange(state: &AppState, api_key: &str) -> Result<(String, i64), 
         .header(reqwest::header::AUTHORIZATION, format!("ApiKey {api_key}"))
         .send()
         .await
-        .map_err(|_| GarminError::Unavailable)?;
+        .map_err(|error| unavailable(transport_cause(&error)))?;
     let code = response.status();
     if code.is_client_error() {
+        tracing::warn!(status = code.as_u16(), "garmin refused the API key");
         return Err(GarminError::KeyRejected);
     }
     if !code.is_success() {
-        return Err(GarminError::Unavailable);
+        return Err(unavailable(format_args!(
+            "token exchange status {}",
+            code.as_u16()
+        )));
     }
     let token = String::from_utf8(read_capped(response, MAX_TOKEN_BYTES).await?)
-        .map_err(|_| GarminError::Unavailable)?
+        // The error holds the token bytes, so only the category is logged.
+        .map_err(|_error| unavailable("token is not UTF-8"))?
         .trim()
         .to_owned();
-    let exp = jwt_exp(&token).ok_or(GarminError::Unavailable)?;
+    let exp = jwt_exp(&token).ok_or_else(|| unavailable("token has no readable expiry"))?;
     Ok((token, exp))
 }
 
@@ -144,10 +198,10 @@ pub async fn read_capped(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| GarminError::Unavailable)?
+        .map_err(|error| unavailable(transport_cause(&error)))?
     {
         if chunk.len() > limit - body.len() {
-            return Err(GarminError::Unavailable);
+            return Err(unavailable("response too large"));
         }
         body.extend_from_slice(&chunk);
     }

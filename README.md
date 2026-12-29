@@ -13,7 +13,7 @@ Runs retains immutable original FIT bytes and decoded/normalized/analysis revisi
 ## Requirements
 
 - Bun 1.3.14
-- Rust stable toolchain and Cargo
+- rustup; `rust-toolchain.toml` pins the Rust version. If your shell sets `RUSTUP_TOOLCHAIN` (mise does), it overrides the pin
 - Docker Engine with Buildx and Compose plugin for container verification
 - At least 1 GiB memory for the production container; a ten-file, 20 MiB batch is intentionally bounded but decoding and JSON serialization add overhead.
 
@@ -101,6 +101,15 @@ and set absolute `PGDATA` to the actual server data directory. Both test modes
 verify the target identity before building or starting the API. `test:e2e`
 never falls back to an ambient `DATABASE_URL`. Run from a secret-free source
 archive with the outer `bun --no-env-file`; do not load private `.env` files.
+
+To let a script own that database, use `scripts/test-postgres.sh` (needs Docker).
+It starts a throwaway PostgreSQL 18 and removes it afterwards:
+
+```bash
+scripts/test-postgres.sh                 # unit and Rust tests
+scripts/test-postgres.sh parallel-load   # one browser spec; any Playwright arguments work
+scripts/test-postgres.sh --admin         # admin browser tests
+```
 
 The web development server proxies `/api` and `/healthz` to Axum at `127.0.0.1:3000`. Production uses same-origin Google authentication and does not configure CORS. Set the Google OAuth variables before exposing the service publicly and use TLS so the callback and session cookie remain protected.
 

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Installed by the root package.json "prepare" script.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+# A version manager's override would check with a different Rust than CI.
+unset RUSTUP_TOOLCHAIN
+exec bun --no-env-file run check
