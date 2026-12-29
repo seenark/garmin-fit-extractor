@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Runs scripts/e2e.ts against a throwaway PostgreSQL 18 container.
+#   scripts/test-postgres.sh                  unit and Rust tests
+#   scripts/test-postgres.sh parallel-load    one browser spec (any Playwright arguments)
+#   scripts/test-postgres.sh --admin          admin browser tests
 set -Eeuo pipefail
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -41,6 +45,6 @@ docker exec "$container" pg_isready -U "$user" -d "$db" >/dev/null
 host_port="$(docker port "$container" 5432/tcp | cut -d: -f2)"
 database_url="postgresql://${user}:${password}@127.0.0.1:${host_port}/${db}"
 
-printf '%s\n' 'Running root tests against the owned disposable PostgreSQL cluster'
+printf '%s\n' 'Running against the owned disposable PostgreSQL cluster'
 TEST_DATABASE_URL="$database_url" DATABASE_URL="$database_url" PGDATA="$pgdata" \
-  bun --no-env-file "$repository_root/scripts/e2e.ts" --test
+  bun --no-env-file "$repository_root/scripts/e2e.ts" "${@:---test}"

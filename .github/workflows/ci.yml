@@ -52,9 +52,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+        run: rustup toolchain install
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -77,9 +75,13 @@ jobs:
       - name: Test
         run: bun run test
 
-  e2e:
+  e2e-shard:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
 
     services:
       postgres: *postgres
@@ -103,7 +105,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        run: rustup toolchain install
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -124,6 +126,17 @@ jobs:
           test "$directory" = "$PGDATA"
 
       - name: End-to-end
-        run: bun run test:e2e
-        env:
-          GARMIN_FIT_TEST_AUTH: "true"
+        run: bun run test:e2e --shard=${{ matrix.shard }}/3
+
+      - name: End-to-end (admin)
+        if: matrix.shard == 1
+        run: bun run test:e2e --admin
+
+  # The branch ruleset requires a check named e2e; a skipped or cancelled shard must not pass it.
+  e2e:
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard
+        run: test "${{ needs.e2e-shard.result }}" = success
