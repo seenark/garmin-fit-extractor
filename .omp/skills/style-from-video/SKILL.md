@@ -45,7 +45,7 @@ Put each thing the user asks for in one of three places:
 
 Build a throwaway page, outside the app, that plays the style. Then draw it from **real runs** before asking for approval. Made-up routes hide scale problems: Year Lines looked right on invented data and drew specks on a real year.
 
-- Real rows: a read-only `SELECT`, as `ssh.md` describes. Keep them in `/tmp` with `umask 077`, and delete them once the picture is made.
+- Real rows: `bash .omp/skills/style-from-video/scripts/real-runs.sh <year>` prints the path of a JSON file shaped like `GET /api/v2/runs/summary`, so the page reads `items` as the app does. It reads the server from the local-only `ssh.md` and cannot write. It picks the account with the most runs that year, never the Test Account; pass a user id as a second argument for another. The file is owner-only in a temporary folder: delete that folder once the picture is made, and never copy the data into the repository.
 - Show stills of the start, middle and end, plus one dark theme and the emptiest and fullest cases.
 - Ask only what a picture cannot settle, each with a recommendation.
 
