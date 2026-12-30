@@ -21,8 +21,14 @@ export async function shareVideoSupport(width: number, height: number): Promise<
   return null;
 }
 
-/** One stretch of a video: a card drawn in over `drawSeconds`, then held finished for `holdSeconds`. `frameSvg(progress)` must already be opaque, as H.264 has no alpha. */
-export interface VideoSegment { frameSvg: (progress: number) => string; drawSeconds: number; holdSeconds: number }
+/** A moving picture under the frames, drawn on the canvas before each SVG. */
+export interface VideoBackdrop {
+  whenReady(progress: number, signal?: AbortSignal): Promise<void>;
+  draw(context: CanvasRenderingContext2D, progress: number): void;
+}
+
+/** One stretch of a video: a card drawn in over `drawSeconds`, then held finished for `holdSeconds`. `frameSvg(progress)` must already be opaque, as H.264 has no alpha, unless a `backdrop` fills the frame. */
+export interface VideoSegment { frameSvg: (progress: number) => string; drawSeconds: number; holdSeconds: number; backdrop?: VideoBackdrop }
 
 /**
  * Segments played back to back -> one MP4 at width x height.
@@ -40,15 +46,22 @@ export async function renderSegmentsVideo(
   const { fps } = SHARE_VIDEO;
   const plan = segments.map((segment) => ({ segment, drawFrames: Math.round(segment.drawSeconds * fps), holdFrames: Math.round(segment.holdSeconds * fps) }));
   const total = plan.reduce((sum, { drawFrames, holdFrames }) => sum + drawFrames + holdFrames, 0);
-  const rasterize = (segment: VideoSegment, progress: number) => rasterizeShareSvg(segment.frameSvg(progress), width, height, photo);
-
-  const first = await rasterize(plan[0]!.segment, 0);
-  // One canvas the encoder reads from; each rasterized frame is copied in.
+  // One canvas the encoder reads from; each frame is composed on it.
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error(VIDEO_FAILED);
+  const paint = async ({ frameSvg, backdrop }: VideoSegment, progress: number) => {
+    if (backdrop) {
+      await backdrop.whenReady(progress, signal);
+      backdrop.draw(context, progress);
+    }
+    context.drawImage(await rasterizeShareSvg(frameSvg(progress), width, height, photo), 0, 0);
+  };
+
+  // Painted before the encoder starts, so a card that cannot be drawn leaves nothing to cancel.
+  await paint(plan[0]!.segment, 0);
 
   const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
   const source = new CanvasSource(canvas, { codec: "avc", fullCodecString: codec, bitrate: VIDEO_BITRATE, keyFrameInterval: KEY_FRAME_SECONDS });
@@ -60,13 +73,11 @@ export async function renderSegmentsVideo(
     for (const [s, { segment, drawFrames, holdFrames }] of plan.entries()) {
       for (let i = 0; i < drawFrames; i++) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-        const raster = s === 0 && i === 0 ? first : await rasterize(segment, i / drawFrames);
-        context.drawImage(raster, 0, 0);
+        if (s > 0 || i > 0) await paint(segment, i / drawFrames);
         await source.add(written++ * frame, frame);
         onProgress(written / total);
       }
-      const last = await rasterize(segment, 1);
-      context.drawImage(last, 0, 0);
+      await paint(segment, 1);
       for (let i = 0; i < holdFrames; i++) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
         await source.add(written++ * frame, frame);
@@ -83,7 +94,7 @@ export async function renderSegmentsVideo(
   return new Blob([buffer], { type: "video/mp4" });
 }
 
-/** Frame SVGs -> an 8 s MP4 at width x height: the Share Video of one card. */
+/** Frame SVGs, over a backdrop when the card has one -> an 8 s MP4 at width x height: the Share Video of one card. */
 export function renderShareVideo(
   frameSvg: (progress: number) => string,
   width: number,
@@ -92,9 +103,10 @@ export function renderShareVideo(
   codec: string,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
+  backdrop?: VideoBackdrop,
 ): Promise<Blob> {
   const { drawSeconds, holdSeconds } = SHARE_VIDEO;
-  return renderSegmentsVideo([{ frameSvg, drawSeconds, holdSeconds }], width, height, photo, codec, onProgress, signal);
+  return renderSegmentsVideo([{ frameSvg, drawSeconds, holdSeconds, backdrop }], width, height, photo, codec, onProgress, signal);
 }
 
 export function downloadMp4(blob: Blob, filename = "run-card.mp4"): void {

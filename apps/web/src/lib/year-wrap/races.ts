@@ -1,6 +1,10 @@
 // Pure Year Races model: the year's Races on the map, the camera and captions at a moment, and the layout of the ending. No DOM, no I/O.
 import { isRaceRunType } from "../emblem";
 import { formatNumber } from "../formatters";
+import {
+  between, bounds, countryCorners, fit, lonLat, mercatorX, mercatorY, PITCH, placeRoute, project, provinceCorners, sharesOf, smooth, tiltedView,
+  type Camera, type Point, type View,
+} from "../real-map/camera";
 import { formatShareTimer } from "../share-card/metrics";
 import { thaiDay } from "../summary-card/model";
 import type { RaceName } from "../summary-card/summary-api";
@@ -11,10 +15,6 @@ import type { RacesOptions } from "./options";
 import { overlaps, type Box } from "./provinces";
 import { provinceAt, type Cell, type Province, type ProvinceMap } from "./provinces-map";
 
-/** Web Mercator, the world as 0..1 on both axes, y down. */
-export type Point = readonly [number, number];
-/** Centre of the frame, the world's width in frame pixels, and the tilt in degrees. */
-export interface Camera { x: number; y: number; scale: number; pitch: number }
 export interface Race {
   id: string; localDate: string; raceName: RaceName | null;
   distanceMeters: number | null; timerSeconds: number | null;
@@ -42,29 +42,20 @@ export interface RacesMoment {
 export interface EndingRoute { race: number; points: readonly (readonly [number, number])[] }
 export interface EndingLayout { routes: readonly EndingRoute[]; labels: readonly { province: Province; box: Box; /** Baseline-centre anchor */ x: number; y: number }[] }
 
-export const mercatorX = (lon: number) => (lon + 180) / 360;
-export const mercatorY = (lat: number) => (1 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / Math.PI) / 2;
-
 /** Null when no Race qualifies: a Race with a Route Shape and a map frame that started in a province. */
 export function buildRaces(input: WrapInput, map: ProvinceMap): RacesStory | null {
   const races: Race[] = [];
   for (const row of yearFacts(input).rows) {
     const shape = row.routeShape?.points;
     if (!row.runType || !isRaceRunType(row.runType.name) || row.mapFrame.status !== "available" || !shape?.[0]) continue;
-    const { west, east, north, south } = row.mapFrame.frame;
-    const place = ([x, y]: readonly [number, number]) => [west + x * (east - west), north - y * (north - south)] as const;
-    const province = provinceAt(map, ...place(shape[0]));
+    const { frame } = row.mapFrame;
+    const province = provinceAt(map, ...lonLat(shape[0], frame));
     if (!province) continue;
-    const points = shape.map((point): Point => {
-      const [lon, lat] = place(point);
-      return [mercatorX(lon), mercatorY(lat)];
-    });
-    let length = 0;
-    const lengths = points.map(([x, y], i) => (length += i ? Math.hypot(x - points[i - 1]![0], y - points[i - 1]![1]) : 0));
+    const points = placeRoute(shape, frame);
     races.push({
       id: row.id, localDate: row.localDate, raceName: row.raceName ?? null,
       distanceMeters: row.distanceMeters, timerSeconds: row.timerTimeSeconds,
-      province, points, shares: lengths.map((at, i) => (length ? at / length : i ? 1 : 0)),
+      province, points, shares: sharesOf(points),
     });
   }
   if (races.length === 0) return null;
@@ -101,73 +92,12 @@ export function racesSeconds({ races }: Pick<RacesStory, "races">, { secondsPerR
   return timeline(races.length, secondsPerRace).endAt + LAST_ZOOM + ENDING_SECONDS;
 }
 
-type View = Omit<Camera, "pitch">;
-const CENTER = { x: STORY_SIZE.width / 2, y: STORY_SIZE.height / 2 };
 /** Tall enough that the country view shows no further east than the map's tiles reach, and clear of the title. */
 const COUNTRY_BOX = { left: 90, top: 270, right: 990, bottom: 1810 };
 const RACE_BOX = { left: 130, top: 360, right: 950, bottom: 1290 };
 /** A tilted route may spread this far before its view widens. */
 const TILT_BOX = { left: 90, top: 330, right: 990, bottom: 1330 };
 const END_BOX = { left: 110, top: 440, right: 970, bottom: 1400 };
-/** Zoom 17 of the map, which is laid out at twice the frame: a tiny route is not blown up past it. */
-const MAX_SCALE = 256 * 2 ** 17;
-const PITCH = 55;
-/** MapLibre's camera distance, in frame pixels, for its default vertical field of view. */
-const FOCAL = STORY_SIZE.height / 2 / Math.tan(36.87 / 2 * Math.PI / 180);
-
-/** Frame position of a point under an untilted camera. */
-export function project(camera: Camera, [x, y]: Point): readonly [number, number] {
-  return [(x - camera.x) * camera.scale + CENTER.x, (y - camera.y) * camera.scale + CENTER.y];
-}
-
-/** Frame position of a point on the ground under a tilted camera, as MapLibre shows it. */
-export function perspective(camera: Camera, [px, py]: Point): readonly [number, number] {
-  const x = (px - camera.x) * camera.scale, y = (py - camera.y) * camera.scale;
-  const tilt = camera.pitch * Math.PI / 180;
-  // Never at or behind the eye.
-  const near = FOCAL / Math.max(FOCAL / 10, FOCAL - y * Math.sin(tilt));
-  return [CENTER.x + x * near, CENTER.y + y * Math.cos(tilt) * near];
-}
-
-interface Bounds { left: number; top: number; right: number; bottom: number }
-
-function bounds(points: Iterable<readonly [number, number]>): Bounds {
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const [x, y] of points) {
-    left = Math.min(left, x); right = Math.max(right, x);
-    top = Math.min(top, y); bottom = Math.max(bottom, y);
-  }
-  return { left, top, right, bottom };
-}
-
-/** The untilted view that centres the points in `box`, as large as they fit. */
-function fit(points: readonly Point[], box: Bounds): View {
-  const { left, top, right, bottom } = bounds(points);
-  // A zero span gives Infinity, which the cap replaces.
-  const scale = Math.min((box.right - box.left) / (right - left), (box.bottom - box.top) / (bottom - top), MAX_SCALE);
-  return { scale, x: (left + right) / 2 - ((box.left + box.right) / 2 - CENTER.x) / scale, y: (top + bottom) / 2 - ((box.top + box.bottom) / 2 - CENTER.y) / scale };
-}
-
-/** The flat view, unless tilting pushes the route out of the box: the near part grows. Then it is recentred and widened until it fits. */
-function tiltedView(points: readonly Point[], flat: View): View {
-  const camera: Camera = { ...flat, pitch: PITCH };
-  const seen = () => bounds(points.map((point) => perspective(camera, point)));
-  const inside = (b: Bounds) => b.left >= TILT_BOX.left && b.right <= TILT_BOX.right && b.top >= TILT_BOX.top && b.bottom <= TILT_BOX.bottom;
-  for (let step = 0; step < 40; step++) {
-    let box = seen();
-    if (inside(box)) break;
-    camera.x += ((box.left + box.right) / 2 - (TILT_BOX.left + TILT_BOX.right) / 2) / camera.scale;
-    camera.y += ((box.top + box.bottom) / 2 - (TILT_BOX.top + TILT_BOX.bottom) / 2) / (camera.scale * Math.cos(PITCH * Math.PI / 180));
-    box = seen();
-    if (inside(box)) break;
-    const shrink = Math.min((TILT_BOX.right - TILT_BOX.left) / (box.right - box.left), (TILT_BOX.bottom - TILT_BOX.top) / (box.bottom - box.top));
-    if (shrink < 1) camera.scale *= shrink * 0.98;
-  }
-  return { x: camera.x, y: camera.y, scale: camera.scale };
-}
-
-const largest = ({ polygons }: Province) => polygons.reduce((best, p) => ((p.east - p.west) * (p.north - p.south) > (best.east - best.west) * (best.north - best.south) ? p : best));
-const corners = ({ west, east, north, south }: Province["polygons"][number]): Point[] => [[mercatorX(west), mercatorY(north)], [mercatorX(east), mercatorY(south)]];
 
 interface Views { country: View; end: View; flat: readonly View[]; tilted: readonly View[] }
 const cache = new WeakMap<RacesStory, Views>();
@@ -176,30 +106,16 @@ const cache = new WeakMap<RacesStory, Views>();
 function viewsOf(story: RacesStory): Views {
   let views = cache.get(story);
   if (!views) {
-    const flat = story.races.map((race) => fit(race.points, RACE_BOX));
+    const flat = story.races.map((race) => fit(race.points, RACE_BOX, STORY_SIZE));
     views = {
-      country: fit(story.map.provinces.flatMap((province) => province.polygons.flatMap(corners)), COUNTRY_BOX),
-      end: fit(story.provinces.flatMap((province) => corners(largest(province))), END_BOX),
+      country: fit(countryCorners(story.map), COUNTRY_BOX, STORY_SIZE),
+      end: fit(story.provinces.flatMap(provinceCorners), END_BOX, STORY_SIZE),
       flat,
-      tilted: story.races.map((race, i) => tiltedView(race.points, flat[i]!)),
+      tilted: story.races.map((race, i) => tiltedView(race.points, flat[i]!, TILT_BOX, STORY_SIZE)),
     };
     cache.set(story, views);
   }
   return views;
-}
-
-const smooth = (value: number) => {
-  const t = clamp(value);
-  return t * t * (3 - 2 * t);
-};
-
-/** Zooms from one view to another about the one ground point that stays still. */
-function between(a: View, b: View, t: number): View {
-  if (t <= 0) return a;
-  if (t >= 1) return b;
-  const scale = a.scale * (b.scale / a.scale) ** t;
-  const k = Math.abs(a.scale - b.scale) <= 1e-9 * a.scale ? 1 - t : (1 / scale - 1 / b.scale) / (1 / a.scale - 1 / b.scale);
-  return { scale, x: b.x + (a.x - b.x) * k, y: b.y + (a.y - b.y) * k };
 }
 
 const RHO = 1.3;
@@ -303,10 +219,10 @@ export function layoutEnding(story: RacesStory, widths: readonly number[]): Endi
   const drawn: Box[] = [];
   for (const province of story.provinces) {
     const members = story.races.flatMap((race, i) => (race.province === province ? [i] : []));
-    const { west, east, north, south } = largest(province);
-    const wide = (mercatorX(east) - mercatorX(west)) * camera.scale, high = (mercatorY(south) - mercatorY(north)) * camera.scale;
+    const [northWest, southEast] = provinceCorners(province) as [Point, Point];
+    const wide = (southEast[0] - northWest[0]) * camera.scale, high = (southEast[1] - northWest[1]) * camera.scale;
     const tall = high > wide;
-    const cells = province.cells.map((cell) => project(camera, cellPoint(cell)));
+    const cells = province.cells.map((cell) => project(camera, cellPoint(cell), STORY_SIZE));
     const cx = cells.reduce((sum, [x]) => sum + x, 0) / cells.length, cy = cells.reduce((sum, [, y]) => sum + y, 0) / cells.length;
     // More than three routes share the room three would take.
     let side = clamp(0.62 * Math.min(wide, high), SIDE.min, SIDE.max) * Math.min(1, Math.sqrt(3 / members.length));

@@ -1,38 +1,36 @@
-// The real map under Year Races: one MapLibre map in an offscreen container whose canvas is the frame, and the tiles it asks for.
-// Reached only by dynamic import, so a runner who never plays the clip downloads no map code.
+// The real map: one MapLibre map in an offscreen container whose canvas is the frame, and the tiles it asks for.
+// Reached only by dynamic import, so a runner who never draws it downloads no map code.
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import type { PMTiles } from "pmtiles";
 import type { ColorTheme } from "../share-card/themes";
-import { STORY_SIZE } from "./cards/contract";
-import { ClipFailure } from "./clips";
-import { clamp } from "./lines";
-import type { MapDetail } from "./options";
-import type { Province } from "./provinces-map";
-import type { Camera, RacesStory } from "./races";
+import type { Province, ProvinceMap } from "../year-wrap/provinces-map";
+import { FOCAL, smooth, type Camera, type Size } from "./camera";
+import type { MapDetail } from "./detail";
+import { MapFailure } from "./failure";
 
 /** Everything that decides the map's picture. */
-export interface RacesView {
+export interface MapView {
   camera: Camera;
   theme: ColorTheme;
   detail: MapDetail;
-  /** As `RacesMoment.close`. */
+  /** 0 when the map is seen as a country, 1 as the place around a route. */
   close: number;
-  /** 0..1 for each of `story.provinces`. */
+  /** 0..1 for each of the `lit` provinces the map was made with. */
   lit: readonly number[];
 }
 
-export interface RacesMap {
+export interface RealMap {
   canvas: HTMLCanvasElement;
   /** West, south, east, north of what the tiles hold, in degrees. */
   bounds: readonly [number, number, number, number];
   /**
-   * Draws the view and says whether it is whole; false means tiles are on their way. Throws ClipFailure.
+   * Draws the view and says whether it is whole; false means tiles are on their way. Throws MapFailure.
    * `coarse`: also true when only detail is missing and the wide tiles under it are there, so nothing is blank.
    */
-  show(view: RacesView, coarse?: boolean): boolean;
+  show(view: MapView, coarse?: boolean): boolean;
   /** Whether the view last drawn had all its detail. */
   isWhole(): boolean;
-  whenShown(view: RacesView, signal?: AbortSignal): Promise<void>;
+  whenShown(view: MapView, signal?: AbortSignal): Promise<void>;
   /** Asks for the tiles these cameras will need. */
   fetchAhead(cameras: readonly Camera[]): void;
   dispose(): void;
@@ -40,7 +38,7 @@ export interface RacesMap {
 
 const LOAD_FAILED = "โหลดแผนที่ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง";
 const UNSUPPORTED = "เบราว์เซอร์นี้แสดงแผนที่ไม่ได้";
-const mapFailure = () => new ClipFailure("map", LOAD_FAILED);
+const mapFailure = () => new MapFailure("map", LOAD_FAILED);
 /** No tile for this long, and the wait has failed. */
 const STALL_MS = 30_000;
 const CHECK_MS = 50;
@@ -121,9 +119,12 @@ async function openArchive(url: string): Promise<Archive> {
   const [{ default: maplibre }, { PMTiles }] = await Promise.all([import("maplibre-gl"), import("pmtiles")]);
   // Its own instance and protocol: the library remembers a failed header, and the Share Card's map must not be touched by a retry here.
   const tiles = new PMTiles(url);
-  const header = await tiles.getHeader();
+  // The library puts no time limit on it, and every later opening would wait for the same answer.
+  const { promise: late, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(() => reject(mapFailure()), STALL_MS);
+  const header = await Promise.race([tiles.getHeader(), late]).finally(() => clearTimeout(timer));
   const archive: Archive = {
-    url, protocol: `year-races-${++opened}`, tiles,
+    url, protocol: `real-map-${++opened}`, tiles,
     minzoom: header.minZoom, maxzoom: header.maxZoom, bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
     cache: new Map(), size: 0, queue: new Set(), fetching: 0, users: 0, stop: new AbortController(),
   };
@@ -173,8 +174,8 @@ function mix(from: string, to: string, share: number): string {
   return "#" + [1, 3, 5].map((i) => Math.round(parseInt(from.slice(i, i + 2), 16) * (1 - share) + parseInt(to.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("");
 }
 
-/** The map's colours in a Color Theme; the preview draws its provinces with them too. */
-export function mapColors({ background, ink, accent, tone }: ColorTheme) {
+/** The map's colours in a Color Theme. */
+function mapColors({ background, ink, accent, tone }: ColorTheme) {
   const dark = tone === "dark";
   // A background that is itself blue needs darker water to stay apart from the land.
   const [r, , b] = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16)) as [number, number, number];
@@ -213,7 +214,7 @@ const collection = (provinces: readonly Province[]) => ({
 });
 
 /** The layers without their colours and opacities: `paints` sets those. No symbol layers, so no text, glyphs or sprites. */
-function mapStyle(story: RacesStory, { protocol, minzoom, maxzoom, bounds }: Archive): StyleSpecification {
+function mapStyle(provinces: ProvinceMap, { protocol, minzoom, maxzoom, bounds }: Archive): StyleSpecification {
   const kind = ["get", "kind"] as ["get", string];
   const zoomed = (stops: readonly (readonly [number, number])[]) => ["interpolate", ["linear"], ["zoom"], ...stops.flat()] as never;
   const roadWidth = ([a, b, c]: readonly [number, number, number], times: number) => ["interpolate", ["exponential", 1.6], ["zoom"], 8, a * times, 13, b * times, 16, c * times] as never;
@@ -227,7 +228,7 @@ function mapStyle(story: RacesStory, { protocol, minzoom, maxzoom, bounds }: Arc
       // The same tiles no deeper than UNDER_ZOOM: a few wide ones that load soon, so a glide has something to show where the detail is still on its way.
       under: { type: "vector", tiles: [`${protocol}://{z}/{x}/{y}`], minzoom, maxzoom: Math.min(maxzoom, UNDER_ZOOM), bounds },
       // One source for every use: each is retiled on its own. No deeper than zoom 7, or retiling costs seconds a frame up close.
-      provinces: { type: "geojson", data: collection(story.map.provinces), tolerance: 0.1, maxzoom: 7 },
+      provinces: { type: "geojson", data: collection(provinces.provinces), tolerance: 0.1, maxzoom: 7 },
     },
     layers: [
       { id: "far", type: "background" },
@@ -254,13 +255,10 @@ function mapStyle(story: RacesStory, { protocol, minzoom, maxzoom, bounds }: Arc
 }
 
 /** Every paint value that the theme, the detail or the moment decides. */
-function paints(view: RacesView, zoom: number): [layer: string, property: string, value: string | number][] {
+function paints(view: MapView, zoom: number): [layer: string, property: string, value: string | number][] {
   const { theme, detail, close } = view;
   const colors = mapColors(theme);
-  const ramp = (from: number, to: number) => {
-    const t = clamp((zoom - from) / (to - from));
-    return t * t * (3 - 2 * t);
-  };
+  const ramp = (from: number, to: number) => smooth((zoom - from) / (to - from));
   // Near a route only: the country and its sea are whole on the opening and the ending.
   const hidden = detail === "full" ? 0 : ramp(9.5, 11.5) * close;
   const streets = detail === "route" ? 0 : 1;
@@ -290,10 +288,17 @@ const longitude = (x: number) => x * 360 - 180;
 const latitude = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
 const jump = ({ x, y, scale, pitch }: Camera) => ({ center: [longitude(x), latitude(y)] as [number, number], zoom: Math.log2(scale * LAYOUT / TILE_SIZE), pitch, bearing: 0 });
 
-export async function createRacesMap(story: RacesStory, tilesUrl: string): Promise<RacesMap> {
+export async function createRealMap({ provinces, lit, tilesUrl, size }: {
+  provinces: ProvinceMap;
+  /** The provinces a view's `lit` speaks of, in its order. */
+  lit: readonly Province[];
+  tilesUrl: string;
+  /** Of the canvas, in frame pixels. */
+  size: Size;
+}): Promise<RealMap> {
   const probe = document.createElement("canvas");
   const gl = probe.getContext("webgl2") ?? probe.getContext("webgl");
-  if (!gl) throw new ClipFailure("unsupported", UNSUPPORTED);
+  if (!gl) throw new MapFailure("unsupported", UNSUPPORTED);
   gl.getExtension("WEBGL_lose_context")?.loseContext();
   const { default: maplibre } = await import("maplibre-gl");
   // One worker is MapLibre's default outside Safari, and a glide asks for more tiles than it can parse in time. No effect once a map has started the pool.
@@ -302,22 +307,25 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
 
   const container = document.createElement("div");
   container.setAttribute("aria-hidden", "true");
-  container.style.cssText = `position:fixed;left:-10000px;top:0;width:${STORY_SIZE.width * LAYOUT}px;height:${STORY_SIZE.height * LAYOUT}px;visibility:hidden;pointer-events:none`;
+  container.style.cssText = `position:fixed;left:-10000px;top:0;width:${size.width * LAYOUT}px;height:${size.height * LAYOUT}px;visibility:hidden;pointer-events:none`;
   document.body.append(container);
   let map: MapLibreMap;
   try {
     map = new maplibre.Map({
-      container, style: mapStyle(story, archive), center: [101, 13], zoom: 5, maxPitch: 70,
+      container, style: mapStyle(provinces, archive), center: [101, 13], zoom: 5, maxPitch: 70,
       interactive: false, attributionControl: false, fadeDuration: 0, trackResize: false, refreshExpiredTiles: false,
       pixelRatio: 1 / LAYOUT, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
     });
   } catch {
     container.remove();
     void dropArchive(archive, false);
-    throw new ClipFailure("unsupported", UNSUPPORTED);
+    throw new MapFailure("unsupported", UNSUPPORTED);
   }
 
-  let failure: ClipFailure | null = null;
+  // The camera stays FOCAL frame pixels away at every height. At 1920 that is MapLibre's own field of view, left as it is.
+  if (size.height !== 1920) map.setVerticalFieldOfView(2 * Math.atan(size.height / 2 / FOCAL) * 180 / Math.PI);
+
+  let failure: MapFailure | null = null;
   let disposed = false;
   let styled = false;
   /** The view on the canvas, when it is whole. */
@@ -330,7 +338,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
   const context = map.painter.context.gl;
   const pixel = new Uint8Array(4);
   const applied = new Map<string, string | number>();
-  const litIds = story.provinces.map((province) => story.map.provinces.indexOf(province));
+  const litIds = lit.map((province) => provinces.provinces.indexOf(province));
   const litNow: number[] = [];
   /** Tells the waiting `whenShown` calls to look again. */
   const waiting = new Set<() => void>();
@@ -363,7 +371,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
     });
   });
 
-  const show = (view: RacesView, coarse = false): boolean => {
+  const show = (view: MapView, coarse = false): boolean => {
     if (failure) throw failure;
     if (disposed) throw new DOMException("Aborted", "AbortError");
     camera = view.camera;
@@ -386,8 +394,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
         map.setPaintProperty(layer, property, value, { validate: false });
       }
       // Up close among the Races the colour leaves the streets alone; on the ending it is whole.
-      const near = clamp((to.zoom - 8.5) / 3);
-      const shade = 0.42 * (1 - near * near * (3 - 2 * near) * view.close);
+      const shade = 0.42 * (1 - smooth((to.zoom - 8.5) / 3) * view.close);
       view.lit.forEach((on, i) => {
         const opacity = on * shade;
         if (litNow[i] === opacity) return;

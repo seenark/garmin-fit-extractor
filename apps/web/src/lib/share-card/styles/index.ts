@@ -14,6 +14,8 @@ export interface ShareStyle {
   id: ShareStyleId;
   name: string;
   render(model: ShareCardModel, ctx: ShareRenderContext): string;
+  /** Uses the upright 800 faces: load the fonts with them. */
+  heavy?: true;
 }
 
 export type ShareStyleGroupId = "classic" | "designed" | "apps" | "sport" | "race";
@@ -21,7 +23,7 @@ export type ShareStyleGroupId = "classic" | "designed" | "apps" | "sport" | "rac
 /** Display order of the style strip. Every registered style appears in exactly one group. */
 export const SHARE_STYLE_GROUPS: readonly { id: ShareStyleGroupId; name: string; styles: readonly ShareStyleId[] }[] = [
   { id: "classic", name: "คลาสสิก", styles: ["glass", "hud", "paper", "minimal"] },
-  { id: "designed", name: "ดีไซน์", styles: ["sheet", "ring", "bento", "poster", "neon", "stack", "medal", "bib", "receipt", "matrix", "scoreboard", "cover", "trail", "timeline", "swiss", "postcard"] },
+  { id: "designed", name: "ดีไซน์", styles: ["flyover", "sheet", "ring", "bento", "poster", "neon", "stack", "medal", "bib", "receipt", "matrix", "scoreboard", "cover", "trail", "timeline", "swiss", "postcard"] },
   { id: "apps", name: "สไตล์แอป", styles: ["playing", "post", "chat", "feed", "bubble", "moments", "directions", "guide", "listing", "notes", "checklist", "gram", "episode", "reel", "cart", "course"] },
   { id: "sport", name: "สปอร์ตแบรนด์", styles: ["drop", "campaign", "retro", "heritage"] },
   { id: "race", name: "สลิปงานวิ่ง", styles: ["bs21"] },
@@ -74,12 +76,13 @@ export const SHARE_STYLE_NAMES: Record<ShareStyleId, string> = {
   cart: "Cart",
   course: "Course",
   bs21: "BS21",
+  flyover: "Flyover",
 };
 
-/** Styles that draw no Route Shape, so they have nowhere to put Map Context. Known without loading a renderer, so the switch can say why it is off. */
-const NO_ROUTE_STYLES: readonly ShareStyleId[] = ["checklist"];
+/** Styles with nowhere to put Map Context: no Route Shape, or a real map already. Known without loading a renderer, so the switch can say why it is off. */
+const NO_MAP_CONTEXT_STYLES: readonly ShareStyleId[] = ["checklist", "flyover"];
 export const SHARE_STYLE_MAP_CONTEXT = Object.fromEntries(
-  (Object.keys(SHARE_STYLE_NAMES) as ShareStyleId[]).map((id) => [id, !NO_ROUTE_STYLES.includes(id)]),
+  (Object.keys(SHARE_STYLE_NAMES) as ShareStyleId[]).map((id) => [id, !NO_MAP_CONTEXT_STYLES.includes(id)]),
 ) as Record<ShareStyleId, boolean>;
 
 const LOADERS: Record<ShareStyleId, () => Promise<ShareStyle>> = {
@@ -124,6 +127,7 @@ const LOADERS: Record<ShareStyleId, () => Promise<ShareStyle>> = {
   cart: () => import("./cart").then((m) => m.cart),
   course: () => import("./course").then((m) => m.course),
   bs21: () => import("./bs21").then((m) => m.bs21),
+  flyover: () => import("./flyover").then((m) => m.flyover),
 };
 
 const loaded = new Map<ShareStyleId, ShareStyle>();

@@ -1,5 +1,8 @@
 // Year Races straight onto a 2D canvas: the map underneath, the routes, the words. The preview swaps the map for the province boundaries.
 import { formatNumber } from "../formatters";
+import { mercatorX, mercatorY, perspective, project, smooth, type Camera } from "../real-map/camera";
+import type { MapView } from "../real-map/map";
+import { alpha, createMapPlayback } from "../real-map/playback";
 import { BRAND_MARK } from "../share-card/model";
 import { formatShareTimer } from "../share-card/metrics";
 import { COLOR_THEMES, type ColorTheme } from "../share-card/themes";
@@ -8,12 +11,8 @@ import { STORY_SIZE } from "./cards/contract";
 import { clipFont, context2d, paintText, type ClipWeight } from "./clip-canvas";
 import type { ClipPainter } from "./clips";
 import { clamp, raceColors } from "./lines";
-import type { RacesOptions, WrapOptions } from "./options";
-import {
-  ENDING_SECONDS, layoutEnding, mercatorX, mercatorY, perspective, project, racesAt, racesSeconds,
-  type Camera, type EndingLayout, type Race, type RacesMoment, type RacesStory,
-} from "./races";
-import type { RacesView } from "./races-map";
+import type { WrapOptions } from "./options";
+import { ENDING_SECONDS, layoutEnding, racesAt, racesSeconds, type EndingLayout, type Race, type RacesMoment, type RacesStory } from "./races";
 
 const { width: W, height: H } = STORY_SIZE;
 const MARGIN = 72;
@@ -26,18 +25,8 @@ const NAME = { x: MARGIN + 32, size: 96, smallest: 60, twoLines: 72, baseline: 1
 /** On the ending every route is drawn by this second, and the picture rests. */
 const ENDING_DRAWN = ENDING_SECONDS - 2;
 const ENDING_DRAW = 0.8;
-/** Tiles are asked for this far ahead of the clock, looking at the camera this often. */
-const AHEAD_SECONDS = 6;
-const AHEAD_STEP = 0.2;
-/** How long live playback may go on without the map's detail before the clock waits for it. */
-const COARSE_SECONDS = 0.8;
-
-const smooth = (value: number) => {
-  const t = clamp(value);
-  return t * t * (3 - 2 * t);
-};
-
-const alpha = (color: string, share: number) => color + Math.round(share * 255).toString(16).padStart(2, "0");
+/** How far inside the edge of the map the fade reaches: less on the opening, which the map fills. */
+const EDGE_FADE = { opening: 24, ending: 70 };
 
 /** Text with a rim of the background, so it reads over the map. */
 function rimmed(context: CanvasRenderingContext2D, value: string, x: number, y: number, weight: ClipWeight, size: number, color: string, rim: string, align: CanvasTextAlign): void {
@@ -112,35 +101,6 @@ function fitName(context: CanvasRenderingContext2D, name: string): FittedName {
   return { lines, size: Math.min(NAME.twoLines, NAME.size * room / widest) };
 }
 
-/** How far inside the edge of the map the fade reaches: less on the opening, which the map fills. */
-const EDGE_FADE = { opening: 24, ending: 70 };
-
-/**
- * The map is drawn in whole tiles, those of the view's zoom that touch the archive's bounds. Where a view shows past them it fades into the
- * background instead of ending in a line.
- */
-function fadeEdges(context: CanvasRenderingContext2D, camera: Camera, [west, south, east, north]: readonly [number, number, number, number], background: string, reach: number): void {
-  // A tile is 512 of the map's own pixels, 256 of the frame's.
-  const tiles = 2 ** Math.max(0, Math.floor(Math.log2(camera.scale / 256)));
-  const [left, top] = project(camera, [Math.floor(mercatorX(west) * tiles) / tiles, Math.floor(mercatorY(north) * tiles) / tiles]);
-  const [right, bottom] = project(camera, [Math.ceil(mercatorX(east) * tiles) / tiles, Math.ceil(mercatorY(south) * tiles) / tiles]);
-  // [edge, towards the inside, vertical edge]
-  for (const [edge, inward, vertical] of [[left, 1, true], [right, -1, true], [top, 1, false], [bottom, -1, false]] as const) {
-    const size = vertical ? W : H;
-    const inner = edge + inward * reach;
-    // Only an edge that is on screen ends anything.
-    if (inward > 0 ? edge <= 0 : edge >= size) continue;
-    const gradient = context.createLinearGradient(vertical ? edge : 0, vertical ? 0 : edge, vertical ? inner : 0, vertical ? 0 : inner);
-    gradient.addColorStop(0, background);
-    gradient.addColorStop(1, alpha(background, 0));
-    context.fillStyle = gradient;
-    // Past the edge the first stop carries on, solid.
-    const from = inward > 0 ? 0 : inner, length = inward > 0 ? inner : size - inner;
-    if (vertical) context.fillRect(from, 0, length, H);
-    else context.fillRect(0, from, W, length);
-  }
-}
-
 /** Everything on top of the map, for one moment. Holds only what never changes with the look. */
 function createOverlay(context: CanvasRenderingContext2D, story: RacesStory) {
   context.font = clipFont(600, LABEL_SIZE);
@@ -161,10 +121,10 @@ function createOverlay(context: CanvasRenderingContext2D, story: RacesStory) {
 
   const route = (camera: Camera, race: Race, i: number, drawn: number, color: string, rim: string, current: boolean) => {
     if (drawn >= 1 && spans[i]! * camera.scale < DOT_BELOW) {
-      dot(context, perspective(camera, race.points[0]!), 13, color, rim);
+      dot(context, perspective(camera, race.points[0]!, STORY_SIZE), 13, color, rim);
       return;
     }
-    const head = strokeRoute(context, race.points.map((point) => perspective(camera, point)), race.shares, drawn, color, rim, LINE_WIDTH);
+    const head = strokeRoute(context, race.points.map((point) => perspective(camera, point, STORY_SIZE)), race.shares, drawn, color, rim, LINE_WIDTH);
     if (current && drawn < 1) dot(context, head, LINE_WIDTH * 1.5, color, "#FFFFFF");
   };
 
@@ -263,7 +223,7 @@ export function createRacesPreview(canvas: HTMLCanvasElement, story: RacesStory)
         for (const { rings } of province.polygons) {
           for (const ring of rings) {
             ring.forEach(([lon, lat], i) => {
-              const [x, y] = project(moment.camera, [mercatorX(lon), mercatorY(lat)]);
+              const [x, y] = project(moment.camera, [mercatorX(lon), mercatorY(lat)], STORY_SIZE);
               if (i) context.lineTo(x, y);
               else context.moveTo(x, y);
             });
@@ -289,55 +249,39 @@ export async function createRacesPainter(canvas: HTMLCanvasElement, story: Races
   const context = context2d(canvas);
   const overlay = createOverlay(context, story);
   // Named nowhere else: the map's code is fetched only when a clip is played or saved.
-  const { createRacesMap } = await import("./races-map");
-  const map = await createRacesMap(story, tilesUrl);
+  const { createRealMap } = await import("../real-map/map");
+  const map = await createRealMap({ provinces: story.map, lit: story.provinces, tilesUrl, size: STORY_SIZE });
   /** The first Race raced in each province: its colour comes on as that Race is reached. */
   const firsts = story.provinces.map((province) => story.races.findIndex((race) => race.province === province));
 
-  const viewOf = (options: WrapOptions, moment: RacesMoment): RacesView => ({
+  const viewOf = (options: WrapOptions, moment: RacesMoment): MapView => ({
     camera: moment.camera, close: moment.close, theme: COLOR_THEMES[options.races.themeId], detail: options.races.detail,
     lit: firsts.map((first) => (moment.race === null || first > moment.race ? 0 : first < moment.race ? 1 : moment.lit)),
   });
 
-  /** The stretch of the clip already asked for, and under which timing. */
-  let scanned: { key: string; from: number; to: number } | null = null;
-  const lookAhead = (races: RacesOptions, seconds: number) => {
-    const key = `${races.secondsPerRace} ${races.detail}`;
-    if (!scanned || scanned.key !== key || seconds < scanned.from || seconds > scanned.to) scanned = { key, from: seconds, to: seconds };
-    const until = Math.min(racesSeconds(story, races), seconds + AHEAD_SECONDS);
-    const cameras: Camera[] = [];
-    while (scanned.to < until) cameras.push(racesAt(story, races, scanned.to = Math.min(until, scanned.to + AHEAD_STEP)).camera);
-    scanned.from = seconds;
-    if (cameras.length) map.fetchAhead(cameras);
-  };
-  /** The latest moment played with all its detail. */
-  let sharp = 0;
+  /** Those of the call under way: the map's script reads them. */
+  let chosen: WrapOptions;
+  const playback = createMapPlayback(map, STORY_SIZE, () => ({
+    key: `${chosen.races.secondsPerRace} ${chosen.races.detail}`,
+    seconds: racesSeconds(story, chosen.races),
+    viewAt: (seconds) => viewOf(chosen, racesAt(story, chosen.races, seconds)),
+    fade: (seconds) => (racesAt(story, chosen.races, seconds).done ? EDGE_FADE.ending : EDGE_FADE.opening),
+  }));
 
   return {
     ready(options, seconds, playing) {
-      lookAhead(options.races, seconds);
-      const moment = racesAt(story, options.races, seconds);
-      const next = racesAt(story, options.races, seconds + 1 / 30).camera;
-      const gliding = next.x !== moment.camera.x || next.y !== moment.camera.y || next.scale !== moment.camera.scale;
-      const missing = seconds - sharp;
-      const drawable = map.show(viewOf(options, moment), playing && gliding && missing >= 0 && missing < COARSE_SECONDS);
-      if (map.isWhole()) sharp = seconds;
-      return drawable;
+      chosen = options;
+      return playback.ready(seconds, playing);
     },
     whenReady(options, seconds, signal) {
-      lookAhead(options.races, seconds);
-      return map.whenShown(viewOf(options, racesAt(story, options.races, seconds)), signal);
+      chosen = options;
+      return playback.whenReady(seconds, signal);
     },
     draw(options, seconds) {
-      const moment = racesAt(story, options.races, seconds);
-      // Draws the view unless it is already on the canvas; `ready` has said it may be drawn.
-      map.show(viewOf(options, moment));
-      context.globalAlpha = 1;
-      context.drawImage(map.canvas, 0, 0, W, H);
-      context.globalAlpha = 1 - moment.close;
-      if (context.globalAlpha > 0) fadeEdges(context, moment.camera, map.bounds, COLOR_THEMES[options.races.themeId].background, moment.done ? EDGE_FADE.ending : EDGE_FADE.opening);
-      overlay(options, moment);
+      chosen = options;
+      playback.draw(context, seconds);
+      overlay(options, racesAt(story, options.races, seconds));
     },
-    dispose: () => map.dispose(),
+    dispose: () => playback.dispose(),
   };
 }

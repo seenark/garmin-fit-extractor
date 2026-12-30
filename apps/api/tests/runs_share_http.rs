@@ -285,7 +285,7 @@ async fn coach_and_full_exports_never_carry_share_fields() {
         if mode == "coach" {
             assert!(text.contains("Tempo"), "coach export lost its plan context");
         }
-        for forbidden in ["routeShape", "matchedWorkout", "tilesUrl"] {
+        for forbidden in ["routeShape", "matchedWorkout", "tilesUrl", "raceName"] {
             assert!(
                 !text.contains(forbidden),
                 "{mode} export carries {forbidden}"

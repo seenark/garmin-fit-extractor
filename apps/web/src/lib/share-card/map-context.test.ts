@@ -179,8 +179,8 @@ describe("route backdrop", () => {
   });
 
   test("above 0 every style gets one plate in the theme surface colour at that opacity, under the route", () => {
-    // Checklist shows no route at all.
-    for (const style of styles.filter((id) => id !== "checklist")) {
+    // Checklist shows no route at all; Flyover takes no photo or transparent background, so it never has a plate.
+    for (const style of styles.filter((id) => id !== "checklist" && id !== "flyover")) {
       const svg = draw(style, { ...photo, routeBackdrop: .6 });
       expect(svg.split("data-share-plate").length - 1).toBe(1);
       expect(svg).toMatch(/data-share-plate="" [^>]*fill-opacity="0\.6"/);

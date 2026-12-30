@@ -2,6 +2,7 @@ use crate::{
     app::{AppState, MapTiles},
     auth::AuthenticatedUser,
     error::ApiError,
+    routes::race_name,
     runs::{
         export, history, import, ingest, jobs, legacy, route_shape, store,
         stream::OBSERVATION_RULE, view,
@@ -307,14 +308,23 @@ async fn detail(
     value["localDate"] = Value::Null;
     value["matchedWorkout"] = Value::Null;
     value["routeShape"] = Value::Null;
-    let share = sqlx::query("SELECT a.local_date::text AS local_date, (SELECT json_build_object('title',p.title,'kind',p.kind)::text FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2")
+    let mut race = None;
+    let share = sqlx::query("SELECT a.local_date::text AS local_date, a.race_name, (a.summary_projection->'routeShape'->'points'->0)::text AS point, (a.summary_projection->'frame')::text AS frame, (SELECT json_build_object('title',p.title,'kind',p.kind)::text FROM planned_workouts p WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1) AS workout FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2")
         .bind(user_id.to_string()).bind(activity.to_string()).fetch_optional(&state.db).await.map_err(database)?;
     if let Some(share) = share {
-        value["localDate"] = json!(
-            share
-                .try_get::<Option<String>, _>("local_date")
-                .map_err(database)?
-        );
+        let local_date: Option<String> = share.try_get("local_date").map_err(database)?;
+        value["localDate"] = json!(local_date);
+        if let Some(day) = local_date {
+            race = Some(race_name::Race {
+                id: activity.to_string(),
+                day,
+                own: share.try_get("race_name").map_err(database)?,
+                start: race_name::stored_start(
+                    share.try_get("point").map_err(database)?,
+                    share.try_get("frame").map_err(database)?,
+                ),
+            });
+        }
         if let Some(workout) = share
             .try_get::<Option<String>, _>("workout")
             .map_err(database)?
@@ -326,6 +336,16 @@ async fn detail(
     let owner = user_id.to_string();
     value["id"] = json!(activity.to_string());
     add_run_icons(&state.db, &owner, std::slice::from_mut(&mut value)).await?;
+    // Set here, not in `detail_value`: the Race Name is for the owner's web run page only.
+    let race = race.filter(|_| value["runType"].as_str().is_some_and(race_name::is_race));
+    value["raceName"] = match race {
+        Some(race) => json!(
+            race_name::names(&state.db, &owner, &[race])
+                .await?
+                .remove(&activity.to_string())
+        ),
+        None => Value::Null,
+    };
     value["shoeUsages"] =
         super::shoes::usages_json(&state.db, &owner, &activity.to_string()).await?;
     if let Some(manifest) = value["revisionId"].as_str().map(str::to_owned) {

@@ -8,6 +8,14 @@ export interface FrameRenderer {
   inline(progress: number): string | null;
 }
 
+/** A moving picture under the SVG, for one FrameSource. `progress` is the SVG's own 0..1. */
+export interface FrameBackdrop {
+  ready(progress: number, playing: boolean): boolean;
+  whenReady(progress: number, signal?: AbortSignal): Promise<void>;
+  draw(context: CanvasRenderingContext2D, progress: number): void;
+  dispose(): void;
+}
+
 /**
  * What the shared PNG save, Share Video, Replay and save menu draw from. Build it with `useMemo`: its identity
  * is the cache key, so a new object means "different pixels" and a stable one means nothing needs redrawing.
@@ -21,4 +29,6 @@ export interface FrameSource {
   transparent: boolean;
   /** Loads fonts and style assets. */
   load(): Promise<FrameRenderer>;
+  /** Opens the moving background; absent for a style without one. The preview and Replay share the one from `preview`, a save opens its own. */
+  backdrop?: { preview(): Promise<FrameBackdrop>; open(): Promise<FrameBackdrop> };
 }

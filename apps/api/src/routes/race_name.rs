@@ -81,6 +81,15 @@ pub fn start(point: &Value, frame: &Value) -> Option<(f64, f64)> {
     Some((north - v * (north - south), west + u * (east - west)))
 }
 
+/// `start` from the two JSON texts a query selects out of `summary_projection`; NULL or unreadable is no start.
+pub fn stored_start(point: Option<String>, frame: Option<String>) -> Option<(f64, f64)> {
+    let parse = |text: Option<String>| {
+        text.and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .unwrap_or(Value::Null)
+    };
+    start(&parse(point), &parse(frame))
+}
+
 /// Great-circle distance between two (latitude, longitude) points.
 fn meters(a: (f64, f64), b: (f64, f64)) -> f64 {
     let (from, to) = (a.0.to_radians(), b.0.to_radians());
@@ -140,18 +149,14 @@ pub async fn names(
             .fetch_all(pool)
             .await
             .map_err(database)?;
-        let parse = |text: Option<String>| {
-            text.and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                .unwrap_or(Value::Null)
-        };
         for row in &rows {
             let run_type: Option<String> = row.try_get("run_type").map_err(database)?;
             if !run_type.is_some_and(|name| is_race(&name)) {
                 continue;
             }
-            let point = parse(row.try_get("point").map_err(database)?);
-            let frame = parse(row.try_get("frame").map_err(database)?);
-            let Some(start) = start(&point, &frame) else {
+            let point = row.try_get("point").map_err(database)?;
+            let frame = row.try_get("frame").map_err(database)?;
+            let Some(start) = stored_start(point, frame) else {
                 continue;
             };
             candidates.push(Candidate {
@@ -271,17 +276,14 @@ async fn set(
         .map_err(database)?
         .ok_or_else(ApiError::not_found)?;
     let found = if race {
-        let parse = |column: &str| -> Result<Value, ApiError> {
-            let text: Option<String> = row.try_get(column).map_err(database)?;
-            Ok(text
-                .and_then(|text| serde_json::from_str(&text).ok())
-                .unwrap_or(Value::Null))
-        };
         let own = Race {
             id: activity.clone(),
             day: row.try_get("day").map_err(database)?,
             own: name,
-            start: start(&parse("point")?, &parse("frame")?),
+            start: stored_start(
+                row.try_get("point").map_err(database)?,
+                row.try_get("frame").map_err(database)?,
+            ),
         };
         names(&state.db, &owner, &[own]).await?.remove(&activity)
     } else {

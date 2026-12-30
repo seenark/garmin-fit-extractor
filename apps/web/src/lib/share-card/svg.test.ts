@@ -96,7 +96,7 @@ describe("pinned input", () => {
     const pinned = pinShareInput(detail as never);
     detail.summary.distanceMeters = 1;
     expect(pinned.summary.distanceMeters).toBe(10001);
-    expect(Object.keys(pinned).sort()).toEqual(["localDate", "matchedWorkout", "revisionId", "routeShape", "series", "startTime", "summary"]);
+    expect(Object.keys(pinned).sort()).toEqual(["localDate", "matchedWorkout", "raceName", "revisionId", "routeShape", "series", "startTime", "summary"]);
     expect(Object.isFrozen(pinned.summary)).toBe(true);
   });
 });

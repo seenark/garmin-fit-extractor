@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Flyover, and Race Names on Share Cards
+
+- New Share Style "Flyover": the Share Video starts on Thailand, flies down to the run and draws its route on a real, tilted map, then rests on the title, province, date and the chosen numbers. The PNG is that last picture. It works at 9:16, 4:5 and 1:1 and in every Color Theme.
+- The runner chooses whether the video starts on the whole country or on the province, and how much of the map shows: full, streets and buildings, or the route only. The map shows where the run really started and finished.
+- Flyover needs a run with GPS that started in Thailand; other runs say why it is not available. The photo and transparent backgrounds, the Split table and Map Context do not apply to it, and come back as they were in the other styles.
+- A Race with a Race Name uses it as the title of every Share Card, before the planned workout's title. A title typed on the card still wins and does not change the Race Name.
+
 ## Unreleased — Year Races and Race Names
 
 - New Year Wrap format "สนามที่ไปแข่ง" (Year Races): a clip that starts on Thailand, travels to each Race of the year in date order, draws its route on a real map with streets, buildings and water, and ends on the provinces raced in with the totals. Races without GPS or outside Thailand are left out. A year without a Race on the map does not offer it.

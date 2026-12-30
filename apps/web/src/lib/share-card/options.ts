@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MapDetail } from "../real-map/detail";
 import { SHARE_METRIC_IDS, type ShareMetric } from "./metrics";
 import { COLOR_THEMES, DEFAULT_COLOR_THEME_ID, type ColorThemeId } from "./themes";
 import { SHARE_STYLE_NAMES } from "./styles";
@@ -42,7 +43,8 @@ export type ShareStyleId =
   | "reel"
   | "cart"
   | "course"
-  | "bs21";
+  | "bs21"
+  | "flyover";
 export type ShareSize = "story" | "portrait" | "square";
 export type ShareBackground = "theme" | "photo" | "transparent";
 
@@ -76,6 +78,10 @@ export interface ShareOptions {
   mapRoundness: number;
   /** Opacity of a plate in the theme's surface colour under the route and Map Context: 0 none .. 1 solid. Only used over a photo or transparent background. */
   routeBackdrop: number;
+  /** Flyover: where the camera starts. */
+  flyoverOpening: "country" | "province";
+  /** Flyover: how much of the map shows around the route. */
+  flyoverDetail: MapDetail;
 }
 
 const defaults: ShareOptions = {
@@ -83,6 +89,7 @@ const defaults: ShareOptions = {
   hero: ["distance", "timer"], secondary: ["pace", "heartRate", "elevationGain"],
   showSplits: true, showRoute: true, showBrandMark: true, background: "theme", cropX: .5, cropY: .5,
   mapContext: false, mapFade: .5, mapRoundness: .5, routeBackdrop: 0,
+  flyoverOpening: "country", flyoverDetail: "full",
 };
 export const DEFAULT_SHARE_OPTIONS: Readonly<ShareOptions> = Object.freeze(defaults);
 
@@ -106,6 +113,8 @@ const fields = {
   mapFade: mapAmount,
   mapRoundness: mapAmount,
   routeBackdrop: mapAmount,
+  flyoverOpening: z.enum(["country", "province"]),
+  flyoverDetail: z.enum(["full", "streets", "route"]),
 } satisfies Record<keyof ShareOptions, z.ZodType>;
 
 export function parseShareOptions(value: unknown): ShareOptions {
@@ -116,4 +125,14 @@ export function parseShareOptions(value: unknown): ShareOptions {
     if (parsed.success) result[key] = parsed.data;
   }
   return result as unknown as ShareOptions;
+}
+
+/**
+ * The options a style really uses. Flyover's background is the real map and its route is always shown, so background, crop, Splits,
+ * the route switch and Map Context do not apply to it. What the runner chose is not touched.
+ */
+export function optionsInForce(options: ShareOptions): ShareOptions {
+  if (options.style !== "flyover") return options;
+  const { background, cropX, cropY, mapContext, mapFade, mapRoundness, routeBackdrop } = DEFAULT_SHARE_OPTIONS;
+  return { ...options, background, cropX, cropY, mapContext, mapFade, mapRoundness, routeBackdrop, showSplits: false, showRoute: true };
 }

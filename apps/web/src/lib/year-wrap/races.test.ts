@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { perspective, project, type Camera } from "../real-map/camera";
 import type { SummaryRow } from "../summary-card/summary-api";
+import { STORY_SIZE } from "./cards/contract";
 import { overlaps, type Box } from "./provinces";
 import data from "./provinces.json";
 import { parseProvinces } from "./provinces-map";
-import { buildRaces, layoutEnding, perspective, project, racesAt, racesSeconds, racesSummary, type Camera, type RacesStory } from "./races";
+import { buildRaces, layoutEnding, racesAt, racesSeconds, racesSummary, type RacesStory } from "./races";
 
 const map = parseProvinces(data);
 
@@ -114,7 +116,7 @@ describe("the camera", () => {
         expect(resting).toEqual(arrived);
         expect(racesAt(far, options(p, "route"), start + travel / 2).camera).not.toEqual(arrived);
         for (const point of race.points) {
-          const [x, y] = project(arrived, point);
+          const [x, y] = project(arrived, point, STORY_SIZE);
           expect(x).toBeGreaterThanOrEqual(129.9);
           expect(x).toBeLessThanOrEqual(950.1);
           expect(y).toBeGreaterThanOrEqual(359.9);
@@ -131,7 +133,7 @@ describe("the camera", () => {
       const { camera } = racesAt(story, options(), start + travel + 1e-6);
       expect(camera.pitch).toBe(55);
       for (const point of race.points) {
-        const [x, y] = perspective(camera, point);
+        const [x, y] = perspective(camera, point, STORY_SIZE);
         expect(x).toBeGreaterThanOrEqual(89.9);
         expect(x).toBeLessThanOrEqual(990.1);
         expect(y).toBeGreaterThanOrEqual(329.9);

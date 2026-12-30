@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { MapFailure } from "../../lib/real-map/failure";
 import { downloadPng } from "../../lib/share-card/raster";
 import { downloadMp4, shareVideoSupport } from "../../lib/share-card/video-file";
 import { STORY_SIZE } from "../../lib/year-wrap/cards/contract";
-import { ClipFailure } from "../../lib/year-wrap/clips";
 import { HOLD_MS } from "../../lib/year-wrap/player";
 
 // What both Year Wrap players share: the chrome, the press on a tap zone and the two ways of saving.
@@ -119,7 +119,7 @@ export function useSaves(): Saves {
       downloadMp4(blob, name);
       setStatus({ text: "ส่งวิดีโอให้เบราว์เซอร์แล้ว ตรวจรายการดาวน์โหลด", alert: false });
     } catch (failure) {
-      if (!controller.signal.aborted && !isAbort(failure)) setStatus({ text: failure instanceof ClipFailure ? failure.message : "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true });
+      if (!controller.signal.aborted && !isAbort(failure)) setStatus({ text: failure instanceof MapFailure ? failure.message : "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true });
     } finally {
       if (videoRun.current === controller) { videoRun.current = null; setVideoProgress(null); }
     }

@@ -1,6 +1,7 @@
 import { useId, useState, type ChangeEvent, type CompositionEvent, type ReactNode } from "react";
 import { HIDEABLE_CARDS } from "../../lib/year-wrap/cards/registry";
-import { ART_TEXT_MAX, cleanArtText, cleanTagline, CLIP_SECONDS, RACE_SECONDS, type ClipId, type MapDetail, type PhotoClipOptions, type WrapFormat, type WrapOptions } from "../../lib/year-wrap/options";
+import type { MapDetail } from "../../lib/real-map/detail";
+import { ART_TEXT_MAX, cleanArtText, cleanTagline, CLIP_SECONDS, RACE_SECONDS, type ClipId, type PhotoClipOptions, type WrapFormat, type WrapOptions } from "../../lib/year-wrap/options";
 import { BackgroundPicker } from "../share/background-picker";
 import { PhotoCrop } from "../share/photo-crop";
 import { ThemeChips } from "../share/theme-chips";

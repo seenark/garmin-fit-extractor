@@ -1,8 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MapFailure } from "../../lib/real-map/failure";
 import { STORY_SIZE } from "../../lib/year-wrap/cards/contract";
 import { renderClipPng, renderClipVideo } from "../../lib/year-wrap/clip-export";
-import { ClipFailure, type Clip, type ClipPainter } from "../../lib/year-wrap/clips";
+import type { Clip, ClipPainter } from "../../lib/year-wrap/clips";
 import { loadLinesFonts } from "../../lib/year-wrap/lines-fonts";
 import type { WrapOptions } from "../../lib/year-wrap/options";
 import { usePress, useReducedMotion, useSaves, WrapTop } from "./wrap-shared";
@@ -17,7 +18,7 @@ const MAKE_LIMIT_MS = 30_000;
 
 interface Failure { text: string; retry: boolean }
 const STALLED: Failure = { text: "โหลดแผนที่ไม่สำเร็จ", retry: true };
-const failureOf = (reason: unknown): Failure => reason instanceof ClipFailure
+const failureOf = (reason: unknown): Failure => reason instanceof MapFailure
   ? { text: reason.message, retry: reason.kind !== "unsupported" }
   : { text: "เล่นคลิปไม่สำเร็จ", retry: true };
 

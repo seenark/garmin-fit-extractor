@@ -1,6 +1,7 @@
+import type { RunPlace } from "./flyover";
 import { metricView, type MetricSource, type MetricView } from "./metrics";
 import type { MapContextImage } from "./map-context";
-import { SHARE_SIZES, type ShareBackground, type ShareOptions, type ShareSize } from "./options";
+import { optionsInForce, SHARE_SIZES, type ShareBackground, type ShareOptions, type ShareSize } from "./options";
 import { SHARE_STYLE_MAP_CONTEXT } from "./styles";
 import { COLOR_THEMES, type ColorTheme } from "./themes";
 import { computeSplits } from "./splits";
@@ -16,8 +17,12 @@ export interface ShareInput extends MetricSource {
   localDate: string | null;
   routeShape: RunDetail["routeShape"];
   matchedWorkout: RunDetail["matchedWorkout"];
+  /** The Race Name of this run, own or shared; null when it has none. */
+  raceName: string | null;
   /** Rendered Map Context for this revision's route, once the share screen has made it. Not part of the pinned run data. */
   mapImage?: MapContextImage | null;
+  /** Where the run was on the real map, once the share screen knows. Not part of the pinned run data. */
+  place?: RunPlace | null;
 }
 
 function deepFreeze<T>(value: T): Readonly<T> {
@@ -33,7 +38,13 @@ export function pinShareInput(detail: RunDetail & { revisionId: string }): Share
     revisionId: detail.revisionId, startTime: detail.startTime, localDate: detail.localDate,
     summary: detail.summary, series: detail.view?.series.lines ?? [],
     routeShape: detail.routeShape, matchedWorkout: detail.matchedWorkout,
+    raceName: detail.raceName?.name ?? null,
   }));
+}
+
+/** The title a card carries until the runner types one. */
+export function defaultShareTitle(input: Pick<ShareInput, "raceName" | "matchedWorkout">): string {
+  return input.raceName || input.matchedWorkout?.title.trim() || DEFAULT_TITLE;
 }
 
 /** Piecewise-linear curve, x ascending; clamps outside its ends. */
@@ -126,21 +137,29 @@ export interface ShareCardModel {
   timeOfDay: { start: string; finish: string } | null;
   /** Translucent plate under the route (and its Map Context), set only over a photo or transparent background with a route and a value above 0. */
   plate: { opacity: number; roundness: number } | null;
+  /** Set only for Flyover, once the run's place on the real map is known. */
+  place: RunPlace | null;
+  /** What Flyover draws from, from the options and the date; `row` is whether any secondary number is chosen, `day` is YYYY-MM-DD behind `date`. */
+  flyover: { opening: ShareOptions["flyoverOpening"]; detail: ShareOptions["flyoverDetail"]; row: boolean; day: string | null };
 }
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
-/** "02 DEC 2026" from the activity's local date; without one, from startTime in the browser time zone. */
-export function formatShareDate(localDate: string | null, startTime: string | null): string | null {
-  const match = localDate ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(localDate) : null;
-  if (match) {
-    const [, year, month, day] = match;
-    const index = Number(month) - 1;
-    if (index >= 0 && index < 12 && Number(day) >= 1 && Number(day) <= 31) return `${day} ${MONTHS[index]} ${year}`;
-  }
+/** YYYY-MM-DD: the activity's local date; without a usable one, the day of startTime in the browser time zone. */
+function shareDay(localDate: string | null, startTime: string | null): string | null {
+  const match = localDate ? /^\d{4}-(\d{2})-(\d{2})$/.exec(localDate) : null;
+  if (match && Number(match[1]) >= 1 && Number(match[1]) <= 12 && Number(match[2]) >= 1 && Number(match[2]) <= 31) return localDate;
   const date = startTime ? new Date(startTime) : null;
   if (!date || Number.isNaN(date.getTime())) return null;
-  return `${String(date.getDate()).padStart(2, "0")} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** "02 DEC 2026" for the day of `shareDay`. */
+export function formatShareDate(localDate: string | null, startTime: string | null): string | null {
+  const day = shareDay(localDate, startTime);
+  if (!day) return null;
+  const [year, month, date] = day.split("-");
+  return `${date} ${MONTHS[Number(month) - 1]} ${year}`;
 }
 
 const clock = (date: Date) => `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
@@ -153,14 +172,15 @@ export function formatTimeOfDay(startTime: string | null, summary: Pick<ShareInp
   return { start: clock(start), finish: clock(new Date(start.getTime() + Math.round(duration) * 1000)) };
 }
 
-export function buildShareCardModel(input: ShareInput, options: ShareOptions): ShareCardModel {
+export function buildShareCardModel(input: ShareInput, chosen: ShareOptions): ShareCardModel {
+  const options = optionsInForce(chosen);
   const { width, height } = SHARE_SIZES[options.size];
   const splits = options.showSplits ? computeSplits(input.summary, input.series) : null;
   return {
     width, height, size: options.size,
     theme: COLOR_THEMES[options.theme],
     backdrop: options.background,
-    title: options.title ?? (input.matchedWorkout?.title.trim() || DEFAULT_TITLE),
+    title: options.title ?? defaultShareTitle(input),
     date: formatShareDate(input.localDate, input.startTime),
     hero: options.hero.map((metric) => metricView(metric, input)),
     secondary: options.secondary.flatMap((metric) => {
@@ -177,5 +197,11 @@ export function buildShareCardModel(input: ShareInput, options: ShareOptions): S
       : null,
     timeOfDay: formatTimeOfDay(input.startTime, input.summary),
     plate: options.showRoute && options.background !== "theme" && options.routeBackdrop > 0 ? { opacity: options.routeBackdrop, roundness: options.mapRoundness } : null,
+    place: options.style === "flyover" ? input.place ?? null : null,
+    flyover: {
+      opening: options.flyoverOpening, detail: options.flyoverDetail,
+      row: options.secondary.some((metric) => metric !== null),
+      day: shareDay(input.localDate, input.startTime),
+    },
   };
 }
