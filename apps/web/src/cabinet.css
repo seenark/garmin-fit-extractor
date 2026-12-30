@@ -100,6 +100,7 @@ button.file-face { grid-template: 100% / 100%; place-content: stretch; }
 .photo-viewer-page img { block-size: 100%; inline-size: 100%; min-block-size: 0; object-fit: contain; }
 .photo-viewer-nav { display: flex; justify-content: space-between; padding-inline: var(--space-md); }
 .photo-viewer-nav button { font-size: var(--text-xl); min-inline-size: 2.75rem; }
+.photo-viewer-nav button[aria-disabled="true"] { opacity: 0.4; }
 
 /* ---- settings ---- */
 .cabinet-explain { background: var(--color-paper-2); border-radius: var(--radius-card); display: grid; font-size: var(--text-sm); gap: var(--space-2xs); padding: var(--space-sm); }

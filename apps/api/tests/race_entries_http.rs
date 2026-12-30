@@ -509,12 +509,19 @@ async fn unlinking_keeps_what_the_runner_made_or_said() {
         (&json!("finished"), &json!(2990))
     );
 
-    // A choice about who sees it keeps the entry, but it was not run.
+    // A BIB or a choice about who sees it keeps the entry, but it was not run.
     let hidden = event(&app, &who, &date, &[10_000]).await;
     let run = race(&app, &pool, &who, &date, 10_000.0, 3_000.0).await;
     let (_, link) = confirm(&app, &who, &run, &hidden, false).await;
     let path = format!("/api/v2/race-entries/{}", link["entryId"].as_str().unwrap());
-    ok(&app, "PATCH", &path, &who, Some(json!({"isPublic": false}))).await;
+    ok(
+        &app,
+        "PATCH",
+        &path,
+        &who,
+        Some(json!({"isPublic": false, "bib": "12"})),
+    )
+    .await;
     unlink(&app, &who, &run).await;
     assert_eq!(
         ok(&app, "GET", &path, &who, None).await["status"],

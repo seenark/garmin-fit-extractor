@@ -87,9 +87,10 @@ export function PhotoViewer({ files, index, onClose, downloadOriginal }: PhotoVi
           {Math.abs(i - current) <= 1 ? <img src={item.url} alt={`รูปที่ ${i + 1}`} /> : null}
         </div>)}
       </div>
+      {/* aria-disabled: a disabled button drops the focus, and the arrow keys with it. */}
       {files.length > 1 ? <div className="photo-viewer-nav">
-        <button type="button" className="quiet" aria-label="รูปก่อนหน้า" disabled={current === 0} onClick={() => go(current - 1)}>‹</button>
-        <button type="button" className="quiet" aria-label="รูปถัดไป" disabled={current >= files.length - 1} onClick={() => go(current + 1)}>›</button>
+        <button type="button" className="quiet" aria-label="รูปก่อนหน้า" aria-disabled={current === 0} onClick={() => go(current - 1)}>‹</button>
+        <button type="button" className="quiet" aria-label="รูปถัดไป" aria-disabled={current >= files.length - 1} onClick={() => go(current + 1)}>›</button>
       </div> : null}
     </dialog>,
     document.body,

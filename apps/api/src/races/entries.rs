@@ -202,10 +202,10 @@ pub async fn save(
     let cover: Option<String> = body
         .cover_file_id
         .unwrap_or_else(|| row.get("cover_file_id"));
-    // Saying something about the race makes it the runner's own; any other change still keeps the entry.
+    // Saying how the race went makes it the runner's own; any other change still keeps the entry.
     sqlx::query("UPDATE race_entries SET distance_id=$2, status=$3, bib=$4, official_time_seconds=$5, rank_overall=$6, rank_gender=$7, rank_age_group=$8, is_public=$9, show_bib=$10, show_before_race=$11, cover_file_id=$12, updated_at=now(), \
-        made_by_link=CASE WHEN (status,bib,official_time_seconds,rank_overall,rank_gender,rank_age_group) IS DISTINCT FROM ($3,$4,$5,$6,$7,$8) THEN NULL \
-        WHEN made_by_link='entry' AND (distance_id,is_public,show_bib,show_before_race,cover_file_id) IS DISTINCT FROM ($2,$9,$10,$11,$12) THEN 'status' \
+        made_by_link=CASE WHEN (status,official_time_seconds,rank_overall,rank_gender,rank_age_group) IS DISTINCT FROM ($3,$5,$6,$7,$8) THEN NULL \
+        WHEN made_by_link='entry' AND (distance_id,bib,is_public,show_bib,show_before_race,cover_file_id) IS DISTINCT FROM ($2,$4,$9,$10,$11,$12) THEN 'status' \
         ELSE made_by_link END WHERE id=$1")
         .bind(&id)
         .bind(distance)

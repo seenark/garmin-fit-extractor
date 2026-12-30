@@ -104,6 +104,10 @@ test("files: batch upload, one refused and retried, defaults, PDF warning, cover
   await expect(viewer).toContainText("2 / 2");
   await page.keyboard.press("ArrowLeft");
   await expect(viewer).toContainText("1 / 2");
+  await viewer.getByRole("button", { name: "รูปถัดไป" }).click();
+  await expect(viewer).toContainText("2 / 2");
+  await page.keyboard.press("ArrowLeft");
+  await expect(viewer).toContainText("1 / 2");
   const touch = await page.context().newCDPSession(page);
   // Real touch events: a synthesized scroll gesture does nothing on a runner without a GPU.
   async function swipe(x: number, y: number, dx: number, dy: number) {

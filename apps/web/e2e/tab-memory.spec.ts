@@ -36,6 +36,8 @@ test("a tab resumes where it was left; re-tap pops to the root, then scrolls to 
 
   await tab(page, "Runs").click();
   await expect(page).toHaveURL(/\/history(\?|$)/);
+  // The URL changes before the page does, and a new page starts at the top.
+  await expect(page.locator('a[href*="/extractions/"]').first()).toBeVisible();
 
   await page.evaluate(() => { document.body.style.minHeight = "4000px"; window.scrollTo({ top: 800, behavior: "instant" }); });
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
