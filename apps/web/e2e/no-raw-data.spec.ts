@@ -23,6 +23,8 @@ async function mockSignedIn(page: Page) {
     if (pathname === "/api/v2/runs") return json({ items: [run], total: 1, limit: 50, offset: 0 });
     if (pathname === `/api/v2/runs/${id}`) return json(detail);
     if (pathname === "/api/v2/plan") return json({ workouts: [workout], phases: [], weeks: [], runs: [] });
+    if (pathname === "/api/v2/race-events") return json({ events: [] });
+    if (pathname === "/api/v2/race-entries") return json({ entries: [] });
     if (pathname === "/api/v2/lt/current") return json({ current: ltCurrent, average: null });
     if (pathname === "/api/v2/lt/tests") return json({ items: [test30] });
     if (pathname === "/api/v2/garmin/connection") return json({ status: "connected", keyExpiresOn: "2099-01-01", daysLeft: 400 });

@@ -121,7 +121,7 @@ test("sign-in and error screens keep the shell", async ({ page }) => {
 
 // Shell navigation: fixed bottom tab bar at 390px, in both themes.
 const mockApp = async (page: import("@playwright/test").Page) => {
-  await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], workouts: [], phases: [], weeks: [], runs: [], boundariesBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
+  await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], workouts: [], phases: [], weeks: [], runs: [], events: [], entries: [], boundariesBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "R", status: "Approved" }, isAdmin: false } }));
 };
 

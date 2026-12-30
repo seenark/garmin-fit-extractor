@@ -1,5 +1,6 @@
 // Loads the synthetic test dataset into one account through the public HTTP API.
 // Usage: TEST_DATA_SESSION=<session cookie value> bun --no-env-file scripts/test-data.ts --base-url URL [--reference-date YYYY-MM-DD]
+// Race Events are shared with every account: on a server with real users, load into the Test Account only.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,6 +23,16 @@ export type Manifest = {
     distanceMeters: number;
     timerSeconds: number;
     hasGps: boolean;
+  }[];
+  /** Library events the race cases belong to; `runs` holds those cases. */
+  raceEvents: {
+    name: string;
+    firstDate: string;
+    lastDate: string;
+    province: string;
+    pin: { lat: number; lon: number };
+    distances: { meters: number }[];
+    runs: string[];
   }[];
   plannedWorkouts: { date: string; kind: string; title: string; targetDurationSeconds?: number }[];
 };
@@ -109,10 +120,44 @@ async function waitUntilReady(target: Target, ids: Record<string, string>): Prom
   }
 }
 
+const json = (method: string, body: unknown): RequestInit =>
+  ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/**
+ * Adds the dataset's Race Events once, marks their runs as Race, and confirms the half marathon when the app
+ * chose its event, which gives the account one finished Race Entry. The other runs stay as matching left them.
+ */
+async function enterRaces(target: Target, manifest: Manifest, activityIds: Record<string, string>): Promise<void> {
+  for (const { runs: _, ...event } of manifest.raceEvents) {
+    const query = new URLSearchParams({ q: event.name, around: event.firstDate });
+    const { events } = await api<{ events: { name: string; firstDate: string }[] }>(target, `/api/v2/race-events/search?${query}`);
+    if (events.some((found) => found.name === event.name && found.firstDate === event.firstDate)) continue;
+    await api(target, "/api/v2/race-events", json("POST", event));
+  }
+
+  const { items } = await api<{ items: { id: string; name: string }[] }>(target, "/api/v2/run-types");
+  const race = items.find((type) => type.name.toLowerCase() === "race")
+    ?? await api<{ id: string }>(target, "/api/v2/run-types", json("POST", { name: "Race" }));
+  const cases = new Set(manifest.raceEvents.flatMap((event) => event.runs));
+  for (const run of manifest.runs.filter((run) => cases.has(run.case))) {
+    const path = `/api/v2/runs/${activityIds[run.file]}`;
+    const { runTypeId } = await api<{ runTypeId: string | null }>(target, path);
+    if (runTypeId !== race.id) await api(target, `${path}/run-type`, json("PUT", { runTypeId: race.id }));
+  }
+
+  const half = manifest.runs.find((run) => run.case === "half-marathon")!;
+  const path = `/api/v2/runs/${activityIds[half.file]}/race`;
+  const found = await api<{ link: string | null; event: { id: string } | null; distanceId: string | null }>(target, path);
+  if (found.link === "auto") {
+    await api(target, path, json("PUT", { eventId: found.event!.id, distanceId: found.distanceId }));
+  }
+}
+
 export async function loadTestData(target: Target): Promise<{ manifest: Manifest; activityIds: Record<string, string> }> {
   return withDataset(target.referenceDate, async (manifest, directory) => {
     const activityIds = await upload(target, manifest, directory);
     await waitUntilReady(target, activityIds);
+    await enterRaces(target, manifest, activityIds);
     // Last on purpose: they mark a finished load for datasetIsCurrent.
     for (const workout of manifest.plannedWorkouts) {
       if (await hasWorkout(target, workout)) continue;

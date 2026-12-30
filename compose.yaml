@@ -25,6 +25,48 @@ services:
     networks:
       - intranet
 
+  # Docker creates the bind mount as root; RustFS runs as uid 10001 and must be able to write it.
+  rustfs-init:
+    image: rustfs/rustfs:1.0.7
+    user: root
+    entrypoint: ["chown", "10001:10001", "/data"]
+    volumes:
+      - ./race-files:/data
+    network_mode: none
+    restart: "no"
+
+  # Race files (ADR 0023). No published port: only the app talks to it.
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    # Without credentials it idles: RustFS refuses empty ones and would restart forever.
+    entrypoint:
+      [
+        "/bin/sh",
+        "-c",
+        '[ -n "$$RUSTFS_ACCESS_KEY" ] && [ -n "$$RUSTFS_SECRET_KEY" ] || exec sleep infinity; exec /entrypoint.sh rustfs'
+      ]
+    environment:
+      RUSTFS_ACCESS_KEY: ${GARMIN_FIT_S3_ACCESS_KEY:-}
+      RUSTFS_SECRET_KEY: ${GARMIN_FIT_S3_SECRET_KEY:-}
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # Read by the backup step of scripts/deploy.sh.
+      RACE_FILES_BUCKET: ${GARMIN_FIT_S3_BUCKET:-race-files}
+    mem_limit: 512m
+    volumes:
+      - ./race-files:/data
+    healthcheck:
+      test: ["CMD-SHELL", '[ -z "$$RUSTFS_ACCESS_KEY" ] || curl -fsS -o /dev/null http://127.0.0.1:9000/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
+    networks:
+      - intranet
+
   garmin-fit-extractor:
     image: ${GARMIN_FIT_IMAGE:-hadesgod/garmin-fit-extractor}:${GARMIN_FIT_TAG:-latest}
     platform: linux/amd64
@@ -47,6 +89,11 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       GARMIN_FIT_MAP_TILES: ${GARMIN_FIT_MAP_TILES:-/app/map/thailand.pmtiles}
+      GARMIN_FIT_S3_ENDPOINT: ${GARMIN_FIT_S3_ENDPOINT:-}
+      GARMIN_FIT_S3_BUCKET: ${GARMIN_FIT_S3_BUCKET:-}
+      GARMIN_FIT_S3_ACCESS_KEY: ${GARMIN_FIT_S3_ACCESS_KEY:-}
+      GARMIN_FIT_S3_SECRET_KEY: ${GARMIN_FIT_S3_SECRET_KEY:-}
+      GARMIN_FIT_RACE_FILES_MAX_GB: ${GARMIN_FIT_RACE_FILES_MAX_GB:-}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - ${GARMIN_FIT_MAP_DIR:-./map-data}:/app/map:ro

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 async function mockApp(page: Page, status = "Approved") {
-  await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0, workouts: [], phases: [], weeks: [], runs: [], boundariesBpm: null, source: "device", lthrBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
+  await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0, workouts: [], phases: [], weeks: [], runs: [], events: [], entries: [], boundariesBpm: null, source: "device", lthrBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "r", email: "r@example.test", displayName: "Runner", status }, isAdmin: false } }));
 }
 

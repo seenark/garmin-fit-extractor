@@ -29,6 +29,8 @@ async function mockApi(context: BrowserContext, userId = "runner") {
     if (pathname === "/api/v1/auth/me") return json({ user: { id: userId, email: "r@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false });
     if (pathname === `/api/v2/runs/${id}`) return json(detail);
     if (pathname === "/api/v2/plan") return json({ workouts: [workout], phases: [], weeks: [], runs: [], hrZones: { source: "device", boundariesBpm: [120, 136, 151, 166, 181, 202] } });
+    if (pathname === "/api/v2/race-events") return json({ events: [] });
+    if (pathname === "/api/v2/race-entries") return json({ entries: [] });
     if (pathname === "/api/v2/garmin/connection") return json({ status: "none" });
     return route.fulfill({ status: 404, json: { error: { code: "NOT_FOUND", message: "no" } } });
   });

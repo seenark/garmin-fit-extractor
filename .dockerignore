@@ -31,3 +31,5 @@ migration-artifacts/**
 **/implementation-*.log
 **/garmin-fit-extractor-repo
 **/running-shoe-size-advisor
+race-files
+race-files/**

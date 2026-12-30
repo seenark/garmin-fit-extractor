@@ -177,6 +177,7 @@ async function run(): Promise<void> {
     GARMIN_FIT_STATIC_DIR: resolve(repositoryRoot, "apps/web", webBuildDir),
     DATABASE_URL: databaseUrl,
     GARMIN_FIT_TEST_AUTH: "true",
+    GARMIN_FIT_TEST_RACE_FILES: "memory",
     ADMIN_USERNAME: "e2e-admin",
     ADMIN_PASSWORD_HASH: e2eAdminHash,
   };

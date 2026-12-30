@@ -29,6 +29,7 @@ async function mock(page: Page, workouts = new Map(seed().map(w => [w.id, w])), 
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
   await page.route("**/api/v2/garmin/sync", route => route.fulfill({ json: { id: "j", kind: "incremental", state: "succeeded", from: "2026-12-01", to: "2026-12-02", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] } }));
+  await page.route("**/api/v2/race-events?*", route => route.fulfill({ json: { events: [] } }));
   let next = 1;
   await page.route("**/api/v2/plan**", async route => {
     const request = route.request();
@@ -242,7 +243,7 @@ test("+ opens an action sheet: add a workout on the selected day, add a training
   const plus = page.getByRole("button", { name: "เพิ่ม", exact: true });
   await plus.click();
   const actions = page.getByRole("dialog", { name: "เพิ่ม", exact: true });
-  await expect(actions.getByRole("button")).toHaveText(["ปิด", "เพิ่มรายการซ้อม", "เพิ่มช่วงฝึก", "จัดการประเภท"]);
+  await expect(actions.getByRole("button")).toHaveText(["ปิด", "เพิ่มรายการซ้อม", "เพิ่มช่วงฝึก", "เพิ่มงานวิ่ง", "จัดการประเภท"]);
   await actions.getByRole("button", { name: "เพิ่มรายการซ้อม" }).click();
   await expect(page.getByRole("dialog", { name: "เพิ่มรายการซ้อม" }).getByLabel("วันที่")).toHaveValue("2026-12-04");
   await page.keyboard.press("Escape");

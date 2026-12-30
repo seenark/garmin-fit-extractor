@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../lib/api";
 import { formatApiError } from "../../lib/copy";
 import { formatKm } from "../../lib/formatters";
 import { setRaceName } from "../../lib/runs-api";
-import type { RaceName } from "../../lib/summary-card/summary-api";
+import type { RaceName } from "../../lib/races/types";
 import { thaiDate } from "../../lib/year-wrap/cards/copy";
 import { cleanRaceName } from "../../lib/year-wrap/options";
 import type { Race } from "../../lib/year-wrap/races";
@@ -17,6 +17,9 @@ export interface RaceNameDrafts {
   /** Saves the typed name when it says something new. `saved` is the Race's effective name. */
   commit: (id: string, saved: RaceName | null) => void;
 }
+
+/** The runner's own typed name, which is all the field holds: an event's name is not theirs to edit. */
+const ownName = (raceName: RaceName | null) => raceName?.source === "own" ? raceName.name : "";
 
 /** Lives above the settings sheet, so closing it loses neither a save in flight nor a failed one. */
 export function useRaceNames(onSaved: (id: string, raceName: RaceName | null) => void): RaceNameDrafts {
@@ -63,9 +66,7 @@ export function useRaceNames(onSaved: (id: string, raceName: RaceName | null) =>
       if (!draft) return;
       const name = cleanRaceName(draft.text).trim();
       const pending = wanted.current.has(id);
-      const current = pending ? wanted.current.get(id) ?? "" : saved?.name ?? "";
-      // Nothing new. An emptied shared name comes back: it is not the runner's to clear.
-      if (name === current || (!name && !pending && saved?.source !== "own")) {
+      if (name === (pending ? wanted.current.get(id) ?? "" : ownName(saved))) {
         if (!pending) put(id, null);
         return;
       }
@@ -74,22 +75,25 @@ export function useRaceNames(onSaved: (id: string, raceName: RaceName | null) =>
   };
 }
 
-export function RaceNames({ races, names }: { races: readonly Race[]; names: RaceNameDrafts }) {
+export function RaceNames({ races, names, event }: { races: readonly Race[]; names: RaceNameDrafts; event: (race: Race) => ReactNode }) {
   const id = useId();
   return <section className="share-section" aria-labelledby={id}>
     <h3 id={id}>ชื่อสนาม</h3>
-    <p className="share-hint">ชื่อที่คุณกรอกจะช่วยเติมให้นักวิ่งคนอื่นที่แข่งงานเดียวกัน โดยไม่บอกว่าใครกรอก</p>
-    {races.map((race) => <RaceNameField key={race.id} race={race} names={names} />)}
+    {races.map((race) => <RaceNameInput key={race.id} run={race.id} raceName={race.raceName} names={names} placeholder="ชื่อที่ใช้เฉพาะคุณ"
+      label={[thaiDate(race.localDate), race.province.name, race.distanceMeters === null ? null : `${formatKm(race.distanceMeters)} km`].filter(Boolean).join(" · ")}>
+      {event(race)}
+    </RaceNameInput>)}
   </section>;
 }
 
-function RaceNameField({ race, names }: { race: Race; names: RaceNameDrafts }) {
+export function RaceNameInput({ run, label, placeholder, raceName, names, disabled, children }: {
+  run: string; label: string; placeholder: string; raceName: RaceName | null; names: RaceNameDrafts; disabled?: boolean; children?: ReactNode;
+}) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const retry = useRef<HTMLButtonElement>(null);
-  const draft = names.drafts.get(race.id);
-  const shared = !draft && race.raceName?.source === "shared";
-  const commit = () => names.commit(race.id, race.raceName);
+  const draft = names.drafts.get(run);
+  const commit = () => names.commit(run, raceName);
   // Closing the sheet removes the field without a blur.
   const leave = useRef(commit);
   leave.current = commit;
@@ -97,18 +101,18 @@ function RaceNameField({ race, names }: { race: Race; names: RaceNameDrafts }) {
 
   return <div className="race-name">
     <div className="race-name-head">
-      <label htmlFor={id}>{[thaiDate(race.localDate), race.province.name, race.distanceMeters === null ? null : `${formatKm(race.distanceMeters)} km`].filter(Boolean).join(" · ")}</label>
+      <label htmlFor={id}>{label}</label>
       <span className="race-name-status" role="status">{draft?.saving ? "กำลังบันทึก…" : ""}</span>
     </div>
-    <input ref={input} id={id} className="wrap-text" type="text" enterKeyHint="done" autoComplete="off" placeholder={race.province.name}
-      value={draft ? draft.text : race.raceName?.name ?? ""} aria-describedby={shared ? `${id}-mark` : undefined}
+    {children}
+    <input ref={input} id={id} className="wrap-text" type="text" enterKeyHint="done" autoComplete="off" placeholder={placeholder} disabled={disabled}
+      value={draft ? draft.text : ownName(raceName)}
       // Text still being composed is left uncut, or the composition would break; it is cleaned once composed.
-      onChange={(event) => names.edit(race.id, (event.nativeEvent as InputEvent).isComposing ? event.currentTarget.value : cleanRaceName(event.currentTarget.value))}
-      onCompositionEnd={(event) => names.edit(race.id, cleanRaceName(event.currentTarget.value))}
+      onChange={(event) => names.edit(run, (event.nativeEvent as InputEvent).isComposing ? event.currentTarget.value : cleanRaceName(event.currentTarget.value))}
+      onCompositionEnd={(event) => names.edit(run, cleanRaceName(event.currentTarget.value))}
       onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) commit(); }}
       // Moving on to the retry button must not send first and take the button away.
       onBlur={(event) => { if (!retry.current || event.relatedTarget !== retry.current) commit(); }} />
-    {shared ? <p id={`${id}-mark`} className="share-hint">จากนักวิ่งคนอื่น</p> : null}
     {draft?.error ? <div className="race-name-error">
       <p role="alert">{draft.error}</p>
       <button ref={retry} type="button" className="quiet" onClick={() => { input.current?.focus(); commit(); }}>ลองอีกครั้ง</button>

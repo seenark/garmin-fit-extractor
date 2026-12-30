@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0022
 ---
 
 # Race Name ที่ผู้ใช้กรอกใช้ร่วมกันข้ามบัญชี

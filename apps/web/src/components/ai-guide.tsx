@@ -15,7 +15,7 @@ export function AiGuide() {
   const url = `${window.location.origin}/mcp`;
   return <section className="card ai-guide" id={AI_GUIDE_ID} aria-labelledby="ai-guide-title" data-testid="ai-guide">
     <h2 id="ai-guide-title">เชื่อมกับ AI</h2>
-    <p className="muted">ให้ผู้ช่วย AI อ่านการวิ่งและช่วยวางแผนซ้อมให้ คุณเลือกเองว่าจะอนุญาตอะไร</p>
+    <p className="muted">ให้ผู้ช่วย AI อ่านการวิ่ง ช่วยวางแผนซ้อม และจัดการงานวิ่งให้ คุณเลือกเองว่าจะอนุญาตอะไร</p>
 
     <div className="ai-guide-part">
       <h3>Claude (เว็บ มือถือ และเดสก์ท็อป)</h3>
@@ -32,6 +32,7 @@ export function AiGuide() {
         <li>อ่านกิจกรรมวิ่ง ค่า threshold และตารางซ้อม (จำเป็น)</li>
         <li>สร้างและแก้ไขตารางซ้อม (ไม่บังคับ)</li>
         <li>สั่งซิงก์กิจกรรมจาก Garmin (ไม่บังคับ)</li>
+        <li>เพิ่มและแก้ไขงานวิ่ง บันทึกการแข่ง ตู้เหรียญ และไฟล์ (ไม่บังคับ ถ้าเชื่อมไว้ก่อนแล้วต้องเชื่อมใหม่)</li>
       </ul>
       <p>ไม่อยากให้สิทธิ์ข้อไหนที่ไม่บังคับ ก็เอาเครื่องหมายถูกออกก่อนกดอนุญาตได้</p>
     </div>

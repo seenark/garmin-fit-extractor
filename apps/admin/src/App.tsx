@@ -12,12 +12,14 @@ import {
   lifecycle,
   listAudit,
   listUsers,
+  setRaceEditor,
   statusLabel,
   thaiError,
   type AdminUser,
   type AuditEntry,
   type UserStatus,
 } from "./api";
+import { Races } from "./races";
 
 type Session = { state: "loading" } | { state: "out"; notice?: string } | { state: "in"; username: string };
 
@@ -135,7 +137,7 @@ function LoginForm({ notice, onSignedIn }: { notice?: string; onSignedIn: (usern
 }
 
 // "Pending" tab is the approval queue; "all" lists everyone with an optional status filter.
-type Tab = "pending" | "all" | "audit";
+type Tab = "pending" | "all" | "audit" | "races";
 
 function Users({ username, onExpired }: { username: string; onExpired: () => void }) {
   const [tab, setTab] = useState<Tab>("pending");
@@ -158,7 +160,7 @@ function Users({ username, onExpired }: { username: string; onExpired: () => voi
     [status, fail],
   );
   useEffect(() => {
-    if (tab === "audit") return;
+    if (tab === "audit" || tab === "races") return;
     setUsers(null);
     void load();
   }, [load, tab]);
@@ -176,6 +178,19 @@ function Users({ username, onExpired }: { username: string; onExpired: () => voi
     setActing(undefined);
   }
 
+  async function toggleRaceEditor(user: AdminUser) {
+    const name = user.displayName ?? user.email;
+    if (!window.confirm(user.raceEditor ? `ถอน ${name} จากผู้ดูแลงานวิ่ง?` : `ให้ ${name} เป็นผู้ดูแลงานวิ่ง?`)) return;
+    setActing(user.id);
+    try {
+      await setRaceEditor(user.id, !user.raceEditor);
+      await load();
+    } catch (failure) {
+      fail(failure);
+    }
+    setActing(undefined);
+  }
+
   return (
     <section>
       <p className="muted">เข้าสู่ระบบเป็น {username}</p>
@@ -188,6 +203,9 @@ function Users({ username, onExpired }: { username: string; onExpired: () => voi
         </button>
         <button role="tab" aria-selected={tab === "audit"} className={tab === "audit" ? "" : "secondary"} onClick={() => setTab("audit")}>
           บันทึกการเปลี่ยนแปลง
+        </button>
+        <button role="tab" aria-selected={tab === "races"} className={tab === "races" ? "" : "secondary"} onClick={() => setTab("races")}>
+          งานวิ่ง
         </button>
         {tab === "all" && (
           <label className="filter">
@@ -202,7 +220,9 @@ function Users({ username, onExpired }: { username: string; onExpired: () => voi
         )}
       </div>
       {error && <p role="alert" className="error">{error}</p>}
-      {tab === "audit" ? (
+      {tab === "races" ? (
+        <Races onExpired={onExpired} />
+      ) : tab === "audit" ? (
         <AuditLog fail={fail} />
       ) : users === null ? (
         <p className="muted">กำลังโหลด…</p>
@@ -227,6 +247,12 @@ function Users({ username, onExpired }: { username: string; onExpired: () => voi
                     ปฏิเสธ
                   </button>
                 </div>
+              )}
+              {user.status === "Approved" && (
+                <label className="check editor-switch">
+                  <input type="checkbox" role="switch" checked={user.raceEditor} disabled={acting === user.id} onChange={() => toggleRaceEditor(user)} />
+                  ผู้ดูแลงานวิ่ง
+                </label>
               )}
               <div className="decide">
                 {user.status === "Approved" && (

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const VERSION = "2026-12-30";
+const VERSION = "2026-12-31";
 const user = (privacyConsentRequired: boolean) => ({ id: "r", email: "Runner@example.test", displayName: "Runner", status: "Approved", privacyVersion: privacyConsentRequired ? null : VERSION, privacyConsentRequired });
 
 async function mockMe(page: Page, state: { me: ReturnType<typeof user> | null }) {
@@ -9,7 +9,7 @@ async function mockMe(page: Page, state: { me: ReturnType<typeof user> | null })
     : route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED", message: "x" } } }));
 }
 async function mockData(page: Page) {
-  await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0, workouts: [], phases: [], weeks: [], runs: [], boundariesBpm: null, source: "device", lthrBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
+  await page.route("**/api/v2/**", route => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0, workouts: [], phases: [], weeks: [], runs: [], events: [], entries: [], boundariesBpm: null, source: "device", lthrBpm: null, lastSuccessSyncAt: null, job: null, status: "none", keyExpiresOn: null, daysLeft: null } }));
 }
 
 test("Google login stays disabled until the Privacy Policy is ticked, then carries the version", async ({ page }) => {
@@ -47,7 +47,16 @@ test("the Privacy Policy is public and complete", async ({ page }) => {
     await expect(policy.getByRole("heading", { name: new RegExp(heading) })).toBeVisible();
   }
   await expect(policy).toContainText("atiwat.seenark.19@gmail.com");
-  await expect(policy).toContainText("30 ธันวาคม 2569");
+  await expect(policy).toContainText("31 ธันวาคม 2569");
+  for (const said of [
+    "คลังงานวิ่งกลาง: นักวิ่งที่เข้าสู่ระบบและได้รับอนุมัติทุกคนเห็นงานที่คุณเพิ่มและรูปปกของงาน",
+    "จุดนี้ไม่ถูกแสดงให้ใครเห็น",
+    "ผู้อื่นยังอาจนำเข้ารันปลอมหลายจุดเพื่อประมาณจุดเริ่มของคุณได้",
+    "ไฟล์การแข่งที่คุณแนบ ได้แก่ รูป certificate และเอกสาร",
+    "เขาไม่เห็นอัตราการเต้นของหัวใจ GPS อีเมล ชื่อ Google หรือลิงก์ไปยังรันของคุณ",
+    "ไฟล์การแข่ง และตู้เหรียญจะถูกลบทันที",
+    "ชื่องานวิ่ง (Race Name) ที่คุณพิมพ์เป็นของคุณคนเดียว",
+  ]) await expect(policy).toContainText(said);
 });
 
 test("the Privacy Policy goes back to Settings when opened from there, and Home when opened directly", async ({ page }) => {

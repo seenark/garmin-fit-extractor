@@ -52,6 +52,7 @@ async function mock(page: Page, data: Mock) {
   await page.route("**/api/v2/plan?*", (route) => route.fulfill({ json: { phases: [], runs: [], ...data.plan } }));
   await page.route("**/api/v2/garmin/connection", (route) => route.fulfill({ json: data.connection }));
   await page.route("**/api/v2/garmin/sync/latest", (route) => route.fulfill({ json: data.sync }));
+  await page.route("**/api/v2/race-entries", (route) => route.fulfill({ json: { entries: [] } }));
   await page.route("**/api/v2/garmin/sync", (route) => route.fulfill({ json: data.sync.job ?? { id: "j", kind: "incremental", state: "succeeded", from: day(-1), to: day(0), found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] } }));
   // The LT card belongs to the LT area; give it whatever it loads.
   await page.route("**/api/v2/lt/**", (route) => {

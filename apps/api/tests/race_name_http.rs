@@ -1,260 +1,67 @@
-use axum::{
-    body::{Body, to_bytes},
-    http::{Request, StatusCode, header},
-};
-use garmin_fit_extractor_api::{
-    app::{AppState, router},
-    auth::{AuthState, hash_token},
-    db,
-    runs::{jobs, route_shape, store},
-};
+//! The runner's own Race Name (ADR 0022): set, cleaned, shown before the event's name, and shown to nobody else.
+mod race_support;
+
+use axum::{Router, http::StatusCode};
+use garmin_fit_extractor_api::runs::{jobs, store};
+use race_support::*;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use std::{path::PathBuf, sync::Arc};
-use tower::ServiceExt;
 use uuid::Uuid;
 
 const DATE: &str = "2026-03-15";
 
-struct Runner {
-    id: Uuid,
-    token: String,
-}
-impl Runner {
-    fn email(&self) -> String {
-        format!("{}@example.test", self.id)
-    }
+async fn seed(pool: &PgPool, who: &Runner, date: &str) -> String {
+    seed_run(pool, who, date, Some(spot()), 21_100.0, 7_200.0).await
 }
 
-async fn app() -> (axum::Router, PgPool) {
-    let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
-    let expected =
-        std::env::var("PGDATA").expect("disposable PGDATA for database identity verification");
-    let verification = PgPool::connect(&url).await.unwrap();
-    let directory: String = sqlx::query_scalar("SHOW data_directory")
-        .fetch_one(&verification)
-        .await
-        .unwrap();
-    assert_eq!(
-        directory, expected,
-        "verify disposable database before migrations"
-    );
-    verification.close().await;
-    let pool = db::connect(&url).await.unwrap();
-    let app = router(
-        AppState {
-            db: pool.clone(),
-            auth: Arc::new(AuthState::new(None)),
-            app_origin: None,
-        },
-        PathBuf::from("nonexistent-test-static"),
-    );
-    (app, pool)
-}
-
-async fn runner(pool: &PgPool) -> Runner {
-    let id = Uuid::new_v4();
-    let token = Uuid::new_v4().to_string();
-    let who = Runner { id, token };
-    sqlx::query(
-        "INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$2,$3,$4,$4,'Approved')",
-    )
-    .bind(id.to_string())
-    .bind(format!("race-name:{id}"))
-    .bind(who.email())
-    .bind(db::created_at_now())
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
-        .bind(hash_token(&who.token)).bind(id.to_string()).bind(db::created_at_now()).execute(pool).await.unwrap();
-    who
-}
-
-async fn send(
-    app: &axum::Router,
-    method: &str,
-    path: &str,
-    who: &Runner,
-    payload: Option<Value>,
-) -> (StatusCode, Value) {
-    let mut request = Request::builder()
-        .method(method)
-        .uri(path)
-        .header(header::COOKIE, format!("garmin_fit_session={}", who.token));
-    if payload.is_some() {
-        request = request.header(header::CONTENT_TYPE, "application/json");
-    }
-    let response = app
-        .clone()
-        .oneshot(
-            request
-                .body(Body::from(
-                    payload.map(|p| p.to_string()).unwrap_or_default(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), 10 * 1024 * 1024)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
-
-/// A start point inside Thailand that no other test (or earlier run of this one) shares names with.
-fn spot() -> (f64, f64) {
-    let random = Uuid::new_v4().as_u128();
-    let share = |shift: u32| f64::from((random >> shift) as u32) / f64::from(u32::MAX);
-    (7.0 + 12.0 * share(0), 98.0 + 6.0 * share(80))
-}
-
-fn north(from: (f64, f64), km: f64) -> (f64, f64) {
-    (from.0 + km / 111.195, from.1)
-}
-
-/// A published run on `date` whose stored route starts at `start` (none: no GPS), with no Run Type yet.
-async fn seed(pool: &PgPool, who: &Runner, date: &str, start: Option<(f64, f64)>) -> String {
-    let activity = Uuid::new_v4().to_string();
-    let source = Uuid::new_v4().to_string();
-    let owner = who.id.to_string();
-    let digest = Sha256::digest(activity.as_bytes()).to_vec();
-    let at = format!("{date}T00:00:00Z");
-    let projection = start.map(|(lat, lon)| {
-        let (shape, frame) =
-            route_shape::outline(&[(lat, lon), (lat + 0.003, lon + 0.003)]).unwrap();
-        json!({"routeShape": shape, "frame": frame, "covered": true}).to_string()
-    });
-    sqlx::query("INSERT INTO runs_sources(id,owner_id,sha256,size_bytes,bytes,integrity) VALUES($1,$2,$3,1,'\\x00','verified')")
-        .bind(&source).bind(&owner).bind(&digest).execute(pool).await.unwrap();
-    sqlx::query("INSERT INTO runs_activities(id,owner_id,source_id,session_index,start_time,end_time,start_order,end_order,summary,observation_group_id,observation_fingerprint,desired_versions,processing_status,summary_projection) VALUES($1,$2,$3,0,$5,$5,$5::timestamptz,$5::timestamptz,'{}',$1,$4,$6::jsonb,'ready',$7::jsonb)")
-        .bind(&activity).bind(&owner).bind(&source).bind(&digest).bind(&at)
-        .bind(store::versions().to_string()).bind(projection)
-        .execute(pool).await.unwrap();
-    // The smallest normalized archive the run detail can read.
-    let archive = b"{}";
-    let normalized = json!({"schemaVersion": "2.0.0", "documents": {"archive": {
-        "byteLength": archive.len(), "chunkCount": 1, "sha256": format!("{:x}", Sha256::digest(archive))
-    }}});
-    let mut revisions = Vec::new();
-    for stage in ["decoded", "normalized", "analysis"] {
-        let revision = Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO runs_revisions(id,owner_id,activity_id,stage,generation,versions,input_revision_ids,payload,legacy_projection,validation) VALUES($1,$2,$3,$4,1,'{}','[]',$6::jsonb,$5::jsonb,'{}')")
-            .bind(&revision).bind(&owner).bind(&activity).bind(stage)
-            .bind((stage == "normalized").then_some("{}"))
-            .bind(normalized.to_string())
-            .execute(pool).await.unwrap();
-        if stage == "normalized" {
-            sqlx::query("INSERT INTO runs_revision_chunks(revision_id,owner_id,document,position,payload) VALUES($1,$2,'archive',0,$3)")
-                .bind(&revision).bind(&owner).bind(&archive[..]).execute(pool).await.unwrap();
-        }
-        revisions.push(revision);
-    }
-    let manifest = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO runs_manifests(id,owner_id,activity_id,decoded_revision_id,normalized_revision_id,analysis_revision_id,generation,versions) VALUES($1,$2,$3,$4,$5,$6,1,'{}')")
-        .bind(&manifest).bind(&owner).bind(&activity)
-        .bind(&revisions[0]).bind(&revisions[1]).bind(&revisions[2])
-        .execute(pool).await.unwrap();
-    sqlx::query("UPDATE runs_activities SET current_manifest_id=$1 WHERE id=$2")
-        .bind(&manifest)
-        .bind(&activity)
-        .execute(pool)
-        .await
-        .unwrap();
+async fn race(app: &Router, pool: &PgPool, who: &Runner) -> String {
+    let activity = seed(pool, who, DATE).await;
+    make_race(app, who, &activity).await;
     activity
 }
 
-async fn type_id(pool: &PgPool, who: &Runner, name: &str) -> String {
-    sqlx::query_scalar("SELECT id FROM run_types WHERE owner_id=$1 AND name=$2")
-        .bind(who.id.to_string())
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-/// Gives the run its own Run Type, one of the runner's defaults; `None` removes it.
-async fn set_type(
-    app: &axum::Router,
-    pool: &PgPool,
-    who: &Runner,
-    activity: &str,
-    name: Option<&str>,
-) {
+async fn set_type(app: &Router, who: &Runner, activity: &str, name: Option<&str>) {
     let run_type = match name {
-        Some(name) => Some(type_id(pool, who, name).await),
-        None => None,
+        Some(name) => {
+            let (_, types) = send(app, "GET", "/api/v2/run-types", who, None).await;
+            types["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|kind| kind["name"] == name)
+                .unwrap()["id"]
+                .clone()
+        }
+        None => Value::Null,
     };
-    let (status, body) = send(
-        app,
-        "PUT",
-        &format!("/api/v2/runs/{activity}/run-type"),
-        who,
-        Some(json!({"runTypeId": run_type})),
-    )
-    .await;
+    let path = format!("/api/v2/runs/{activity}/run-type");
+    let (status, body) = send(app, "PUT", &path, who, Some(json!({"runTypeId": run_type}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
-async fn race(
-    app: &axum::Router,
-    pool: &PgPool,
-    who: &Runner,
-    date: &str,
-    start: Option<(f64, f64)>,
-) -> String {
-    let activity = seed(pool, who, date, start).await;
-    set_type(app, pool, who, &activity, Some("Race")).await;
-    activity
-}
-
 async fn put_name(
-    app: &axum::Router,
+    app: &Router,
     who: &Runner,
     activity: &str,
     name: Option<&str>,
 ) -> (StatusCode, Value) {
-    send(
-        app,
-        "PUT",
-        &format!("/api/v2/runs/{activity}/race-name"),
-        who,
-        Some(json!({"raceName": name})),
-    )
-    .await
+    let path = format!("/api/v2/runs/{activity}/race-name");
+    send(app, "PUT", &path, who, Some(json!({"raceName": name}))).await
 }
 
 /// Sets or clears a name that must be accepted; returns the effective one.
-async fn named(app: &axum::Router, who: &Runner, activity: &str, name: Option<&str>) -> Value {
+async fn named(app: &Router, who: &Runner, activity: &str, name: Option<&str>) -> Value {
     let (status, body) = put_name(app, who, activity, name).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["raceName"].clone()
 }
 
-/// `raceName` of the run detail.
-async fn detailed(app: &axum::Router, who: &Runner, activity: &str) -> Value {
-    let path = format!("/api/v2/runs/{activity}");
+/// `raceName` of the run detail and of the summary row, which must agree.
+async fn shown_on(app: &Router, who: &Runner, date: &str, activity: &str) -> Value {
+    let (status, detail) = send(app, "GET", &format!("/api/v2/runs/{activity}"), who, None).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let path = format!("/api/v2/runs/summary?from={date}&to={date}");
     let (status, body) = send(app, "GET", &path, who, None).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.as_object().unwrap().contains_key("raceName"), "{body}");
-    body["raceName"].clone()
-}
-
-/// `raceName` of one row of the summary.
-async fn shown_on(app: &axum::Router, who: &Runner, date: &str, activity: &str) -> Value {
-    let (status, body) = send(
-        app,
-        "GET",
-        &format!("/api/v2/runs/summary?from={date}&to={date}"),
-        who,
-        None,
-    )
-    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let row = body["items"]
         .as_array()
@@ -262,11 +69,11 @@ async fn shown_on(app: &axum::Router, who: &Runner, date: &str, activity: &str) 
         .iter()
         .find(|item| item["id"] == activity)
         .unwrap();
-    assert!(row.as_object().unwrap().contains_key("raceName"), "{row}");
+    assert_eq!(row["raceName"], detail["raceName"]);
     row["raceName"].clone()
 }
 
-async fn shown(app: &axum::Router, who: &Runner, activity: &str) -> Value {
+async fn shown(app: &Router, who: &Runner, activity: &str) -> Value {
     shown_on(app, who, DATE, activity).await
 }
 
@@ -274,46 +81,23 @@ fn own(name: &str) -> Value {
     json!({"name": name, "source": "own"})
 }
 
-fn shared(name: &str) -> Value {
-    json!({"name": name, "source": "shared"})
-}
-
-async fn stored(pool: &PgPool, activity: &str) -> (Option<String>, Option<String>) {
-    sqlx::query_as("SELECT race_name, race_name_set_at::text FROM runs_activities WHERE id=$1")
-        .bind(activity)
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
 #[tokio::test]
 async fn a_name_is_set_normalised_replaced_and_cleared() {
     let (app, pool) = app().await;
     let me = runner(&pool).await;
-    let id = race(&app, &pool, &me, DATE, Some(spot())).await;
+    let id = race(&app, &pool, &me).await;
     assert_eq!(shown(&app, &me, &id).await, Value::Null);
 
     let set = named(&app, &me, &id, Some("  บางแสน \n\t  21 ")).await;
     assert_eq!(set, own("บางแสน 21"));
     assert_eq!(shown(&app, &me, &id).await, own("บางแสน 21"));
-    let first = stored(&pool, &id).await;
-
-    named(&app, &me, &id, Some("บางแสน 21")).await;
-    assert_eq!(
-        stored(&pool, &id).await,
-        first,
-        "the same name keeps when it was set"
-    );
     assert_eq!(
         named(&app, &me, &id, Some("Bangsaen 21")).await,
         own("Bangsaen 21")
     );
-    assert_ne!(stored(&pool, &id).await.1, first.1);
-
     for empty in [None, Some(" \n ")] {
         named(&app, &me, &id, Some("x")).await;
         assert_eq!(named(&app, &me, &id, empty).await, Value::Null);
-        assert_eq!(stored(&pool, &id).await, (None, None));
         assert_eq!(shown(&app, &me, &id).await, Value::Null);
     }
 }
@@ -322,7 +106,7 @@ async fn a_name_is_set_normalised_replaced_and_cleared() {
 async fn long_names_and_hidden_characters_are_refused() {
     let (app, pool) = app().await;
     let me = runner(&pool).await;
-    let id = race(&app, &pool, &me, DATE, Some(spot())).await;
+    let id = race(&app, &pool, &me).await;
     // Thai characters take three bytes each: the limit counts characters.
     let sixty = "ก".repeat(60);
     let padded = format!("   {sixty}   ");
@@ -344,18 +128,12 @@ async fn long_names_and_hidden_characters_are_refused() {
         assert_eq!(body["error"]["code"], "INVALID_RACE_NAME");
     }
     for body in [json!({"raceName": 5}), json!({"name": "x"})] {
-        let (status, reply) = send(
-            &app,
-            "PUT",
-            &format!("/api/v2/runs/{id}/race-name"),
-            &me,
-            Some(body),
-        )
-        .await;
+        let path = format!("/api/v2/runs/{id}/race-name");
+        let (status, reply) = send(&app, "PUT", &path, &me, Some(body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
         assert_eq!(reply["error"]["code"], "INVALID_RACE_NAME");
     }
-    assert_eq!(stored(&pool, &id).await.0, Some(sixty));
+    assert_eq!(shown(&app, &me, &id).await, own(&sixty));
     // Characters nobody can see neither make a name nor tell two names apart.
     assert_eq!(
         named(&app, &me, &id, Some("Bang\u{200b}saen\u{feff}")).await,
@@ -368,15 +146,15 @@ async fn long_names_and_hidden_characters_are_refused() {
 async fn only_the_owners_races_take_a_name() {
     let (app, pool) = app().await;
     let (me, other) = (runner(&pool).await, runner(&pool).await);
-    let id = seed(&pool, &me, DATE, Some(spot())).await;
+    let id = seed(&pool, &me, DATE).await;
     for run_type in [None, Some("Easy")] {
-        set_type(&app, &pool, &me, &id, run_type).await;
+        set_type(&app, &me, &id, run_type).await;
         let (status, body) = put_name(&app, &me, &id, Some("x")).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body["error"]["code"], "NOT_A_RACE");
         assert_eq!(named(&app, &me, &id, None).await, Value::Null);
     }
-    set_type(&app, &pool, &me, &id, Some("Race")).await;
+    set_type(&app, &me, &id, Some("Race")).await;
     named(&app, &me, &id, Some("Mine")).await;
     for name in [Some("Theirs"), None] {
         let (status, _) = put_name(&app, &other, &id, name).await;
@@ -386,7 +164,7 @@ async fn only_the_owners_races_take_a_name() {
         let (status, _) = put_name(&app, &me, &missing, Some("x")).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
     }
-    assert_eq!(stored(&pool, &id).await.0.as_deref(), Some("Mine"));
+    assert_eq!(shown(&app, &me, &id).await, own("Mine"));
 
     let (status, _) = send(&app, "DELETE", &format!("/api/v2/runs/{id}"), &me, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -399,20 +177,45 @@ async fn only_the_owners_races_take_a_name() {
 #[tokio::test]
 async fn a_name_is_hidden_while_the_run_is_not_a_race() {
     let (app, pool) = app().await;
-    let (me, viewer) = (runner(&pool).await, runner(&pool).await);
-    let at = spot();
-    let id = race(&app, &pool, &me, DATE, Some(at)).await;
-    let theirs = race(&app, &pool, &viewer, DATE, Some(at)).await;
+    let me = runner(&pool).await;
+    let id = race(&app, &pool, &me).await;
     named(&app, &me, &id, Some("Kept")).await;
 
-    set_type(&app, &pool, &me, &id, Some("Easy")).await;
+    set_type(&app, &me, &id, Some("Easy")).await;
     assert_eq!(shown(&app, &me, &id).await, Value::Null);
-    assert_eq!(shown(&app, &viewer, &theirs).await, Value::Null);
-    assert_eq!(stored(&pool, &id).await.0.as_deref(), Some("Kept"));
-
-    set_type(&app, &pool, &me, &id, Some("Race")).await;
+    set_type(&app, &me, &id, Some("Race")).await;
     assert_eq!(shown(&app, &me, &id).await, own("Kept"));
-    assert_eq!(shown(&app, &viewer, &theirs).await, shared("Kept"));
+}
+
+#[tokio::test]
+async fn the_own_name_wins_over_the_event_and_reaches_no_other_runner() {
+    let (app, pool) = app().await;
+    let (me, other) = (runner(&pool).await, runner(&pool).await);
+    // A date no other test uses.
+    let date = "2041-11-03";
+    let event = add_event(&app, &me, event_body("Event Name", date, &[21_100])).await;
+    let mut runs = Vec::new();
+    for who in [&me, &other] {
+        let activity = seed(&pool, who, date).await;
+        let path = format!("/api/v2/runs/{activity}/race");
+        let body = json!({"eventId": event["id"]});
+        let (status, reply) = send(&app, "PUT", &path, who, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        runs.push(activity);
+    }
+    let from_event = json!({"name": "Event Name", "source": "event"});
+    assert_eq!(shown_on(&app, &me, date, &runs[0]).await, from_event);
+    assert_eq!(
+        named(&app, &me, &runs[0], Some("My own")).await,
+        own("My own")
+    );
+    assert_eq!(shown_on(&app, &me, date, &runs[0]).await, own("My own"));
+    assert_eq!(shown_on(&app, &other, date, &runs[1]).await, from_event);
+    let path = format!("/api/v2/race-events/{}", event["id"].as_str().unwrap());
+    let (_, page) = send(&app, "GET", &path, &other, None).await;
+    assert!(!page.to_string().contains("My own"), "{page}");
+
+    assert_eq!(named(&app, &me, &runs[0], None).await, from_event);
 }
 
 /// Imports the fixture through the real import and worker path; returns the activity id and its date.
@@ -469,209 +272,112 @@ async fn drain(pool: &PgPool, who: &Runner) {
             return;
         }
         jobs::run_once(pool).await.unwrap();
+        // Another test's worker may hold this runner's job.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     panic!("jobs did not drain");
 }
 
 #[tokio::test]
-async fn a_name_survives_reprocessing() {
+async fn a_name_and_a_confirmed_event_survive_reprocessing() {
     let (app, pool) = app().await;
     let me = runner(&pool).await;
     let (id, date) = import(&pool, &me).await;
-    set_type(&app, &pool, &me, &id, Some("Race")).await;
+    set_type(&app, &me, &id, Some("Race")).await;
+    let event = add_event(&app, &me, event_body("Reprocessed", &date, &[10_000])).await;
+    let path = format!("/api/v2/runs/{id}/race");
+    let body = json!({"eventId": event["id"]});
+    let (status, reply) = send(&app, "PUT", &path, &me, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
     named(&app, &me, &id, Some("Again")).await;
-    let before = stored(&pool, &id).await;
 
     store::reprocess(&pool, me.id, Uuid::parse_str(&id).unwrap())
         .await
         .unwrap();
     drain(&pool, &me).await;
 
-    assert_eq!(stored(&pool, &id).await, before);
     assert_eq!(shown_on(&app, &me, &date, &id).await, own("Again"));
+    let (_, race) = send(&app, "GET", &path, &me, None).await;
+    assert_eq!(race["link"], "confirmed", "{race}");
+    assert_eq!(race["event"]["id"], event["id"]);
 }
 
 #[tokio::test]
-async fn a_name_is_shared_with_races_of_the_same_date_within_a_kilometre() {
+async fn a_turned_down_event_stays_down_through_reprocessing_and_a_plan_change() {
     let (app, pool) = app().await;
-    let at = spot();
-    let (me, near, far) = (
-        runner(&pool).await,
-        runner(&pool).await,
-        runner(&pool).await,
-    );
-    let mine = race(&app, &pool, &me, DATE, Some(at)).await;
-    let other_date = race(&app, &pool, &me, "2026-03-16", Some(at)).await;
-    let no_gps = race(&app, &pool, &me, DATE, None).await;
-    let easy = seed(&pool, &me, DATE, Some(at)).await;
-    set_type(&app, &pool, &me, &easy, Some("Easy")).await;
-
-    let theirs = race(&app, &pool, &far, DATE, Some(north(at, 1.25))).await;
-    named(&app, &far, &theirs, Some("Too far")).await;
-    let unplaced = race(&app, &pool, &far, DATE, None).await;
-    named(&app, &far, &unplaced, Some("Nowhere")).await;
-    assert_eq!(shown(&app, &me, &mine).await, Value::Null);
-
-    // This runner's Run Type comes from the matched Planned Workout, not from the run.
-    let theirs = seed(&pool, &near, DATE, Some(north(at, 0.8))).await;
-    sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,title,author,run_type_id,matched_run_activity_id,match_source) VALUES($1,$2,$3::date,'Run','Plan','User',$4,$5,'Manual')")
-        .bind(Uuid::new_v4().to_string()).bind(near.id.to_string()).bind(DATE)
-        .bind(type_id(&pool, &near, "Race").await).bind(&theirs)
+    let me = runner(&pool).await;
+    let (id, date) = import(&pool, &me).await;
+    set_type(&app, &me, &id, Some("Race")).await;
+    let event = add_event(&app, &me, event_body("Khung Kracha Dusk", &date, &[1_000])).await;
+    let workout = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,title,author,matched_run_activity_id,match_source) VALUES($1,$2,$3::date,'Run','Khung Kracha','User',$4,'Manual')")
+        .bind(&workout).bind(me.id.to_string()).bind(&date).bind(&id)
         .execute(&pool).await.unwrap();
+    let path = format!("/api/v2/runs/{id}/race");
+    let (_, offered) = send(&app, "GET", &path, &me, None).await;
     assert_eq!(
-        named(&app, &near, &theirs, Some("Bangsaen")).await,
-        own("Bangsaen")
+        offered["suggestions"][0]["event"]["id"], event["id"],
+        "{offered}"
     );
 
-    let (_, body) = send(
-        &app,
-        "GET",
-        &format!("/api/v2/runs/summary?from={DATE}&to=2026-03-16"),
-        &me,
-        None,
-    )
-    .await;
-    let name_of = |id: &str| {
-        body["items"]
+    let body = json!({"eventId": event["id"]});
+    let (status, reply) = send(&app, "PUT", &path, &me, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let (status, reply) = send(&app, "DELETE", &path, &me, None).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+
+    store::reprocess(&pool, me.id, Uuid::parse_str(&id).unwrap())
+        .await
+        .unwrap();
+    drain(&pool, &me).await;
+    sqlx::query("UPDATE planned_workouts SET title='Khung Kracha Dusk' WHERE id=$1")
+        .bind(&workout)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (_, race) = send(&app, "GET", &path, &me, None).await;
+    assert_eq!(race["link"], Value::Null, "{race}");
+    assert!(
+        race["suggestions"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|item| item["id"] == id)
-            .unwrap()["raceName"]
-            .clone()
-    };
-    assert_eq!(name_of(&mine), shared("Bangsaen"));
-    for id in [&other_date, &no_gps, &easy] {
-        assert_eq!(name_of(id), Value::Null);
-    }
-    let mut keys: Vec<String> = name_of(&mine)
-        .as_object()
-        .unwrap()
-        .keys()
-        .cloned()
-        .collect();
-    keys.sort();
-    assert_eq!(keys, ["name", "source"]);
-    let text = body.to_string();
-    for private in [near.id.to_string(), near.email(), theirs.clone()] {
-        assert!(!text.contains(&private), "{private}");
-    }
-
-    // The viewer's own name wins, and clearing it brings the shared one back.
-    assert_eq!(named(&app, &me, &mine, Some("My own")).await, own("My own"));
-    assert_eq!(shown(&app, &me, &mine).await, own("My own"));
-    let (status, reply) = put_name(&app, &me, &mine, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(reply, json!({"raceName": shared("Bangsaen")}));
-}
-
-#[tokio::test]
-async fn the_name_most_runners_gave_wins_then_the_earliest() {
-    let (app, pool) = app().await;
-    let at = spot();
-    let me = runner(&pool).await;
-    let mine = race(&app, &pool, &me, DATE, Some(at)).await;
-    let name_as = async |who: &Runner, name: &str| {
-        let id = race(&app, &pool, who, DATE, Some(at)).await;
-        named(&app, who, &id, Some(name)).await;
-    };
-
-    let (keen, first, second) = (
-        runner(&pool).await,
-        runner(&pool).await,
-        runner(&pool).await,
+            .all(|s| s["event"]["id"] != event["id"]),
+        "{race}"
     );
-    name_as(&keen, "Solo").await;
-    name_as(&keen, "Solo").await;
-    name_as(&keen, "Solo").await;
-    name_as(&first, "Zebra").await;
-    // One account counts once per name: the tie goes to the earlier one.
-    assert_eq!(shown(&app, &me, &mine).await, shared("Solo"));
-    name_as(&second, "Zebra").await;
-    assert_eq!(shown(&app, &me, &mine).await, shared("Zebra"));
-
-    let elsewhere = spot();
-    let mine = race(&app, &pool, &me, DATE, Some(elsewhere)).await;
-    for (who, name) in [(&first, "Yak"), (&second, "Ant")] {
-        let id = race(&app, &pool, who, DATE, Some(elsewhere)).await;
-        named(&app, who, &id, Some(name)).await;
-    }
-    assert_eq!(shown(&app, &me, &mine).await, shared("Yak"));
+    assert_eq!(shown_on(&app, &me, &date, &id).await, Value::Null);
 }
 
 #[tokio::test]
-async fn matches_do_not_chain_from_one_race_to_the_next() {
-    let (app, pool) = app().await;
-    let at = spot();
-    let (a, b, c) = (
-        runner(&pool).await,
-        runner(&pool).await,
-        runner(&pool).await,
-    );
-    let first = race(&app, &pool, &a, DATE, Some(at)).await;
-    let middle = race(&app, &pool, &b, DATE, Some(north(at, 0.8))).await;
-    let last = race(&app, &pool, &c, DATE, Some(north(at, 1.6))).await;
-    named(&app, &c, &last, Some("Far end")).await;
-    assert_eq!(shown(&app, &a, &first).await, Value::Null);
-    assert_eq!(shown(&app, &b, &middle).await, shared("Far end"));
-}
-
-#[tokio::test]
-async fn a_shared_name_goes_with_its_run_account_or_approval() {
-    let (app, pool) = app().await;
-    let at = spot();
-    let me = runner(&pool).await;
-    let mine = race(&app, &pool, &me, DATE, Some(at)).await;
-
-    for ending in ["run", "account", "suspended"] {
-        let donor = runner(&pool).await;
-        let id = race(&app, &pool, &donor, DATE, Some(at)).await;
-        named(&app, &donor, &id, Some(ending)).await;
-        assert_eq!(shown(&app, &me, &mine).await, shared(ending));
-        match ending {
-            "run" => {
-                let path = format!("/api/v2/runs/{id}");
-                let (status, _) = send(&app, "DELETE", &path, &donor, None).await;
-                assert_eq!(status, StatusCode::NO_CONTENT);
-            }
-            "account" => {
-                let body = json!({"confirmEmail": donor.email()});
-                let (status, _) =
-                    send(&app, "DELETE", "/api/v1/auth/account", &donor, Some(body)).await;
-                assert_eq!(status, StatusCode::NO_CONTENT);
-            }
-            _ => {
-                sqlx::query("UPDATE users SET status='Suspended' WHERE id=$1")
-                    .bind(donor.id.to_string())
-                    .execute(&pool)
-                    .await
-                    .unwrap();
-            }
-        }
-        assert_eq!(shown(&app, &me, &mine).await, Value::Null, "{ending}");
-    }
-}
-
-#[tokio::test]
-async fn the_run_detail_carries_the_same_name_and_nothing_about_its_giver() {
-    let (app, pool) = app().await;
-    let at = spot();
-    let (me, donor) = (runner(&pool).await, runner(&pool).await);
-    let mine = race(&app, &pool, &me, DATE, Some(at)).await;
-    let easy = seed(&pool, &me, DATE, Some(at)).await;
-    set_type(&app, &pool, &me, &easy, Some("Easy")).await;
-    assert_eq!(detailed(&app, &me, &mine).await, Value::Null);
-
-    let theirs = race(&app, &pool, &donor, DATE, Some(north(at, 0.3))).await;
-    named(&app, &donor, &theirs, Some("Bangsaen")).await;
-    assert_eq!(detailed(&app, &me, &mine).await, shared("Bangsaen"));
-    assert_eq!(detailed(&app, &me, &easy).await, Value::Null);
-    let (_, body) = send(&app, "GET", &format!("/api/v2/runs/{mine}"), &me, None).await;
-    let text = body.to_string();
-    for private in [donor.id.to_string(), donor.email(), theirs.clone()] {
-        assert!(!text.contains(&private), "{private}");
-    }
-
-    named(&app, &me, &mine, Some("My own")).await;
-    assert_eq!(detailed(&app, &me, &mine).await, own("My own"));
+async fn a_name_stored_before_the_race_library_is_gone_after_its_migration() {
+    let (_, pool) = app().await;
+    // A schema of its own with only what 0041 alters, as it was before.
+    let mut conn = pool.acquire().await.unwrap().detach();
+    let schema = format!("before_0041_{}", Uuid::new_v4().simple());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE SCHEMA {schema}; SET search_path TO {schema};
+         CREATE TABLE users (id TEXT PRIMARY KEY, privacy_version TEXT);
+         CREATE TABLE runs_activities (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, race_name TEXT,
+             race_name_set_at TIMESTAMPTZ, UNIQUE (id, owner_id),
+             CONSTRAINT runs_activities_race_name_set CHECK ((race_name IS NULL) = (race_name_set_at IS NULL)));
+         CREATE INDEX runs_activities_race_name_date_idx ON runs_activities(race_name);
+         INSERT INTO runs_activities VALUES ('run', 'owner', 'Lent Name', now());"
+    )))
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0041_race_events.sql"))
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let names: Vec<Option<String>> = sqlx::query_scalar("SELECT race_name FROM runs_activities")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(names, [None]);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&mut conn)
+        .await
+        .unwrap();
 }

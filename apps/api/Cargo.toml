@@ -28,7 +28,7 @@ sha2 = "0.10"
 sqlx = { version = "0.9.0", features = ["runtime-tokio", "postgres", "migrate", "uuid"] }
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "macros"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "process", "io-util", "time", "fs"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "process", "io-util", "time", "fs", "sync"] }
 tower-http = { version = "0.6", features = ["fs", "set-header", "trace", "compression-gzip", "compression-br"] }
 rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 tracing = "0.1"
@@ -39,6 +39,8 @@ aes-gcm = "0.10"
 base64 = "0.22"
 argon2 = "0.6.0"
 subtle = "2.6.1"
+object_store = { version = "0.14", default-features = false, features = ["aws"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [dev-dependencies]
 brotli = "9"

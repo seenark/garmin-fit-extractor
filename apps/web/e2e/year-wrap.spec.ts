@@ -24,6 +24,7 @@ async function mock(page: Page, runs: Run[] = RUNS, now: Date = NOW) {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
   await page.route("**/api/v2/plan**", route => route.fulfill({ json: { workouts: [], phases: [], weeks: [], runs: [], hrZones: { source: "device", boundariesBpm: [120, 136, 151, 166, 181, 202] } } }));
+  await page.route("**/api/v2/race-events?*", route => route.fulfill({ json: { events: [] } }));
   await page.route(/\/api\/v2\/runs\?/, route => route.fulfill({ json: { items: [], total: 0, limit: 3, offset: 0 } }));
   await page.route("**/api/v2/runs/years", route => route.fulfill({ json: { years: [...new Set(runs.map(r => Number(r.localDate.slice(0, 4))))].sort((a, b) => b - a) } }));
   await page.route("**/api/v2/runs/summary**", route => {

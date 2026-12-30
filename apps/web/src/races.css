@@ -1,0 +1,109 @@
+/* Race Events: covers, rows, chips, the sheet, the event page, moderation and the calendar's flags. Tokens only. */
+
+/* ---- covers: a whole image over a blurred fill of itself, or paper drawn from the event ---- */
+.race-cover { background: var(--color-paper-2); border-radius: 0.625rem; box-shadow: var(--lift); display: grid; overflow: hidden; position: relative; }
+.race-cover > * { grid-area: 1 / 1; min-block-size: 0; min-inline-size: 0; }
+.race-cover[data-size="row"] { block-size: 4rem; flex: none; inline-size: 4rem; }
+.race-cover[data-size="card"] { aspect-ratio: 16 / 10; inline-size: 100%; }
+.race-cover[data-size="hero"] { aspect-ratio: 4 / 3; inline-size: 100%; max-block-size: 60dvh; }
+.race-cover img { block-size: 100%; inline-size: 100%; position: absolute; inset: 0; }
+.race-cover-fill { filter: blur(18px) saturate(1.2); object-fit: cover; transform: scale(1.15); }
+.race-cover-image { object-fit: contain; }
+
+.race-drawn { --race-s: var(--emb-easy-s); --race-a: var(--emb-easy-a); --race-b: var(--emb-easy-b); background: var(--race-s); color: var(--color-ink); }
+.race-drawn[data-tone="1"] { --race-s: var(--emb-recovery-s); --race-a: var(--emb-recovery-a); --race-b: var(--emb-recovery-b); }
+.race-drawn[data-tone="2"] { --race-s: var(--emb-long-s); --race-a: var(--emb-long-a); --race-b: var(--emb-long-b); }
+.race-drawn[data-tone="3"] { --race-s: var(--emb-interval-s); --race-a: var(--emb-interval-a); --race-b: var(--emb-interval-b); }
+.race-drawn[data-tone="4"] { --race-s: var(--emb-tempo-s); --race-a: var(--emb-tempo-a); --race-b: var(--emb-tempo-b); }
+.race-drawn[data-tone="5"] { --race-s: var(--emb-hill-s); --race-a: var(--emb-hill-a); --race-b: var(--emb-hill-b); }
+.race-drawn-hills { align-self: end; block-size: 38%; inline-size: 100%; }
+.race-drawn-far { fill: var(--race-a); }
+.race-drawn-near { fill: var(--race-b); }
+.race-drawn-text { align-content: start; display: grid; font-size: var(--text-sm); gap: var(--space-3xs); line-height: 1.4; overflow: hidden; padding: var(--space-sm) var(--space-md); position: relative; }
+.race-drawn-date { font-weight: var(--font-weight-semibold); }
+.race-drawn-name { display: -webkit-box; font-family: var(--font-display); font-size: var(--text-xl); font-weight: var(--font-weight-semibold); -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.race-drawn-distances { background: var(--color-surface); border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); justify-self: start; padding: 0 var(--space-xs); }
+.race-drawn[data-size="row"] .race-drawn-text { align-content: center; font-size: var(--text-xs); gap: 0; justify-items: center; padding: 0 0 var(--space-xs); }
+.race-drawn-day { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.1; }
+
+/* ---- rows of events and runners ---- */
+.race-label { color: var(--color-muted); font-family: var(--font-body); font-size: var(--text-sm); font-weight: var(--font-weight-semibold); letter-spacing: 0; margin: 0 0 var(--space-2xs); }
+.race-note { color: var(--color-muted); font-size: var(--text-sm); margin: 0; }
+.race-rows, .race-lines, .race-proposals, .race-diff-list { list-style: none; margin: 0; padding: 0; }
+.race-rows > li + li, .race-lines > li + li { border-block-start: var(--rule-thin) solid var(--color-rule); }
+button.race-row, a.race-row, li.race-row { align-items: center; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: var(--color-ink); display: flex; gap: var(--space-sm); inline-size: 100%; margin: 0; min-block-size: 4.75rem; min-inline-size: 0; padding: var(--space-2xs) 0; text-align: start; text-decoration: none; white-space: normal; }
+button.race-row:hover:not(:disabled), a.race-row:hover { background: transparent; box-shadow: none; color: var(--color-ink); transform: none; }
+button.race-row:active:not(:disabled), a.race-row:active { background: var(--color-press); transform: none; }
+.race-row:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -3px; }
+.race-row-text { align-items: flex-start; display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.race-row-title { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.race-row-sub { color: var(--color-muted); font-size: var(--text-sm); font-weight: var(--font-weight-regular); overflow-wrap: anywhere; }
+.race-reasons { color: var(--color-accent-strong); font-size: var(--text-xs); }
+.race-badge { border: var(--rule-thin) solid var(--color-accent); border-radius: var(--radius-badge); color: var(--color-accent-strong); font-size: var(--text-2xs); font-weight: var(--font-weight-bold); line-height: 1.6; padding: 0 var(--space-2xs); }
+.race-chev { color: var(--color-rule-strong); flex: none; }
+.race-face { background: var(--color-fill); block-size: 2.75rem; border-radius: 50%; display: grid; flex: none; font-weight: var(--font-weight-semibold); inline-size: 2.75rem; object-fit: cover; place-items: center; }
+.race-lines > li { align-items: center; column-gap: var(--space-sm); display: flex; flex-wrap: wrap; min-block-size: 2.75rem; padding-block: var(--space-2xs); }
+
+/* ---- chips ---- */
+.race-chips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+button.race-chip { background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-pill); box-shadow: none; color: var(--color-ink); margin: 0; min-block-size: 2.75rem; min-inline-size: 2.75rem; padding: 0 var(--space-sm); transition: transform var(--dur-micro) var(--ease-out); }
+button.race-chip:hover:not(:disabled) { background: var(--color-paper-2); box-shadow: none; color: var(--color-ink); transform: none; }
+button.race-chip:active:not(:disabled) { transform: scale(0.97); }
+button.race-chip[aria-pressed="true"], button.race-chip[data-near] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent-strong); }
+.race-chip-note { font-size: var(--text-xs); }
+
+/* ---- picker and sheet ---- */
+.race-picker, .race-form { display: grid; gap: var(--space-md); min-width: 0; }
+.race-form .field-label, .race-picker .field-label { font-family: var(--font-body); font-size: var(--text-sm); letter-spacing: 0; min-inline-size: 0; text-transform: none; }
+.race-form .dialog-actions { margin: 0; }
+.race-pair { display: grid; gap: var(--space-sm); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.race-distances { border: 0; display: grid; gap: var(--space-xs); margin: 0; min-inline-size: 0; padding: 0; }
+.race-distances legend { margin-block-end: var(--space-2xs); padding: 0; }
+.race-distance-row { align-items: center; display: flex; gap: var(--space-xs); }
+.race-more > summary { align-items: center; color: var(--color-accent-strong); cursor: pointer; display: flex; font-weight: var(--font-weight-semibold); min-block-size: 2.75rem; }
+.race-more[open] > summary { margin-block-end: var(--space-sm); }
+
+/* ---- event page and moderation ---- */
+.race-page { gap: var(--space-md); min-width: 0; }
+.race-page h1, .race-page h3 { overflow-wrap: anywhere; }
+.race-place { display: grid; margin: 0; }
+.race-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.race-actions > * { margin: 0; min-block-size: 2.75rem; }
+button.race-danger { color: var(--color-danger-ink); }
+.race-proposal { background: var(--color-accent-soft); border-radius: 0.625rem; margin: 0; padding: var(--space-xs) var(--space-sm); }
+.race-proposal[data-status="approved"] { background: var(--color-success-soft); }
+.race-proposal[data-status="rejected"] { background: var(--color-danger-soft); }
+.race-moderate { border-block-start: var(--rule-thin) solid var(--color-rule); display: grid; gap: var(--space-xs); padding-block-start: var(--space-sm); }
+.race-proposals > li + li { border-block-start: var(--rule-thin) solid var(--color-rule); margin-block-start: var(--space-md); padding-block-start: var(--space-md); }
+.race-proposals article { display: grid; gap: var(--space-xs); min-width: 0; }
+.race-proposals h3 { font-size: var(--text-base); margin: 0; }
+.race-proposals p { margin: 0; }
+.race-diff { display: grid; gap: var(--space-2xs); grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.race-diff dt { font-size: var(--text-sm); font-weight: var(--font-weight-semibold); grid-column: 1 / -1; }
+.race-diff dd { background: var(--color-paper-2); border-radius: 0.625rem; margin: 0; min-width: 0; overflow-wrap: anywhere; padding: var(--space-2xs) var(--space-xs); }
+.race-diff dd[data-new] { background: var(--color-success-soft); }
+.race-diff-side { color: var(--color-muted); display: block; font-size: var(--text-xs); }
+.race-diff-image { display: block; inline-size: 100%; }
+
+/* ---- calendar: a pennant in the day's corner, and the day's races under its plan ---- */
+.cal-day-btn { position: relative; }
+.race-flag { fill: none; inset: 0.125rem auto auto calc(50% + 0.875rem); pointer-events: none; position: absolute; stroke: var(--color-hr); stroke-linejoin: round; stroke-width: 1.4; }
+.cal-week .race-flag { inset-block-start: 1.25rem; }
+.race-flag path + path { fill: var(--color-surface); }
+.race-flag[data-mine] path + path { fill: var(--color-hr); }
+.race-day { border-block-start: var(--rule-thin) solid var(--color-rule); margin-block-start: var(--space-md); padding-block-start: var(--space-sm); }
+.race-day h3 { font-family: var(--font-display); font-size: var(--text-base); font-weight: var(--font-weight-semibold); margin: 0 0 var(--space-2xs); }
+a.race-row[data-mine] .race-cover { outline: var(--rule-emphasis) solid var(--color-accent); outline-offset: -2px; }
+button.race-all { inline-size: 100%; min-block-size: 2.75rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  button.race-chip { transition: none; }
+  button.race-chip:active:not(:disabled) { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .race-cover-fill { display: none; }
+}
+
+/* ---- pin map in the event sheet ---- */
+.race-map { display: grid; gap: var(--space-2xs); min-inline-size: 0; }
+.race-map-canvas { background: var(--color-paper-2); block-size: 16rem; border-radius: var(--radius-card); overflow: hidden; }

@@ -19,10 +19,18 @@ describe("share title", () => {
   });
 
   test("a Race Name beats the workout title, and a typed title beats both", () => {
-    const detail = { ...baseInput, view: null, matchedWorkout: { title: "Tempo", kind: "Run" }, raceName: { name: "Bangsaen", source: "shared" } };
+    const detail = { ...baseInput, view: null, matchedWorkout: { title: "Tempo", kind: "Run" }, raceName: { name: "Bangsaen", source: "event" } };
     const named = pinShareInput(detail as never);
     expect(titleOf(renderShareSvg(named, options(), ctx)).text).toBe("BANGSAEN");
     expect(titleOf(renderShareSvg(named, options({ title: "Sunday" }), ctx)).text).toBe("SUNDAY");
+  });
+
+  test("a linked event names the card while distance, time and pace stay the watch's", () => {
+    const summary = { ...baseInput.summary, distanceMeters: 20_870, timerTimeSeconds: 6300, averagePaceSecondsPerKm: 302 };
+    const detail = { ...baseInput, summary, view: null, matchedWorkout: null, raceName: { name: "Bangsaen", source: "event" }, raceEvent: { id: "race-event", distanceMeters: 21_100, link: "confirmed" } };
+    const drawn = texts(renderShareSvg(pinShareInput(detail as never), options(), ctx)).map((run) => run.text);
+    expect(drawn).toEqual(expect.arrayContaining(["BANGSAEN", "20.87", "1:45:00", "5:02"]));
+    expect(drawn.join(" ")).not.toContain("21.1");
   });
 
   test("a typed Thai title is drawn", () => {

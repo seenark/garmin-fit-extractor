@@ -29,3 +29,4 @@ apps/web/.e2e-dist-*/
 apps/web/e2e/zz-*
 map-data/
 ssh.md
+race-files/

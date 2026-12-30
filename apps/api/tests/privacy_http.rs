@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const VERSION: &str = "2026-12-30";
+const VERSION: &str = "2026-12-31";
 
 async fn app() -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
@@ -43,14 +43,18 @@ async fn user(pool: &PgPool, version: Option<&str>) -> (Uuid, String, String) {
         .execute(pool)
         .await
         .unwrap();
+    sign_in(pool, id, &token).await;
+    (id, token, email)
+}
+
+async fn sign_in(pool: &PgPool, id: Uuid, token: &str) {
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
-        .bind(hash_token(&token))
+        .bind(hash_token(token))
         .bind(id.to_string())
-        .bind(&now)
+        .bind(db::created_at_now())
         .execute(pool)
         .await
         .unwrap();
-    (id, token, email)
 }
 
 async fn send(
@@ -150,7 +154,7 @@ async fn login_refuses_consent_carried_by_a_cross_site_link() {
 #[tokio::test]
 async fn user_without_consent_is_blocked_until_they_accept_the_current_version() {
     let (app, pool) = app().await;
-    for stale in [None, Some("2000-01-01"), Some("2026-12-10")] {
+    for stale in [None, Some("2000-01-01"), Some("2026-12-30")] {
         let (id, token, _) = user(&pool, stale).await;
 
         let (status, _, me) = send(&app, "GET", "/api/v1/auth/me", &token, None).await;
@@ -282,4 +286,25 @@ async fn self_delete_needs_the_email_and_removes_everything_but_the_audit_row() 
             Value::Null
         );
     }
+}
+
+#[tokio::test]
+async fn a_user_created_without_a_policy_version_has_access() {
+    let (app, pool) = app().await;
+    let (id, token) = (Uuid::new_v4(), Uuid::new_v4().to_string());
+    sqlx::query("INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$1,$2,$3,$3,'Approved')")
+        .bind(id.to_string())
+        .bind(format!("{id}@example.test"))
+        .bind(db::created_at_now())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sign_in(&pool, id, &token).await;
+    let (_, _, me) = send(&app, "GET", "/api/v1/auth/me", &token, None).await;
+    assert_eq!(me["user"]["privacyConsentRequired"], false, "{me}");
+    assert_eq!(me["user"]["privacyVersion"], VERSION);
+    assert_eq!(
+        send(&app, "GET", "/api/v2/runs", &token, None).await.0,
+        StatusCode::OK
+    );
 }

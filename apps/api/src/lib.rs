@@ -10,6 +10,7 @@ pub mod garmin;
 pub mod garmin_sync;
 pub mod model;
 pub mod plan_match;
+pub mod races;
 pub mod routes;
 pub mod runs;
 pub mod shoe_auto;

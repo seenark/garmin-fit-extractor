@@ -67,3 +67,22 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: var(-
 
 .scrim { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--space-md); background: color-mix(in oklab, var(--color-ink) 45%, transparent); z-index: var(--z-modal, 100); }
 .dialog { display: grid; gap: var(--space-sm); width: min(28rem, 100%); }
+/* Race Events */
+textarea, fieldset { font: inherit; }
+.races, .stack { display: grid; gap: var(--space-sm); min-width: 0; }
+.races section { display: grid; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.actions, .search { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: end; }
+.search label:first-child { flex: 1; }
+.check { display: flex; align-items: center; gap: var(--space-2xs); min-height: 2.75rem; }
+.check input { min-height: 0; width: 1.25rem; height: 1.25rem; accent-color: var(--color-accent); }
+.editor-switch { grid-column: 1 / -1; }
+.pair { display: grid; gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+fieldset { display: grid; gap: var(--space-xs); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); margin: 0; min-width: 0; }
+.cover { display: block; max-width: 100%; max-height: 16rem; object-fit: contain; border-radius: var(--radius-control); }
+.changes { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-sm); }
+.changes th, .changes td { text-align: start; vertical-align: top; padding: var(--space-2xs); border-bottom: var(--rule-thin) solid var(--color-rule); overflow-wrap: anywhere; }
+.changes thead th:first-child { width: 6rem; }
+.line { display: block; }
+dl { margin: 0; display: grid; gap: var(--space-2xs); }
+dt { color: var(--color-muted); font-size: var(--text-sm); }
+dd { margin: 0; overflow-wrap: anywhere; }

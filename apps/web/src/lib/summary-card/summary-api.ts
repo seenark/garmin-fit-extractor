@@ -1,10 +1,11 @@
+import type { RaceName } from "../races/types";
 import type { MapFrameResponse } from "../share-card/map-context";
 import { sharedGet } from "../prefetch";
 import { responseOrError } from "../runs-api";
 
 export interface SummaryRunType { id: string; name: string; color: string; pattern: string }
-/** What a Race was called: by this runner, or by others who ran the same event. */
-export interface RaceName { name: string; source: "own" | "shared" }
+/** The Race Event a run is linked to: confirmed by the runner or chosen by the app. `distanceMeters` is the organiser's, null when none is chosen. */
+export interface LinkedRaceEvent { id: string; distanceMeters: number | null; link: "confirmed" | "auto" }
 /** One Shoe Usage of a run: the shoe and the distance it carried (a whole-activity usage is the run's own distance). */
 export interface SummaryShoe { id: string; distanceMeters: number | null }
 export interface SummaryRow {
@@ -13,6 +14,7 @@ export interface SummaryRow {
   runType: SummaryRunType | null;
   /** Null for a run that is not a Race and for a Race nobody has named. */
   raceName?: RaceName | null;
+  raceEvent?: LinkedRaceEvent | null;
   shoes: SummaryShoe[];
   routeShape: { points: [number, number][] } | null;
   mapFrame: MapFrameResponse;

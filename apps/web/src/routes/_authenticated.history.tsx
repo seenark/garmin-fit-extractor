@@ -1,4 +1,4 @@
-import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { Link, createFileRoute, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AddFilesSheet } from "../components/add-files-sheet";
 import { RunsDropZone } from "../components/runs-drop-zone";
@@ -102,6 +102,7 @@ function HistoryPage() {
   return <PullToRefresh reload={refreshHistory}><RunsDropZone><div className="page-stack runs-page">
     <NavBar title="Runs" leading={leading} actions={<RunsHeaderActions order={order} onOrder={next => { void navigate({ to: "/history", search: { order: next } }); }} />} />
     <LargeTitle title="Runs" subtitle={`${list.total} กิจกรรม`} />
+    <Link className="runs-cabinet-link" to="/cabinet">ตู้เหรียญ</Link>
     <GarminInviteCard />
     {selectMode ? <div className="runs-selection">
       <span aria-live="polite">เลือก {selected.size} กิจกรรม</span>

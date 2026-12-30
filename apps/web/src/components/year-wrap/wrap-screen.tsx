@@ -5,7 +5,8 @@ import { todayIso } from "../../lib/calendar-model";
 import { formatApiError } from "../../lib/copy";
 import { previousPath } from "../../lib/nav-history";
 import { listShoes } from "../../lib/shoes-api";
-import type { RaceName, SummaryRow } from "../../lib/summary-card/summary-api";
+import type { RaceName } from "../../lib/races/types";
+import type { SummaryRow } from "../../lib/summary-card/summary-api";
 import type { WrapInput } from "../../lib/year-wrap/cards/contract";
 import { buildStory } from "../../lib/year-wrap/cards/registry";
 import { buildClips, buildProvincesClip, buildRacesClip } from "../../lib/year-wrap/clips";
@@ -16,6 +17,7 @@ import { buildRaces } from "../../lib/year-wrap/races";
 import { loadWrapOptions, saveWrapOptions } from "../../lib/year-wrap/storage";
 import { MAX_EARLIER_YEARS } from "../../lib/year-wrap/cards/time-machine";
 import { getYearRows, listRunYears } from "../../lib/year-wrap/years";
+import { RaceEventChange } from "../races/run-race";
 import { RaceNames, useRaceNames } from "./race-names";
 import { useRouteMaps } from "../summary/use-summary-maps";
 import { WrapChooser } from "./wrap-chooser";
@@ -76,9 +78,10 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
     return () => { active = false; };
   }, [key, year, today]);
 
-  // A saved Race Name changes only its own row: the year is not fetched again.
-  const names = useRaceNames(useCallback((id: string, raceName: RaceName | null) => setFetched((previous) =>
-    previous && "rows" in previous ? { ...previous, rows: previous.rows.map((row) => row.id === id ? { ...row, raceName } : row) } : previous), []));
+  // A saved Race Name or event changes only its own row: the year is not fetched again.
+  const patchRow = useCallback((id: string, patch: Partial<SummaryRow>) => setFetched((previous) =>
+    previous && "rows" in previous ? { ...previous, rows: previous.rows.map((row) => row.id === id ? { ...row, ...patch } : row) } : previous), []);
+  const names = useRaceNames(useCallback((id: string, raceName: RaceName | null) => patchRow(id, { raceName }), [patchRow]));
 
   const current = fetched?.key === key ? fetched : null;
   const loaded = current && "rows" in current ? current : null;
@@ -120,7 +123,8 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
         ? <YearClip key={`${clip.id}-${year}`} clip={clip} options={options} photo={photo} naming={naming} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
         : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />}
       {settingsOpen ? <WrapSettings options={options} photo={photo} format={clip?.id ?? "story"}
-        races={clip && races ? { total: clip.seconds(options), names: <RaceNames races={races} names={names} /> } : undefined} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
+        races={clip && races ? { total: clip.seconds(options), names: <RaceNames races={races} names={names} event={(race) => <RaceEventChange run={race.id} date={race.localDate} meters={race.distanceMeters} province={race.province.iso}
+          onChanged={(raceName, raceEvent) => patchRow(race.id, { raceName, raceEvent })} />} /> } : undefined} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
     </>;
   }
   return <WrapMessage busy={!current || cards.length > 0}>{

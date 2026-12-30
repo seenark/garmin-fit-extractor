@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderMap, Method, Request, StatusCode, request::Parts},
     middleware::{self, Next},
     response::{Json, Response},
-    routing::{any, delete, get, post},
+    routing::{any, delete, get, post, put},
 };
 use axum_extra::extract::{
     CookieJar,
@@ -22,10 +22,11 @@ use crate::{
         clear_failures, cookie_name, cookie_secure,
     },
     app::AppState,
-    auth::hash_token,
+    auth::{TEST_ACCOUNT_ID, hash_token},
     db,
     error::ApiError,
     model::UserStatus,
+    routes::admin_races,
 };
 
 pub fn router(state: AppState) -> Router<AppState> {
@@ -40,6 +41,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/admin/users/{id}/reactivate", post(reactivate))
         .route("/api/admin/users/{id}", delete(delete_user))
         .route("/api/admin/audit", get(audit))
+        .route(
+            "/api/admin/races/users/{id}/race-editor",
+            put(set_race_editor),
+        )
+        .merge(admin_races::router())
         .route("/api/admin/{*path}", any(unknown))
         .layer(middleware::from_fn_with_state(state, same_origin_only))
 }
@@ -197,6 +203,7 @@ struct AdminUser {
     display_name: Option<String>,
     status: String,
     created_at: String,
+    race_editor: bool,
 }
 
 #[derive(Serialize)]
@@ -223,7 +230,7 @@ async fn list_users(
         ))?),
     };
     let users = sqlx::query_as::<_, AdminUser>(
-        "SELECT id, email, display_name, status, created_at FROM users
+        "SELECT id, email, display_name, status, created_at, race_editor FROM users
          WHERE $1::text IS NULL OR status = $1
          ORDER BY created_at DESC, id",
     )
@@ -326,7 +333,7 @@ async fn decide(
     let to_status = format!("{to:?}");
     let user = sqlx::query_as::<_, AdminUser>(
         "UPDATE users SET status = $2, updated_at = $3 WHERE id = $1
-         RETURNING id, email, display_name, status, created_at",
+         RETURNING id, email, display_name, status, created_at, race_editor",
     )
     .bind(&id)
     .bind(&to_status)
@@ -340,6 +347,7 @@ async fn decide(
             "DELETE FROM oauth_access_tokens WHERE user_id = $1",
             "DELETE FROM oauth_refresh_tokens WHERE user_id = $1",
             "DELETE FROM oauth_authorization_codes WHERE user_id = $1",
+            "DELETE FROM race_upload_links WHERE owner_id = $1",
         ] {
             sqlx::query(sql)
                 .bind(&id)
@@ -358,6 +366,71 @@ async fn decide(
     )
     .await
     .map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(Json(user))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RaceEditorBody {
+    race_editor: bool,
+}
+
+/// Grants or removes the Race Editor role. Repeating the current value changes and records nothing.
+async fn set_race_editor(
+    State(state): State<AppState>,
+    session: AdminSession,
+    Path(id): Path<String>,
+    Json(body): Json<RaceEditorBody>,
+) -> Result<Json<AdminUser>, ApiError> {
+    let unavailable = |_| ApiError::service_unavailable();
+    let id = parse_id(&id)?;
+    let mut tx = state.db.begin().await.map_err(unavailable)?;
+    let mut user = sqlx::query_as::<_, AdminUser>(
+        "SELECT id, email, display_name, status, created_at, race_editor FROM users
+         WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(unavailable)?
+    .ok_or_else(ApiError::user_not_found)?;
+    // The Test Account's events are made up; it never looks after the real library.
+    if user.status != format!("{:?}", UserStatus::Approved) || id == TEST_ACCOUNT_ID.to_string() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "USER_NOT_APPROVED",
+            "Only an Approved user can be a Race Editor.",
+        ));
+    }
+    if user.race_editor != body.race_editor {
+        let now = db::timestamp_now();
+        sqlx::query("UPDATE users SET race_editor = $2, updated_at = $3 WHERE id = $1")
+            .bind(&id)
+            .bind(body.race_editor)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let label = |editor: bool| {
+            if editor {
+                "RaceEditor:on"
+            } else {
+                "RaceEditor:off"
+            }
+        };
+        db::audit_row(
+            &mut tx,
+            &session.username,
+            (&user.id, &user.email),
+            label(user.race_editor),
+            label(body.race_editor),
+            &now,
+        )
+        .await
+        .map_err(unavailable)?;
+        user.race_editor = body.race_editor;
+    }
     tx.commit().await.map_err(unavailable)?;
     Ok(Json(user))
 }

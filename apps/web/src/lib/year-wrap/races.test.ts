@@ -84,7 +84,7 @@ describe("which runs are Year Races", () => {
   });
 
   test("the words carry a Race Name, and leave times out when they are off", () => {
-    const story = build([row(course(BANGKOK), day(0), { raceName: { name: "City Night Run", source: "shared" } })])!;
+    const story = build([row(course(BANGKOK), day(0), { raceName: { name: "City Night Run", source: "event" } })])!;
     expect(racesSummary(story, { time: false })).toContain("City Night Run กรุงเทพฯ");
     expect(racesSummary(story, { time: false })).not.toContain("0:50:00");
   });

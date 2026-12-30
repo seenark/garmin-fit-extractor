@@ -140,6 +140,7 @@ function AccountSection() {
           {user?.displayName ? <span className="list-row-sub">{user.email}</span> : null}
         </span>
       </div>
+      {user?.raceEditor ? <Link to="/races/moderate" className="list-row" data-testid="settings-race-editor"><span className="list-row-main"><span className="list-row-title">ดูแลงานวิ่ง</span><span className="list-row-sub">ข้อเสนอแก้ไขและงานที่ซ่อนไว้</span></span><Chevron /></Link> : null}
       <Link to="/privacy" className="list-row" data-testid="settings-privacy"><span className="list-row-main"><span className="list-row-title">นโยบายความเป็นส่วนตัว</span></span><Chevron /></Link>
       <button type="button" className="list-row settings-signout" disabled={busy} aria-busy={busy} onClick={() => void signOut()}>ออกจากระบบ</button>
       <button type="button" className="list-row settings-signout" data-testid="settings-delete-account" onClick={() => setDeleting(true)}>ลบบัญชี</button>

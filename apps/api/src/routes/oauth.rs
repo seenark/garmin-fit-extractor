@@ -25,12 +25,17 @@ use crate::{
 pub const READ_SCOPE: &str = "activities:read";
 pub const PLAN_SCOPE: &str = "plan:write";
 pub const SYNC_SCOPE: &str = "garmin:sync";
+pub const RACES_SCOPE: &str = "races:write";
 /// Scopes this server grants, with the Thai text shown on the consent page.
 /// `READ_SCOPE` is required on the consent page; the others are optional.
-pub const SCOPES: [(&str, &str); 3] = [
+pub const SCOPES: [(&str, &str); 4] = [
     (READ_SCOPE, "อ่านกิจกรรมวิ่ง ค่า threshold และตารางซ้อมของคุณ"),
     (PLAN_SCOPE, "สร้างและแก้ไขตารางซ้อมของคุณ"),
     (SYNC_SCOPE, "สั่งซิงก์กิจกรรมจากบัญชี Garmin ของคุณ"),
+    (
+        RACES_SCOPE,
+        "เพิ่มและแก้ไขงานวิ่งที่ทุกคนเห็น บันทึกการแข่งและไฟล์ของคุณ และเลือกว่าจะให้คนอื่นเห็นอะไร",
+    ),
 ];
 
 /// Every supported scope, space separated: what a 401 challenge advertises so a client can ask for all of them.

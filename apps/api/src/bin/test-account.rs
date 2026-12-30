@@ -6,7 +6,7 @@ use garmin_fit_extractor_api::{
     auth::{PRIVACY_VERSION, TEST_ACCOUNT_ID, hash_token},
     config::Config,
     db,
-    routes::oauth::{PLAN_SCOPE, READ_SCOPE, mcp_resource},
+    routes::oauth::{PLAN_SCOPE, RACES_SCOPE, READ_SCOPE, mcp_resource},
 };
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};
@@ -78,9 +78,15 @@ async fn delete(tx: &mut PgConnection) -> Result<(), &'static str> {
     if status != "Approved" {
         return Err(NOT_APPROVED);
     }
-    db::delete_user_in_transaction(tx, &id, EMAIL, SUBJECT)
+    db::delete_user_in_transaction(&mut *tx, &id, EMAIL, SUBJECT)
         .await
-        .map_err(|_| DATABASE)
+        .map_err(|_| DATABASE)?;
+    // Events outlive the account that added them; nobody else can see these.
+    sqlx::query("DELETE FROM race_events WHERE test_only")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| DATABASE)?;
+    Ok(())
 }
 
 async fn issue(tx: &mut PgConnection, origin: Option<&str>) -> Result<Value, &'static str> {
@@ -150,7 +156,7 @@ async fn issue(tx: &mut PgConnection, origin: Option<&str>) -> Result<Value, &'s
         .bind(hash_token(&token))
         .bind(CLIENT_ID)
         .bind(&id)
-        .bind(format!("{READ_SCOPE} {PLAN_SCOPE}"))
+        .bind(format!("{READ_SCOPE} {PLAN_SCOPE} {RACES_SCOPE}"))
         .bind(mcp_resource(origin))
         .bind(&now)
         .bind(&expires_at)

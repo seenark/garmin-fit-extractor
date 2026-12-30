@@ -20,6 +20,7 @@ FROM bun-deps AS admin-build
 
 COPY tokens.css ./tokens.css
 COPY apps/admin ./apps/admin
+COPY apps/web/src/lib/year-wrap/provinces.json ./apps/web/src/lib/year-wrap/provinces.json
 
 WORKDIR /app/apps/admin
 RUN bun run build
@@ -33,6 +34,8 @@ COPY vendor ./vendor
 COPY apps/api/src ./apps/api/src
 COPY apps/api/migrations ./apps/api/migrations
 COPY apps/api/mcp-skills ./apps/api/mcp-skills
+# Compiled into the API: the province of a run's start.
+COPY apps/web/src/lib/year-wrap/provinces.json ./apps/web/src/lib/year-wrap/provinces.json
 
 RUN cargo fetch --locked
 RUN cargo build --locked --release -p garmin-fit-extractor-api

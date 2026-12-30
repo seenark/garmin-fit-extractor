@@ -5,7 +5,7 @@ use crate::{
     app::{AppState, MapTiles},
     auth::AuthenticatedUser,
     error::ApiError,
-    routes::race_name,
+    races::matching,
 };
 use axum::{
     Extension, Json,
@@ -52,13 +52,13 @@ macro_rules! ready_legacy {
 }
 
 const SELECT: &str = concat!(
-    "SELECT id,day::text AS day,legacy,summary::text AS summary,projection::text AS projection,race_name FROM (\
-    SELECT a.id,a.local_date AS day,a.start_order,false AS legacy,a.summary,a.summary_projection AS projection,a.race_name FROM runs_activities a \
+    "SELECT id,day::text AS day,legacy,summary::text AS summary,projection::text AS projection FROM (\
+    SELECT a.id,a.local_date AS day,a.start_order,false AS legacy,a.summary,a.summary_projection AS projection FROM runs_activities a \
     WHERE ",
     ready_activity!(),
     " AND a.local_date BETWEEN $2::date AND $3::date \
     UNION ALL \
-    SELECT l.id,(l.start_order AT TIME ZONE 'UTC')::date,l.start_order,true,l.summary,NULL::jsonb,NULL::text FROM runs_legacy_summaries l \
+    SELECT l.id,(l.start_order AT TIME ZONE 'UTC')::date,l.start_order,true,l.summary,NULL::jsonb FROM runs_legacy_summaries l \
     WHERE ",
     ready_legacy!(),
     " AND (l.start_order AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date\
@@ -127,25 +127,9 @@ pub async fn summary(
                 .unwrap_or(Value::Null)
         })
         .collect();
-    let races: Vec<race_name::Race> = rows
-        .iter()
-        .zip(&projections)
-        .filter_map(|(row, projection)| {
-            let id: String = row.get("id");
-            let race = !row.get::<bool, _>("legacy")
-                && types.get(&id).is_some_and(|t| race_name::is_race(&t.name));
-            race.then(|| race_name::Race {
-                id,
-                day: row.get("day"),
-                own: row.get("race_name"),
-                start: race_name::start(
-                    &projection["routeShape"]["points"][0],
-                    &projection["frame"],
-                ),
-            })
-        })
-        .collect();
-    let mut race_names = race_name::names(&state.db, &owner, &races).await?;
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    let mut races = matching::for_runs(&mut conn, &owner, &ids).await?;
+    drop(conn);
     let items = rows
         .iter()
         .zip(projections)
@@ -153,6 +137,7 @@ pub async fn summary(
             let id: String = row.get("id");
             let summary: Value =
                 serde_json::from_str(&row.get::<String, _>("summary")).unwrap_or(Value::Null);
+            let race = races.remove(&id);
             let run_type = types.remove(&id).map(|t| {
                 json!({"id":t.id,"name":t.name,"color":t.color,"pattern":t.pattern})
             });
@@ -185,7 +170,8 @@ pub async fn summary(
                 "timerTimeSeconds": summary["timerTimeSeconds"].as_f64(),
                 "elevationGainMeters": projection["elevationGainMeters"].as_f64(),
                 "runType": run_type,
-                "raceName": race_names.remove(&id),
+                "raceName": race.as_ref().and_then(|race| race.name.as_ref()),
+                "raceEvent": race.and_then(|race| race.event),
                 "shoes": shoes,
                 "routeShape": projection["routeShape"],
                 "mapFrame": map_frame,

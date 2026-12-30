@@ -71,16 +71,22 @@ function mapStyle(tilesUrl: string): StyleSpecification {
 
 let protocolReady = false;
 
-/**
- * Draws the map around `frame` from the same-origin PMTiles file and returns it as a Map Context image. MapLibre and PMTiles are fetched
- * here, on first use, so they cost nothing until someone switches Map Context on.
- */
-export async function renderMapContext(frame: MapFrame, tilesUrl: string, px = MAP_RASTER_PX): Promise<MapContextImage> {
+/** MapLibre with the `pmtiles:` protocol registered, fetched on first use. */
+export async function loadMapLibre() {
   const [{ default: maplibre }, { Protocol }] = await Promise.all([import("maplibre-gl"), import("pmtiles")]);
   if (!protocolReady) {
     maplibre.addProtocol("pmtiles", new Protocol().tile);
     protocolReady = true;
   }
+  return maplibre;
+}
+
+/**
+ * Draws the map around `frame` from the same-origin PMTiles file and returns it as a Map Context image. MapLibre and PMTiles are fetched
+ * here, on first use, so they cost nothing until someone switches Map Context on.
+ */
+export async function renderMapContext(frame: MapFrame, tilesUrl: string, px = MAP_RASTER_PX): Promise<MapContextImage> {
+  const maplibre = await loadMapLibre();
   const container = document.createElement("div");
   container.setAttribute("aria-hidden", "true");
   // The container and camera stay at MAP_RASTER_PX so style widths, zoom and tiles match the full-size look; pixelRatio scales the canvas down to px.
