@@ -5,6 +5,7 @@ use crate::{
     races::{
         database,
         files::{self, FileChange, IMAGE_BODY_LIMIT, RaceFiles, UPLOAD_BODY_LIMIT},
+        visibility::image_url,
     },
 };
 use axum::{
@@ -15,7 +16,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -91,13 +92,7 @@ async fn change(
     Path(id): Path<String>,
     body: Result<Json<FileChange>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let Json(body) = body.map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "INVALID_RACE_FILE",
-            "Request body is not valid for a file.",
-        )
-    })?;
+    let Json(body) = body.map_err(|_| files::invalid("Request body is not valid for a file."))?;
     let mut tx = state.db.begin().await.map_err(database)?;
     let file = files::change_file(&mut tx, &user_id.to_string(), &id, body).await?;
     tx.commit().await.map_err(database)?;
@@ -125,15 +120,7 @@ async fn add_image(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let image =
         files::upload_image(&state.db, &store, Some(&user_id.to_string()), multipart).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "id": image.id,
-            "url": format!("/api/v2/race-images/{}", image.id),
-            "width": image.width,
-            "height": image.height,
-        })),
-    ))
+    Ok((StatusCode::CREATED, Json(image.json(image_url(&image.id)))))
 }
 
 async fn image(

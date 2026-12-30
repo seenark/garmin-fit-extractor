@@ -23,7 +23,7 @@ export interface RaceEventInput {
 export interface RaceProposal { id: string; kind: "edit" | "delete"; status: "pending" | "approved" | "rejected"; createdAt: string }
 /** What became of an edit or delete: done, or waiting for a Race Editor. */
 export type RaceChange = { result: "applied"; event: RaceEvent } | { result: "deleted" } | { result: "proposed"; proposal: RaceProposal };
-export interface RaceRunner { cabinetId: string; name: string; pictureUrl: string | null; distanceMeters: number | null; timeSeconds: number | null; status: RaceStatus }
+interface RaceRunner { cabinetId: string; name: string; pictureUrl: string | null; distanceMeters: number | null; timeSeconds: number | null; status: RaceStatus }
 export interface RaceEventPage {
   event: RaceEvent; entry: { id: string } | null;
   canEditDirectly: boolean; canModerate: boolean; proposal: RaceProposal | null; runners: RaceRunner[];
@@ -62,7 +62,7 @@ export interface MyCabinet { id: string; name: string | null; isPublic: boolean;
 export interface MyRaces { entries: RaceEntry[]; unlinkedRaces: UnlinkedRace[]; pbs: RacePb[]; usage: { bytes: number; limitBytes: number }; cabinet: MyCabinet }
 
 /** Another runner's entry: only what they made public. */
-export interface SeenFile { id: string; category: RaceFileCategory; contentType: string; width: number | null; height: number | null; url: string }
+interface SeenFile { id: string; category: RaceFileCategory; contentType: string; width: number | null; height: number | null; url: string }
 export interface SeenEntry {
   id: string; event: RaceEvent; distance: RaceDistance | null; raceDate: string; status: RaceStatus;
   bib: string | null; timeSeconds: number | null; timeSource: "official" | "watch" | null; paceSecondsPerKm: number | null;

@@ -22,9 +22,8 @@ const query = (values: Record<string, string | number | null | undefined>) => {
   return search.size ? `?${search}` : "";
 };
 
-// Race Events
 export const listRaceEvents = (from: string, to: string) => get<{ events: CalendarRaceEvent[] }>(`/race-events${query({ from, to })}`).then((r) => r.events);
-export const searchRaceEvents = (q: string, around?: string | null, limit = 20) => get<{ events: RaceEvent[] }>(`/race-events/search${query({ q, around, limit })}`).then((r) => r.events);
+export const searchRaceEvents = (q: string, around?: string | null) => get<{ events: RaceEvent[] }>(`/race-events/search${query({ q, around })}`).then((r) => r.events);
 export const similarRaceEvents = (input: RaceEventInput) => send<{ events: RaceEvent[] }>("POST", "/race-events/similar", input).then((r) => r.events);
 export const addRaceEvent = (input: RaceEventInput) => send<RaceEvent>("POST", "/race-events", input);
 export const getRaceEvent = (event: string) => get<RaceEventPage>(`/race-events/${id(event)}`);
@@ -32,16 +31,13 @@ export const getRaceEvent = (event: string) => get<RaceEventPage>(`/race-events/
 export const changeRaceEvent = (event: string, version: number, changes: Partial<RaceEventInput>) => send<RaceChange>("PATCH", `/race-events/${id(event)}`, { version, ...changes });
 export const deleteRaceEvent = (event: string) => send<RaceChange>("DELETE", `/race-events/${id(event)}`);
 
-// A run's Race Event
 export const getRunRace = (run: string) => get<RunRace>(`/runs/${id(run)}/race`);
 /** `replace`: the runner agreed that this run takes the place of the one already on their entry. */
 export const confirmRunRace = (run: string, eventId: string, distanceId: string | null, replace = false) => send<RunRace>("PUT", `/runs/${id(run)}/race`, { eventId, distanceId, ...(replace ? { replace } : {}) });
 /** Says the run is not this event: undoes the runner's link, or turns down the app's choice. */
 export const rejectRunRace = (run: string) => send<RunRace>("DELETE", `/runs/${id(run)}/race`);
 
-// Race Entries
 export const getMyRaces = () => get<MyRaces>("/race-entries");
-export const getRaceEntry = (entry: string) => get<RaceEntry>(`/race-entries/${id(entry)}`);
 export const addRaceEntry = (eventId: string, fields: Partial<RaceEntryFields>) => send<RaceEntry>("POST", "/race-entries", { eventId, ...fields });
 export const saveRaceEntry = (entry: string, fields: Partial<RaceEntryFields>) => send<RaceEntry>("PATCH", `/race-entries/${id(entry)}`, fields);
 export const deleteRaceEntry = (entry: string) => send<void>("DELETE", `/race-entries/${id(entry)}`);
@@ -55,13 +51,11 @@ export async function uploadRaceImage(image: Blob): Promise<RaceImage> {
   return (await responseOrError(await fetch(`${BASE}/race-images`, { method: "POST", credentials: "same-origin", body: form }))).json() as Promise<RaceImage>;
 }
 
-// Medal Cabinets
 export const saveMyCabinet = (fields: { name?: string; isPublic?: boolean; pictureId?: string | null }) => send<MyCabinet>("PATCH", "/race-cabinet", fields);
 export const listCabinets = (q: string, cursor?: string | null) => get<CabinetPage>(`/race-cabinets${query({ q, cursor })}`);
 export const getCabinet = (cabinet: string) => get<SeenCabinet>(`/race-cabinets/${id(cabinet)}`);
 export const getSeenEntry = (cabinet: string, entry: string) => get<SeenEntry>(`/race-cabinets/${id(cabinet)}/entries/${id(entry)}`);
 
-// Race Editors
 export const listRaceProposals = () => get<{ proposals: RaceProposalReview[] }>("/race-moderation/proposals").then((r) => r.proposals);
 export const decideRaceProposal = (proposal: string, decision: "approve" | "reject") => send<void>("POST", `/race-moderation/proposals/${id(proposal)}`, { decision });
 export const listModeratedEvents = (q: string, hidden: boolean) => get<{ events: (RaceEvent & { hidden: boolean })[] }>(`/race-moderation/events${query({ q, hidden: hidden ? 1 : null })}`).then((r) => r.events);

@@ -8,7 +8,7 @@ useProductionBuild();
 const activityArchive = fileURLToPath(new URL("../../api/tests/fixtures/runs/garmin_mixed.zip", import.meta.url));
 const BUDGET = 0.05;
 const ME = "/api/v1/auth/me";
-const HOME_DATA = ["/api/v2/runs?", "/api/v2/plan?", "/api/v2/lt/current", "/api/v2/garmin/connection", "/api/v2/garmin/sync/latest"];
+const HOME_DATA = ["/api/v2/runs?", "/api/v2/plan?", "/api/v2/lt/current", "/api/v2/race-entries", "/api/v2/garmin/connection", "/api/v2/garmin/sync/latest"];
 const SETTINGS_DATA = ["/api/v2/settings/hr-zone-source", "/api/v2/settings/hr-zones"];
 
 function recordApi(page: Page) {
@@ -62,7 +62,7 @@ async function gotoHoldingSessionCheck(page: Page, url: string, paths: string[],
 
 function expectRequestedOnce(paths: string[], patterns: string[]) {
   for (const pattern of patterns) {
-    expect(paths.filter((path) => path.includes(pattern)), `${pattern} requested exactly once\n${paths.join("\n")}`).toHaveLength(1);
+    expect(paths.filter((path) => path === pattern || (pattern.endsWith("?") && path.includes(pattern))), `${pattern} requested exactly once\n${paths.join("\n")}`).toHaveLength(1);
   }
 }
 

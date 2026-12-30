@@ -8,7 +8,7 @@ use crate::{
         events::{self, Actor, Change, Edit, EventBody},
         places, today, visibility,
     },
-    routes::race_name,
+    routes::{race_moderation::body, race_name},
 };
 use axum::{
     Json, Router,
@@ -42,11 +42,6 @@ pub fn router() -> Router<AppState> {
         ))
 }
 
-fn body<T>(result: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
-    result
-        .map(|Json(value)| value)
-        .map_err(|_| events::invalid_request())
-}
 fn query<T>(result: Result<Query<T>, QueryRejection>) -> Result<T, ApiError> {
     result
         .map(|Query(value)| value)
@@ -186,7 +181,7 @@ async fn similar(
 ) -> Result<Json<Value>, ApiError> {
     let event = body(payload)?;
     let mut conn = state.db.acquire().await.map_err(database)?;
-    let found = events::similar(&mut conn, &user_id.to_string(), &event, None).await?;
+    let found = events::similar(&mut conn, &user_id.to_string(), &event).await?;
     Ok(listed(&found))
 }
 
@@ -257,11 +252,7 @@ async fn update(
     payload: Result<Json<Map<String, Value>>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let mut fields = body(payload)?;
-    let version = fields
-        .remove("version")
-        .and_then(|v| v.as_i64())
-        .and_then(|v| i32::try_from(v).ok())
-        .ok_or_else(events::invalid_request)?;
+    let version = events::take_version(&mut fields).ok_or_else(events::invalid_request)?;
     let mut tx = state.db.begin().await.map_err(database)?;
     let actor = Actor::for_user(&mut tx, &user_id.to_string()).await?;
     let change = events::change(&mut tx, &actor, &id, Some(version), Edit::Fields(fields)).await?;

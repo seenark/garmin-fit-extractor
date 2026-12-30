@@ -48,6 +48,15 @@ test("the Privacy Policy is public and complete", async ({ page }) => {
   }
   await expect(policy).toContainText("atiwat.seenark.19@gmail.com");
   await expect(policy).toContainText("31 ธันวาคม 2569");
+  for (const said of [
+    "คลังงานวิ่งกลาง: นักวิ่งที่เข้าสู่ระบบและได้รับอนุมัติทุกคนเห็นงานที่คุณเพิ่มและรูปปกของงาน",
+    "จุดนี้ไม่ถูกแสดงให้ใครเห็น",
+    "ผู้อื่นยังอาจนำเข้ารันปลอมหลายจุดเพื่อประมาณจุดเริ่มของคุณได้",
+    "ไฟล์การแข่งที่คุณแนบ ได้แก่ รูป certificate และเอกสาร",
+    "เขาไม่เห็นอัตราการเต้นของหัวใจ GPS อีเมล ชื่อ Google หรือลิงก์ไปยังรันของคุณ",
+    "ไฟล์การแข่ง และตู้เหรียญจะถูกลบทันที",
+    "ชื่องานวิ่ง (Race Name) ที่คุณพิมพ์เป็นของคุณคนเดียว",
+  ]) await expect(policy).toContainText(said);
 });
 
 test("the Privacy Policy goes back to Settings when opened from there, and Home when opened directly", async ({ page }) => {

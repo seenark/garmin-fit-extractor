@@ -25,7 +25,7 @@ scripts/deploy.sh <sha>    # commit ที่ระบุ (ต้องเคย
 1. หา full SHA, รอ workflow Main (`gh run watch --exit-status`), ตรวจว่า job `image` สำเร็จ และ tag `main-<sha>` มีบน Docker Hub
 2. บน server: ปฏิเสธถ้า working tree ไม่สะอาด แล้ว `git fetch` + `git checkout --detach <sha>`
 3. บันทึก image ที่รันอยู่ (ใช้ rollback)
-4. `pg_dump -Fc` ไปที่ `backups/pg-<UTC>-<short sha>.dump` (chmod 600); หยุดถ้าไฟล์ว่าง จากนั้น mirror ไฟล์ของ Race Entry และภาพปกจาก RustFS ไปที่ `backups/race-files/` (ข้ามถ้ายังไม่ได้ตั้งค่า หรือ service `rustfs` ยังไม่รัน)
+4. mirror ไฟล์ของ Race Entry และภาพปกจาก RustFS ไปที่ `backups/race-files/` พร้อมลบไฟล์ที่ถูกลบในแอปออกจากสำเนา, แล้ว `pg_dump -Fc` ไปที่ `backups/pg-<UTC>-<short sha>.dump` (chmod 600; หยุดถ้าไฟล์ว่าง), แล้ว mirror อีกรอบโดยไม่ลบ (ข้าม mirror ถ้ายังไม่ได้ตั้งค่า หรือ service `rustfs` ยังไม่รัน)
 5. `GARMIN_FIT_TAG=main-<sha>` (ตั้งใน environment ของคำสั่ง ไม่แก้ `.env`) แล้ว `docker compose pull garmin-fit-extractor && docker compose up -d`
 6. poll `/healthz` ทั้งผ่าน public URL และ `localhost:8100` ไม่เกิน ~90 วินาที แล้วตรวจ `GET /` ได้ 200 และเป็น HTML
 7. สรุป sha, image และไฟล์ dump
@@ -80,7 +80,7 @@ GARMIN_FIT_RACE_FILES_MAX_GB=20
 
 ### สำรอง
 
-`scripts/deploy.sh` mirror ไฟล์ไปที่ `backups/race-files/` หลัง dump ฐานข้อมูล มีชุดเดียว อัปเดตทับ และไฟล์ที่ถูกลบในแอปจะถูกลบจากสำเนาด้วย จึงคู่กับ dump **ล่าสุด** เท่านั้น สำเนาอยู่บนดิสก์ลูกเดียวกัน ไม่ป้องกันดิสก์เสีย
+`scripts/deploy.sh` mirror ไฟล์ไปที่ `backups/race-files/` สองรอบ คร่อมการ dump ฐานข้อมูล รอบแรก (ก่อน dump) ลบไฟล์ที่ถูกลบในแอปออกจากสำเนาด้วย รอบหลัง dump เพิ่มอย่างเดียว ไฟล์ทุกไฟล์ที่ dump อ้างถึงจึงอยู่ในสำเนา แม้ถูกเพิ่มหรือลบระหว่าง deploy มีสำเนาชุดเดียว อัปเดตทับ จึงคู่กับ dump **ล่าสุด** เท่านั้น สำเนาอยู่บนดิสก์ลูกเดียวกัน ไม่ป้องกันดิสก์เสีย
 
 ### กู้พร้อมกับ dump
 

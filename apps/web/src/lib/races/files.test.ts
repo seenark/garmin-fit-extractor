@@ -5,6 +5,7 @@ import { MAX_FILE_BYTES, prepare, UploadQueue } from "./files";
 import type { RaceFile } from "./types";
 
 const file = (name: string, type = "image/jpeg") => new File(["x"], name, { type });
+const picked = (name: string) => ({ file: file(name), category: "photo" as const });
 
 /** A server that answers only when told to. */
 function held() {
@@ -12,8 +13,8 @@ function held() {
   const queue = new UploadQueue((sent, progress) => {
     const { promise, resolve, reject } = Promise.withResolvers<RaceFile>();
     calls.push({
-      name: sent.name, progress,
-      done: () => resolve({ id: `id-${sent.name}` } as RaceFile),
+      name: sent.file.name, progress,
+      done: () => resolve({ id: `id-${sent.file.name}` } as RaceFile),
       fail: (code) => reject(new ApiError(409, { code, message: code })),
     });
     return promise;
@@ -33,7 +34,7 @@ function held() {
 describe("UploadQueue", () => {
   test("sends two at a time and starts the next when one settles", async () => {
     const { queue, calls, states, reaches } = held();
-    queue.add([file("a"), file("b"), file("c")]);
+    queue.add([picked("a"), picked("b"), picked("c")]);
     expect(states()).toEqual(["uploading", "uploading", "waiting"]);
     calls[0]!.progress(0.5);
     expect(queue.snapshot()[0]!.progress).toBe(0.5);
@@ -45,7 +46,7 @@ describe("UploadQueue", () => {
 
   test("a failure keeps its reason and is retried alone", async () => {
     const { queue, calls, reaches } = held();
-    queue.add([file("a"), file("b")]);
+    queue.add([picked("a"), picked("b")]);
     calls[0]!.fail("RACE_ENTRY_FULL");
     calls[1]!.done();
     await reaches("failed", "done");

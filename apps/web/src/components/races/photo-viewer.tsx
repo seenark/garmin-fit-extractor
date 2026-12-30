@@ -1,7 +1,11 @@
-// Photos full screen: swipe or arrow keys between them.
-import { useLayoutEffect, useRef, useState } from "react";
+// Photos full screen: swipe or arrow keys between them, swipe down to close.
+import { useLayoutEffect, useRef, useState, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import "../../cabinet.css";
+import { releaseDecision, VelocityTracker } from "../../lib/motion";
+
+/** Travel in px before a touch is read as a swipe down or a swipe sideways. */
+const SLOP = 8;
 
 interface PhotoViewerProps {
   files: { id: string; url: string }[];
@@ -30,6 +34,42 @@ export function PhotoViewer({ files, index, onClose, downloadOriginal }: PhotoVi
   };
   const file = files[current];
 
+  const pull = useRef<{ x: number; y: number; dy: number; down: boolean; tracker: VelocityTracker } | null>(null);
+  const place = (dy: number) => {
+    const element = strip.current!;
+    element.style.transform = dy ? `translateY(${dy}px)` : "";
+    element.toggleAttribute("data-dragging", dy > 0);
+  };
+  function touchStart(event: TouchEvent) {
+    const touch = event.touches[0]!;
+    // Two fingers, or a zoomed-in picture, are the browser's to move.
+    const free = event.touches.length === 1 && (window.visualViewport?.scale ?? 1) <= 1;
+    pull.current = free ? { x: touch.clientX, y: touch.clientY, dy: 0, down: false, tracker: new VelocityTracker() } : null;
+    if (!free) place(0);
+  }
+  function touchMove(event: TouchEvent) {
+    const from = pull.current;
+    if (!from) return;
+    const touch = event.touches[0]!;
+    const dx = Math.abs(touch.clientX - from.x), dy = touch.clientY - from.y;
+    if (!from.down) {
+      if (dx > SLOP && dx >= dy) pull.current = null;
+      if (dy <= SLOP || dy <= dx) return;
+      from.down = true;
+    }
+    from.dy = Math.max(0, dy);
+    from.tracker.add(touch.clientY, performance.now());
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) place(from.dy);
+  }
+  function touchEnd(event: TouchEvent) {
+    const from = pull.current;
+    pull.current = null;
+    if (!from?.down) return;
+    const release = { position: from.dy, velocity: from.tracker.velocity(), size: strip.current!.clientHeight / 2 };
+    if (event.type === "touchend" && releaseDecision(release) === "commit") onClose();
+    else place(0);
+  }
+
   return createPortal(
     <dialog ref={dialog} className="photo-viewer" aria-label="ดูรูป" data-testid="photo-viewer"
       onClose={onClose}
@@ -39,7 +79,7 @@ export function PhotoViewer({ files, index, onClose, downloadOriginal }: PhotoVi
         <span aria-live="polite">{current + 1} / {files.length}</span>
         {downloadOriginal && file ? <a className="photo-viewer-download" href={`${file.url}?original=1&download=1`} download>ดาวน์โหลดต้นฉบับ</a> : <span />}
       </div>
-      <div ref={strip} className="photo-viewer-strip"
+      <div ref={strip} className="photo-viewer-strip" onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}
         onScroll={(event) => { const el = event.currentTarget; if (el.clientWidth) setCurrent(Math.round(el.scrollLeft / el.clientWidth)); }}>
         {files.map((item, i) => <div className="photo-viewer-page" key={item.id}>
           {Math.abs(i - current) <= 1 ? <img src={item.url} alt={`รูปที่ ${i + 1}`} /> : null}

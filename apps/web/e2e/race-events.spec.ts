@@ -1,5 +1,7 @@
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
+import { dateRange } from "../src/lib/races/dates";
 import { signIn } from "./cls";
+import { mockTiles } from "./map-tiles";
 
 // Runs against the real API. The library is shared by every account and every test, so each test has its own names and day.
 const unique = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -43,6 +45,14 @@ async function fillNewEvent(page: Page, name: string) {
   await nameField(page).fill(name);
   await sheet(page).getByLabel("จังหวัด").selectOption("TH-20");
   await sheet(page).getByRole("button", { name: "10 กม.", exact: true }).click();
+}
+
+const eventActions = (page: Page) => page.getByTestId("event-actions-sheet");
+const openEventActions = (page: Page) => page.getByRole("button", { name: "เมนูเพิ่มเติม" }).click();
+
+async function eventAction(page: Page, name: string) {
+  await openEventActions(page);
+  await eventActions(page).getByRole("menuitem", { name, exact: true }).click();
 }
 
 async function expectNoSidewaysScroll(page: Page, ...inside: Locator[]) {
@@ -136,7 +146,7 @@ test("once another runner enters the event, its adder's edit is a proposal that 
   await expect(flaggedDay(other, 1)).toHaveAccessibleName(/รวมงานที่คุณลงแข่ง/);
 
   await adder.goto(`/races/${eventId}`);
-  await adder.getByRole("button", { name: "เสนอแก้ไข" }).click();
+  await eventAction(adder, "เสนอแก้ไข");
   await nameField(adder).fill(`ชื่อใหม่ ${id}`);
   await save(adder).click();
   await expect(sheet(adder)).toHaveCount(0);
@@ -145,7 +155,8 @@ test("once another runner enters the event, its adder's edit is a proposal that 
   await expect(adder.getByTestId("event-page").getByRole("heading", { name }).first()).toBeVisible();
   await adder.reload();
   await expect(state).toBeVisible();
-  await expect(adder.getByRole("button", { name: "เสนอให้ลบ" })).toBeVisible();
+  await openEventActions(adder);
+  await expect(eventActions(adder).getByRole("menuitem", { name: "เสนอให้ลบ" })).toBeVisible();
 
   await other.goto(`/races/${eventId}`);
   await expect(other.getByTestId("event-page").getByRole("heading", { name }).first()).toBeVisible();
@@ -228,4 +239,173 @@ test("a very long event name never scrolls a 390 px screen sideways", async ({ b
 
   await page.goto(`/races/${eventId}`);
   await expectNoSidewaysScroll(page, page.getByTestId("event-page"));
+});
+
+test("the month view flags both days of a two-day event and leaves the month's sum alone", async ({ browser }) => {
+  const id = unique(), month = randomDay().slice(0, 8);
+  const number = 1 + Math.floor(Math.random() * 27);
+  const on = (date: number) => `${month}${String(date).padStart(2, "0")}`;
+  const page = await runner(browser, `race-month-${id}`);
+  const adder = await runner(browser, `race-month-adder-${id}`);
+  const planned = await page.request.post("/api/v2/plan/workouts", {
+    data: { date: on(number), kind: "Run", slot: null, title: "Easy 6 กม.", purpose: null, targetDurationSeconds: null, targetDistanceMeters: 6000, intensity: null, notes: null, completedManually: false },
+  });
+  expect(planned.ok(), await planned.text()).toBe(true);
+  const sum = page.locator(".cal-month-sum");
+  const flagged = page.locator("[data-cal-mday]:not([data-outside])").filter({ has: page.getByTestId("race-flag") });
+  await page.goto(`/calendar?date=${on(number)}&view=month`);
+  await expect(sum).toHaveText("ทำแล้ว 0 จาก 1 รายการ");
+  await expect(flagged).toHaveCount(0);
+
+  const added = await adder.request.post("/api/v2/race-events", {
+    data: { name: `งานสองวัน ${id}`, firstDate: on(number), lastDate: on(number + 1), province: "TH-20", distances: [{ meters: 10_000 }] },
+  });
+  expect(added.status(), await added.text()).toBe(201);
+  await page.reload();
+  await expect(flagged.locator(".cal-num")).toHaveText([String(number), String(number + 1)]);
+  for (const day of await flagged.all()) await expect(day).toHaveAccessibleName(/มีงานวิ่ง 1 งาน/);
+  await expect(sum).toHaveText("ทำแล้ว 0 จาก 1 รายการ");
+});
+
+test("the event page shows the venue, the pin, the surface and each distance's name and start", async ({ browser }) => {
+  const id = unique(), day = randomDay(), name = `งานครบ ${id}`;
+  const page = await runner(browser, `race-details-${id}`);
+  const added = await page.request.post("/api/v2/race-events", {
+    data: {
+      name, firstDate: day, lastDate: day, province: "TH-20", venue: `หาด ${id}`, pin: { lat: 13.2838, lon: 100.9155 }, surface: "trail",
+      distances: [{ meters: 10_000, name: "Fun Run", startTime: "05:30" }],
+    },
+  });
+  expect(added.status(), await added.text()).toBe(201);
+  await page.goto(`/races/${(await added.json() as { id: string }).id}`);
+
+  const event = page.getByTestId("event-page");
+  await expect(event).toContainText(`หาด ${id} · ชลบุรี`);
+  await expect(event).toContainText("เทรล");
+  await expect(event.getByRole("listitem").filter({ hasText: "10 กม." })).toContainText("Fun Run · ปล่อยตัว 05:30 น.");
+  await expect(event.getByRole("link", { name: "เปิดแผนที่จุดปล่อยตัว" })).toHaveAttribute("href", /query=13\.2838,100\.9155$/);
+});
+
+test("an event without a cover draws one from its name, date, place and distance", async ({ browser }) => {
+  const id = unique(), day = randomDay(), name = `งานไม่มีปก ${id}`;
+  const page = await runner(browser, `race-drawn-${id}`);
+  await page.goto(`/races/${await seedEvent(page, name, day)}`);
+
+  const cover = page.getByTestId("event-page").getByRole("img", { name: new RegExp(name) });
+  await expect(cover).toHaveAccessibleName([name, dateRange(day, day), "ชลบุรี", "10 กม."].join(" · "));
+  for (const part of [name, dateRange(day, day), "ชลบุรี", "10 กม."]) await expect(cover.getByText(part, { exact: true })).toBeVisible();
+});
+
+for (const [shape, width, height] of [["tall", 40, 200], ["wide", 200, 40]] as const) {
+  test(`a ${shape} cover is shown whole on the event page`, async ({ browser }) => {
+    const id = unique(), day = randomDay(), name = `งานปก ${shape} ${id}`;
+    const page = await runner(browser, `race-cover-${shape}-${id}`);
+    await page.goto("/calendar");
+    const picture = await page.screenshot({ clip: { x: 0, y: 0, width, height } });
+    const uploaded = await page.request.post("/api/v2/race-images", { multipart: { file: { name: "cover.png", mimeType: "image/png", buffer: picture } } });
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    const added = await page.request.post("/api/v2/race-events", {
+      data: { name, firstDate: day, lastDate: day, province: "TH-20", coverId: (await uploaded.json() as { id: string }).id, distances: [{ meters: 10_000 }] },
+    });
+    expect(added.status(), await added.text()).toBe(201);
+    await page.goto(`/races/${(await added.json() as { id: string }).id}`);
+
+    const cover = page.getByTestId("event-page").getByTestId("event-cover");
+    const image = cover.getByRole("img", { name: `ภาพปก ${name}` });
+    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth / node.naturalHeight)).toBeCloseTo(width / height, 1);
+    await expect(image).toHaveCSS("object-fit", "contain");
+    const frame = (await cover.boundingBox())!, box = (await image.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(frame.x - 0.5);
+    expect(box.y).toBeGreaterThanOrEqual(frame.y - 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width + 0.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height + 0.5);
+  });
+}
+
+/** Makes the signed-in runner `slug` a Race Editor through the Admin API; credentials match ADMIN_USERNAME / ADMIN_PASSWORD_HASH in scripts/e2e.ts. */
+async function makeRaceEditor(admin: APIRequestContext, slug: string) {
+  const headers = { "sec-fetch-site": "same-origin" };
+  const signedIn = await admin.post("/api/admin/login", { headers, data: { username: "e2e-admin", password: "e2e-admin-password" } });
+  expect(signedIn.status(), await signedIn.text()).toBe(204);
+  const { users } = await (await admin.get("/api/admin/users")).json() as { users: { id: string; email: string }[] };
+  const granted = await admin.put(`/api/admin/races/users/${users.find((user) => user.email === `${slug}@example.test`)!.id}/race-editor`, { headers, data: { raceEditor: true } });
+  expect(granted.ok(), await granted.text()).toBe(true);
+}
+
+test("a Race Editor reaches the proposals from Settings, sees old and new side by side and approves", async ({ browser, playwright, baseURL }) => {
+  const id = unique(), day = randomDay(), original = `งานรอตรวจ ${id}`, renamed = `ชื่อที่เสนอ ${id}`;
+  const adder = await runner(browser, `race-proposer-${id}`);
+  const joiner = await runner(browser, `race-proposal-join-${id}`);
+  const eventId = await seedEvent(adder, original, day);
+  const entered = await joiner.request.post("/api/v2/race-entries", { data: { eventId } });
+  expect(entered.status(), await entered.text()).toBe(201);
+  const proposed = await adder.request.patch(`/api/v2/race-events/${eventId}`, { data: { version: 1, name: renamed } });
+  expect((await proposed.json() as { result: string }).result).toBe("proposed");
+
+  const editor = await runner(browser, `race-editor-${id}`);
+  const admin = await playwright.request.newContext({ baseURL });
+  await makeRaceEditor(admin, `race-editor-${id}`);
+  await admin.dispose();
+
+  await editor.goto("/settings");
+  await editor.getByTestId("settings-race-editor").click();
+  await expect(editor).toHaveURL(/\/races\/moderate$/);
+  const proposal = editor.getByRole("article", { name: `เสนอแก้ไข ${original}` });
+  const change = proposal.locator("dl").filter({ has: editor.getByText("ชื่องาน", { exact: true }) }).locator("dd");
+  await expect(change).toContainText([original, renamed]);
+  await proposal.getByRole("button", { name: "อนุมัติ", exact: true }).click();
+  await expect(proposal).toHaveCount(0);
+  await editor.goto(`/races/${eventId}`);
+  await expect(editor.getByTestId("event-page").getByRole("heading", { name: renamed }).first()).toBeVisible();
+});
+
+test("an edit refused because the event changed meanwhile goes through after reopening the editor", async ({ browser }) => {
+  const id = unique(), day = randomDay(), name = `งานแก้ชน ${id}`, newer = `งานถูกแก้แล้ว ${id}`;
+  const page = await runner(browser, `race-stale-${id}`);
+  const eventId = await seedEvent(page, name, day);
+  await page.goto(`/races/${eventId}`);
+  const venue = async (value: string) => {
+    await sheet(page).getByText("รายละเอียดเพิ่มเติม").click();
+    await sheet(page).getByLabel("สถานที่จัด").fill(value);
+    await save(page).click();
+  };
+
+  await eventAction(page, "แก้ไขงาน");
+  const elsewhere = await page.request.patch(`/api/v2/race-events/${eventId}`, { data: { version: 1, name: newer } });
+  expect(elsewhere.status(), await elsewhere.text()).toBe(200);
+  await venue(`หาด ${id}`);
+  await expect(sheet(page).getByRole("alert")).toContainText("มีคนแก้งานนี้ไปก่อนแล้ว");
+  await sheet(page).getByRole("button", { name: "ยกเลิก" }).click();
+  await expect(page.getByTestId("event-page").getByRole("heading", { name: newer }).first()).toBeVisible();
+
+  await eventAction(page, "แก้ไขงาน");
+  await expect(nameField(page)).toHaveValue(newer);
+  await venue(`หาด ${id}`);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByTestId("event-page")).toContainText(`หาด ${id}`);
+});
+
+test("a pin placed on the map is saved with the event", async ({ browser }) => {
+  const id = unique(), day = randomDay(), name = `งานปักหมุด ${id}`;
+  const page = await runner(browser, `race-pin-${id}`);
+  await mockTiles(page);
+  await openCalendar(page, day);
+  await openAddSheet(page);
+  await nameField(page).fill(name);
+  await sheet(page).getByLabel("จังหวัด").selectOption("TH-10");
+  await sheet(page).getByRole("button", { name: "10 กม.", exact: true }).click();
+  await sheet(page).getByText("รายละเอียดเพิ่มเติม").click();
+  await sheet(page).getByRole("button", { name: "ปักหมุดบนแผนที่" }).click();
+  const map = sheet(page).getByTestId("pin-map");
+  await expect(map).toHaveAttribute("data-ready", "true", { timeout: 30_000 });
+  await map.click();
+
+  const coordinates = sheet(page).getByRole("textbox", { name: "พิกัดจุดปล่อยตัว" });
+  await expect(coordinates).toHaveValue(/^\d+\.\d{5}, \d+\.\d{5}$/);
+  await expect(sheet(page).getByLabel("หมุดจุดปล่อยตัว")).toBeVisible();
+  const [lat, lon] = (await coordinates.inputValue()).split(", ").map(Number);
+  await save(page).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await raceLink(page, name).click();
+  await expect(page.getByRole("link", { name: "เปิดแผนที่จุดปล่อยตัว" })).toHaveAttribute("href", new RegExp(`query=${lat},${lon}$`));
 });

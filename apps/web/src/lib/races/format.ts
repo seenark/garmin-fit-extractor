@@ -21,6 +21,13 @@ export const placeName = (event: Pick<RaceEvent, "venue" | "province" | "city" |
 export const startLabel = (distance: Pick<RaceDistance, "startDate" | "startTime">) =>
   [distance.startDate ? shortDate(distance.startDate) : null, distance.startTime ? `ปล่อยตัว ${distance.startTime} น.` : null].filter(Boolean).join(" · ");
 
+/** A stable colour number below `tones` for an id. */
+export const idTone = (id: string, tones: number) => [...id].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0) % tones;
+
+/** The distance closest to a run's; undefined when the run has none. */
+export const nearestDistance = (distances: readonly RaceDistance[], meters: number | null) =>
+  meters === null ? undefined : distances.reduce<RaceDistance | undefined>((best, d) => (!best || Math.abs(d.meters - meters) < Math.abs(best.meters - meters) ? d : best), undefined);
+
 export interface Pin { lat: number; lon: number }
 const NUMBER = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
 // In order: a Google Maps place marker, a query parameter, the map's centre, then bare "lat, lon".

@@ -3,14 +3,14 @@ import { useEffect, useState } from "react";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LargeTitle } from "../components/large-title";
 import { NavBar } from "../components/nav-bar";
+import { RunActionsMenu } from "../components/run-actions-menu";
 import { Sheet } from "../components/sheet";
 import { EventCover } from "../components/races/event-cover";
 import { EventPicker } from "../components/races/event-picker";
 import { EventSheet } from "../components/races/event-sheet";
-import { ApiError } from "../lib/api";
-import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
 import { addRaceEntry, deleteRaceEvent, getRaceEvent, hideRaceEvent, mergeRaceEvent, restoreRaceEvent, reviewRaceEvent } from "../lib/races/api";
+import { raceFailure } from "../lib/races/cabinet";
 import { dateRange, shortDate } from "../lib/races/dates";
 import { areaName, distanceLabel, distanceList, placeName, raceTime, startLabel } from "../lib/races/format";
 import type { RaceEvent, RaceEventReview, RaceHistoryRow, RaceProposal, RaceStatus } from "../lib/races/types";
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/races_/$id")({
 function EventError({ error }: ErrorComponentProps) {
   return <div className="page-stack">
     <NavBar title="งานวิ่ง" />
-    <p className="error" role="alert">{error instanceof ApiError ? formatApiError(error) : "โหลดงานวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง"}</p>
+    <p className="error" role="alert">{raceFailure(error, "โหลดงานวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง")}</p>
   </div>;
 }
 
@@ -55,7 +55,7 @@ function EventPage() {
     let current = true;
     reviewRaceEvent(event.id).then(
       (answer) => { if (current) setReview(answer); },
-      (cause) => { if (current) setError(cause instanceof ApiError ? formatApiError(cause) : "โหลดข้อมูลผู้ดูแลไม่สำเร็จ"); },
+      (cause) => { if (current) setError(raceFailure(cause, "โหลดข้อมูลผู้ดูแลไม่สำเร็จ")); },
     );
     return () => { current = false; };
   }, [canModerate, event]);
@@ -65,7 +65,7 @@ function EventPage() {
     setPanel(null); setBusy(true); setError(null); setNotice(null);
     try { await action(); }
     catch (cause) {
-      setError(cause instanceof ApiError ? formatApiError(cause) : "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง");
+      setError(raceFailure(cause, "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"));
       await router.invalidate();
     }
     finally { setBusy(false); }
@@ -92,7 +92,10 @@ function EventPage() {
   const surface = event.surface === "road" ? "ถนน" : event.surface === "trail" ? "เทรล" : null;
 
   return <div className="page-stack race-page" data-testid="event-page">
-    <NavBar title={event.name} parentSearch={{ date: event.firstDate }} />
+    <NavBar title={event.name} parentSearch={{ date: event.firstDate }} actions={<RunActionsMenu title="จัดการงานวิ่ง" testId="event-actions-sheet" items={[
+      { key: "edit", label: canEditDirectly ? "แก้ไขงาน" : "เสนอแก้ไข", onSelect: () => setPanel({ kind: "edit" }), ...writes },
+      { key: "delete", label: canEditDirectly ? "ลบงาน" : "เสนอให้ลบ", onSelect: () => setPanel({ kind: "delete" }), danger: true, ...writes },
+    ]} />} />
     <EventCover key={event.id} event={event} size="hero" />
     <LargeTitle title={event.name} subtitle={[dateRange(event.firstDate, event.lastDate), surface].filter(Boolean).join(" · ")} />
 
@@ -119,8 +122,6 @@ function EventPage() {
       {entry
         ? <Link className="button" to="/cabinet/entries/$id" params={{ id: entry.id }}>ดูการแข่งของฉัน</Link>
         : <button type="button" {...writes} aria-busy={busy} onClick={() => { if (event.distances.length > 1) setPanel({ kind: "distance" }); else void join(event.distances[0]?.id ?? null); }}>ลงแข่งงานนี้</button>}
-      <button type="button" className="secondary" {...writes} onClick={() => setPanel({ kind: "edit" })}>{canEditDirectly ? "แก้ไขงาน" : "เสนอแก้ไข"}</button>
-      <button type="button" className="quiet race-danger" {...writes} onClick={() => setPanel({ kind: "delete" })}>{canEditDirectly ? "ลบงาน" : "เสนอให้ลบ"}</button>
     </div>
 
     {runners.length ? <section aria-labelledby="race-runners-title">
@@ -160,7 +161,7 @@ function EventPage() {
       </details> : null}
     </section> : null}
 
-    {panel?.kind === "edit" ? <EventSheet event={event} preset={{}} onClose={() => setPanel(null)} onSaved={(saved) => {
+    {panel?.kind === "edit" ? <EventSheet event={event} preset={{}} onClose={() => { setPanel(null); void router.invalidate(); }} onSaved={(saved) => {
       setPanel(null); setError(null); setNotice(saved ? "บันทึกแล้ว" : "ส่งข้อเสนอแล้ว"); void router.invalidate();
     }} /> : null}
     {panel?.kind === "distance" ? <Sheet title="เลือกระยะที่ลงแข่ง" onClose={() => setPanel(null)} testId="race-distance-sheet">

@@ -1,7 +1,7 @@
 //! Medal Cabinets: the owner's settings, and what others can list, search and open.
 use super::{
     database,
-    entries::{Outcome, distance_of, event_jsons, personal_bests, sent},
+    entries::{self, Outcome, distance_of, event_jsons, personal_bests, sent},
     events::Actor,
     files, today,
     visibility::{self, Of, Seen, cabinet_visible, image_url, seen_from, visible},
@@ -28,13 +28,6 @@ pub fn not_found() -> ApiError {
         StatusCode::NOT_FOUND,
         "NOT_FOUND",
         "Race cabinet was not found.",
-    )
-}
-pub fn entry_not_found() -> ApiError {
-    ApiError::new(
-        StatusCode::NOT_FOUND,
-        "NOT_FOUND",
-        "Race entry was not found.",
     )
 }
 pub fn invalid(message: &'static str) -> ApiError {
@@ -358,5 +351,5 @@ pub async fn entry_view(
     entries
         .into_iter()
         .find(|entry| entry["id"] == entry_id)
-        .ok_or_else(entry_not_found)
+        .ok_or_else(entries::not_found)
 }

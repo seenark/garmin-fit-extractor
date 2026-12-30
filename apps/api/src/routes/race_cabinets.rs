@@ -4,8 +4,9 @@ use crate::{
     error::ApiError,
     races::{
         cabinets::{self, CabinetBody},
-        database,
+        database, entries,
         files::RaceFiles,
+        stored_id,
     },
 };
 use axum::{
@@ -15,7 +16,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -81,9 +81,7 @@ async fn view(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(cabinet): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let cabinet = Uuid::parse_str(&cabinet)
-        .map_err(|_| cabinets::not_found())?
-        .to_string();
+    let cabinet = stored_id(&cabinet, cabinets::not_found)?;
     let mut conn = state.db.acquire().await.map_err(database)?;
     Ok(Json(
         cabinets::view(&mut conn, &user_id.to_string(), &cabinet).await?,
@@ -95,19 +93,10 @@ async fn entry(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path((cabinet, entry)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
-    let id = |text: &str| {
-        Uuid::parse_str(text)
-            .map(|u| u.to_string())
-            .map_err(|_| cabinets::entry_not_found())
-    };
+    let cabinet = stored_id(&cabinet, entries::not_found)?;
+    let entry = stored_id(&entry, entries::not_found)?;
     let mut conn = state.db.acquire().await.map_err(database)?;
     Ok(Json(
-        cabinets::entry_view(
-            &mut conn,
-            &user_id.to_string(),
-            &id(&cabinet)?,
-            &id(&entry)?,
-        )
-        .await?,
+        cabinets::entry_view(&mut conn, &user_id.to_string(), &cabinet, &entry).await?,
     ))
 }

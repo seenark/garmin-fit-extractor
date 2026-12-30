@@ -122,3 +122,37 @@ test("admin approves a proposal, then hides, unhides, restores and merges events
   await adder.dispose();
   await racer.dispose();
 });
+
+test("admin adds an event and edits it", async ({ page, playwright, baseURL }) => {
+  const id = unique(), day = randomDay();
+  const dayBefore = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+  const name = `งานจาก Admin ${id}`, renamed = `งานแก้แล้ว ${id}`;
+  const runner = await playwright.request.newContext({ baseURL });
+  await signInRunner(runner, `admin-added-${id}`);
+  const stored = async () => {
+    const response = await runner.get(`/api/v2/race-events/search?q=${id}`);
+    return (await response.json() as { events: { name: string; firstDate: string; lastDate: string; venue: string | null; distances: { meters: number }[] }[] }).events;
+  };
+
+  await signInAdmin(page);
+  await page.getByRole("tab", { name: "งานวิ่ง" }).click();
+  await page.getByRole("button", { name: "เพิ่มงาน" }).click();
+  await page.getByLabel("ชื่องาน").fill(name);
+  await page.getByLabel("วันแรก").fill(day);
+  await page.getByLabel("จังหวัด").selectOption("TH-20");
+  await page.getByLabel("กม.", { exact: true }).fill("10");
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("เพิ่มงานแล้ว");
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  expect(await stored()).toMatchObject([{ name, firstDate: day, lastDate: day, venue: null, distances: [{ meters: 10_000 }] }]);
+
+  await page.getByRole("button", { name: "แก้ไข", exact: true }).click();
+  await page.getByLabel("ชื่องาน").fill(renamed);
+  // A one-day event moved earlier stays one day long.
+  await page.getByLabel("วันแรก").fill(dayBefore);
+  await page.getByLabel("สถานที่").fill("สนามกีฬากลาง");
+  await page.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await expect(page.getByRole("heading", { name: renamed })).toBeVisible();
+  expect(await stored()).toMatchObject([{ name: renamed, firstDate: dayBefore, lastDate: dayBefore, venue: "สนามกีฬากลาง" }]);
+  await runner.dispose();
+});

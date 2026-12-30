@@ -17,7 +17,7 @@ use crate::{
     error::ApiError,
     races::{
         database,
-        events::{self, Actor, Event},
+        events::{self, Actor},
         moderation,
     },
 };
@@ -41,7 +41,7 @@ impl Caller for AdminSession {
 }
 
 /// Reads the role on every request, so removing it takes effect on the next one.
-pub async fn actor(conn: &mut PgConnection, user_id: Option<String>) -> Result<Actor, ApiError> {
+async fn actor(conn: &mut PgConnection, user_id: Option<String>) -> Result<Actor, ApiError> {
     match user_id {
         Some(id) => Actor::for_user(conn, &id).await,
         None => Ok(Actor::Admin),
@@ -72,10 +72,6 @@ fn admin_covers(value: &mut Value) {
         Value::Array(items) => items.iter_mut().for_each(admin_covers),
         _ => {}
     }
-}
-
-pub fn event_answer(actor: &Actor, event: &Event) -> Json<Value> {
-    answer(actor, json!({"event": events::event_json(event)}))
 }
 
 pub fn body<T: DeserializeOwned>(result: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
@@ -243,5 +239,5 @@ async fn restore<C: Caller>(
     let actor = actor(&mut tx, user).await?;
     let event = moderation::restore(&mut tx, &actor, &id, &history_id).await?;
     tx.commit().await.map_err(database)?;
-    Ok(event_answer(&actor, &event))
+    Ok(answer(&actor, json!({"event": events::event_json(&event)})))
 }

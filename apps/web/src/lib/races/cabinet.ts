@@ -15,7 +15,7 @@ export function splitEntries<T extends Dated>(entries: readonly T[], today: stri
   };
 }
 
-export type MedalTone = "five" | "ten" | "half" | "full" | "ultra" | "other";
+type MedalTone = "five" | "ten" | "half" | "full" | "ultra" | "other";
 
 export function medalTone(meters: number | null): MedalTone {
   if (meters === null) return "other";

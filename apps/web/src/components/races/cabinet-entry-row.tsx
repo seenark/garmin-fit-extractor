@@ -32,7 +32,7 @@ export function EntryRow({ entry, to }: { entry: RaceEntry | SeenEntry; to: stri
     : entry.timeSeconds === null ? "จบการแข่ง" : raceTime(entry.timeSeconds);
   return <Link className="cabinet-slot" to={to} data-testid="race-entry-row" data-status={entry.status}>
     {entry.status === "finished" ? <span className="cabinet-slot-medal"><Medal meters={meters} /></span> : null}
-    <span className="cabinet-slot-cover" aria-hidden="true"><EventCover event={entry.event} size="row" src={entryCoverUrl(entry)} /></span>
+    <span aria-hidden="true"><EventCover event={entry.event} size="row" src={entryCoverUrl(entry)} /></span>
     <span className="cabinet-slot-text">
       <span className="cabinet-slot-name">{entry.event.name}</span>
       <span className="cabinet-slot-sub">{[shortDate(entry.raceDate), meters === null ? null : distanceName(meters)].filter(Boolean).join(" · ")}</span>
@@ -42,17 +42,16 @@ export function EntryRow({ entry, to }: { entry: RaceEntry | SeenEntry; to: stri
 }
 
 /** Best time per distance. With `href` each plaque opens the race it was set at. */
-export function PbShelf({ pbs, href }: { pbs: RacePb[]; href?: (entryId: string) => string }) {
+export function PbShelf({ pbs, href }: { pbs: RacePb[]; href: (entryId: string) => string }) {
   if (pbs.length === 0) return null;
   return <section className="cabinet-section" aria-label="สถิติดีที่สุดแต่ละระยะ">
     <header className="cabinet-head"><h2>PB</h2></header>
     <ul className="pb-shelf" data-testid="cabinet-pbs">
-    {pbs.map((pb) => {
-      const body = <><span className="pb-plaque-label">{distanceName(pb.meters)}</span><span className="pb-plaque-time">{raceTime(pb.timeSeconds)}</span></>;
-      return <li key={pb.label} data-tone={medalTone(pb.meters)}>
-        {href ? <Link className="pb-plaque" to={href(pb.entryId)}>{body}</Link> : <span className="pb-plaque">{body}</span>}
-      </li>;
-    })}
+    {pbs.map((pb) => <li key={pb.label} data-tone={medalTone(pb.meters)}>
+      <Link className="pb-plaque" to={href(pb.entryId)}>
+        <span className="pb-plaque-label">{distanceName(pb.meters)}</span><span className="pb-plaque-time">{raceTime(pb.timeSeconds)}</span>
+      </Link>
+    </li>)}
     </ul>
   </section>;
 }

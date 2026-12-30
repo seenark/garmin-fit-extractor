@@ -17,7 +17,9 @@ import { confirmRunRace, getMyRaces } from "../lib/races/api";
 import { raceFailure, splitEntries } from "../lib/races/cabinet";
 import { raceToday, shortDate } from "../lib/races/dates";
 import { distanceLabel, distanceName, raceTime } from "../lib/races/format";
-import type { RaceEvent, UnlinkedRace } from "../lib/races/types";
+import { eventPreset, startProvince } from "../lib/races/run-preset";
+import type { RaceEvent, RaceEventInput, UnlinkedRace } from "../lib/races/types";
+import { getRun } from "../lib/runs-api";
 
 const HOME_PARENT = { to: "/", title: "วันนี้", label: "กลับไปหน้าแรก" };
 const HISTORY_PARENT = { to: "/history", title: "Runs", label: "กลับไป Runs" };
@@ -38,7 +40,7 @@ function CabinetPage() {
   const [settings, setSettings] = useState(false);
   const [filter, setFilter] = useState<string | null>(null);
   const [picking, setPicking] = useState<UnlinkedRace | null>(null);
-  const [adding, setAdding] = useState<UnlinkedRace | null>(null);
+  const [adding, setAdding] = useState<{ run: UnlinkedRace; preset: Partial<RaceEventInput> } | null>(null);
   const [replacing, setReplacing] = useState<Pick | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,8 +67,15 @@ function CabinetPage() {
     }
   }
 
+  async function add(run: UnlinkedRace) {
+    setPicking(null); setBusy(true);
+    const province = await getRun(run.activityId).then(startProvince).catch(() => null);
+    setBusy(false);
+    setAdding({ run, preset: eventPreset(run.localDate, run.distanceMeters, province) });
+  }
+
   const added = (event: RaceEvent | null) => {
-    const run = adding!;
+    const { run } = adding!;
     setAdding(null);
     if (event) void confirm({ run, eventId: event.id, distanceId: event.distances.length === 1 ? event.distances[0]!.id : null });
   };
@@ -137,11 +146,10 @@ function CabinetPage() {
     {picking ? <Sheet title="เลือกงานวิ่ง" onClose={() => setPicking(null)} testId="cabinet-picker">
       <EventPicker around={picking.localDate} suggestions={picking.race.suggestions} meters={picking.distanceMeters} busy={busy}
         onPick={(event, distanceId) => { void confirm({ run: picking, eventId: event.id, distanceId }); }}
-        onAdd={() => { setAdding(picking); setPicking(null); }} />
+        onAdd={() => { void add(picking); }} />
     </Sheet> : null}
 
-    {adding ? <EventSheet event={null}
-      preset={{ firstDate: adding.localDate, lastDate: adding.localDate, ...(adding.distanceMeters === null ? {} : { distances: [{ meters: Math.round(adding.distanceMeters / 100) * 100 }] }) }}
+    {adding ? <EventSheet event={null} preset={adding.preset}
       onClose={() => setAdding(null)} onSaved={added} /> : null}
 
     {replacing ? <Sheet title="งานนี้มีกิจกรรมผูกอยู่แล้ว" onClose={() => setReplacing(null)} testId="cabinet-replace">

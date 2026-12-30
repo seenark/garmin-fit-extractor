@@ -7,13 +7,12 @@ import { isRaceRunType } from "../../lib/emblem";
 import { formatKm } from "../../lib/formatters";
 import { useOffline } from "../../lib/offline";
 import { confirmRunRace, getRunRace, rejectRunRace } from "../../lib/races/api";
+import { nearestDistance } from "../../lib/races/format";
 import type { RaceEvent, RaceEventInput, RaceName, RaceSuggestion, RunRace } from "../../lib/races/types";
-import { lonLat } from "../../lib/real-map/camera";
-import { getMapFrame } from "../../lib/runs-api";
+import { eventPreset, startProvince } from "../../lib/races/run-preset";
 import type { RunDetail } from "../../lib/runs-types";
 import type { LinkedRaceEvent } from "../../lib/summary-card/summary-api";
 import { thaiDate } from "../../lib/year-wrap/cards/copy";
-import { loadProvinces, provinceAt } from "../../lib/year-wrap/provinces-map";
 import { Sheet } from "../sheet";
 import { RaceNameInput, useRaceNames } from "../year-wrap/race-names";
 import { EventCover } from "./event-cover";
@@ -40,14 +39,9 @@ function useRunRace(run: string, version: string) {
   };
 }
 
-/** The organiser's distances a recording most likely ran: a new event is prefilled with the nominal one, not the watch's. */
-function nominalMeters(meters: number): number {
-  return [5000, 10_000, 21_100, 42_195].find((nominal) => Math.abs(meters - nominal) <= nominal * 0.03) ?? Math.round(meters / 100) * 100;
-}
-
 function closestDistance(event: RaceEvent, meters: number | null): string | null {
   if (meters === null) return event.distances.length === 1 ? event.distances[0]!.id : null;
-  return [...event.distances].sort((a, b) => Math.abs(a.meters - meters) - Math.abs(b.meters - meters))[0]?.id ?? null;
+  return nearestDistance(event.distances, meters)?.id ?? null;
 }
 
 interface ChoiceInput {
@@ -84,11 +78,7 @@ function useEventChoice({ run, date, meters, suggestions, province, onChanged }:
     setPicking(false); setBusy(true);
     const iso = await province().catch(() => null);
     setBusy(false);
-    setPreset({
-      ...(date ? { firstDate: date, lastDate: date } : {}),
-      ...(iso ? { province: iso } : {}),
-      ...(meters === null ? {} : { distances: [{ meters: nominalMeters(meters) }] }),
-    });
+    setPreset(eventPreset(date, meters, iso));
   }
 
   const dialogs = <>
@@ -131,12 +121,7 @@ export function RunRaceSection({ detail }: { detail: RunDetail }) {
   const meters = detail.summary.distanceMeters;
   const choice = useEventChoice({
     run: detail.id, date: detail.localDate, meters, suggestions: race?.suggestions ?? [],
-    province: async () => {
-      const start = detail.routeShape?.points[0];
-      if (!start) return null;
-      const frame = await getMapFrame(detail.id);
-      return frame.status === "available" ? provinceAt(await loadProvinces(), ...lonLat(start, frame.frame))?.iso ?? null : null;
-    },
+    province: () => startProvince(detail),
     // Confirming may set the Run Type, which the page above this section shows.
     onChanged: (next) => { source.set(next); void router.invalidate(); },
   });

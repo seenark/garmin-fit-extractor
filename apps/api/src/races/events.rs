@@ -1,11 +1,11 @@
 //! The shared Race Event library: its shape, rules, reads and writes. Web, Admin and MCP all come through here.
-use super::{database, files, places, today};
+use super::{database, files, places, today, visibility::image_url};
 use crate::{auth::TEST_ACCOUNT_ID, error::ApiError, routes::race_name};
 use axum::http::StatusCode;
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::{PgConnection, Row, postgres::PgRow};
+use sqlx::{Connection, PgConnection, Row, postgres::PgRow};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -344,6 +344,14 @@ fn edited(event: &Event, changed: Map<String, Value>) -> Result<EventBody, ApiEr
     serde_json::from_value(Value::Object(merged)).map_err(|_| invalid_request())
 }
 
+/// Removes `version` from the fields of an edit; `None` when it is missing or not an `i32`.
+pub fn take_version(fields: &mut Map<String, Value>) -> Option<i32> {
+    fields
+        .remove("version")
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok())
+}
+
 /// A write may only name distances the event already has.
 fn known_distances(event: Option<&Event>, body: &EventBody) -> Result<(), ApiError> {
     let known =
@@ -375,7 +383,7 @@ pub fn event_json(event: &Event) -> Value {
         "link": event.link,
         "cover": event.cover.as_ref().map(|c| json!({
             "id": c.id,
-            "url": format!("/api/v2/race-images/{}", c.id),
+            "url": image_url(&c.id),
             "width": c.width,
             "height": c.height,
         })),
@@ -590,7 +598,6 @@ pub async fn similar(
     conn: &mut PgConnection,
     viewer: &str,
     body: &EventBody,
-    except: Option<&str>,
 ) -> Result<Vec<Event>, ApiError> {
     let body = validate(body.clone())?;
     let rows = sqlx::query(events!(
@@ -606,48 +613,62 @@ pub async fn similar(
     let rows = rows
         .into_iter()
         .filter(|row| {
-            except != Some(row.get::<&str, _>("id"))
-                && ((body.province.is_some()
-                    && row.get::<Option<&str>, _>("province") == body.province.as_deref())
-                    || alike(row.get("name"), &body.name))
+            (body.province.is_some()
+                && row.get::<Option<&str>, _>("province") == body.province.as_deref())
+                || alike(row.get("name"), &body.name)
         })
         .collect();
     hydrate(conn, rows).await
 }
 
+/// The rows a write through these ids involves: each event as it survives merges, and every alias of it.
+async fn family(
+    conn: &mut PgConnection,
+    ids: &[&str],
+) -> Result<Vec<(String, Option<String>)>, ApiError> {
+    sqlx::query_as(
+        "WITH s AS (SELECT COALESCE(merged_into, id) AS id FROM race_events WHERE id = ANY($1)) \
+         SELECT id, merged_into FROM race_events WHERE id IN (SELECT id FROM s) OR merged_into IN (SELECT id FROM s) ORDER BY id",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await
+    .map_err(database)
+}
+
 /// Locks the events in id order and follows merges; surviving ids in the order asked. Every writer of events,
-/// entries or proposals takes this first, so "used by others" cannot change under it.
+/// entries or proposals takes this first, so "used by others" cannot change under it. A merge rewrites the
+/// aliases of the event it takes away, so they are locked in the same order as the survivors.
 pub async fn lock(conn: &mut PgConnection, ids: &[&str]) -> Result<Vec<String>, ApiError> {
-    let mut wanted: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
     loop {
-        let mut each = wanted.clone();
-        each.sort();
-        each.dedup();
-        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT id, merged_into FROM race_events WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        )
-        .bind(&each)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(database)?;
-        if rows.len() != each.len() {
-            return Err(not_found());
+        let seen = family(conn, ids).await?;
+        let survivors = ids
+            .iter()
+            .map(|id| {
+                seen.iter()
+                    .find(|(row, _)| row == id)
+                    .map(|(row, into)| into.as_ref().unwrap_or(row).clone())
+                    .ok_or_else(not_found)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows: Vec<&str> = seen.iter().map(|(id, _)| id.as_str()).collect();
+        // A savepoint, so that a round a merge got ahead of lets its rows go before taking them again.
+        let mut attempt = conn.begin().await.map_err(database)?;
+        sqlx::query("SELECT 1 FROM race_events WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+            .bind(rows)
+            .execute(&mut *attempt)
+            .await
+            .map_err(database)?;
+        if family(&mut attempt, ids).await? == seen {
+            attempt.commit().await.map_err(database)?;
+            return Ok(survivors);
         }
-        let mut moved = false;
-        for id in &mut wanted {
-            if let Some((_, Some(into))) = rows.iter().find(|(row, _)| row == id) {
-                *id = into.clone();
-                moved = true;
-            }
-        }
-        if !moved {
-            return Ok(wanted);
-        }
+        attempt.rollback().await.map_err(database)?;
     }
 }
 
 /// Whether an account other than `owner` has a Race Entry on the event. The Test Account does not count.
-pub async fn used_by_others(
+async fn used_by_others(
     conn: &mut PgConnection,
     event: &Event,
     owner: Option<&str>,
@@ -786,6 +807,14 @@ pub async fn apply(
     let changed = match edit {
         Edit::Fields(changed) => changed,
         Edit::Delete => {
+            // The Test Account's entries never hold a shared event back.
+            sqlx::query("DELETE FROM race_entries WHERE event_id=$1 AND owner_id=$2 AND NOT $3")
+                .bind(&event.id)
+                .bind(TEST_ACCOUNT_ID.to_string())
+                .bind(event.test_only)
+                .execute(&mut *conn)
+                .await
+                .map_err(database)?;
             let entered: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM race_entries WHERE event_id=$1)")
                     .bind(&event.id)
@@ -831,25 +860,46 @@ pub async fn apply(
         .collect();
     if !removed.is_empty() {
         let used: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT distance_id FROM race_entries WHERE distance_id = ANY($1)",
+            "SELECT DISTINCT distance_id FROM race_entries WHERE distance_id = ANY($1) AND (owner_id<>$2 OR $3)",
         )
-        .bind(removed)
+        .bind(&removed)
+        .bind(TEST_ACCOUNT_ID.to_string())
+        .bind(event.test_only)
         .fetch_all(&mut *conn)
         .await
         .map_err(database)?;
-        if reverting {
+        let gone: Vec<&str> = removed
+            .into_iter()
+            .filter(|id| used.iter().all(|used| used != id))
+            .collect();
+        sqlx::query("UPDATE race_entries SET distance_id=NULL, updated_at=now() WHERE distance_id = ANY($1) AND owner_id=$2")
+            .bind(gone)
+            .bind(TEST_ACCOUNT_ID.to_string())
+            .execute(&mut *conn)
+            .await
+            .map_err(database)?;
+        if !used.is_empty() {
+            if !reverting {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "RACE_DISTANCE_IN_USE",
+                    "A distance that Race Entries use cannot be removed.",
+                ));
+            }
             body.distances.extend(
                 body_of(&event)
                     .distances
                     .into_iter()
                     .filter(|d| d.id.as_ref().is_some_and(|id| used.contains(id))),
             );
-        } else if !used.is_empty() {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "RACE_DISTANCE_IN_USE",
-                "A distance that Race Entries use cannot be removed.",
-            ));
+            // The kept distances may not fit the earlier version.
+            body = validate(body).map_err(|_| {
+                ApiError::new(
+                    StatusCode::CONFLICT,
+                    "RACE_RESTORE_CONFLICT",
+                    "The distances Race Entries use do not fit this version: more than 10, or outside its dates.",
+                )
+            })?;
         }
     }
     sqlx::query("UPDATE race_events SET name=$2, first_date=$3::date, last_date=$4::date, province=$5, country=$6, city=$7, venue=$8, \

@@ -112,3 +112,92 @@ test("deleting an entry names how many files go with it", async ({ page }) => {
   await expect(page.getByTestId("cabinet-empty")).toBeVisible();
   for (const url of urls) expect((await page.request.get(url)).status()).toBe(404);
 });
+
+test("past races filter by distance", async ({ page }) => {
+  const id = unique();
+  const ten = `สิบโล ${id}`;
+  const half = `ฮาล์ฟ ${id}`;
+  await signIn(page, `race-chips-${id}`);
+  await enter(page, await addEvent(page, ten, "2019-03-10", 10_000));
+  await enter(page, await addEvent(page, half, "2018-04-14", 21_100));
+
+  await page.goto("/cabinet");
+  const past = page.getByTestId("cabinet-past");
+  const rows = past.getByTestId("race-entry-row");
+  const chips = past.getByRole("group", { name: "กรองตามระยะ" });
+  await expect(rows).toHaveCount(2);
+  await expect(past.getByRole("heading", { level: 3 })).toHaveText(["2562", "2561"]);
+  await chips.getByRole("button", { name: "HALF" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(half);
+  await chips.getByRole("button", { name: "ทั้งหมด" }).click();
+  await expect(rows).toHaveCount(2);
+});
+
+test("the cabinet opens from Home and from Runs, in the dark, with the five tabs unchanged", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const id = unique();
+  await signIn(page, `race-entrances-${id}`);
+  await enter(page, await addEvent(page, `${id}${"W".repeat(80)}`, "2019-03-10", 10_000));
+  const tabs = page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("link");
+
+  await page.goto("/");
+  await expect(tabs).toHaveCount(5);
+  await page.getByRole("link", { name: "เปิดตู้" }).click();
+  const row = page.getByTestId("cabinet-past").getByTestId("race-entry-row");
+  await expect(row).toBeVisible();
+  await expect(tabs).toHaveCount(5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Dark words on a dark page would be unreadable: the text has to be the lighter of the two.
+  const [text, background] = await row.evaluate((node) => {
+    const light = (colour: string) => (colour.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((sum, part) => sum + Number(part), 0);
+    let behind: Element | null = node;
+    while (behind && getComputedStyle(behind).backgroundColor === "rgba(0, 0, 0, 0)") behind = behind.parentElement;
+    return [light(getComputedStyle(node).color), light(getComputedStyle(behind ?? document.documentElement).backgroundColor)];
+  });
+  expect(text).toBeGreaterThan(background!);
+
+  await page.goto("/history");
+  await page.getByRole("link", { name: "ตู้เหรียญ", exact: true }).click();
+  await expect(page.getByTestId("cabinet")).toBeVisible();
+});
+
+test("a Race run without an event can be confirmed or given an event of the runner's choice", async ({ page }) => {
+  await signIn(page, `race-unlinked-${unique()}`);
+  const event = (slug: string, name: string) => ({
+    id: slug, name, firstDate: "2019-06-09", lastDate: "2019-06-09", province: "TH-20", country: null, city: null, venue: null, pin: null, surface: null, link: null, cover: null, version: 1,
+    distances: [{ id: `${slug}-10k`, meters: 10_000, name: null, startDate: null, startTime: null }],
+  });
+  const chosen = event("chosen", "งานที่ระบบเลือก");
+  const other = event("other", "งานที่เลือกเอง");
+  const race = (suggestion: object) => ({ raceName: null, event: null, distanceId: null, entryId: null, link: null, suggestions: [], question: null, ...suggestion });
+  const run = (activityId: string, localDate: string, answer: object) => ({ activityId, localDate, distanceMeters: 10_050, timerSeconds: 3000, race: answer });
+  let unlinked = [
+    run("run-auto", "2019-06-09", race({ event: chosen, distanceId: "chosen-10k", link: "auto" })),
+    run("run-pick", "2019-06-08", race({})),
+  ];
+  const confirmed: { activity: string; body: unknown }[] = [];
+  await page.route("**/api/v2/race-entries", (route) => route.fulfill({
+    json: { entries: [], unlinkedRaces: unlinked, pbs: [], usage: { bytes: 0, limitBytes: 1 }, cabinet: { id: "c", name: null, isPublic: false, picture: null } },
+  }));
+  await page.route("**/api/v2/runs/*/race", (route) => {
+    const activity = new URL(route.request().url()).pathname.split("/").at(-2)!;
+    confirmed.push({ activity, body: route.request().postDataJSON() });
+    unlinked = unlinked.filter((item) => item.activityId !== activity);
+    return route.fulfill({ json: race({}) });
+  });
+  await page.route("**/api/v2/race-events/search**", (route) => route.fulfill({ json: { events: [other] } }));
+
+  await page.goto("/cabinet");
+  const cards = page.getByTestId("cabinet-unlinked").getByRole("listitem");
+  await expect(cards).toHaveCount(2);
+  await cards.getByRole("button", { name: `ใช่ ${chosen.name}` }).click();
+  await expect(cards).toHaveCount(1);
+  await cards.getByRole("button", { name: "เลือกงานเอง" }).click();
+  await page.getByTestId("cabinet-picker").getByRole("button", { name: new RegExp(other.name) }).click();
+  await expect(page.getByTestId("cabinet-unlinked")).toHaveCount(0);
+  expect(confirmed).toEqual([
+    { activity: "run-auto", body: { eventId: "chosen", distanceId: "chosen-10k" } },
+    { activity: "run-pick", body: { eventId: "other", distanceId: "other-10k" } },
+  ]);
+});

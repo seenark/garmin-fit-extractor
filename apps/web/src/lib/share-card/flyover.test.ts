@@ -30,6 +30,11 @@ const ROUTES = {
 const flyover = (patch: Partial<ShareOptions> = {}) => options({ style: "flyover", ...patch });
 const NONE: ShareOptions["secondary"] = [null, null, null];
 
+test("a Race's name titles the Flyover", () => {
+  const svg = renderShareSvg({ ...ROUTES.wide, raceName: "บางแสน 21" }, flyover(), ctx);
+  expect(texts(svg).map((drawn) => drawn.text)).toContain("บางแสน 21");
+});
+
 const cameraAt = (input: ReturnType<typeof run>, chosen: ShareOptions, seconds: number) => flyoverScript(input.place, input.routeShape, chosen).viewAt(seconds).camera;
 /** The points of the drawn route line. */
 function drawnRoute(svg: string): [number, number][] {

@@ -22,7 +22,6 @@ struct Transform {
 #[derive(Deserialize)]
 struct Encoded {
     iso: String,
-    name: String,
     polygons: Vec<Vec<Vec<i64>>>,
 }
 
@@ -37,7 +36,6 @@ struct Polygon {
 }
 struct Province {
     iso: String,
-    name: String,
     polygons: Vec<Polygon>,
 }
 
@@ -79,7 +77,6 @@ static PROVINCES: LazyLock<Vec<Province>> = LazyLock::new(|| {
         .into_iter()
         .map(|province| Province {
             iso: province.iso,
-            name: province.name,
             polygons: province
                 .polygons
                 .iter()
@@ -169,14 +166,6 @@ pub fn province_at(lat: f64, lon: f64) -> Option<&'static str> {
     nearest
 }
 
-fn find(iso: &str) -> Option<&'static Province> {
-    PROVINCES.iter().find(|province| province.iso == iso)
-}
-
 pub fn is_province(iso: &str) -> bool {
-    find(iso).is_some()
-}
-
-pub fn name(iso: &str) -> Option<&'static str> {
-    find(iso).map(|province| province.name.as_str())
+    PROVINCES.iter().any(|province| province.iso == iso)
 }

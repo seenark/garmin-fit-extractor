@@ -31,7 +31,6 @@ function useProvinces(): Province[] {
   useEffect(() => {
     provinceList ??= fetch(provincesUrl)
       .then(async (response) => {
-        // Our own build asset, written by scripts/build-provinces.ts.
         const file = (await response.json()) as { provinces: Province[] };
         return file.provinces.map(({ iso, name }) => ({ iso, name }));
       })
@@ -488,7 +487,7 @@ const emptyDistance = (): DistanceForm => ({ key: ++nextKey, km: "", name: "", s
 const toForm = (event?: RaceEvent): Form => ({
   name: event?.name ?? "",
   firstDate: event?.firstDate ?? "",
-  lastDate: event?.lastDate ?? "",
+  lastDate: event && event.lastDate !== event.firstDate ? event.lastDate : "",
   abroad: event ? event.province === null : false,
   province: event?.province ?? "",
   country: event?.country ?? "",

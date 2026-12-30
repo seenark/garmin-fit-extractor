@@ -1,7 +1,7 @@
 // Getting a runner's files to the server: image conversion in the browser, then an upload queue that reports progress.
 import { ApiError } from "../api";
 import type { ApiErrorDetail } from "../api-types";
-import type { RaceFile } from "./types";
+import type { RaceFile, RaceFileCategory } from "./types";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const FILE_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.heic,.heif";
@@ -43,10 +43,17 @@ export async function prepare(file: File, convert: (file: File) => Promise<Blob>
   }
 }
 
+/** A file the runner chose, with the category that decides whether others may see it, set before anything is sent. */
+export interface PickedFile { file: File; category: RaceFileCategory }
+
+export const isPdfFile = (file: { name: string; type: string }) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+export const defaultCategory = (file: { name: string; type: string }): RaceFileCategory => (isPdfFile(file) ? "document" : "photo");
+
 /** One multipart upload. `fetch` cannot report upload progress, so this is XHR. */
-export function sendEntryFile(entryId: string, { file, copy }: Prepared, onProgress: (share: number) => void): Promise<RaceFile> {
+function sendEntryFile(entryId: string, { file, copy }: Prepared, category: RaceFileCategory, onProgress: (share: number) => void): Promise<RaceFile> {
   const { promise, resolve, reject } = Promise.withResolvers<RaceFile>();
   const form = new FormData();
+  form.append("category", category);
   form.append("file", file, file.name);
   if (copy) form.append("copy", copy, "copy.jpg");
   const request = new XMLHttpRequest();
@@ -65,7 +72,7 @@ export function sendEntryFile(entryId: string, { file, copy }: Prepared, onProgr
   return promise;
 }
 
-export interface Upload {
+interface Upload {
   key: number;
   name: string;
   state: "waiting" | "uploading" | "done" | "failed";
@@ -76,12 +83,12 @@ export interface Upload {
   fileId: string | null;
 }
 
-export type Send = (file: File, onProgress: (share: number) => void) => Promise<RaceFile>;
+type Send = (picked: PickedFile, onProgress: (share: number) => void) => Promise<RaceFile>;
 
 /** Sends files a few at a time; a failed one keeps its reason and can be retried alone. Readable with `useSyncExternalStore`. */
 export class UploadQueue {
   private uploads: readonly Upload[] = [];
-  private files = new Map<number, File>();
+  private files = new Map<number, PickedFile>();
   private listeners = new Set<() => void>();
   private nextKey = 0;
   private running = 0;
@@ -95,11 +102,11 @@ export class UploadQueue {
 
   snapshot = () => this.uploads;
 
-  add(files: Iterable<File>) {
-    const added = Array.from(files, (file): Upload => {
+  add(files: Iterable<PickedFile>) {
+    const added = Array.from(files, (picked): Upload => {
       const key = this.nextKey++;
-      this.files.set(key, file);
-      return { key, name: file.name, state: "waiting", progress: 0, error: null, fileId: null };
+      this.files.set(key, picked);
+      return { key, name: picked.file.name, state: "waiting", progress: 0, error: null, fileId: null };
     });
     this.publish([...this.uploads, ...added]);
     this.pump();
@@ -157,7 +164,7 @@ const queues = new Map<string, UploadQueue>();
 export function entryUploads(entryId: string): UploadQueue {
   let queue = queues.get(entryId);
   if (!queue) {
-    queue = new UploadQueue(async (file, onProgress) => sendEntryFile(entryId, await prepare(file), onProgress));
+    queue = new UploadQueue(async ({ file, category }, onProgress) => sendEntryFile(entryId, await prepare(file), category, onProgress));
     queues.set(entryId, queue);
   }
   return queue;

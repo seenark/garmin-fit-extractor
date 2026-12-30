@@ -646,3 +646,59 @@ async fn the_test_accounts_cabinet_is_its_own() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn a_list_row_shows_two_most_raced_bests_three_covers_and_no_picture() {
+    let (app, pool) = app().await;
+    let (owner, viewer) = (runner(&pool).await, runner(&pool).await);
+    let token = tag();
+    let cabinet = name_cabinet(&app, &owner, &format!("{token} shelf")).await;
+    // Half three times, 10K twice, 5K once, a year apart.
+    let races = [
+        (2010, 5_000),
+        (2011, 10_000),
+        (2012, 10_000),
+        (2013, 21_100),
+        (2014, 21_100),
+        (2015, 21_100),
+    ];
+    let mut entries = Vec::new();
+    for (year, meters) in races {
+        let event = add_event(
+            &app,
+            &owner,
+            event_body(
+                &format!("{token} {year}"),
+                &format!("{year}-05-05"),
+                &[meters],
+            ),
+        )
+        .await;
+        let body = json!({"eventId": event["id"], "distanceId": event["distances"][0]["id"],
+            "status": "finished", "officialTimeSeconds": 6000});
+        let entry = ok(&app, "POST", "/api/v2/race-entries", &owner, Some(body)).await;
+        entries.push(entry["id"].clone());
+    }
+
+    let listed = row(&app, &viewer, &token, &cabinet).await.unwrap();
+    assert_eq!(listed["picture"], Value::Null, "{listed}");
+    assert_eq!(listed["finishedCount"], 6);
+    let bests: Vec<&Value> = listed["pbs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|best| &best["label"])
+        .collect();
+    assert_eq!(bests, ["HALF", "10K"]);
+    let covers: Vec<&Value> = listed["covers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|cover| &cover["entryId"])
+        .collect();
+    assert_eq!(covers, [&entries[5], &entries[4], &entries[3]]);
+    assert_eq!(
+        listed["latest"],
+        json!({"name": format!("{token} 2015"), "date": "2015-05-05"})
+    );
+}

@@ -4111,9 +4111,15 @@ async fn read_skill_lists_and_serves_only_the_skills_the_token_can_use() {
         assert!(description.contains(&format!("{handle}: ")), "{handle}");
     }
 
+    let (_, racer) = connect_with(&app, &who, "activities:read races:write").await;
+    let racer = racer["access_token"].as_str().unwrap();
+    let (_, race_handles) = skill_catalog(&app, racer).await;
+    assert_eq!(race_handles, ["analyze-run", "races"]);
+
     for (token, handles) in [
         (reader, vec!["analyze-run"]),
         (writer, handles.iter().map(String::as_str).collect()),
+        (racer, vec!["races"]),
     ] {
         for handle in handles {
             let result = call(&app, token, "read_skill", json!({"handle": handle})).await;

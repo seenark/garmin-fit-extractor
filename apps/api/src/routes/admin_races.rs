@@ -90,11 +90,7 @@ async fn update(
     payload: Result<Json<Map<String, Value>>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let mut fields = body(payload)?;
-    let version = fields
-        .remove("version")
-        .and_then(|v| v.as_i64())
-        .and_then(|v| i32::try_from(v).ok())
-        .ok_or_else(events::invalid_request)?;
+    let version = events::take_version(&mut fields).ok_or_else(events::invalid_request)?;
     change(&state, &id, Some(version), Edit::Fields(fields)).await
 }
 
@@ -114,15 +110,8 @@ async fn upload(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let multipart = multipart.map_err(|_| ApiError::invalid_multipart())?;
     let image = files::upload_image(&state.db, &store, None, multipart).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(serde_json::json!({
-            "id": image.id,
-            "url": format!("/api/admin/races/images/{}", image.id),
-            "width": image.width,
-            "height": image.height,
-        })),
-    ))
+    let url = format!("/api/admin/races/images/{}", image.id);
+    Ok((StatusCode::CREATED, Json(image.json(url))))
 }
 
 async fn image(

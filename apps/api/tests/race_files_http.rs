@@ -20,10 +20,11 @@ use garmin_fit_extractor_api::{
 };
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use object_store::{ObjectStore, ObjectStoreExt, memory::InMemory, path::Path};
-use race_support::{Runner, add_event, event_body, runner, send};
+use race_support::{Runner, add_event, event_body, make_editor, runner, send};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{io::Cursor, path::PathBuf, sync::Arc, time::Duration};
+use tokio::sync::oneshot;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -721,6 +722,7 @@ async fn an_upload_link_adds_one_file_once() {
     answers.sort_by_key(|(status, _)| status.as_u16());
     assert_eq!(answers[0].0, StatusCode::CREATED, "{}", answers[0].1);
     assert_eq!(answers[0].1["category"], "certificate");
+    assert_eq!(answers[0].1["isPublic"], true);
     assert_eq!(answers[0].1["name"], "cert.pdf");
     assert_eq!(answers[1].0, StatusCode::NOT_FOUND, "{}", answers[1].1);
 
@@ -753,4 +755,305 @@ async fn an_upload_link_adds_one_file_once() {
         .unwrap();
     let (status, body) = send_to_link(&server, &late, "a.pdf", PDF).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+/// A runner with a named cabinet, so that others can see what is public in it.
+async fn listed_runner(server: &Server) -> Runner {
+    let who = runner(&server.pool).await;
+    let name = format!("C {}", &Uuid::new_v4().simple().to_string()[16..]);
+    let (status, body) = send(
+        &server.app,
+        "PATCH",
+        "/api/v2/race-cabinet",
+        &who,
+        Some(json!({"name": name})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    who
+}
+
+async fn read_entry(server: &Server, who: &Runner, entry: &str) -> Value {
+    let path = format!("/api/v2/race-entries/{entry}");
+    let (status, body) = send(&server.app, "GET", &path, who, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+#[tokio::test]
+async fn moving_a_photo_to_documents_takes_it_from_others_unless_asked_otherwise() {
+    let server = Server::new(Limits::default()).await;
+    let me = listed_runner(&server).await;
+    let other = runner(&server.pool).await;
+    let entry = entry(&server, &me).await;
+    let photo = picture(ImageFormat::Jpeg, 8, 8);
+    let file = attach(&server, &me, &entry, "slip.jpg", &photo).await;
+    let url = file["url"].as_str().unwrap();
+    let (status, ..) = download(&server.app, url, Some(&other)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    for (change, public) in [
+        (json!({"category": "document"}), false),
+        (json!({"category": "photo"}), false),
+        (json!({"category": "document", "isPublic": true}), true),
+        (json!({"category": "document"}), true),
+    ] {
+        let (status, changed) = send(&server.app, "PATCH", url, &me, Some(change.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(changed["isPublic"], public, "{change}");
+        let (status, ..) = download(&server.app, url, Some(&other)).await;
+        let expected = if public {
+            StatusCode::OK
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(status, expected, "{change}");
+    }
+}
+
+#[tokio::test]
+async fn an_unconverted_heic_stays_with_its_owner_and_an_entry_cover_is_not_the_events() {
+    let server = Server::new(Limits::default()).await;
+    let me = listed_runner(&server).await;
+    let other = runner(&server.pool).await;
+    let entry = entry(&server, &me).await;
+    let unconverted = attach(&server, &me, &entry, "a.heic", &heic()).await;
+    assert_eq!(unconverted["isPublic"], true);
+    let url = unconverted["url"].as_str().unwrap();
+    let (status, ..) = download(&server.app, url, Some(&other)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let photo = picture(ImageFormat::Jpeg, 8, 8);
+    let cover = attach(&server, &me, &entry, "cover.jpg", &photo).await;
+    let path = format!("/api/v2/race-entries/{entry}");
+    let (status, changed) = send(
+        &server.app,
+        "PATCH",
+        &path,
+        &me,
+        Some(json!({"coverFileId": cover["id"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let event = changed["event"]["id"].as_str().unwrap();
+    let path = format!("/api/v2/race-events/{event}");
+    let (status, page) = send(&server.app, "GET", &path, &other, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["event"]["cover"], Value::Null, "{page}");
+}
+
+#[tokio::test]
+async fn a_merge_keeps_every_file_even_past_the_entry_limit() {
+    let server = Server::new(Limits {
+        entry_files: 3,
+        ..Limits::default()
+    })
+    .await;
+    let me = runner(&server.pool).await;
+    let editor = runner(&server.pool).await;
+    make_editor(&server.pool, &editor).await;
+    let (from, into) = (entry(&server, &me).await, entry(&server, &me).await);
+    for entry in [&from, &into] {
+        attach(&server, &me, entry, "a.pdf", PDF).await;
+        attach(&server, &me, entry, "b.pdf", PDF).await;
+    }
+    let merged = read_entry(&server, &me, &from).await["event"]["id"].clone();
+    let survivor = read_entry(&server, &me, &into).await["event"]["id"].clone();
+    let path = format!(
+        "/api/v2/race-moderation/events/{}/merge",
+        merged.as_str().unwrap()
+    );
+    let (status, body) = send(
+        &server.app,
+        "POST",
+        &path,
+        &editor,
+        Some(json!({"into": survivor})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let kept = read_entry(&server, &me, &into).await;
+    let files = kept["files"].as_array().unwrap();
+    assert_eq!(files.len(), 4, "{kept}");
+    for file in files {
+        let (status, ..) = download(&server.app, file["url"].as_str().unwrap(), Some(&me)).await;
+        assert_eq!(status, StatusCode::OK, "{file}");
+    }
+}
+
+#[tokio::test]
+async fn a_rejected_cover_leaves_the_store() {
+    let _turn = TRASH.lock().await;
+    let server = Server::new(Limits::default()).await;
+    let adder = runner(&server.pool).await;
+    let proposer = runner(&server.pool).await;
+    let editor = runner(&server.pool).await;
+    make_editor(&server.pool, &editor).await;
+    let body = event_body(
+        &format!("Refused {}", Uuid::new_v4()),
+        &past_date(),
+        &[5_000],
+    );
+    let event = add_event(&server.app, &adder, body).await;
+    let cover = picture(ImageFormat::Png, 6, 6);
+    let (status, image) = upload(
+        &server.app,
+        "/api/v2/race-images",
+        Some(&proposer),
+        &[("file", Some("c.png"), &cover)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{image}");
+    let path = format!("/api/v2/race-events/{}", event["id"].as_str().unwrap());
+    let (status, proposed) = send(
+        &server.app,
+        "PATCH",
+        &path,
+        &proposer,
+        Some(json!({"version": event["version"], "coverId": image["id"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{proposed}");
+    assert_eq!(proposed["result"], "proposed", "{proposed}");
+    sqlx::query("UPDATE race_images SET created_at = now() - interval '2 days' WHERE id = $1")
+        .bind(image["id"].as_str().unwrap())
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    let url = image["url"].as_str().unwrap();
+    server.sweep(DAY).await;
+    let (status, ..) = download(&server.app, url, Some(&editor)).await;
+    assert_eq!(status, StatusCode::OK, "a waiting proposal keeps its cover");
+
+    let path = format!(
+        "/api/v2/race-moderation/proposals/{}",
+        proposed["proposal"]["id"].as_str().unwrap()
+    );
+    let (status, body) = send(
+        &server.app,
+        "POST",
+        &path,
+        &editor,
+        Some(json!({"decision": "reject"})),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    server.sweep(DAY).await;
+    assert_eq!(server.objects().await, 0);
+    let (status, ..) = download(&server.app, url, Some(&proposer)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_images_of_one_runner_share_a_size_limit_even_when_in_use() {
+    let server = Server::new(Limits::default()).await;
+    let me = runner(&server.pool).await;
+    let other = runner(&server.pool).await;
+    let cover = picture(ImageFormat::Png, 64, 64);
+    let parts: [Part<'_>; 1] = [("file", Some("c.png"), &cover)];
+    let (status, image) = upload(&server.app, "/api/v2/race-images", Some(&me), &parts).await;
+    assert_eq!(status, StatusCode::CREATED, "{image}");
+    let mut body = event_body(&format!("Full {}", Uuid::new_v4()), &past_date(), &[5_000]);
+    body["coverId"] = image["id"].clone();
+    add_event(&server.app, &me, body).await;
+    let size: i64 = sqlx::query_scalar("SELECT size_bytes FROM race_images WHERE id = $1")
+        .bind(image["id"].as_str().unwrap())
+        .fetch_one(&server.pool)
+        .await
+        .unwrap();
+
+    let server = Server::new(Limits {
+        image_bytes: 2 * size - 1,
+        ..Limits::default()
+    })
+    .await;
+    let (status, body) = upload(&server.app, "/api/v2/race-images", Some(&me), &parts).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "RACE_IMAGE_LIMIT");
+    let (status, body) = upload(&server.app, "/api/v2/race-images", Some(&other), &parts).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// A POST whose body never brings a byte; the receiver fires once the server starts to read it.
+fn stalled(
+    path: &str,
+    who: Option<&Runner>,
+    content_type: &str,
+) -> (Request<Body>, oneshot::Receiver<()>) {
+    let (reading, started) = oneshot::channel();
+    let body = Body::from_stream(futures_util::stream::once(async move {
+        let _ = reading.send(());
+        std::future::pending::<std::io::Result<Vec<u8>>>().await
+    }));
+    let mut request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, content_type);
+    if let Some(who) = who {
+        request = request.header(header::COOKIE, format!("garmin_fit_session={}", who.token));
+    }
+    (request.body(body).unwrap(), started)
+}
+
+const MULTIPART: &str = "multipart/form-data; boundary=stalled";
+
+#[tokio::test]
+async fn a_sender_that_stops_is_cut_off_and_frees_its_turn() {
+    let server = Server::new(Limits {
+        upload_idle: Duration::from_millis(200),
+        uploads_per_account: 1,
+        ..Limits::default()
+    })
+    .await;
+    let me = runner(&server.pool).await;
+    let entry = entry(&server, &me).await;
+    let path = format!("/api/v2/race-entries/{entry}/files");
+    let (request, _) = stalled(&path, Some(&me), MULTIPART);
+    let (status, body) = answer(&server.app, request).await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{body}");
+    assert_eq!(code(&body), "RACE_UPLOAD_TIMEOUT");
+
+    let certificate = LinkTarget::EntryFile {
+        entry_id: &entry,
+        category: "certificate",
+    };
+    let token = link(&server, &me, certificate).await;
+    let path = format!("/api/v2/race-uploads/{token}");
+    let (request, _) = stalled(&path, None, "application/pdf");
+    let (status, body) = answer(&server.app, request).await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{body}");
+    let (status, body) = send_to_link(&server, &token, "a.pdf", PDF).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[tokio::test]
+async fn a_third_upload_of_one_account_is_told_to_wait() {
+    let server = Server::new(Limits {
+        upload_wait: Duration::from_millis(200),
+        ..Limits::default()
+    })
+    .await;
+    let me = runner(&server.pool).await;
+    let other = runner(&server.pool).await;
+    let mine = entry(&server, &me).await;
+    let theirs = entry(&server, &other).await;
+    let path = format!("/api/v2/race-entries/{mine}/files");
+    let mut held = Vec::new();
+    for _ in 0..2 {
+        let (request, reading) = stalled(&path, Some(&me), MULTIPART);
+        held.push(tokio::spawn(server.app.clone().oneshot(request)));
+        reading.await.unwrap();
+    }
+    let parts: [Part<'_>; 1] = [("file", Some("a.pdf"), PDF)];
+    let (status, body) = upload(&server.app, &path, Some(&me), &parts).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(code(&body), "RACE_UPLOAD_BUSY");
+    attach(&server, &other, &theirs, "a.pdf", PDF).await;
+
+    for upload in held {
+        upload.abort();
+        let _ = upload.await;
+    }
+    attach(&server, &me, &mine, "a.pdf", PDF).await;
 }

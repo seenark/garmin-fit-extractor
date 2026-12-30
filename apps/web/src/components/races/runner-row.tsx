@@ -2,7 +2,7 @@
 import { Link } from "@tanstack/react-router";
 import "../../runners.css";
 import { daysUntil, raceToday, shortDate } from "../../lib/races/dates";
-import { distanceName, raceTime } from "../../lib/races/format";
+import { distanceName, idTone, raceTime } from "../../lib/races/format";
 import type { CabinetRow, RaceImage } from "../../lib/races/types";
 import { EventCover } from "./event-cover";
 
@@ -11,7 +11,7 @@ const TONES = 5;
 /** The chosen picture, or the first letter on a colour that follows the cabinet id. */
 export function RunnerFace({ id, name, picture }: { id: string; name: string; picture: RaceImage | null }) {
   if (picture) return <img className="runner-face" src={picture.url} alt="" loading="lazy" decoding="async" />;
-  const tone = [...id].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0) % TONES;
+  const tone = idTone(id, TONES);
   return <span className="runner-face" data-tone={tone} aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>;
 }
 
@@ -51,6 +51,6 @@ export function RunnerRow({ runner }: { runner: CabinetRow }) {
         </Link>
       </li>)}
     </ul> : null}
-    {runner.latest ? <p className="runner-sub runner-latest">ล่าสุด: {runner.latest.name} · {shortDate(runner.latest.date)}</p> : null}
+    {runner.latest ? <p className="runner-sub">ล่าสุด: {runner.latest.name} · {shortDate(runner.latest.date)}</p> : null}
   </li>;
 }

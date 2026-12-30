@@ -60,7 +60,6 @@
 .entry-facts { display: grid; gap: var(--space-xs) var(--space-md); grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
 .entry-facts dt { color: var(--color-muted); font-size: var(--text-sm); }
 .entry-facts dd { font-family: var(--font-display); font-size: var(--text-lg); font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); margin: 0; overflow-wrap: anywhere; }
-.entry-result { align-items: center; display: flex; gap: var(--space-md); }
 .switch-row { align-items: center; display: flex; gap: var(--space-md); justify-content: space-between; min-block-size: 2.75rem; }
 .switch-row input { block-size: 1.5rem; flex: none; inline-size: 1.5rem; }
 .visibility-now { background: var(--color-accent-soft); border-radius: var(--radius-control); margin: 0; padding: var(--space-xs) var(--space-sm); }
@@ -95,7 +94,8 @@ button.file-face { grid-template: 100% / 100%; place-content: stretch; }
 .photo-viewer-bar > :first-child { justify-self: start; }
 .photo-viewer button.quiet, .photo-viewer button.quiet:hover:not(:disabled), .photo-viewer-download { color: var(--color-code-ink); }
 .photo-viewer-download { align-items: center; display: inline-flex; justify-self: end; min-block-size: 2.75rem; }
-.photo-viewer-strip { display: flex; flex: 1; min-block-size: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scroll-behavior: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.photo-viewer-strip { display: flex; flex: 1; min-block-size: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scroll-behavior: auto; scroll-snap-type: x mandatory; scrollbar-width: none; touch-action: pan-x pinch-zoom; transition: transform var(--dur-micro) var(--ease-out); }
+.photo-viewer-strip[data-dragging] { transition: none; }
 .photo-viewer-page { display: grid; flex: 0 0 100%; min-block-size: 0; place-items: center; scroll-snap-align: center; scroll-snap-stop: always; }
 .photo-viewer-page img { block-size: 100%; inline-size: 100%; min-block-size: 0; object-fit: contain; }
 .photo-viewer-nav { display: flex; justify-content: space-between; padding-inline: var(--space-md); }
@@ -108,3 +108,4 @@ button.file-face { grid-template: 100% / 100%; place-content: stretch; }
 @media (prefers-reduced-motion: reduce) {
   .cabinet-slot:active { transform: none; }
 }
+.field-label.file-label { font-family: var(--font-body); font-size: var(--text-sm); letter-spacing: 0; text-transform: none; }

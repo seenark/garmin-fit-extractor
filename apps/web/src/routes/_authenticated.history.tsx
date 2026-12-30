@@ -16,7 +16,6 @@ import type { RunOrder } from "../lib/runs-types";
 import { formatApiError } from "../lib/copy";
 import { useRunSelection, useRunsStore } from "../components/run-selection";
 import "../runs.css";
-import "../cabinet.css";
 
 const firstPage = async (order: RunOrder) => ({ order, page: await listRuns({ limit: RUNS_PAGE_SIZE, offset: 0, order }) });
 
@@ -101,11 +100,9 @@ function HistoryPage() {
   const historyReady = list.items.every(item => !selected.has(item.id) || item.sourceUnavailable || !item.processing.historyStatus || item.processing.historyStatus === "ready");
   const leading = <button type="button" className="quiet runs-select-toggle" aria-pressed={selectMode} disabled={list.total === 0} onClick={toggleSelectMode}>{selectMode ? "เสร็จ" : "เลือก"}</button>;
   return <PullToRefresh reload={refreshHistory}><RunsDropZone><div className="page-stack runs-page">
-    <NavBar title="Runs" leading={leading} actions={<>
-      <Link className="cabinet-nav-link" to="/cabinet">ตู้เหรียญ</Link>
-      <RunsHeaderActions order={order} onOrder={next => { void navigate({ to: "/history", search: { order: next } }); }} />
-    </>} />
+    <NavBar title="Runs" leading={leading} actions={<RunsHeaderActions order={order} onOrder={next => { void navigate({ to: "/history", search: { order: next } }); }} />} />
     <LargeTitle title="Runs" subtitle={`${list.total} กิจกรรม`} />
+    <Link className="runs-cabinet-link" to="/cabinet">ตู้เหรียญ</Link>
     <GarminInviteCard />
     {selectMode ? <div className="runs-selection">
       <span aria-live="polite">เลือก {selected.size} กิจกรรม</span>

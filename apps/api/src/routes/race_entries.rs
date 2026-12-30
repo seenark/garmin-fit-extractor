@@ -6,6 +6,7 @@ use crate::{
         cabinets, database,
         entries::{self, EntryBody, Target, invalid},
         files::RaceFiles,
+        stored_id,
     },
 };
 use axum::{
@@ -16,7 +17,6 @@ use axum::{
 };
 use serde_json::{Map, Value, json};
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -91,12 +91,6 @@ async fn create(
     Ok((StatusCode::CREATED, Json(view)))
 }
 
-fn id(text: &str) -> Result<String, ApiError> {
-    Uuid::parse_str(text)
-        .map(|u| u.to_string())
-        .map_err(|_| entries::not_found())
-}
-
 async fn detail(
     State(state): State<AppState>,
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
@@ -104,7 +98,12 @@ async fn detail(
 ) -> Result<Json<Value>, ApiError> {
     let mut conn = state.db.acquire().await.map_err(database)?;
     Ok(Json(
-        entries::owner_view(&mut conn, &user_id.to_string(), &id(&entry)?).await?,
+        entries::owner_view(
+            &mut conn,
+            &user_id.to_string(),
+            &stored_id(&entry, entries::not_found)?,
+        )
+        .await?,
     ))
 }
 
@@ -116,7 +115,7 @@ async fn update(
 ) -> Result<Json<Value>, ApiError> {
     let Json(fields) = payload.map_err(|_| invalid(BAD_BODY))?;
     let body = entry_body(fields)?;
-    let target = Target::Existing(id(&entry)?);
+    let target = Target::Existing(stored_id(&entry, entries::not_found)?);
     Ok(Json(
         save(&state, &user_id.to_string(), target, body).await?,
     ))
@@ -129,7 +128,8 @@ async fn remove(
     Path(entry): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.db.begin().await.map_err(database)?;
-    entries::remove(&mut tx, &user_id.to_string(), &id(&entry)?).await?;
+    let entry = stored_id(&entry, entries::not_found)?;
+    entries::remove(&mut tx, &user_id.to_string(), &entry).await?;
     tx.commit().await.map_err(database)?;
     files.kick();
     Ok(StatusCode::NO_CONTENT)

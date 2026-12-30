@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { signIn } from "./cls";
@@ -40,6 +40,7 @@ test("files: batch upload, one refused and retried, defaults, PDF warning, cover
     { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not an image") },
     { name: "bib.pdf", mimeType: "application/pdf", buffer: PDF },
   ]);
+  await page.getByTestId("upload-sheet").getByRole("button", { name: "ส่งไฟล์" }).click();
   const queue = page.getByRole("list", { name: "กำลังอัปโหลด" }).getByRole("listitem");
   await expect(queue).toHaveCount(4);
   for (const file of ["gps.jpg", "finish.png", "broken.jpg", "bib.pdf"]) await expect(page.getByRole("progressbar", { name: `อัปโหลด ${file}` })).toBeVisible();
@@ -89,6 +90,10 @@ test("files: batch upload, one refused and retried, defaults, PDF warning, cover
   await sheet.getByRole("button", { name: "ใช้เป็นปกการแข่งของฉัน" }).click();
   await expect(manage("gps.jpg")).toContainText("ปก");
   await expect(page.getByRole("img", { name: `ภาพปก ${name}` })).toHaveAttribute("src", /\/api\/v2\/race-files\//);
+  // The runner's own cover leaves the shared event without one.
+  const own: { coverFileId: string | null; event: { cover: unknown } } = await (await page.request.get(`/api/v2/race-entries/${entry}`)).json();
+  expect(own.coverFileId).not.toBeNull();
+  expect(own.event.cover).toBeNull();
 
   const photo = page.getByRole("button", { name: /^ดูรูป / }).first();
   const viewer = page.getByTestId("photo-viewer");
@@ -108,6 +113,11 @@ test("files: batch upload, one refused and retried, defaults, PDF warning, cover
   await page.keyboard.press("Escape");
   await expect(viewer).toBeHidden();
   await expect(photo).toBeFocused();
+
+  await photo.click();
+  await expect(viewer).toBeVisible();
+  await touch.send("Input.synthesizeScrollGesture", { x: 195, y: 250, yDistance: 450, gestureSourceType: "touch" });
+  await expect(viewer).toBeHidden();
 
   await manage("gps.jpg").click();
   const downloading = page.waitForEvent("download");
@@ -149,5 +159,73 @@ test("another runner gets a copy of a photo without its EXIF, and not the privat
   expect(copy.headers()["content-disposition"]).not.toContain("home-address");
   expect((await copy.body()).includes(Buffer.from("Exif\0\0"))).toBe(false);
   expect((await other.request.get(`${url}?original=1&download=1`)).status()).toBe(404);
+  await context.close();
+});
+
+/** A cabinet named and public, so that another runner can open what the entry shows. */
+async function publicCabinet(page: Page, name: string) {
+  const named = await page.request.patch("/api/v2/race-cabinet", { data: { name, isPublic: true } });
+  expect(named.status()).toBe(200);
+  return (await named.json() as { id: string }).id;
+}
+
+/** Picks one file in the entry page, lets `choose` set its category, sends it and gives back what was stored. */
+async function upload(page: Page, file: { name: string; mimeType: string; buffer: Buffer }, choose?: (sheet: Locator) => Promise<void>) {
+  await page.getByTestId("entry-upload").locator("input").setInputFiles(file);
+  const sheet = page.getByTestId("upload-sheet");
+  await choose?.(sheet);
+  const stored = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/files"));
+  await sheet.getByRole("button", { name: "ส่งไฟล์" }).click();
+  const response = await stored;
+  expect(response.status()).toBe(201);
+  return await response.json() as { url: string; category: string; isPublic: boolean; hasCopy: boolean };
+}
+
+test("an image chosen as a pre-race document before sending is never public", async ({ page, browser }) => {
+  const id = unique();
+  await signIn(page, `race-doc-owner-${id}`);
+  const entry = await pastEntry(page, `งานใบสมัคร ${id}`);
+  const cabinet = await publicCabinet(page, `ใบสมัคร ${id}`);
+  await page.goto(`/cabinet/entries/${entry}`);
+  let sent = 0;
+  page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/files")) sent += 1; });
+
+  const stored = await upload(page, { name: "slip.jpg", mimeType: "image/jpeg", buffer: await readFile(gpsJpeg) }, async (sheet) => {
+    const category = sheet.getByRole("combobox", { name: "หมวดของ slip.jpg" });
+    await expect(category).toHaveValue("photo");
+    await expect(sheet).toContainText("คนอื่นเห็นได้");
+    await category.selectOption("document");
+    await expect(sheet).toContainText("เห็นเฉพาะคุณ");
+    expect(sent).toBe(0);
+  });
+  expect(stored).toMatchObject({ category: "document", isPublic: false });
+  await expect(page.getByRole("button", { name: "จัดการ slip.jpg" })).toContainText("private");
+
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await signIn(other, `race-doc-viewer-${id}`);
+  const seen: { files: unknown[] } = await (await other.request.get(`/api/v2/race-cabinets/${cabinet}/entries/${entry}`)).json();
+  expect(seen.files).toEqual([]);
+  expect((await other.request.get(stored.url)).status()).toBe(404);
+  await context.close();
+});
+
+test("a HEIC the browser cannot convert is kept, its owner is told others will not see it, and they do not", async ({ page, browser }) => {
+  const id = unique();
+  await signIn(page, `race-heic-owner-${id}`);
+  const entry = await pastEntry(page, `งานรูป HEIC ${id}`);
+  await publicCabinet(page, `เฮค ${id}`);
+  await page.goto(`/cabinet/entries/${entry}`);
+  // A HEIC header and nothing to decode.
+  const buffer = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(4), Buffer.from("mif1heic")]);
+
+  const stored = await upload(page, { name: "finish.heic", mimeType: "image/heic", buffer });
+  expect(stored.hasCopy).toBe(false);
+  await expect(page.getByTestId("race-file")).toContainText("คนอื่นจะไม่เห็นรูปนี้");
+
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await signIn(other, `race-heic-viewer-${id}`);
+  expect((await other.request.get(stored.url)).status()).toBe(404);
   await context.close();
 });

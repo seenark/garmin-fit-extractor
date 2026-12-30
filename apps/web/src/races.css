@@ -54,7 +54,7 @@ button.race-chip[aria-pressed="true"], button.race-chip[data-near] { background:
 
 /* ---- picker and sheet ---- */
 .race-picker, .race-form { display: grid; gap: var(--space-md); min-width: 0; }
-.race-form .field-label { font-family: var(--font-body); font-size: var(--text-sm); letter-spacing: 0; min-inline-size: 0; text-transform: none; }
+.race-form .field-label, .race-picker .field-label { font-family: var(--font-body); font-size: var(--text-sm); letter-spacing: 0; min-inline-size: 0; text-transform: none; }
 .race-form .dialog-actions { margin: 0; }
 .race-pair { display: grid; gap: var(--space-sm); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .race-distances { border: 0; display: grid; gap: var(--space-xs); margin: 0; min-inline-size: 0; padding: 0; }
@@ -103,3 +103,7 @@ button.race-all { inline-size: 100%; min-block-size: 2.75rem; }
 @media (prefers-reduced-transparency: reduce) {
   .race-cover-fill { display: none; }
 }
+
+/* ---- pin map in the event sheet ---- */
+.race-map { display: grid; gap: var(--space-2xs); min-inline-size: 0; }
+.race-map-canvas { background: var(--color-paper-2); block-size: 16rem; border-radius: var(--radius-card); overflow: hidden; }

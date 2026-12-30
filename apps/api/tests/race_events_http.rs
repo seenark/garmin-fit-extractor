@@ -315,6 +315,31 @@ async fn what_race_entries_use_cannot_be_removed() {
 }
 
 #[tokio::test]
+async fn the_test_accounts_entry_holds_nothing_back() {
+    let (app, pool) = app().await;
+    let (who, tester) = (runner(&pool).await, test_account(&pool).await);
+    let day = some_day().to_string();
+    let event = add_event(&app, &who, event_body("Tried out", &day, &[5000, 10000])).await;
+    let body = json!({"eventId": id(&event), "distanceId": event["distances"][1]["id"]});
+    let (status, entry) = send(&app, "POST", "/api/v2/race-entries", &tester, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let entry = format!("/api/v2/race-entries/{}", id(&entry));
+
+    let edit = json!({"version": event["version"], "distances": [event["distances"][0]]});
+    let (status, answer) = send(&app, "PATCH", &path(&event), &who, Some(edit)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["result"], "applied");
+    let (_, theirs) = send(&app, "GET", &entry, &tester, None).await;
+    assert_eq!(theirs["distance"], Value::Null, "{theirs}");
+
+    let (status, answer) = send(&app, "DELETE", &path(&event), &who, None).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer, json!({"result": "deleted"}));
+    let answer = send(&app, "GET", &entry, &tester, None).await;
+    assert_error(answer, StatusCode::NOT_FOUND, "NOT_FOUND");
+}
+
+#[tokio::test]
 async fn a_write_that_read_an_old_version_is_refused() {
     let (app, pool) = app().await;
     let who = runner(&pool).await;
@@ -343,6 +368,11 @@ async fn deleting_the_adders_account_keeps_the_event() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(page(&app, &other, &event).await["event"], event);
+    make_editor(&pool, &other).await;
+    let review = format!("/api/v2/race-moderation/events/{}", id(&event));
+    let (status, review) = send(&app, "GET", &review, &other, None).await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    assert_eq!(review["adder"], Value::Null, "{review}");
 }
 
 #[tokio::test]

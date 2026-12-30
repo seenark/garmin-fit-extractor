@@ -702,3 +702,123 @@ async fn admin_race_routes_refuse_cross_site_writes_and_answer_no_entry_or_file(
     let (_, deleted) = admin(&app, &cookie, "DELETE", &path, None).await;
     assert_eq!(deleted["result"], "deleted");
 }
+
+#[tokio::test]
+async fn a_write_through_an_old_id_waits_out_another_merge() {
+    let (app, pool) = app().await;
+    let who = runner(&pool).await;
+    let editor = editor(&app, &pool).await;
+    let date = day();
+    let add = || event_body(&name(), &date, &[10000]);
+    let old = add_event(&app, &who, add()).await;
+    let middle = add_event(&app, &who, add()).await;
+    let last = add_event(&app, &who, add()).await;
+    merge(&app, &editor, id(&old), id(&middle)).await;
+
+    // A second merge is held up at its target while a write still names the first event.
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM race_events WHERE id=$1 FOR UPDATE")
+        .bind(id(&last))
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let wait = std::time::Duration::from_millis(500);
+    let merging = merge(&app, &editor, id(&middle), id(&last));
+    tokio::pin!(merging);
+    assert!(tokio::time::timeout(wait, &mut merging).await.is_err());
+    let body = json!({"eventId": old["id"]});
+    let entering = send(&app, "POST", "/api/v2/race-entries", &who, Some(body));
+    tokio::pin!(entering);
+    assert!(tokio::time::timeout(wait, &mut entering).await.is_err());
+    held.commit().await.unwrap();
+
+    let (_, (status, entry)) = tokio::join!(merging, entering);
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    assert_eq!(entry["event"]["id"], last["id"]);
+}
+
+#[tokio::test]
+async fn a_restore_the_entered_distances_do_not_fit_is_refused() {
+    let (app, pool) = app().await;
+    let who = runner(&pool).await;
+    let editor = editor(&app, &pool).await;
+    let date = day();
+    let next = (date.parse::<chrono::NaiveDate>().unwrap() + chrono::Days::new(1)).to_string();
+    let ten: Vec<i32> = (1..=10).map(|km| km * 1000).collect();
+
+    // Ten distances with one swapped makes eleven on restore; a second day's distance falls outside one day.
+    for (meters, added, last) in [
+        (ten, json!({"meters": 21100}), &date),
+        (
+            vec![10000],
+            json!({"meters": 5000, "startDate": next}),
+            &next,
+        ),
+    ] {
+        let event_id =
+            id(&add_event(&app, &who, event_body(&name(), &date, &meters)).await).to_owned();
+        let path = format!("/api/v2/race-moderation/events/{event_id}");
+        let review = ok(&app, "GET", &path, &editor, None).await;
+        let first = review["history"][0]["id"].clone();
+        let mut distances = review["event"]["distances"].as_array().unwrap().clone();
+        distances[0] = added;
+        if distances.len() == 1 {
+            distances.push(review["event"]["distances"][0].clone());
+        }
+        let change = json!({"lastDate": last, "distances": distances});
+        let changed = patch(&app, &editor, &event_id, change).await;
+        enter(&app, &who, &changed["event"], json!({})).await;
+
+        let restore = format!("{path}/restore");
+        let body = json!({"historyId": first});
+        let (status, answer) = send(&app, "POST", &restore, &editor, Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert_eq!(answer["error"]["code"], "RACE_RESTORE_CONFLICT");
+        assert_eq!(
+            event(&app, &who, &event_id).await["event"],
+            changed["event"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_approved_deletion_removes_only_an_event_without_entries() {
+    let (app, pool) = app().await;
+    let (adder, other) = (runner(&pool).await, runner(&pool).await);
+    let editor = editor(&app, &pool).await;
+    let unused = add_event(&app, &adder, event_body(&name(), &day(), &[10000])).await;
+    let used = add_event(&app, &adder, event_body(&name(), &day(), &[10000])).await;
+    enter(&app, &other, &used, json!({})).await;
+    for event in [&unused, &used] {
+        let path = format!("/api/v2/race-events/{}", id(event));
+        let answer = ok(&app, "DELETE", &path, &other, None).await;
+        assert_eq!(answer["result"], "proposed", "{answer}");
+    }
+
+    let proposal = queued(&app, &editor, id(&unused)).await.remove(0);
+    let (status, answer) = decide(&app, &editor, &proposal, "approve").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    let path = format!("/api/v2/race-events/{}", id(&unused));
+    let (status, _) = send(&app, "GET", &path, &adder, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let proposal = queued(&app, &editor, id(&used)).await.remove(0);
+    let (status, answer) = decide(&app, &editor, &proposal, "approve").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(answer["error"]["code"], "RACE_EVENT_IN_USE");
+    assert_eq!(event(&app, &adder, id(&used)).await["event"], used);
+    assert_eq!(queued(&app, &editor, id(&used)).await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_editor_deletes_another_runners_unused_event_at_once() {
+    let (app, pool) = app().await;
+    let adder = runner(&pool).await;
+    let editor = editor(&app, &pool).await;
+    let added = add_event(&app, &adder, event_body(&name(), &day(), &[10000])).await;
+    let path = format!("/api/v2/race-events/{}", id(&added));
+    let answer = ok(&app, "DELETE", &path, &editor, None).await;
+    assert_eq!(answer, json!({"result": "deleted"}));
+    let (status, _) = send(&app, "GET", &path, &adder, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

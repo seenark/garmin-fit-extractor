@@ -49,3 +49,4 @@
 .runner-photos button { aspect-ratio: 1; background: var(--color-paper-2); border: 0; display: block; inline-size: 100%; margin: 0; overflow: hidden; padding: 0; }
 .runner-photos img { block-size: 100%; inline-size: 100%; object-fit: cover; }
 .runner-documents a { align-items: center; display: flex; min-block-size: 2.75rem; }
+.runner-search .field-label { font-family: var(--font-body); font-size: var(--text-sm); letter-spacing: 0; text-transform: none; }

@@ -272,6 +272,8 @@ async fn drain(pool: &PgPool, who: &Runner) {
             return;
         }
         jobs::run_once(pool).await.unwrap();
+        // Another test's worker may hold this runner's job.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     panic!("jobs did not drain");
 }
@@ -298,4 +300,84 @@ async fn a_name_and_a_confirmed_event_survive_reprocessing() {
     let (_, race) = send(&app, "GET", &path, &me, None).await;
     assert_eq!(race["link"], "confirmed", "{race}");
     assert_eq!(race["event"]["id"], event["id"]);
+}
+
+#[tokio::test]
+async fn a_turned_down_event_stays_down_through_reprocessing_and_a_plan_change() {
+    let (app, pool) = app().await;
+    let me = runner(&pool).await;
+    let (id, date) = import(&pool, &me).await;
+    set_type(&app, &me, &id, Some("Race")).await;
+    let event = add_event(&app, &me, event_body("Khung Kracha Dusk", &date, &[1_000])).await;
+    let workout = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO planned_workouts(id,owner_id,date,kind,title,author,matched_run_activity_id,match_source) VALUES($1,$2,$3::date,'Run','Khung Kracha','User',$4,'Manual')")
+        .bind(&workout).bind(me.id.to_string()).bind(&date).bind(&id)
+        .execute(&pool).await.unwrap();
+    let path = format!("/api/v2/runs/{id}/race");
+    let (_, offered) = send(&app, "GET", &path, &me, None).await;
+    assert_eq!(
+        offered["suggestions"][0]["event"]["id"], event["id"],
+        "{offered}"
+    );
+
+    let body = json!({"eventId": event["id"]});
+    let (status, reply) = send(&app, "PUT", &path, &me, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let (status, reply) = send(&app, "DELETE", &path, &me, None).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+
+    store::reprocess(&pool, me.id, Uuid::parse_str(&id).unwrap())
+        .await
+        .unwrap();
+    drain(&pool, &me).await;
+    sqlx::query("UPDATE planned_workouts SET title='Khung Kracha Dusk' WHERE id=$1")
+        .bind(&workout)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (_, race) = send(&app, "GET", &path, &me, None).await;
+    assert_eq!(race["link"], Value::Null, "{race}");
+    assert!(
+        race["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["event"]["id"] != event["id"]),
+        "{race}"
+    );
+    assert_eq!(shown_on(&app, &me, &date, &id).await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_name_stored_before_the_race_library_is_gone_after_its_migration() {
+    let (_, pool) = app().await;
+    // A schema of its own with only what 0041 alters, as it was before.
+    let mut conn = pool.acquire().await.unwrap().detach();
+    let schema = format!("before_0041_{}", Uuid::new_v4().simple());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE SCHEMA {schema}; SET search_path TO {schema};
+         CREATE TABLE users (id TEXT PRIMARY KEY, privacy_version TEXT);
+         CREATE TABLE runs_activities (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, race_name TEXT,
+             race_name_set_at TIMESTAMPTZ, UNIQUE (id, owner_id),
+             CONSTRAINT runs_activities_race_name_set CHECK ((race_name IS NULL) = (race_name_set_at IS NULL)));
+         CREATE INDEX runs_activities_race_name_date_idx ON runs_activities(race_name);
+         INSERT INTO runs_activities VALUES ('run', 'owner', 'Lent Name', now());"
+    )))
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0041_race_events.sql"))
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let names: Vec<Option<String>> = sqlx::query_scalar("SELECT race_name FROM runs_activities")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(names, [None]);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&mut conn)
+        .await
+        .unwrap();
 }

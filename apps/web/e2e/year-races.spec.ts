@@ -248,6 +248,8 @@ test("shows each Race's event in the settings, and changing it renames the clip 
   await expect(picture(page)).toHaveAttribute("aria-label", /งานในคลัง กรุงเทพฯ/);
   await page.getByTestId("wrap-settings").click();
   await expect(settings(page)).toContainText("ระบบเลือกให้");
+  // A typed name is the runner's alone, so nothing says it helps others.
+  await expect(settings(page)).not.toContainText("นักวิ่งคนอื่น");
   // The field holds only the runner's own name, never the event's.
   await expect(settings(page).getByRole("textbox", { name: /กรุงเทพฯ · 10 km/ })).toHaveValue("");
   const loaded = years;

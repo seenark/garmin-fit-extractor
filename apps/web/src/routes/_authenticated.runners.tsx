@@ -5,9 +5,8 @@ import "../runners.css";
 import { LargeTitle } from "../components/large-title";
 import { NavBar } from "../components/nav-bar";
 import { RunnerRow } from "../components/races/runner-row";
-import { ApiError } from "../lib/api";
-import { formatApiError } from "../lib/copy";
 import { listCabinets } from "../lib/races/api";
+import { raceFailure } from "../lib/races/cabinet";
 import type { CabinetRow } from "../lib/races/types";
 
 const DEBOUNCE_MS = 250;
@@ -61,7 +60,7 @@ function RunnersPage() {
       setResults({ term: wanted, rows: after ? [...after.rows, ...page.cabinets] : page.cabinets, cursor: page.nextCursor });
     } catch (cause) {
       if (turn !== latest.current) return;
-      setError(cause instanceof ApiError ? formatApiError(cause) : "โหลดรายชื่อนักวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง");
+      setError(raceFailure(cause, "โหลดรายชื่อนักวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง"));
     }
     setBusy(false);
   }, []);

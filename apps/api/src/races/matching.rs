@@ -47,9 +47,8 @@ const COMMON_WORDS: [&str; 17] = [
 ];
 
 /// What matching knows about one run.
-pub struct RunFacts {
+struct RunFacts {
     pub activity_id: String,
-    pub owner: String,
     /// Local date, YYYY-MM-DD.
     pub day: String,
     pub start: Option<(f64, f64)>,
@@ -62,7 +61,7 @@ pub struct RunFacts {
 }
 
 /// An event a run may belong to.
-pub struct Candidate {
+struct Candidate {
     pub id: String,
     pub name: String,
     pub first_date: NaiveDate,
@@ -72,7 +71,7 @@ pub struct Candidate {
     pub distances: Vec<Goal>,
 }
 
-pub struct Goal {
+struct Goal {
     pub id: String,
     pub meters: i32,
     pub date: Option<NaiveDate>,
@@ -80,13 +79,13 @@ pub struct Goal {
     pub start: Option<(f64, f64)>,
 }
 
-pub struct Suggestion {
+struct Suggestion {
     pub event: String,
     pub distance_id: Option<String>,
     pub reasons: Vec<&'static str>,
 }
 
-pub enum Decision {
+enum Decision {
     /// The evidence is strong. For a run that is not a Race this is a question, not a choice.
     Chosen {
         event: String,
@@ -132,7 +131,7 @@ fn letters(text: &str) -> Vec<char> {
     text.chars().filter(|c| c.is_alphabetic()).collect()
 }
 
-pub fn decide(run: &RunFacts, events: &[Candidate]) -> Decision {
+fn decide<'a>(run: &RunFacts, events: impl IntoIterator<Item = &'a Candidate>) -> Decision {
     let Ok(day) = run.day.parse::<NaiveDate>() else {
         return Decision::None;
     };
@@ -248,7 +247,6 @@ pub fn decide(run: &RunFacts, events: &[Candidate]) -> Decision {
     Decision::Suggested(ranked.into_iter().map(|r| r.suggestion).collect())
 }
 
-/// The event and distance a runner confirmed for a run.
 struct Confirmed {
     entry_id: String,
     event_id: String,
@@ -309,7 +307,6 @@ async fn stored(
             Ok(Stored {
                 run: RunFacts {
                     activity_id: row.try_get("id")?,
-                    owner: owner.to_owned(),
                     day: row.try_get("day")?,
                     start: stored_start(row.try_get("point")?, row.try_get("frame")?),
                     distance_meters: row.try_get("recorded")?,
@@ -335,12 +332,46 @@ fn span<'a>(runs: impl Iterator<Item = &'a Stored>) -> Option<(&'a str, &'a str)
         })
 }
 
+/// The candidates, found by the days a run may be on to be one of them: theirs and one either side.
+#[derive(Default)]
+struct Candidates {
+    all: Vec<Candidate>,
+    by_day: HashMap<NaiveDate, Vec<usize>>,
+}
+
+impl Candidates {
+    fn new(all: Vec<Candidate>) -> Self {
+        let mut by_day: HashMap<NaiveDate, Vec<usize>> = HashMap::new();
+        for (at, candidate) in all.iter().enumerate() {
+            let days = (candidate.last_date - candidate.first_date).num_days() as usize + 3;
+            for day in candidate
+                .first_date
+                .pred_opt()
+                .into_iter()
+                .flat_map(|before| before.iter_days().take(days))
+            {
+                by_day.entry(day).or_default().push(at);
+            }
+        }
+        Self { all, by_day }
+    }
+
+    fn decide(&self, run: &RunFacts) -> Decision {
+        let near = run
+            .day
+            .parse()
+            .ok()
+            .and_then(|day: NaiveDate| self.by_day.get(&day));
+        decide(run, near.into_iter().flatten().map(|&at| &self.all[at]))
+    }
+}
+
 /// The events near the dates from `span`, with each as a candidate. One round of queries for any number of runs.
 async fn around(
     conn: &mut sqlx::PgConnection,
     owner: &str,
     span: Option<(&str, &str)>,
-) -> Result<(Vec<events::Event>, Vec<Candidate>), ApiError> {
+) -> Result<(Vec<events::Event>, Candidates), ApiError> {
     let Some((from, to)) = span else {
         return Ok(Default::default());
     };
@@ -386,7 +417,7 @@ async fn around(
             })
         })
         .collect();
-    Ok((found, candidates))
+    Ok((found, Candidates::new(candidates)))
 }
 
 #[derive(Serialize)]
@@ -450,7 +481,7 @@ pub async fn for_runs(
             && let Decision::Chosen {
                 event: chosen,
                 distance_id,
-            } = decide(&stored.run, &candidates)
+            } = candidates.decide(&stored.run)
             && let Some(found) = found.iter().find(|e| e.id == chosen)
         {
             name = Some(found.name.clone());
@@ -503,7 +534,7 @@ pub async fn race(
             answer["link"] = json!("confirmed");
             name = Some(confirmed.name);
         } else {
-            match decide(&stored.run, &candidates) {
+            match candidates.decide(&stored.run) {
                 Decision::Chosen { event, distance_id } if stored.run.is_race => {
                     answer["event"] = shown[&event].clone();
                     answer["distanceId"] = json!(distance_id);
@@ -576,14 +607,8 @@ pub async fn reject(
         return Ok(());
     }
     let (_, candidates) = around(conn, owner, span(std::iter::once(&stored))).await?;
-    if let Decision::Chosen { event, .. } = decide(&stored.run, &candidates) {
-        sqlx::query("INSERT INTO race_rejections(activity_id,owner_id,event_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
-            .bind(activity)
-            .bind(owner)
-            .bind(event)
-            .execute(conn)
-            .await
-            .map_err(database)?;
+    if let Decision::Chosen { event, .. } = candidates.decide(&stored.run) {
+        entries::reject(conn, owner, activity, &event).await?;
     }
     Ok(())
 }

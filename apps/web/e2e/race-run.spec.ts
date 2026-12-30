@@ -198,3 +198,21 @@ for (const [state, race] of [["a chosen event", chosen], ["suggestions", { ...no
     expect((await below.boundingBox())!.y).toBe(top);
   });
 }
+
+test("an event is found by name in the picker and choosing it confirms it", async ({ page }) => {
+  const writes = await open(page, { race: none });
+  const asked: (string | null)[] = [];
+  await page.route("**/api/v2/race-events/search**", (route) => {
+    const q = new URL(route.request().url()).searchParams.get("q");
+    asked.push(q);
+    return route.fulfill({ json: { events: q === "พัทยา" ? [pattaya] : [] } });
+  });
+  await button(page, "เลือกงานเอง").click();
+  const picker = page.getByTestId("run-race-picker");
+  await picker.getByRole("searchbox", { name: "ค้นหางานวิ่ง" }).fill("พัทยา");
+  await picker.getByRole("button", { name: new RegExp(pattaya.name) }).click();
+
+  await expect(eventLink(page, pattaya.name)).toBeVisible();
+  expect(asked).toContain("พัทยา");
+  expect(writes).toEqual([{ method: "PUT", path: "race", body: { eventId: "pattaya", distanceId: "pattaya-10k" } }]);
+});

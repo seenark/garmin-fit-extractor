@@ -5,7 +5,7 @@ use super::{
     events::{self, Actor, Change, Edit},
     images::{self, Kind},
     store::{self, Store},
-    visibility,
+    visibility::{self, image_url},
 };
 use crate::{
     auth::{PRIVACY_VERSION, hash_token},
@@ -17,11 +17,12 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
+use futures_util::StreamExt;
 use object_store::ObjectStore;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::{PgConnection, PgPool, Row, postgres::PgRow};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use uuid::Uuid;
 
 const FILE_BYTES: usize = 20 * 1024 * 1024;
@@ -39,6 +40,16 @@ pub struct Limits {
     pub total_bytes: i64,
     /// Uploaded images of one runner that nothing uses yet.
     pub unreferenced_images: i64,
+    /// All images one runner uploaded, used or not.
+    pub image_bytes: i64,
+    /// Uploads of one account that are read at the same time.
+    pub uploads_per_account: usize,
+    /// How long an upload waits for its turn.
+    pub upload_wait: Duration,
+    /// The longest pause between two pieces of a body.
+    pub upload_idle: Duration,
+    /// The longest a whole body may take.
+    pub upload_total: Duration,
 }
 
 impl Default for Limits {
@@ -48,6 +59,11 @@ impl Default for Limits {
             account_bytes: 2 << 30,
             total_bytes: 20 << 30,
             unreferenced_images: 20,
+            image_bytes: 200 << 20,
+            uploads_per_account: 2,
+            upload_wait: Duration::from_secs(30),
+            upload_idle: Duration::from_secs(30),
+            upload_total: Duration::from_secs(10 * 60),
         }
     }
 }
@@ -84,7 +100,7 @@ impl RaceFiles {
         Ok(json!({ "bytes": bytes, "limitBytes": limit }))
     }
 
-    fn store(&self) -> Result<&Store, ApiError> {
+    pub(crate) fn store(&self) -> Result<&Store, ApiError> {
         self.0.as_ref().ok_or_else(|| {
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -95,7 +111,7 @@ impl RaceFiles {
     }
 }
 
-fn invalid(message: &'static str) -> ApiError {
+pub(crate) fn invalid(message: &'static str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "INVALID_RACE_FILE", message)
 }
 fn too_large() -> ApiError {
@@ -181,6 +197,7 @@ async fn check_image_room(
 ) -> Result<(), ApiError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT (SELECT count(*) FROM race_images i WHERE i.uploader_id = $1 AND {}) AS unused, \
+         (SELECT COALESCE(sum(size_bytes), 0)::BIGINT FROM race_images WHERE uploader_id = $1) AS own, \
          {TOTAL_BYTES} AS total",
         store::UNREFERENCED
     )))
@@ -188,11 +205,20 @@ async fn check_image_room(
     .fetch_one(conn)
     .await
     .map_err(database)?;
-    if uploader.is_some() && row.get::<i64, _>("unused") >= limits.unreferenced_images {
-        return Err(full(
-            "RACE_IMAGE_LIMIT",
-            "Too many uploaded images are not used yet. Try again tomorrow.",
-        ));
+    // The Admin has no account to count against.
+    if uploader.is_some() {
+        if row.get::<i64, _>("unused") >= limits.unreferenced_images {
+            return Err(full(
+                "RACE_IMAGE_LIMIT",
+                "Too many uploaded images are not used yet. Try again tomorrow.",
+            ));
+        }
+        if row.get::<i64, _>("own") + added > limits.image_bytes {
+            return Err(full(
+                "RACE_IMAGE_LIMIT",
+                "Your covers and pictures can total 200 MB at most.",
+            ));
+        }
     }
     check_total(limits, row.get("total"), added)
 }
@@ -214,11 +240,24 @@ fn multipart_error(error: MultipartError) -> ApiError {
     }
 }
 
+async fn within<T>(limit: Duration, step: impl Future<Output = T>) -> Result<T, ApiError> {
+    tokio::time::timeout(limit, step).await.map_err(|_| {
+        ApiError::new(
+            StatusCode::REQUEST_TIMEOUT,
+            "RACE_UPLOAD_TIMEOUT",
+            "The upload stopped or took too long. Send it again.",
+        )
+    })
+}
+
 /// `None` when the part is over 20 MB. It is still read to its end so the client gets the answer.
-async fn read_part(field: &mut Field<'_>) -> Result<Option<Bytes>, ApiError> {
+async fn read_part(idle: Duration, field: &mut Field<'_>) -> Result<Option<Bytes>, ApiError> {
     let mut bytes = Vec::new();
     let mut over = false;
-    while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
+    while let Some(chunk) = within(idle, field.chunk())
+        .await?
+        .map_err(multipart_error)?
+    {
         if over || bytes.len() + chunk.len() > FILE_BYTES {
             over = true;
             bytes = Vec::new();
@@ -229,17 +268,28 @@ async fn read_part(field: &mut Field<'_>) -> Result<Option<Bytes>, ApiError> {
     Ok((!over).then(|| bytes.into()))
 }
 
-async fn read_multipart(mut multipart: Multipart) -> Result<Incoming, ApiError> {
+async fn read_multipart(limits: &Limits, multipart: Multipart) -> Result<Incoming, ApiError> {
+    within(
+        limits.upload_total,
+        read_parts(limits.upload_idle, multipart),
+    )
+    .await?
+}
+
+async fn read_parts(idle: Duration, mut multipart: Multipart) -> Result<Incoming, ApiError> {
     let (mut name, mut category, mut file, mut copy) = (None, None, None, None);
-    while let Some(mut field) = multipart.next_field().await.map_err(multipart_error)? {
+    while let Some(mut field) = within(idle, multipart.next_field())
+        .await?
+        .map_err(multipart_error)?
+    {
         match field.name() {
             Some("file") if file.is_none() => {
                 name = field.file_name().map(str::to_owned);
-                file = Some(read_part(&mut field).await?.ok_or_else(too_large)?);
+                file = Some(read_part(idle, &mut field).await?.ok_or_else(too_large)?);
             }
-            Some("copy") => copy = read_part(&mut field).await?,
+            Some("copy") => copy = read_part(idle, &mut field).await?,
             Some("category") => {
-                category = Some(field.text().await.map_err(multipart_error)?);
+                category = Some(within(idle, field.text()).await?.map_err(multipart_error)?);
             }
             _ => return Err(ApiError::unknown_field()),
         }
@@ -339,11 +389,6 @@ pub async fn of_entries(
             .push(file_json(row));
     }
     Ok(files)
-}
-
-pub async fn entry_files(conn: &mut PgConnection, entry_id: &str) -> Result<Vec<Value>, ApiError> {
-    let mut files = of_entries(conn, &[entry_id.to_owned()]).await?;
-    Ok(files.remove(entry_id).unwrap_or_default())
 }
 
 /// Holds the entry until commit, so a delete or merge cannot take it from under a file write.
@@ -478,8 +523,8 @@ pub async fn add_entry_file(
 ) -> Result<Value, ApiError> {
     let store = files.store()?;
     precheck_entry(pool, store, owner, entry_id).await?;
-    let _permit = store.upload_permit().await;
-    let incoming = read_multipart(multipart).await?;
+    let _permit = store.upload_permit(owner).await?;
+    let incoming = read_multipart(&store.limits, multipart).await?;
     save_entry_file(pool, store, owner, entry_id, incoming, None).await
 }
 
@@ -521,7 +566,8 @@ pub async fn change_file(
     lock_entry(conn, owner, &entry_id).await?;
     let before = visibility::snapshot(conn, &entry_id).await?;
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE race_files SET category = COALESCE($2, category), is_public = COALESCE($3, is_public), \
+        "UPDATE race_files SET category = COALESCE($2, category), \
+         is_public = COALESCE($3, CASE WHEN $2 = 'document' AND category <> 'document' THEN false ELSE is_public END), \
          name = COALESCE($4, name) WHERE id = $1 RETURNING {FILE_COLUMNS}"
     )))
     .bind(file_id)
@@ -670,6 +716,12 @@ pub struct Image {
     pub height: i32,
 }
 
+impl Image {
+    pub fn json(&self, url: String) -> Value {
+        json!({"id": self.id, "url": url, "width": self.width, "height": self.height})
+    }
+}
+
 async fn insert_image(
     conn: &mut PgConnection,
     limits: &Limits,
@@ -710,8 +762,8 @@ pub async fn upload_image(
         let mut conn = pool.acquire().await.map_err(database)?;
         check_image_room(&mut conn, &store.limits, uploader, 1).await?;
     }
-    let _permit = store.upload_permit().await;
-    let incoming = read_multipart(multipart).await?;
+    let _permit = store.upload_permit(uploader.unwrap_or_default()).await?;
+    let incoming = read_multipart(&store.limits, multipart).await?;
     let copy = image_copy(store, incoming.file).await?;
     let id = Uuid::new_v4().to_string();
     let key = format!("images/{id}");
@@ -911,7 +963,7 @@ async fn consume_link(conn: &mut PgConnection, token_hash: &str) -> Result<(), A
 }
 
 /// A raw body or a multipart `file`, named by `X-File-Name` when the body names nothing.
-async fn read_request(request: Request) -> Result<Incoming, ApiError> {
+async fn read_request(limits: &Limits, request: Request) -> Result<Incoming, ApiError> {
     let headers = request.headers();
     let header_name = headers
         .get("x-file-name")
@@ -924,20 +976,31 @@ async fn read_request(request: Request) -> Result<Incoming, ApiError> {
         let multipart = Multipart::from_request(request, &())
             .await
             .map_err(|_| ApiError::invalid_multipart())?;
-        read_multipart(multipart).await?
+        read_multipart(limits, multipart).await?
     } else {
-        let file = axum::body::to_bytes(request.into_body(), FILE_BYTES)
-            .await
-            .map_err(|_| too_large())?;
+        let read = read_raw(limits.upload_idle, request.into_body());
         Incoming {
             name: None,
             category: None,
-            file,
+            file: within(limits.upload_total, read).await??,
             copy: None,
         }
     };
     incoming.name = incoming.name.or(header_name);
     Ok(incoming)
+}
+
+async fn read_raw(idle: Duration, body: Body) -> Result<Bytes, ApiError> {
+    let mut chunks = body.into_data_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = within(idle, chunks.next()).await? {
+        let chunk = chunk.map_err(|_| invalid("The upload broke off."))?;
+        if bytes.len() + chunk.len() > FILE_BYTES {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes.into())
 }
 
 /// Puts the one file a link allows where it says, by the same rules as a signed-in upload.
@@ -965,14 +1028,14 @@ pub async fn use_link(
     if target == "entry_file" {
         let entry_id: String = link.get("entry_id");
         precheck_entry(pool, store, &owner, &entry_id).await?;
-        let _permit = store.upload_permit().await;
-        let mut incoming = read_request(request).await?;
+        let _permit = store.upload_permit(&owner).await?;
+        let mut incoming = read_request(&store.limits, request).await?;
         incoming.category = link.get("category");
         return save_entry_file(pool, store, &owner, &entry_id, incoming, Some(&token_hash)).await;
     }
 
-    let _permit = store.upload_permit().await;
-    let incoming = read_request(request).await?;
+    let _permit = store.upload_permit(&owner).await?;
+    let incoming = read_request(&store.limits, request).await?;
     let copy = image_copy(store, incoming.file).await?;
     let id = Uuid::new_v4().to_string();
     let key = format!("images/{id}");
@@ -1005,13 +1068,9 @@ pub async fn use_link(
             }
         };
         tx.commit().await.map_err(database)?;
-        Ok::<_, ApiError>(json!({
-            "id": image.id,
-            "url": format!("/api/v2/race-images/{}", image.id),
-            "width": image.width,
-            "height": image.height,
-            "result": if applied { "applied" } else { "proposed" },
-        }))
+        let mut answer = image.json(image_url(&image.id));
+        answer["result"] = json!(if applied { "applied" } else { "proposed" });
+        Ok::<_, ApiError>(answer)
     }
     .await;
     if stored.is_err() {

@@ -69,9 +69,7 @@ fn failed(error: sqlx::Error) -> String {
 
 /// An id as stored; anything else names nothing.
 fn stored_id(text: &str, missing: fn() -> ApiError) -> Result<String, String> {
-    Uuid::parse_str(text)
-        .map(|id| id.to_string())
-        .map_err(|_| error_text(missing()))
+    crate::races::stored_id(text, missing).map_err(error_text)
 }
 
 fn may_moderate(scope: &str) -> Result<(), String> {
@@ -277,7 +275,7 @@ pub(super) async fn get_race_cabinet(caller: &Caller, args: &Value) -> Result<Va
     match (&args.cabinet_id, &args.entry_id) {
         (Some(cabinet), Some(entry)) => {
             let cabinet = stored_id(cabinet, cabinets::not_found)?;
-            let entry = stored_id(entry, cabinets::entry_not_found)?;
+            let entry = stored_id(entry, entries::not_found)?;
             cabinets::entry_view(&mut conn, &owner, &cabinet, &entry)
                 .await
                 .map_err(error_text)
@@ -368,9 +366,7 @@ pub(super) async fn create_upload_link(caller: &Caller, args: &Value) -> Result<
             );
         }
     };
-    if caller.files.0.is_none() {
-        return Err("RACE_FILES_NOT_CONFIGURED: This server does not store files.".into());
-    }
+    caller.files.store().map_err(error_text)?;
     let mut conn = state_conn(caller).await?;
     let (token, expires) = files::create_link(&mut conn, &caller.grant.user_id.to_string(), target)
         .await
@@ -556,7 +552,6 @@ fn changed(change: Change, id: String) -> Value {
     }
 }
 
-/// The refusal that lists what the new event may duplicate.
 fn similar_refusal(found: &[events::Event]) -> String {
     let found: Vec<Value> = found
         .iter()
@@ -627,7 +622,7 @@ async fn race_op(
             let not_duplicate = flag(&mut fields, "notDuplicate")? == Some(true);
             let event: EventBody = body(fields)?;
             if !not_duplicate {
-                let found = events::similar(conn, owner, &event, None).await?;
+                let found = events::similar(conn, owner, &event).await?;
                 if !found.is_empty() {
                     return Err(similar_refusal(&found).into());
                 }
@@ -637,10 +632,7 @@ async fn race_op(
         }
         "edit_event" => {
             let event = required(&mut fields, "eventId")?;
-            let version = fields
-                .remove("version")
-                .and_then(|v| v.as_i64())
-                .and_then(|v| i32::try_from(v).ok())
+            let version = events::take_version(&mut fields)
                 .ok_or("version is required: read the event with find_races.".to_owned())?;
             let actor = Actor::for_user(conn, owner).await?;
             let edit = Edit::Fields(fields);

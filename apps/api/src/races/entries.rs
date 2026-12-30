@@ -4,7 +4,7 @@ use crate::{error::ApiError, routes::race_name::is_race};
 use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
+use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
@@ -116,15 +116,7 @@ pub async fn save(
         Target::New { event_id } => {
             let event = events::lock(conn, &[&event_id]).await?.remove(0);
             events::load(conn, owner, &event).await?;
-            let entered: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM race_entries WHERE owner_id=$1 AND event_id=$2)",
-            )
-            .bind(owner)
-            .bind(&event)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(database)?;
-            if entered {
+            if events::entry_of(conn, owner, &event).await?.is_some() {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
                     "RACE_ENTRY_EXISTS",
@@ -241,7 +233,7 @@ pub async fn remove(conn: &mut PgConnection, owner: &str, id: &str) -> Result<()
     Ok(())
 }
 
-async fn reject(
+pub(super) async fn reject(
     conn: &mut PgConnection,
     owner: &str,
     activity: &str,
@@ -271,6 +263,21 @@ async fn confirmed_event(
         .map_err(database)
 }
 
+/// Locks the run, so that two changes of its link take turns, and answers its row. Taken before any event's lock.
+/// NO KEY: a merge, which holds event locks, still writes links to the run.
+async fn lock_run(
+    conn: &mut PgConnection,
+    owner: &str,
+    activity: &str,
+) -> Result<Option<PgRow>, ApiError> {
+    sqlx::query("SELECT (a.summary->>'distanceMeters')::float8 AS meters FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id) FOR NO KEY UPDATE")
+        .bind(owner)
+        .bind(activity)
+        .fetch_optional(conn)
+        .await
+        .map_err(database)
+}
+
 /// Links the run to the owner's entry for the event, creating the entry, and moving the run off another one.
 /// `replace` allows the entry to drop a different run. The caller owns the transaction.
 pub async fn confirm_run(
@@ -281,14 +288,11 @@ pub async fn confirm_run(
     distance_id: Option<&str>,
     replace: bool,
 ) -> Result<String, ApiError> {
-    let run = sqlx::query("SELECT (a.summary->>'distanceMeters')::float8 AS meters FROM runs_activities a WHERE a.owner_id=$1 AND a.id=$2 AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)")
-        .bind(owner)
-        .bind(activity)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(database)?
+    let run = lock_run(conn, owner, activity)
+        .await?
         .ok_or_else(ApiError::not_found)?;
     let meters: Option<f64> = run.get("meters");
+    // Read after the run's lock: another move may have just committed.
     let held = confirmed_event(conn, owner, activity).await?;
     let mut ids = vec![event_id];
     ids.extend(held.as_deref());
@@ -365,6 +369,7 @@ pub async fn unlink_run(
     owner: &str,
     activity: &str,
 ) -> Result<(), ApiError> {
+    lock_run(conn, owner, activity).await?;
     let Some(event) = confirmed_event(conn, owner, activity).await? else {
         return Ok(());
     };

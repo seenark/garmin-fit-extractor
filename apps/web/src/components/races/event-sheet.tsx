@@ -2,10 +2,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import "../../forms.css";
 import "../../races.css";
-import { ApiError } from "../../lib/api";
 import { formatApiError } from "../../lib/copy";
 import { useOffline } from "../../lib/offline";
 import { addRaceEvent, changeRaceEvent, similarRaceEvents, uploadRaceImage } from "../../lib/races/api";
+import { raceFailure } from "../../lib/races/cabinet";
 import { dateRange } from "../../lib/races/dates";
 import { isHeic, MAX_FILE_BYTES, toJpeg } from "../../lib/races/files";
 import { areaName, distanceList, parsePin, type Pin } from "../../lib/races/format";
@@ -13,6 +13,7 @@ import { PROVINCES } from "../../lib/races/provinces";
 import type { RaceEvent, RaceEventInput } from "../../lib/races/types";
 import { Sheet } from "../sheet";
 import { EventCover } from "./event-cover";
+import { PinPicker } from "./pin-picker";
 
 const ABROAD = "abroad";
 const CHIPS = ["5", "10", "21.1", "42.195"];
@@ -68,8 +69,10 @@ export function EventSheet({ event, preset, onClose, onSaved }: EventSheetProps)
   const [form, setForm] = useState(() => formOf({ ...(event ? eventValues(event) : {}), ...preset }));
   // What the event says now, built the same way as what will be sent, so only real changes are sent.
   const [before] = useState(() => (event ? inputOf(formOf(eventValues(event)), event.pin, event.cover?.id ?? null) : null));
-  const [coverId, setCoverId] = useState<string | null>(preset.coverId ?? event?.cover?.id ?? null);
+  const [coverId, setCoverId] = useState<string | null>(event?.cover?.id ?? null);
   const [picked, setPicked] = useState<{ blob: Blob; url: string } | null>(null);
+  const [uploaded, setUploaded] = useState<{ id: string; url: string } | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const [similar, setSimilar] = useState<{ key: string; events: RaceEvent[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,10 +116,10 @@ export function EventSheet({ event, preset, onClose, onSaved }: EventSheetProps)
         }
       }
       if (picked) {
-        const uploaded = await uploadRaceImage(picked.blob);
+        const image = await uploadRaceImage(picked.blob);
         // Kept, so a save that fails after this does not upload the picture again.
-        setCoverId(uploaded.id); setPicked(null);
-        input = { ...input, coverId: uploaded.id };
+        setUploaded(image); setCoverId(image.id); setPicked(null);
+        input = { ...input, coverId: image.id };
       }
       if (!event) { onSaved(await addRaceEvent(input)); return; }
       const changes = Object.fromEntries(Object.entries(input).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before![key as keyof RaceEventInput]))) as Partial<RaceEventInput>;
@@ -124,20 +127,20 @@ export function EventSheet({ event, preset, onClose, onSaved }: EventSheetProps)
       const done = await changeRaceEvent(event.id, event.version, changes);
       onSaved(done.result === "applied" ? done.event : null);
     } catch (cause) {
-      setError(cause instanceof ApiError ? formatApiError(cause) : "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง");
+      setError(raceFailure(cause));
       setBusy(false);
     }
   }
 
   const abroad = form.area === ABROAD;
-  const keptUrl = coverId && coverId === event?.cover?.id ? event.cover.url : null;
+  const keptUrl = [event?.cover, uploaded].find((image) => image && image.id === coverId)?.url ?? null;
   const coverUrl = picked?.url ?? keptUrl;
+  const dated = form.distances.filter((d) => Number(d.km) > 0);
   const draft: RaceEvent = {
     id: event?.id ?? "new", name: form.name.trim() || "ชื่องานวิ่ง", firstDate: form.firstDate, lastDate: form.lastDate || form.firstDate,
     province: abroad ? null : form.area || null, country: form.country, city: form.city, venue: null, pin: null, surface: null, link: null, cover: null,
-    version: 0, distances: form.distances.filter((d) => Number(d.km) > 0).map((d) => ({ id: String(d.key), meters: Number(d.km) * 1000, name: null, startDate: null, startTime: null })),
+    version: 0, distances: dated.map((d) => ({ id: String(d.key), meters: Number(d.km) * 1000, name: null, startDate: null, startTime: null })),
   };
-  const dated = form.distances.filter((d) => Number(d.km) > 0);
 
   return <Sheet title={event ? "แก้ไขงานวิ่ง" : "เพิ่มงานวิ่ง"} onClose={onClose} testId="event-sheet" closeButton={false}>
     {(close) => <form className="race-form" onSubmit={(e) => { void submit(e); }} onInvalidCapture={(e) => { if (details.current?.contains(e.target as Node)) details.current.open = true; }}>
@@ -178,6 +181,9 @@ export function EventSheet({ event, preset, onClose, onSaved }: EventSheetProps)
           <label className="field-label">วันสุดท้าย (ถ้าจัดหลายวัน)<input className="field-control" type="date" min={form.firstDate || undefined} value={form.lastDate} onChange={(e) => set("lastDate", e.target.value)} /></label>
           <label className="field-label">สถานที่จัด<input className="field-control" maxLength={100} value={form.venue} onChange={(e) => set("venue", e.target.value)} placeholder="เช่น หาดบางแสน" /></label>
           <label className="field-label">พิกัดจุดปล่อยตัว<input className="field-control" value={form.pin} onChange={(e) => set("pin", e.target.value)} placeholder="13.28, 100.91 หรือลิงก์ Google Maps" /></label>
+          {abroad ? null : mapOpen
+            ? <PinPicker pin={parsePin(form.pin)} province={form.area} onPin={({ lat, lon }) => set("pin", `${lat.toFixed(5)}, ${lon.toFixed(5)}`)} />
+            : <button type="button" className="secondary" disabled={offline} title={reason} onClick={() => setMapOpen(true)}>ปักหมุดบนแผนที่</button>}
           <label className="field-label">ประเภทเส้นทาง
             <select className="field-control" value={form.surface} onChange={(e) => set("surface", e.target.value as Form["surface"])}>
               <option value="">ไม่ระบุ</option><option value="road">ถนน</option><option value="trail">เทรล</option>
@@ -203,7 +209,7 @@ export function EventSheet({ event, preset, onClose, onSaved }: EventSheetProps)
         </div>
       </details>
 
-      {similar && !event ? <section className="race-similar" role="status" aria-label="งานที่คล้ายกัน">
+      {similar && !event ? <section role="status" aria-label="งานที่คล้ายกัน">
         <h3 className="race-label">มีงานคล้ายกันอยู่แล้ว ใช่งานเดียวกันไหม</h3>
         <ul className="race-rows">{similar.events.map((e) => <li key={e.id} className="race-row">
           <span aria-hidden="true"><EventCover event={e} size="row" /></span>

@@ -3,11 +3,10 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LargeTitle } from "../components/large-title";
 import { NavBar } from "../components/nav-bar";
-import { ApiError } from "../lib/api";
-import { formatApiError } from "../lib/copy";
 import { useOffline } from "../lib/offline";
 import { decideRaceProposal, hideRaceEvent, listModeratedEvents, listRaceProposals } from "../lib/races/api";
-import { dateRange, shortDate } from "../lib/races/dates";
+import { raceFailure } from "../lib/races/cabinet";
+import { dateRange, raceToday, shortDate } from "../lib/races/dates";
 import { distanceLabel, startLabel } from "../lib/races/format";
 import { provinceName } from "../lib/races/provinces";
 import type { RaceDistance, RaceProposalReview } from "../lib/races/types";
@@ -26,7 +25,7 @@ export const Route = createFileRoute("/_authenticated/races_/moderate")({
 function ModerateError({ error }: ErrorComponentProps) {
   return <div className="page-stack">
     <NavBar title="ดูแลงานวิ่ง" />
-    <p className="error" role="alert">{error instanceof ApiError ? formatApiError(error) : "โหลดข้อเสนอไม่สำเร็จ ลองใหม่อีกครั้ง"}</p>
+    <p className="error" role="alert">{raceFailure(error, "โหลดข้อเสนอไม่สำเร็จ ลองใหม่อีกครั้ง")}</p>
   </div>;
 }
 
@@ -62,7 +61,7 @@ function ModeratePage() {
   async function act(action: () => Promise<unknown>) {
     setConfirming(null); setBusy(true); setError(null);
     try { await action(); }
-    catch (cause) { setError(cause instanceof ApiError ? formatApiError(cause) : "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+    catch (cause) { setError(raceFailure(cause, "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง")); }
     // Either way the list may have moved on: someone else decided, or the event is gone.
     finally { await router.invalidate(); setBusy(false); }
   }
@@ -81,7 +80,7 @@ function ModeratePage() {
           <article aria-label={`${proposal.kind === "delete" ? "เสนอลบ" : "เสนอแก้ไข"} ${proposal.event.name}`}>
             <h3><Link className="tap-row" to="/races/$id" params={{ id: proposal.event.id }}>{proposal.event.name}</Link></h3>
             <p className="race-row-sub">{[proposal.kind === "delete" ? "เสนอให้ลบ" : "เสนอแก้ไข", dateRange(proposal.event.firstDate, proposal.event.lastDate),
-              proposal.proposer ? `${proposal.proposer.displayName ?? ""} ${proposal.proposer.email}`.trim() : null, shortDate(proposal.createdAt.slice(0, 10))].filter(Boolean).join(" · ")}</p>
+              proposal.proposer ? `${proposal.proposer.displayName ?? ""} ${proposal.proposer.email}`.trim() : null, shortDate(raceToday(new Date(proposal.createdAt)))].filter(Boolean).join(" · ")}</p>
             {Object.entries(proposal.changes).map(([field, change]) => <dl key={field} className="race-diff">
               <dt>{FIELDS[field] ?? field}</dt>
               <dd><span className="race-diff-side">เดิม</span><Value field={field} value={change.from} /></dd>

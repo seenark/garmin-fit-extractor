@@ -537,3 +537,85 @@ async fn the_calendar_lists_entered_events_then_the_provinces_run_most() {
     let order: Vec<String> = body["events"].as_array().unwrap().iter().map(id).collect();
     assert_eq!(order, [id(&entered), id(&near), id(&other)]);
 }
+
+#[tokio::test]
+async fn two_moves_of_one_run_take_turns() {
+    let (app, pool) = app().await;
+    let me = runner(&pool).await;
+    let date = day().to_string();
+    let first = add_event(&app, &me, event_body("Left Event", &date, &[21_100])).await;
+    let second = add_event(&app, &me, event_body("Right Event", &date, &[21_100])).await;
+    // Without GPS both are offered by their date, unless turned down.
+    let activity = race_run(&app, &pool, &me, &date, None, HALF).await;
+    confirm(&app, &me, &activity, &first).await;
+
+    // The move to the second event is held up there, and the runner unlinks meanwhile.
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM race_events WHERE id=$1 FOR UPDATE")
+        .bind(id(&second))
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let moving = confirm(&app, &me, &activity, &second);
+    tokio::pin!(moving);
+    let wait = std::time::Duration::from_millis(500);
+    assert!(tokio::time::timeout(wait, &mut moving).await.is_err());
+    let unlinking = turn_down(&app, &me, &activity);
+    tokio::pin!(unlinking);
+    assert!(tokio::time::timeout(wait, &mut unlinking).await.is_err());
+    held.commit().await.unwrap();
+    let (_, race) = tokio::join!(moving, unlinking);
+
+    // The unlink came second, so it is the second event the runner turned down.
+    assert_eq!(suggested(&race), [id(&first)]);
+}
+
+#[tokio::test]
+async fn runs_months_apart_in_one_list_each_get_the_event_of_their_day() {
+    let (app, pool) = app().await;
+    let me = runner(&pool).await;
+    let (first, at) = (day(), spot());
+    let last = first + Days::new(200);
+    let mut expected = Vec::new();
+    for date in [first.to_string(), last.to_string()] {
+        let body = pinned(event_body("Far Apart", &date, &[21_100]), at);
+        let event = add_event(&app, &me, body).await;
+        let activity = race_run(&app, &pool, &me, &date, Some(at), HALF).await;
+        expected.push((activity, id(&event)));
+    }
+    let path = format!("/api/v2/runs/summary?from={first}&to={last}");
+    let (status, body) = send(&app, "GET", &path, &me, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for (activity, event) in expected {
+        let row = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == activity)
+            .unwrap();
+        assert_eq!(row["raceEvent"]["id"], event, "{row}");
+    }
+}
+
+#[tokio::test]
+async fn another_province_is_suggested_within_30_km_and_three_events_at_most() {
+    let (app, pool) = app().await;
+    let me = runner(&pool).await;
+    let (date, at) = (day().to_string(), spot());
+    // Chiang Mai, where no `spot` lies.
+    let away = |km: f64| {
+        let mut body = pinned(event_body("Over There", &date, &[21_100]), north(at, km));
+        body["province"] = json!("TH-50");
+        body
+    };
+    let within = add_event(&app, &me, away(29.0)).await;
+    add_event(&app, &me, away(31.0)).await;
+    let activity = race_run(&app, &pool, &me, &date, Some(at), HALF).await;
+    assert_eq!(suggested(&shown(&app, &me, &activity).await), [id(&within)]);
+
+    let mut nearest = Vec::new();
+    for km in [5.0, 10.0, 15.0] {
+        nearest.push(id(&add_event(&app, &me, away(km)).await));
+    }
+    assert_eq!(suggested(&shown(&app, &me, &activity).await), nearest);
+}

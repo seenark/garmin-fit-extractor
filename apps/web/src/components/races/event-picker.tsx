@@ -2,13 +2,12 @@
 import { useEffect, useState } from "react";
 import "../../forms.css";
 import "../../races.css";
-import { ApiError } from "../../lib/api";
-import { formatApiError } from "../../lib/copy";
 import { useOffline } from "../../lib/offline";
 import { searchRaceEvents } from "../../lib/races/api";
+import { raceFailure } from "../../lib/races/cabinet";
 import { dateRange } from "../../lib/races/dates";
-import { areaName, distanceLabel, distanceList } from "../../lib/races/format";
-import type { RaceDistance, RaceEvent, RaceSuggestion } from "../../lib/races/types";
+import { areaName, distanceLabel, distanceList, nearestDistance } from "../../lib/races/format";
+import type { RaceEvent, RaceSuggestion } from "../../lib/races/types";
 import { EventCover } from "./event-cover";
 
 const TYPING_PAUSE_MS = 250;
@@ -29,9 +28,6 @@ interface EventPickerProps {
   exclude?: string;
 }
 
-const nearest = (distances: RaceDistance[], meters: number | null) =>
-  meters === null ? undefined : distances.reduce<RaceDistance | undefined>((best, d) => (!best || Math.abs(d.meters - meters) < Math.abs(best.meters - meters) ? d : best), undefined);
-
 export function EventPicker({ around, suggestions, meters, onPick, onAdd, busy, eventOnly, exclude }: EventPickerProps) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<{ query: string; events: RaceEvent[] } | null>(null);
@@ -47,7 +43,7 @@ export function EventPicker({ around, suggestions, meters, onPick, onAdd, busy, 
     const timer = window.setTimeout(() => {
       searchRaceEvents(query, around).then(
         (events) => { if (current) { setFound({ query, events }); setError(null); } },
-        (cause) => { if (current) setError(cause instanceof ApiError ? formatApiError(cause) : "ค้นหางานวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง"); },
+        (cause) => { if (current) setError(raceFailure(cause, "ค้นหางานวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง")); },
       );
     }, query ? TYPING_PAUSE_MS : 0);
     return () => { current = false; window.clearTimeout(timer); };
@@ -57,7 +53,7 @@ export function EventPicker({ around, suggestions, meters, onPick, onAdd, busy, 
   const row = (event: RaceEvent, distanceId: string | null, reasons: string[], key: string) => {
     const only = distanceId ?? (event.distances.length === 1 ? event.distances[0]!.id : null);
     const asks = !eventOnly && only === null;
-    const close = asks ? nearest(event.distances, meters) : undefined;
+    const close = asks ? nearestDistance(event.distances, meters) : undefined;
     const chosen = event.distances.find((d) => d.id === only);
     return <li key={key}>
       <button type="button" className="race-row" disabled={disabled} title={reason} aria-expanded={asks ? open === key : undefined}

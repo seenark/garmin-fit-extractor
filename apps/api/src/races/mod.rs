@@ -18,6 +18,13 @@ pub fn database(_: sqlx::Error) -> ApiError {
     ApiError::database_error()
 }
 
+/// An id as stored; anything else names nothing.
+pub fn stored_id(text: &str, missing: fn() -> ApiError) -> Result<String, ApiError> {
+    uuid::Uuid::parse_str(text)
+        .map(|id| id.to_string())
+        .map_err(|_| missing())
+}
+
 /// The date in Asia/Bangkok, which has no daylight saving.
 pub fn today() -> chrono::NaiveDate {
     (chrono::Utc::now() + chrono::TimeDelta::hours(7)).date_naive()

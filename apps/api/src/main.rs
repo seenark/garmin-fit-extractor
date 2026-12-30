@@ -42,14 +42,15 @@ async fn async_main() -> Result<(), Box<dyn Error>> {
     let config = Config::from_env()?;
     let db = db::connect(&config.database_url).await?;
     garmin_fit_extractor_api::runs::jobs::start_worker(db.clone());
+    // The S3 client is kept to create its bucket before anything lists it.
+    let mut bucket = None;
     let objects: Option<Arc<dyn ObjectStore>> = if test_race_files_in_memory() {
         Some(Arc::new(InMemory::new()))
     } else {
         match &config.race_files {
             Some(settings) => {
                 let client = store::s3(settings)?;
-                // In the background: the app serves everything else while the store is down.
-                tokio::spawn(store::create_bucket(client.clone()));
+                bucket = Some(client.clone());
                 Some(Arc::new(client))
             }
             None => None,
@@ -61,8 +62,15 @@ async fn async_main() -> Result<(), Box<dyn Error>> {
             ..Limits::default()
         };
         let files = RaceFiles::new(objects, limits);
-        if let Some(store) = &files.0 {
-            store::start_worker(db.clone(), store.clone());
+        if let Some(store) = files.0.clone() {
+            let db = db.clone();
+            // In the background: the app serves everything else while the store is down.
+            tokio::spawn(async move {
+                if let Some(client) = bucket {
+                    store::create_bucket(client).await;
+                }
+                store::start_worker(db, store);
+            });
         }
         files
     });

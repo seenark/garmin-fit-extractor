@@ -3,7 +3,7 @@ use crate::{
     app::AppState,
     auth::AuthenticatedUser,
     error::ApiError,
-    races::{database, matching},
+    races::{database, matching, stored_id},
     routes::activity_run_type::Source,
 };
 use axum::{
@@ -14,7 +14,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -35,11 +34,6 @@ fn invalid() -> ApiError {
         "Request body must be {\"eventId\": string, \"distanceId\"?: string | null, \"replace\"?: boolean}.",
     )
 }
-fn uuid(text: &str) -> Result<String, ApiError> {
-    Uuid::parse_str(text)
-        .map(|u| u.to_string())
-        .map_err(|_| ApiError::not_found())
-}
 
 async fn answer(
     conn: &mut sqlx::PgConnection,
@@ -58,7 +52,7 @@ async fn show(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(activity): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let activity = uuid(&activity)?;
+    let activity = stored_id(&activity, ApiError::not_found)?;
     let mut conn = state.db.acquire().await.map_err(database)?;
     answer(&mut conn, &user_id.to_string(), activity).await
 }
@@ -78,10 +72,14 @@ async fn confirm(
     Path(activity): Path<String>,
     payload: Result<Json<Body>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let activity = uuid(&activity)?;
+    let activity = stored_id(&activity, ApiError::not_found)?;
     let Json(body) = payload.map_err(|_| invalid())?;
-    let event = uuid(&body.event_id)?;
-    let distance = body.distance_id.as_deref().map(uuid).transpose()?;
+    let event = stored_id(&body.event_id, ApiError::not_found)?;
+    let distance = body
+        .distance_id
+        .as_deref()
+        .map(|id| stored_id(id, ApiError::not_found))
+        .transpose()?;
     let owner = user_id.to_string();
     let mut tx = state.db.begin().await.map_err(database)?;
     matching::confirm(
@@ -104,7 +102,7 @@ async fn reject(
     AuthenticatedUser { user_id, .. }: AuthenticatedUser,
     Path(activity): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let activity = uuid(&activity)?;
+    let activity = stored_id(&activity, ApiError::not_found)?;
     let owner = user_id.to_string();
     let mut tx = state.db.begin().await.map_err(database)?;
     matching::reject(&mut tx, &owner, &activity).await?;

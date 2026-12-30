@@ -1,5 +1,6 @@
 /* Runs: a large title, then one continuous list in month sections (sticky month heading, rows split by inset hairlines). No cards. Actions live in the nav bar; select mode puts an export bar where the tab bar was. */
 .runs-page { gap: var(--space-sm); }
+.runs-cabinet-link { align-items: center; color: var(--color-accent-strong); display: inline-flex; font-size: var(--text-sm); font-weight: var(--font-weight-semibold); justify-self: start; min-block-size: 2.75rem; text-decoration: none; }
 .runs-num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .sr-text { block-size: 1px; clip-path: inset(50%); inline-size: 1px; overflow: hidden; position: absolute; white-space: nowrap; }
 

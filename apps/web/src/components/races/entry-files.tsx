@@ -5,7 +5,7 @@ import { formatApiError } from "../../lib/copy";
 import { useOffline } from "../../lib/offline";
 import { deleteRaceFile, saveRaceEntry, saveRaceFile } from "../../lib/races/api";
 import { formatBytes, raceFailure } from "../../lib/races/cabinet";
-import { entryUploads, FILE_ACCEPT } from "../../lib/races/files";
+import { defaultCategory, entryUploads, FILE_ACCEPT, isPdfFile, type PickedFile } from "../../lib/races/files";
 import type { RaceEntry, RaceFile, RaceFileCategory } from "../../lib/races/types";
 import { ConfirmDeleteDialog } from "../confirm-delete-dialog";
 import { Sheet } from "../sheet";
@@ -15,11 +15,19 @@ const CATEGORIES: [RaceFileCategory, string][] = [["photo", "รูปถ่า�
 const HIDDEN_COPY = "คนอื่นจะไม่เห็นรูปนี้ เพราะเบราว์เซอร์ที่อัปโหลดแปลง HEIC ไม่ได้";
 const isPdf = (file: RaceFile) => file.contentType === "application/pdf";
 
+function audience({ file, category }: PickedFile): string {
+  if (category === "document") return "เห็นเฉพาะคุณ";
+  if (isPdfFile(file)) return "คนอื่นเห็นได้ตามต้นฉบับ เมื่อการแข่งนี้เปิดให้เห็น อาจมีชื่อจริง เบอร์โทร หรือ QR อยู่ข้างใน";
+  return "คนอื่นเห็นได้ เมื่อการแข่งนี้เปิดให้เห็น";
+}
+const categoryOptions = CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>);
+
 export function EntryFiles({ entry, usage, onChanged }: { entry: RaceEntry; usage: { bytes: number; limitBytes: number }; onChanged: () => Promise<unknown> }) {
   const queue = entryUploads(entry.id);
   const uploads = useSyncExternalStore(queue.subscribe, queue.snapshot);
   const { offline, reason } = useOffline();
   const [viewing, setViewing] = useState<number | null>(null);
+  const [picked, setPicked] = useState<PickedFile[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<RaceFile | null>(null);
   const [publishing, setPublishing] = useState<RaceFile | null>(null);
@@ -64,7 +72,10 @@ export function EntryFiles({ entry, usage, onChanged }: { entry: RaceEntry; usag
       <label className="button entry-upload" data-testid="entry-upload" aria-disabled={offline} title={reason}>
         เพิ่มไฟล์
         <input type="file" className="visually-hidden" multiple accept={FILE_ACCEPT} disabled={offline}
-          onChange={(event) => { if (event.target.files?.length) queue.add(event.target.files); event.target.value = ""; }} />
+          onChange={(event) => {
+            if (event.target.files?.length) setPicked(Array.from(event.target.files, (file) => ({ file, category: defaultCategory(file) })));
+            event.target.value = "";
+          }} />
       </label>
     </header>
     <p className="cabinet-note">JPEG, PNG, WebP, HEIC หรือ PDF ไฟล์ละไม่เกิน 20 MB</p>
@@ -110,14 +121,37 @@ export function EntryFiles({ entry, usage, onChanged }: { entry: RaceEntry; usag
       <progress max={usage.limitBytes} value={usage.bytes} aria-label="พื้นที่ที่ใช้" />
     </p>
 
+    {picked ? <Sheet title="ส่งไฟล์" onClose={() => setPicked(null)} testId="upload-sheet" closeButton={false}>
+      {picked.length > 1 ? <label className="field-label file-label">หมวดของทุกไฟล์
+        <select className="field-control" value={picked.every((item) => item.category === picked[0]!.category) ? picked[0]!.category : ""}
+          onChange={(event) => setPicked(picked.map((item) => ({ ...item, category: event.target.value as RaceFileCategory })))}>
+          <option value="" disabled>หลายหมวด</option>
+          {categoryOptions}
+        </select>
+      </label> : null}
+      <ul className="upload-list">
+        {picked.map((item, i) => <li key={i} className="upload-row">
+          <label className="field-label file-label"><span className="upload-name">{item.file.name}</span>
+            <select className="field-control" aria-label={`หมวดของ ${item.file.name}`} value={item.category}
+              onChange={(event) => setPicked(picked.map((other, j) => (j === i ? { ...other, category: event.target.value as RaceFileCategory } : other)))}>
+              {categoryOptions}
+            </select>
+          </label>
+          <p className="cabinet-note">{audience(item)}</p>
+        </li>)}
+      </ul>
+      <button type="button" disabled={offline} title={reason} onClick={() => { queue.add(picked); setPicked(null); }}>ส่งไฟล์</button>
+      <button type="button" className="quiet" onClick={() => setPicked(null)}>ยกเลิก</button>
+    </Sheet> : null}
+
     {selected ? <Sheet title={selected.name} onClose={() => setOpen(null)} testId="file-sheet">
       <label className="switch-row">ให้คนอื่นเห็นไฟล์นี้
         <input type="checkbox" role="switch" checked={selected.isPublic} disabled={busy || offline} onChange={(event) => setPublic(selected, event.target.checked)} />
       </label>
       {!selected.hasCopy && !isPdf(selected) ? <p className="cabinet-note">{HIDDEN_COPY}</p> : null}
-      <label className="field-label">หมวด
+      <label className="field-label file-label">หมวด
         <select className="field-control" value={selected.category} disabled={busy || offline} onChange={(event) => { void change(() => saveRaceFile(selected.id, { category: event.target.value as RaceFileCategory })); }}>
-          {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {categoryOptions}
         </select>
       </label>
       {!isPdf(selected) && selected.hasCopy ? <button type="button" className="secondary" disabled={busy || offline} title={reason}

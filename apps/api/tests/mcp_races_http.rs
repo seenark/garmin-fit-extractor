@@ -18,7 +18,9 @@ use garmin_fit_extractor_api::{
 };
 use image::{DynamicImage, ImageFormat, RgbImage};
 use object_store::memory::InMemory;
-use race_support::{Runner, add_event, make_editor, runner, seed_run, send, spot};
+use race_support::{
+    Runner, add_event, make_editor, make_race, runner, seed_run, send, spot, test_account,
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{io::Cursor, path::PathBuf, sync::Arc};
@@ -96,6 +98,10 @@ async fn answer(server: &Server, request: Request<Body>) -> (StatusCode, Value) 
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+async fn run_at(server: &Server, who: &Runner, date: &str, at: (f64, f64)) -> String {
+    seed_run(&server.pool, who, date, Some(at), 10_000.0, 3_000.0).await
 }
 
 async fn tool(server: &Server, token: &str, name: &str, arguments: Value) -> Value {
@@ -697,6 +703,16 @@ async fn cabinets_answer_over_mcp_exactly_as_the_web_answers_the_same_runner() {
     assert_eq!(view["entries"].as_array().unwrap().len(), 1);
     assert_eq!(view["entries"][0]["id"], json!(public));
     assert_eq!(view["entries"][0]["bib"], Value::Null);
+
+    // A photo turned into a pre-race document through MCP leaves what others see.
+    let photo = attach(&server, &write, &public, "photo", &jpeg()).await;
+    let one = json!({"cabinetId": cabinet, "entryId": public});
+    let seen = ok(&server, &read, "get_race_cabinet", one.clone()).await;
+    assert_eq!(seen["files"].as_array().unwrap().len(), 1, "{seen}");
+    let document = json!([{"op": "update_file", "fileId": photo, "category": "document"}]);
+    apply(&server, &write, document).await;
+    let seen = ok(&server, &read, "get_race_cabinet", one).await;
+    assert_eq!(seen["files"], json!([]), "{seen}");
     let one = json!({"cabinetId": cabinet, "entryId": public});
     let entry = ok(&server, &read, "get_race_cabinet", one).await;
     assert_eq!(
@@ -716,6 +732,54 @@ async fn cabinets_answer_over_mcp_exactly_as_the_web_answers_the_same_runner() {
         assert!(text.contains("NOT_FOUND"), "{text}");
     }
 
+    // A second listed cabinet, and the Test Account looking: the same rows in the same order as the web.
+    let second = runner(&server.pool).await;
+    enter(&server, &second, &event(&server, &second).await).await;
+    let body = json!({"name": format!("{name} สอง")});
+    let listed = web(
+        &server,
+        "PATCH",
+        "/api/v2/race-cabinet",
+        &second,
+        Some(body),
+    )
+    .await;
+    let other_cabinet = id(&listed);
+    let tester = test_account(&server.pool).await;
+    let tester_token = token(&server, &tester, "activities:read").await;
+    let search = format!(
+        "/api/v2/race-cabinets?q={}",
+        url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>()
+    );
+    let page_of = format!("/api/v2/race-cabinets/{cabinet}");
+    for (who, its_token) in [(&viewer, &read), (&tester, &tester_token)] {
+        let found = ok(&server, its_token, "get_race_cabinet", json!({"q": name})).await;
+        assert_eq!(found["cabinets"].as_array().unwrap().len(), 2, "{found}");
+        assert_eq!(found, web(&server, "GET", &search, who, None).await);
+        let one = json!({"cabinetId": cabinet});
+        let view = ok(&server, its_token, "get_race_cabinet", one).await;
+        let page = web(&server, "GET", &page_of, who, None).await;
+        for key in ["cabinet", "entries", "pbs"] {
+            assert_eq!(view[key], page[key], "{key}");
+        }
+    }
+
+    // An owner who has not accepted the current Privacy Policy is shown to no one.
+    sqlx::query("UPDATE users SET privacy_version='2000-01-01' WHERE id=$1")
+        .bind(second.id.to_string())
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    let found = ok(&server, &read, "get_race_cabinet", json!({"q": name})).await;
+    assert_eq!(found["cabinets"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found, web(&server, "GET", &search, &viewer, None).await);
+    let one = json!({"cabinetId": other_cabinet});
+    let text = err(&server, &read, "get_race_cabinet", one).await;
+    assert!(text.contains("NOT_FOUND"), "{text}");
+    let path = format!("/api/v2/race-cabinets/{other_cabinet}");
+    let (status, _) = send(&server.app, "GET", &path, &viewer, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     let (status, _) = rpc(&server, "nobody", "tools/list", json!({})).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     sqlx::query("UPDATE users SET status='Suspended' WHERE id=$1")
@@ -733,6 +797,50 @@ async fn cabinets_answer_over_mcp_exactly_as_the_web_answers_the_same_runner() {
     )
     .await;
     assert!(text.contains("NOT_FOUND"), "{text}");
+}
+
+/// Whether any number in the answer is within about ten metres of this latitude or longitude.
+fn holds_number(value: &Value, degrees: f64) -> bool {
+    match value {
+        Value::Number(n) => n.as_f64().is_some_and(|n| (n - degrees).abs() < 0.0001),
+        Value::Array(items) => items.iter().any(|v| holds_number(v, degrees)),
+        Value::Object(fields) => fields.values().any(|v| holds_number(v, degrees)),
+        _ => false,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_answer_holds_a_start_learned_from_another_runners_run() {
+    let server = server().await;
+    let donor = runner(&server.pool).await;
+    let me = runner(&server.pool).await;
+    let date = day(19);
+    let event = add_event(&server.app, &me, event_fields(&unique("งาน"), &date)).await;
+    let at = spot();
+    let theirs = run_at(&server, &donor, &date, at).await;
+    let path = format!("/api/v2/runs/{theirs}/race");
+    let confirm = json!({"eventId": event["id"], "distanceId": event["distances"][0]["id"]});
+    web(&server, "PUT", &path, &donor, Some(confirm)).await;
+    let mine = run_at(&server, &me, &date, at).await;
+    make_race(&server.app, &me, &mine).await;
+    let token_ = token(&server, &me, WRITE).await;
+
+    let race = ok(&server, &token_, "find_races", json!({"activityId": mine})).await;
+    // Only the learned start can have chosen it: the event has no pin.
+    assert_eq!(race["race"]["link"], "auto", "{race}");
+    let page = ok(
+        &server,
+        &token_,
+        "find_races",
+        json!({"eventId": event["id"]}),
+    )
+    .await;
+    assert_eq!(page["runnerCount"], 0, "{page}");
+    for answer in [&race, &page] {
+        for learned in [at.0, at.1] {
+            assert!(!holds_number(answer, learned), "{answer}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

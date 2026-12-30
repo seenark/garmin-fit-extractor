@@ -171,3 +171,69 @@ test("runner and event pages fit a phone, and the runner row a 320 px one", asyn
   expect(box.x + box.width).toBeLessThanOrEqual(320);
   expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test("a row shows the runner's letter, latest race, update time, two records and three covers", async ({ page }) => {
+  const id = unique();
+  await signIn(page, `runners-row-${id}`);
+  const enter = async (label: string, date: string, meters: number, officialTimeSeconds: number) => {
+    const added = await page.request.post("/api/v2/race-events", {
+      data: { name: `${label} ${id}`, firstDate: date, lastDate: date, province: "TH-20", distances: [{ meters }] },
+    });
+    expect(added.status()).toBe(201);
+    const event: { id: string; distances: { id: string }[] } = await added.json();
+    const entered = await page.request.post("/api/v2/race-entries", { data: { eventId: event.id, distanceId: event.distances[0]!.id, status: "finished", officialTimeSeconds } });
+    expect(entered.status()).toBe(201);
+  };
+  await enter("ห้าโล", "2019-01-06", 5_000, 1_300);
+  await enter("สิบโลหนึ่ง", "2019-02-03", 10_000, 2_800);
+  await enter("สิบโลสอง", "2019-03-03", 10_000, 2_709);
+  await enter("ฮาล์ฟ", "2019-04-07", 21_100, 6_300);
+  const name = `zed ${id}`;
+  await nameCabinet(page, name);
+
+  await page.goto(`/runners?q=${id}`);
+  const row = rows(page, name);
+  await expect(row).toContainText("จบแล้ว 4 งาน");
+  await expect(row).toContainText(`ล่าสุด: ฮาล์ฟ ${id}`);
+  await expect(row.locator("time")).toHaveText("วันนี้");
+  // The two distances raced most, of the three.
+  const records = row.getByRole("list", { name: "สถิติดีที่สุด" }).getByRole("listitem");
+  await expect(records).toHaveText([/10K\s*45:09/, /HALF\s*1:45:00/]);
+  await expect(row.getByRole("link", { name: new RegExp(`(ห้าโล|สิบโล.*|ฮาล์ฟ) ${id}`) })).toHaveCount(3);
+  // No picture chosen: the first letter stands in, never the Google one.
+  await expect(row.getByText("Z", { exact: true })).toBeVisible();
+  await expect(row.locator("img.runner-face")).toHaveCount(0);
+});
+
+test("a row leaves out the counts and records a runner does not have", async ({ page }) => {
+  const id = unique();
+  const name = `Plan ${id}`;
+  await signIn(page, `runners-empty-${id}`);
+  await race(page, `ยังไม่มีผล ${id}`, "2019-05-05");
+  await nameCabinet(page, name);
+
+  await page.goto(`/runners?q=${id}`);
+  const row = rows(page, name);
+  await expect(row).toContainText(`ล่าสุด: ยังไม่มีผล ${id}`);
+  await expect(row).not.toContainText("จบแล้ว");
+  await expect(row).not.toContainText("ปีนี้");
+  await expect(row.getByRole("list", { name: "สถิติดีที่สุด" })).toHaveCount(0);
+});
+
+test("scrolling to the end of the list loads the next page", async ({ page }) => {
+  await signIn(page, `runners-scroll-${unique()}`);
+  const cabinet = (n: number) => ({
+    id: `cabinet-${n}`, name: `Runner ${n}`, picture: null, finishedCount: 0, finishedThisYear: 0, pbs: [], covers: [],
+    latest: { name: "งาน", date: "2019-01-06" }, updatedAt: "2019-01-06T00:00:00Z",
+  });
+  await page.route("**/api/v2/race-cabinets*", (route) => {
+    const next = new URL(route.request().url()).searchParams.get("cursor") === "page-two";
+    return route.fulfill({ json: next ? { cabinets: [cabinet(21)], nextCursor: null } : { cabinets: Array.from({ length: 20 }, (_, i) => cabinet(i + 1)), nextCursor: "page-two" } });
+  });
+  await page.goto("/runners");
+  const all = page.getByTestId("runner-row");
+  await expect(all.first()).toContainText("Runner 1");
+  await all.last().scrollIntoViewIfNeeded();
+  await expect(all).toHaveCount(21);
+  await expect(all.last()).toContainText("Runner 21");
+});

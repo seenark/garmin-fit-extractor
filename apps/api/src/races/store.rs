@@ -13,7 +13,8 @@ use object_store::{
 };
 use sqlx::{PgPool, Row};
 use std::{
-    sync::Arc,
+    collections::HashMap,
+    sync::{Arc, Mutex, Weak},
     time::{Duration, SystemTime},
 };
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
@@ -32,6 +33,7 @@ pub struct Store {
     objects: Arc<dyn ObjectStore>,
     kick: Arc<Notify>,
     uploads: Arc<Semaphore>,
+    accounts: Arc<Mutex<HashMap<String, Weak<Semaphore>>>>,
     decodes: Arc<Semaphore>,
     pub limits: Limits,
 }
@@ -55,14 +57,45 @@ impl Store {
             kick: Arc::new(Notify::new()),
             // An upload holds up to 42 MB and a decode several hundred, so both are rationed.
             uploads: Arc::new(Semaphore::new(4)),
+            accounts: Arc::default(),
             decodes: Arc::new(Semaphore::new(2)),
             limits,
         }
     }
 
-    pub(super) async fn upload_permit(&self) -> OwnedSemaphorePermit {
-        let permits = self.uploads.clone();
-        permits.acquire_owned().await.expect("never closed")
+    /// One of the account's turns and one of the server's, held while the upload is handled.
+    pub(super) async fn upload_permit(
+        &self,
+        account: &str,
+    ) -> Result<[OwnedSemaphorePermit; 2], ApiError> {
+        let own = self.account_uploads(account);
+        let all = self.uploads.clone();
+        // The account's turn first, so one account's queue holds none of the shared ones.
+        let turns = async move {
+            let own = own.acquire_owned().await.expect("never closed");
+            [own, all.acquire_owned().await.expect("never closed")]
+        };
+        tokio::time::timeout(self.limits.upload_wait, turns)
+            .await
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "RACE_UPLOAD_BUSY",
+                    "Too many files are being received. Wait a moment and try again.",
+                )
+            })
+    }
+
+    /// Kept only while someone of that account uploads or waits: each of those holds it.
+    fn account_uploads(&self, account: &str) -> Arc<Semaphore> {
+        let mut accounts = self.accounts.lock().expect("no panic while held");
+        if let Some(found) = accounts.get(account).and_then(Weak::upgrade) {
+            return found;
+        }
+        accounts.retain(|_, turns| turns.strong_count() > 0);
+        let turns = Arc::new(Semaphore::new(self.limits.uploads_per_account));
+        accounts.insert(account.to_owned(), Arc::downgrade(&turns));
+        turns
     }
 
     pub(super) async fn decode_permit(&self) -> OwnedSemaphorePermit {

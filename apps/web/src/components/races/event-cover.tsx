@@ -2,12 +2,11 @@
 // a paper card made from the event's name, date, place and distances.
 import "../../races.css";
 import { dateRange, dayOfMonth, shortMonth } from "../../lib/races/dates";
-import { areaName, distanceList } from "../../lib/races/format";
+import { areaName, distanceList, idTone } from "../../lib/races/format";
 import type { RaceEvent } from "../../lib/races/types";
 
-const TONES = 6;
 /** The same event always gets the same paper. */
-const tone = (id: string) => [...id].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0) % TONES;
+const TONES = 6;
 
 export function EventCover({ event, size, src }: { event: RaceEvent; size: "row" | "card" | "hero"; src?: string | null }) {
   const image = src ?? event.cover?.url;
@@ -20,7 +19,7 @@ export function EventCover({ event, size, src }: { event: RaceEvent; size: "row"
   const dates = dateRange(event.firstDate, event.lastDate);
   const area = areaName(event);
   const distances = distanceList(event.distances);
-  return <div className="race-cover race-drawn" data-size={size} data-tone={tone(event.id)} data-testid="event-cover" role="img"
+  return <div className="race-cover race-drawn" data-size={size} data-tone={idTone(event.id, TONES)} data-testid="event-cover" role="img"
     aria-label={[event.name, dates, area, distances].filter(Boolean).join(" · ")}>
     <svg className="race-drawn-hills" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
       <path className="race-drawn-far" d="M0 24 C14 10 26 12 40 22 C56 33 68 6 84 10 C92 12 97 18 100 20 L100 40 L0 40 Z" />

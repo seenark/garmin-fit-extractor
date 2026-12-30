@@ -28,14 +28,6 @@ fn require(actor: &Actor) -> Result<(), ApiError> {
     }
 }
 
-fn event_not_found() -> ApiError {
-    ApiError::new(
-        StatusCode::NOT_FOUND,
-        "NOT_FOUND",
-        "Race Event was not found.",
-    )
-}
-
 fn proposal_not_found() -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
@@ -48,7 +40,7 @@ fn proposal_not_found() -> ApiError {
 pub async fn moderated(conn: &mut PgConnection, id: &str) -> Result<Event, ApiError> {
     let event = events::load_any(conn, id).await?;
     if event.test_only {
-        return Err(event_not_found());
+        return Err(events::not_found());
     }
     Ok(event)
 }

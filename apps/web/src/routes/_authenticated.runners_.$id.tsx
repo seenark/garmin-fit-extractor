@@ -26,7 +26,7 @@ function RunnerPage() {
   return <div className="page-stack runners-page" data-testid="runner-page">
     <NavBar title={cabinet.name} />
     <LargeTitle title={cabinet.name} trailing={<RunnerFace id={cabinet.id} name={cabinet.name} picture={cabinet.picture} />} />
-    {pbs.length ? <PbShelf pbs={pbs} href={entryPath} /> : null}
+    <PbShelf pbs={pbs} href={entryPath} />
     {entries.length === 0 ? <p className="runner-sub">ยังไม่มีรายการแข่ง</p> : null}
     {[...years].map(([year, group]) => <section key={year}>
       <h2 className="runner-year">{Number(year) + 543}</h2>
