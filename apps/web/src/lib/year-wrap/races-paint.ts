@@ -310,9 +310,13 @@ export async function createRacesPainter(canvas: HTMLCanvasElement, story: Races
   };
 
   return {
+    // Only live playback asks this. While the camera moves a frame may be coarser for a moment rather than late; at rest, and in an export, it is whole.
     ready(options, seconds) {
       lookAhead(options.races, seconds);
-      return map.show(viewOf(options, racesAt(story, options.races, seconds)));
+      const moment = racesAt(story, options.races, seconds);
+      const next = racesAt(story, options.races, seconds + 1 / 30).camera;
+      const gliding = next.x !== moment.camera.x || next.y !== moment.camera.y || next.scale !== moment.camera.scale;
+      return map.show(viewOf(options, moment), gliding);
     },
     whenReady(options, seconds, signal) {
       lookAhead(options.races, seconds);
@@ -320,6 +324,7 @@ export async function createRacesPainter(canvas: HTMLCanvasElement, story: Races
     },
     draw(options, seconds) {
       const moment = racesAt(story, options.races, seconds);
+      // Draws the view unless it is already on the canvas; `ready` has said it may be drawn.
       map.show(viewOf(options, moment));
       context.globalAlpha = 1;
       context.drawImage(map.canvas, 0, 0, W, H);

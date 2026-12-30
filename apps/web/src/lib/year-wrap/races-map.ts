@@ -25,8 +25,11 @@ export interface RacesMap {
   canvas: HTMLCanvasElement;
   /** West, south, east, north of what the tiles hold, in degrees. */
   bounds: readonly [number, number, number, number];
-  /** Draws the view and says whether it is whole; false means tiles are on their way. Throws ClipFailure. */
-  show(view: RacesView): boolean;
+  /**
+   * Draws the view and says whether it is whole; false means tiles are on their way. Throws ClipFailure.
+   * `coarse`: also true when only detail is missing and the wide tiles under it are there, so nothing is blank.
+   */
+  show(view: RacesView, coarse?: boolean): boolean;
   whenShown(view: RacesView, signal?: AbortSignal): Promise<void>;
   /** Asks for the tiles these cameras will need. */
   fetchAhead(cameras: readonly Camera[]): void;
@@ -42,6 +45,8 @@ const CHECK_MS = 50;
 /** The map is laid out at twice the frame and drawn at half, so tiles carry the detail of one zoom further in. */
 const LAYOUT = 2;
 const TILE_SIZE = 512;
+
+const UNDER_ZOOM = 7;
 
 // Tiles: one archive for the maps alive at once (player and export), with the bytes kept so a tile asked for ahead is there when the camera is.
 const CACHE_BYTES = 96 * 1024 * 1024;
@@ -212,13 +217,21 @@ function mapStyle(story: RacesStory, { protocol, minzoom, maxzoom, bounds }: Arc
   const polygon = ["==", ["geometry-type"], "Polygon"] as never;
   return {
     version: 8,
+    // An export draws a view once: a colour still fading in would be saved that way.
+    transition: { duration: 0, delay: 0 },
     sources: {
       map: { type: "vector", tiles: [`${protocol}://{z}/{x}/{y}`], minzoom, maxzoom, bounds },
+      // The same tiles no deeper than UNDER_ZOOM: a few wide ones that load soon, so a glide has something to show where the detail is still on its way.
+      under: { type: "vector", tiles: [`${protocol}://{z}/{x}/{y}`], minzoom, maxzoom: Math.min(maxzoom, UNDER_ZOOM), bounds },
       // One source for every use: each is retiled on its own. No deeper than zoom 7, or retiling costs seconds a frame up close.
       provinces: { type: "geojson", data: collection(story.map.provinces), tolerance: 0.1, maxzoom: 7 },
     },
     layers: [
       { id: "far", type: "background" },
+      // Hidden wherever the detailed land is drawn over them.
+      { id: "under-earth", type: "fill", source: "under", "source-layer": "earth", minzoom: 10.5 },
+      { id: "under-water", type: "fill", source: "under", "source-layer": "water", filter: polygon },
+      { id: "under-road", type: "line", source: "under", "source-layer": "roads", minzoom: 10.5, filter: ["in", kind, ["literal", ["highway", "major_road"]]], paint: { "line-width": roadWidth([1, 9, 30], 1) } },
       { id: "water", type: "fill", source: "map", "source-layer": "water", filter: polygon },
       { id: "country", type: "fill", source: "provinces", paint: { "fill-opacity": zoomed([[8.5, 1], [10.5, 0]]) } },
       { id: "earth", type: "fill", source: "map", "source-layer": "earth", minzoom: 8.5, paint: { "fill-opacity": zoomed([[8.5, 0], [10.5, 1]]) } },
@@ -251,6 +264,9 @@ function paints(view: RacesView, zoom: number): [layer: string, property: string
   return [
     ["far", "background-color", mix(colors.far, colors.land, hidden)],
     ["water", "fill-color", colors.water], ["water", "fill-opacity", 1 - hidden],
+    ["under-earth", "fill-color", colors.land],
+    ["under-water", "fill-color", colors.water], ["under-water", "fill-opacity", 1 - hidden],
+    ["under-road", "line-color", colors.road], ["under-road", "line-opacity", streets],
     ["country", "fill-color", colors.land],
     ["earth", "fill-color", colors.land],
     ["green", "fill-color", colors.green], ["green", "fill-opacity", 0.8 * ramp(9, 11) * (1 - hidden)],
@@ -322,10 +338,29 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
   };
   map.on("error", fail);
   map.on("webglcontextlost", fail);
-  map.once("style.load", () => { styled = true; });
+  map.once("style.load", () => {
+    styled = true;
+    (map.getSource("under") as unknown as { reparseOverscaled: boolean }).reparseOverscaled = false;
+    (map.getSource("provinces") as unknown as { reparseOverscaled: boolean }).reparseOverscaled = false;
+  });
   map.on("data", (event) => { if ("tile" in event) heard = performance.now(); });
 
-  const show = (view: RacesView): boolean => {
+  /** Whether the wide sources have, for every tile the view wants of them, a loaded tile of that zoom or farther, or all four of its children. */
+  const covered = () => ["under", "provinces"].every((source) => {
+    const manager = map.style.tileManagers[source]!;
+    const loaded = new Set<string>();
+    for (const id of manager.getIds()) {
+      const held = manager.getTileByID(id);
+      if (held?.hasData()) loaded.add(`${held.tileID.canonical.z}/${held.tileID.canonical.x}/${held.tileID.canonical.y}`);
+    }
+    const { minzoom, maxzoom, tileSize } = manager.getSource();
+    return map.coveringTiles({ tileSize, minzoom, maxzoom }).every(({ canonical: { z, x, y } }) => {
+      for (let up = 0; z - up >= minzoom; up++) if (loaded.has(`${z - up}/${x >> up}/${y >> up}`)) return true;
+      return [0, 1, 2, 3].every((i) => loaded.has(`${z + 1}/${2 * x + (i & 1)}/${2 * y + (i >> 1)}`));
+    });
+  });
+
+  const show = (view: RacesView, coarse = false): boolean => {
     if (failure) throw failure;
     if (disposed) throw new DOMException("Aborted", "AbortError");
     camera = view.camera;
@@ -333,7 +368,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
     const key = `${x},${y},${scale},${pitch},${view.close},${view.theme.id},${view.detail},${view.lit.join()}`;
     if (key === whole) return true;
     // Drawn once, its tiles are asked for: drawing again for each that arrives costs more than it shows.
-    if (key === drawn && !map.areTilesLoaded()) {
+    if (key === drawn && !map.areTilesLoaded() && !(coarse && covered())) {
       if (performance.now() - heard < STALL_MS) return false;
       fail();
       throw mapFailure();
@@ -365,7 +400,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
     context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
     // Errors surface while drawing.
     if (failure) throw failure;
-    if (!styled || !map.isStyleLoaded() || !map.areTilesLoaded()) return false;
+    if (!styled || !map.isStyleLoaded() || !map.areTilesLoaded()) return coarse && styled && covered();
     whole = key;
     return true;
   };

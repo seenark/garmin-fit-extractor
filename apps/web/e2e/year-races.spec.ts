@@ -109,6 +109,19 @@ test("under reduced motion rests on the final picture and saves it as a 1080x192
   expect(download.suggestedFilename()).toBe("year-races-2026.png");
   const png = await readFile((await download.path())!);
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1920]);
+  // The saved picture is the one on screen: a map saved before its colours are in is nearly black. Compared on a coarse grid, channel by channel.
+  const apart = await picture(page).evaluate(async (canvas: HTMLCanvasElement, saved) => {
+    const grid = (source: CanvasImageSource) => {
+      const small = Object.assign(document.createElement("canvas"), { width: 27, height: 48 }).getContext("2d")!;
+      small.drawImage(source, 0, 0, 27, 48);
+      return small.getImageData(0, 0, 27, 48).data;
+    };
+    // Both as decoded images, so both are scaled down the same way.
+    const load = async (src: string) => { const image = new Image(); image.src = src; await image.decode(); return image; };
+    const shown = grid(await load(canvas.toDataURL()));
+    return grid(await load(saved)).reduce((worst, value, i) => Math.max(worst, Math.abs(value - shown[i]!)), 0);
+  }, `data:image/png;base64,${png.toString("base64")}`);
+  expect(apart).toBeLessThan(16);
 });
 
 test("saves an MP4 as long as the clip", async ({ page }) => {
