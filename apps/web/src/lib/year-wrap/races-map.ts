@@ -150,7 +150,10 @@ async function dropArchive(archive: Archive, failed: boolean): Promise<void> {
   const held = current;
   if (failed && held && await held === archive && current === held) current = undefined;
   if (--archive.users > 0) return;
-  if (current && await current.catch(() => null) === archive) current = undefined;
+  const latest = current && await current.catch(() => null);
+  // A new map may have taken it meanwhile.
+  if (archive.users > 0) return;
+  if (latest === archive) current = undefined;
   archive.stop.abort();
   archive.queue.clear();
   archive.cache.clear();
@@ -303,6 +306,8 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
   /** The view last drawn, whole or not. */
   let drawn = "";
   let camera: Camera | null = null;
+  /** When a tile last came, or was first asked for. */
+  let heard = 0;
   const context = map.painter.context.gl;
   const pixel = new Uint8Array(4);
   const applied = new Map<string, string | number>();
@@ -318,6 +323,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
   map.on("error", fail);
   map.on("webglcontextlost", fail);
   map.once("style.load", () => { styled = true; });
+  map.on("data", (event) => { if ("tile" in event) heard = performance.now(); });
 
   const show = (view: RacesView): boolean => {
     if (failure) throw failure;
@@ -327,7 +333,11 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
     const key = `${x},${y},${scale},${pitch},${view.close},${view.theme.id},${view.detail},${view.lit.join()}`;
     if (key === whole) return true;
     // Drawn once, its tiles are asked for: drawing again for each that arrives costs more than it shows.
-    if (key === drawn && !map.areTilesLoaded()) return false;
+    if (key === drawn && !map.areTilesLoaded()) {
+      if (performance.now() - heard < STALL_MS) return false;
+      fail();
+      throw mapFailure();
+    }
     whole = "";
     const to = jump(view.camera);
     if (styled) {
@@ -350,6 +360,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
     map.jumpTo(to);
     map.redraw();
     drawn = styled ? key : "";
+    heard = performance.now();
     // Wait for the GPU: an export draws frames faster than it can, and a long enough queue loses the context.
     context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
     // Errors surface while drawing.
@@ -365,10 +376,9 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
     show,
     whenShown(view, signal) {
       const { promise, resolve, reject } = Promise.withResolvers<void>();
-      let stall = 0, settled = false;
+      let settled = false;
       const done = (reason?: unknown) => {
         settled = true;
-        clearTimeout(stall);
         clearInterval(poll);
         waiting.delete(look);
         map.off("data", arrived);
@@ -382,15 +392,12 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
       };
       const arrived = (event: object) => {
         if (!("tile" in event)) return;
-        clearTimeout(stall);
-        stall = window.setTimeout(() => done(mapFailure()), STALL_MS);
         // A hidden tab slows timers to once a second; a tile's own event does not wait for one.
         queueMicrotask(look);
       };
       const abort = () => done(new DOMException("Aborted", "AbortError"));
       // Polled, not driven by the map's events: drawing to look raises events of its own.
       const poll = setInterval(look, CHECK_MS);
-      stall = window.setTimeout(() => done(mapFailure()), STALL_MS);
       map.on("data", arrived);
       waiting.add(look);
       signal?.addEventListener("abort", abort, { once: true });

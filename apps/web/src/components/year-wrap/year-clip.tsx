@@ -10,9 +10,10 @@ import { usePress, useReducedMotion, useSaves, WrapTop } from "./wrap-shared";
 /** Why the clock is stopped, as in the story's player. `key`: paused from the keyboard. */
 type Hold = "hold" | "key" | "sheet" | "video";
 
-/** A wait this long is said on screen; this long with nothing new drawn, it has failed. */
+/** A wait this long is said on screen. */
 const STALL_NOTICE_MS = 400;
-const STALL_LIMIT_MS = 30_000;
+/** A painter that takes this long to make has failed. */
+const MAKE_LIMIT_MS = 30_000;
 
 interface Failure { text: string; retry: boolean }
 const STALLED: Failure = { text: "โหลดแผนที่ไม่สำเร็จ", retry: true };
@@ -24,12 +25,15 @@ interface Props {
   clip: Clip;
   options: WrapOptions;
   photo: ImageBitmap | null;
+  /** What is happening to a Race Name typed for this clip. */
+  naming: "saving" | "failed" | null;
   settingsOpen: boolean;
   onSettings: () => void;
   onClose: () => void;
 }
+
 /** The full-screen player of a clip format: plays once on a canvas, press-and-hold pause, tap to replay, PNG and MP4. */
-export function YearClip({ clip, options, photo, settingsOpen, onSettings, onClose }: Props) {
+export function YearClip({ clip, options, photo, naming, settingsOpen, onSettings, onClose }: Props) {
   const seconds = clip.seconds(options);
   const testId = `year-${clip.id}`;
   const reduced = useReducedMotion();
@@ -74,7 +78,7 @@ export function YearClip({ clip, options, photo, settingsOpen, onSettings, onClo
     setFailure(null);
     setStalled(false);
     const notice = setTimeout(() => setStalled(true), STALL_NOTICE_MS);
-    const limit = setTimeout(() => { wanted = false; setFailure(STALLED); }, STALL_LIMIT_MS);
+    const limit = setTimeout(() => { wanted = false; setFailure(STALLED); }, MAKE_LIMIT_MS);
     const settle = () => { clearTimeout(notice); clearTimeout(limit); };
     const make = async () => clip.createPainter(canvas.current!);
     void make().then((made) => {
@@ -119,7 +123,6 @@ export function YearClip({ clip, options, photo, settingsOpen, onSettings, onClo
         try {
           if (current.ready?.(options, due) === false) {
             waited += passed;
-            if (waited >= STALL_LIMIT_MS) { setFailure(STALLED); return; }
             if (waited >= STALL_NOTICE_MS) setStalled(true);
           } else {
             current.draw(options, due, photo);
@@ -158,7 +161,8 @@ export function YearClip({ clip, options, photo, settingsOpen, onSettings, onClo
         {...press(() => { if (ended) replay(); else hold("key", false); }, () => { if (ended) replay(); else hold("key", !keyPaused); })} />}
       <WrapTop
         segments={<span className="wrap-segment" data-testid="wrap-segment" data-state={ended ? "done" : "active"}><span ref={segment} style={{ transform: "scaleX(0)" }} /></span>}
-        position={clip.name} saves={saves} notReady={!built || failure !== null} imageLabel="บันทึกภาพสุดท้าย" videoLabel="บันทึกวิดีโอ"
+        // A file saved before the name is in would lack it.
+        position={clip.name} saves={saves} notReady={!built || failure !== null || naming === "saving"} imageLabel="บันทึกภาพสุดท้าย" videoLabel="บันทึกวิดีโอ"
         onImage={() => void saves.saveImage((signal) => renderClipPng(clip, options, photo, signal), `${testId}-${clip.year}.png`)}
         onVideo={() => void saves.saveVideo((job) => renderClipVideo({ clip, options, photo, ...job }), `${testId}-${clip.year}.mp4`)}
         onSettings={onSettings} onClose={onClose}>
@@ -167,6 +171,8 @@ export function YearClip({ clip, options, photo, settingsOpen, onSettings, onClo
           ? <button type="button" className="quiet" onClick={() => setAttempt((count) => count + 1)}>ลองอีกครั้ง</button>
           : <button type="button" className="quiet" onClick={() => void navigate({ to: "/wrap/$year", params: { year: String(clip.year) }, search: {}, replace: true })}>เลือกแบบอื่น</button>}</p>
           : stalled ? <p className="wrap-status" role="status">กำลังโหลดแผนที่…</p> : null}
+        {naming === "saving" ? <p className="wrap-status" role="status">กำลังบันทึกชื่อสนาม…</p>
+          : naming === "failed" && !settingsOpen ? <p className="wrap-status" role="alert">บันทึกชื่อสนามไม่สำเร็จ <button type="button" className="quiet" onClick={onSettings}>เปิดตั้งค่า</button></p> : null}
       </WrapTop>
     </div>
   </div>;

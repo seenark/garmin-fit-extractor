@@ -192,6 +192,24 @@ test("a typed Race Name is saved cleaned, kept when saving fails, and named in t
   expect(puts).toEqual([sent, sent]);
 });
 
+test("closing the settings on a name still being saved keeps the save buttons off until it is in the clip", async ({ page }) => {
+  await mock(page, RACES.slice(0, 1));
+  const answered = Promise.withResolvers<void>();
+  await page.route("**/api/v2/runs/*/race-name", async (route) => {
+    await answered.promise;
+    await route.fulfill({ json: { raceName: { name: "งานช้า", source: "own" } } });
+  });
+  await openResting(page);
+  await page.getByTestId("wrap-settings").click();
+  await settings(page).getByRole("textbox", { name: /กรุงเทพฯ · 10 km/ }).fill("งานช้า");
+  await page.keyboard.press("Escape");
+  await expect(settings(page)).toHaveCount(0);
+  await expect(page.getByTestId("wrap-share")).toBeDisabled();
+  answered.resolve();
+  await expect(page.getByTestId("wrap-share")).toBeEnabled(MAP_WAIT);
+  await expect(picture(page)).toHaveAttribute("aria-label", /งานช้า กรุงเทพฯ/);
+});
+
 test("marks a name from other runners, and leaving it as it is sends nothing", async ({ page }) => {
   await mock(page, [{ ...RACES[0]!, raceName: { name: "งานจากเพื่อน", source: "shared" } }, RACES[1]!]);
   const puts: string[] = [];

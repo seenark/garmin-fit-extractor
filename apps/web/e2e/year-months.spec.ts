@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 test.use({ viewport: { width: 390, height: 844 } });
 
 const NOW = new Date("2026-12-02T10:00:00");
-// Three runs, 36.1 km.
+// Three runs, 36.1 km; the second is a Race.
 const RUNS = [["2026-01-10", 10000], ["2026-02-14", 21100], ["2026-02-20", 5000]] as const;
 
 async function mock(page: Page) {
@@ -13,7 +13,8 @@ async function mock(page: Page) {
   await page.route("**/api/v2/garmin/sync/latest", (route) => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
   await page.route("**/api/v2/runs/years", (route) => route.fulfill({ json: { years: [2026] } }));
   await page.route("**/api/v2/runs/summary**", (route) => route.fulfill({ json: { from: "2026-01-01", to: "2026-12-31", items: RUNS.map(([localDate, distanceMeters], i) => ({
-    id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, localDate, legacy: false, distanceMeters, timerTimeSeconds: distanceMeters * 0.3, elevationGainMeters: 100, runType: null, shoes: [],
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, localDate, legacy: false, distanceMeters, timerTimeSeconds: distanceMeters * 0.3, elevationGainMeters: 100, shoes: [],
+    runType: i === 1 ? { id: "race", name: "Race", color: "red", pattern: "solid" } : null,
     routeShape: { points: [[0, 0], [.5, .8], [1, .2]] }, mapFrame: { status: "available", frame: { north: 13.735, south: 13.725, west: 100.535, east: 100.545 }, tilesUrl: "/map/tiles.pmtiles" },
   })) } }));
   await page.route("**/api/v2/shoes", (route) => route.fulfill({ json: { shoes: [] } }));
@@ -22,12 +23,15 @@ async function mock(page: Page) {
 const months = (page: Page) => page.getByTestId("year-months");
 const settings = (page: Page) => page.getByRole("dialog", { name: "ตั้งค่า" });
 
-test("the choice offers all seven formats, marks the new ones and reaches the last on a short screen", async ({ page }) => {
+test("the choice offers all eight formats, marks the new one and reaches the last on a short screen", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 480 });
   await mock(page);
   await page.goto("/wrap/2026");
-  await expect(page.getByTestId("wrap-chooser").getByRole("link")).toHaveCount(7);
-  await expect(page.getByTestId("wrap-chooser").getByRole("link", { name: "(ใหม่)" })).toHaveCount(4);
+  const choices = page.getByTestId("wrap-chooser").getByRole("link");
+  await expect(choices).toHaveCount(8);
+  await expect(page.getByTestId("wrap-chooser").getByRole("link", { name: "(ใหม่)" })).toHaveAccessibleName(/^สนามที่ไปแข่ง/);
+  await choices.last().scrollIntoViewIfNeeded();
+  await expect(choices.last()).toBeInViewport();
   await page.getByRole("link", { name: "จังหวัดที่ไปวิ่ง" }).click();
   await expect(page.getByTestId("year-provinces")).toBeVisible();
   await page.goBack();

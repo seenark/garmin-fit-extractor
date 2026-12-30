@@ -108,6 +108,8 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
   // Going back to the choice with the sheet open must not reopen it in the next player.
   useEffect(() => setSettingsOpen(false), [format]);
   const races = useMemo(() => settingsOpen && format === "races" && input && provinces ? buildRaces(input, provinces)?.races : undefined, [settingsOpen, format, input, provinces]);
+  const drafts = [...names.drafts.values()];
+  const naming = format !== "races" ? null : drafts.some(({ saving }) => saving) ? "saving" : drafts.some(({ error }) => error !== null) ? "failed" : null;
 
   if (cards.length > 0 && offered.length > 0 && !format) {
     return <WrapMessage><WrapChooser year={year} upToToday={isUpToToday(year, today)} summary={cards.at(-1)!} clips={offered} options={options} /></WrapMessage>;
@@ -115,7 +117,7 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
   if (cards.length > 0 && !((format === "provinces" || format === "races") && provinces === undefined)) {
     return <>
       {clip
-        ? <YearClip key={`${clip.id}-${year}`} clip={clip} options={options} photo={photo} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
+        ? <YearClip key={`${clip.id}-${year}`} clip={clip} options={options} photo={photo} naming={naming} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
         : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />}
       {settingsOpen ? <WrapSettings options={options} photo={photo} format={clip?.id ?? "story"}
         races={clip && races ? { total: clip.seconds(options), names: <RaceNames races={races} names={names} /> } : undefined} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
