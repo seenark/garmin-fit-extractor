@@ -84,7 +84,7 @@ const LABEL_FRAME = { x: 24, y: 375, right: 1056, bottom: 1760 };
 
 export const cellBox = ({ column, row }: Cell): Box =>
   ({ x: PROVINCES_MAP.x + column * PROVINCES_MAP.pitch, y: PROVINCES_MAP.y + row * PROVINCES_MAP.pitch, width: PROVINCES_MAP.cell, height: PROVINCES_MAP.cell });
-const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+export const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const gapTo = (box: Box, cells: readonly Cell[]) => Math.min(...cells.map(cellBox).map((cell) =>
   Math.hypot(Math.max(0, cell.x - box.x - box.width, box.x - cell.x - cell.width), Math.max(0, cell.y - box.y - box.height, box.y - cell.y - cell.height))));
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cleanArtText, DEFAULT_WRAP_OPTIONS, parseWrapOptions, type LinesOptions, type MonthsOptions, type PhotoClipOptions } from "./options";
+import { cleanArtText, cleanRaceName, DEFAULT_WRAP_OPTIONS, parseWrapOptions, type LinesOptions, type MonthsOptions, type PhotoClipOptions, type RacesOptions } from "./options";
 import { WRAP_OPTIONS_KEY } from "./storage";
 import { SHARE_OPTIONS_KEY } from "../share-card/storage";
 import { SUMMARY_OPTIONS_KEY } from "../summary-card/storage";
@@ -81,4 +81,22 @@ test("each invalid field of a photo clip falls back alone, and an empty text is 
 test("the words of Year Art keep four lines of 16 characters, never half a Thai cluster", () => {
   expect(cleanArtText("a\r\nb\nc\nd\ne")).toBe("a\nb\nc\nd");
   expect(cleanArtText(`${"กี่".repeat(17)}\n  two   words`)).toBe(`${"กี่".repeat(16)}\n two words`);
+});
+
+test("each invalid Year Races field falls back alone", () => {
+  const valid: RacesOptions = { secondsPerRace: 3.5, detail: "route", themeId: "nord", time: false };
+  expect(parseWrapOptions({ races: valid })).toEqual({ ...DEFAULT_WRAP_OPTIONS, races: valid });
+  for (const secondsPerRace of [3, 10]) expect(parseWrapOptions({ races: { ...valid, secondsPerRace } }).races.secondsPerRace).toBe(secondsPerRace);
+  for (const [key, bad] of [["secondsPerRace", 2.5], ["secondsPerRace", 10.5], ["secondsPerRace", 5.2], ["secondsPerRace", "5"], ["secondsPerRace", NaN], ["detail", "satellite"], ["themeId", "nope"], ["time", "no"]] as const) {
+    expect(parseWrapOptions({ races: { ...valid, [key]: bad } }).races).toEqual({ ...valid, [key]: DEFAULT_WRAP_OPTIONS.races[key] });
+  }
+});
+
+test("a Race Name keeps at most 60 code points, never half a Thai cluster or emoji", () => {
+  expect(cleanRaceName("  Bangkok \n\t Marathon ")).toBe(" Bangkok Marathon ");
+  expect(cleanRaceName("ก".repeat(61))).toBe("ก".repeat(60));
+  // Three code points a cluster, so 20 fit exactly; one letter more in front leaves room for 19.
+  expect(cleanRaceName("กี่".repeat(25))).toBe("กี่".repeat(20));
+  expect(cleanRaceName(`a${"กี่".repeat(25)}`)).toBe(`a${"กี่".repeat(19)}`);
+  expect(cleanRaceName("👨‍👩‍👧‍👦".repeat(10))).toBe("👨‍👩‍👧‍👦".repeat(8));
 });

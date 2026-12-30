@@ -1,0 +1,8 @@
+/* The Race Name fields in the Year Races settings sheet; the inputs take .wrap-text from year-wrap.css. */
+.race-name { display: grid; gap: var(--space-3xs); min-width: 0; }
+.race-name-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-sm); }
+.race-name-head label { min-width: 0; margin: 0; font-variant-numeric: tabular-nums; }
+.race-name-status { flex: none; color: var(--color-muted); }
+.race-name-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-sm); color: var(--color-danger-ink); }
+.race-name-error p { margin: 0; min-width: 0; }
+.race-name-error button { flex: none; min-height: 2.75rem; margin: 0; }

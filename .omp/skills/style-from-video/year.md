@@ -7,6 +7,8 @@ Paths are under `apps/web/src/`. Year Months is a complete example: `lib/year-wr
 - **Player**: a clip plays in `year-clip.tsx` as it is. Anything else reuses `wrap-shared.tsx` for the top bar, press-and-hold and saving.
 - **Photo**: `clip-photo.ts` draws the runner's photo behind a clip and returns colours that read on it; Year Cover and Year Art use it. Try a pure white and a pure black photo.
 - **Places**: `provinces-map.ts` gives the Thai province of a point. Test Account runs start at sea, so they have none.
+- **Length**: `Clip.seconds(options)` gives a clip its length. Year Races is as long as its Races need; most formats return their own `seconds` option.
+- **Real map**: `races-map.ts` draws the self-hosted streets behind a canvas clip, tilted or flat, in Color Theme colours. Its painter has `ready` and `whenReady`, so the player holds its clock and the exporter waits until every tile is there. The choice screen uses `createPreview`, which fetches no tiles.
 - **Options**: each format has its own block in `options.ts`; each field is validated alone, so one bad stored value resets only itself.
 - **Choice screen**: `wrap-chooser.tsx`, shown on opening a year. `NEWEST` lists the formats with the "ใหม่" badge: put yours there and take out the ones from an earlier release. Past about eight formats, group them under headings such as video and still. The chosen format lives in the URL (`?format=`).
 

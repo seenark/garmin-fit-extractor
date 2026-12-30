@@ -5,16 +5,18 @@ import { todayIso } from "../../lib/calendar-model";
 import { formatApiError } from "../../lib/copy";
 import { previousPath } from "../../lib/nav-history";
 import { listShoes } from "../../lib/shoes-api";
-import type { SummaryRow } from "../../lib/summary-card/summary-api";
+import type { RaceName, SummaryRow } from "../../lib/summary-card/summary-api";
 import type { WrapInput } from "../../lib/year-wrap/cards/contract";
 import { buildStory } from "../../lib/year-wrap/cards/registry";
-import { buildClips, buildProvincesClip } from "../../lib/year-wrap/clips";
+import { buildClips, buildProvincesClip, buildRacesClip } from "../../lib/year-wrap/clips";
 import { loadProvinces, type ProvinceMap } from "../../lib/year-wrap/provinces-map";
 import { isUpToToday, yearFacts, type WrapShoe } from "../../lib/year-wrap/model";
 import type { WrapFormat, WrapOptions } from "../../lib/year-wrap/options";
+import { buildRaces } from "../../lib/year-wrap/races";
 import { loadWrapOptions, saveWrapOptions } from "../../lib/year-wrap/storage";
 import { MAX_EARLIER_YEARS } from "../../lib/year-wrap/cards/time-machine";
 import { getYearRows, listRunYears } from "../../lib/year-wrap/years";
+import { RaceNames, useRaceNames } from "./race-names";
 import { useRouteMaps } from "../summary/use-summary-maps";
 import { WrapChooser } from "./wrap-chooser";
 import { WrapSettings } from "./wrap-settings";
@@ -74,22 +76,28 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
     return () => { active = false; };
   }, [key, year, today]);
 
+  // A saved Race Name changes only its own row: the year is not fetched again.
+  const names = useRaceNames(useCallback((id: string, raceName: RaceName | null) => setFetched((previous) =>
+    previous && "rows" in previous ? { ...previous, rows: previous.rows.map((row) => row.id === id ? { ...row, raceName } : row) } : previous), []));
+
   const current = fetched?.key === key ? fetched : null;
   const loaded = current && "rows" in current ? current : null;
   const input = useMemo<WrapInput | null>(() => loaded ? { year, today, rows: loaded.rows, previousYears: loaded.previous, shoes: loaded.shoes } : null, [loaded, year, today]);
   const cards = useMemo(() => input ? buildStory(input, { show: options.show }) : [], [input, options.show]);
   const [provinces, setProvinces] = useState<ProvinceMap | null>();
+  // A flag, not `input`: a saved Race Name changes the rows and must not load the boundaries again.
+  const inThailand = input ? input.rows.some(({ mapFrame }) => mapFrame.status === "available") : null;
   useEffect(() => {
-    if (!input) return;
+    if (inThailand === null) return;
     let active = true;
     setProvinces(undefined);
-    const inThailand = input.rows.some(({ mapFrame }) => mapFrame.status === "available");
     void (inThailand ? loadProvinces() : Promise.resolve(null)).catch(() => null).then((map) => { if (active) setProvinces(map); });
     return () => { active = false; };
-  }, [input]);
+  }, [inThailand]);
   const clips = useMemo(() => input ? buildClips(input) : [], [input]);
   const provincesClip = useMemo(() => input && provinces ? buildProvincesClip(input, provinces) : null, [input, provinces]);
-  const offered = useMemo(() => provincesClip ? [...clips, provincesClip] : clips, [clips, provincesClip]);
+  const racesClip = useMemo(() => input && provinces ? buildRacesClip(input, provinces) : null, [input, provinces]);
+  const offered = useMemo(() => [...clips, provincesClip, racesClip].filter((each) => each !== null), [clips, provincesClip, racesClip]);
   const clip = offered.find(({ id }) => id === format);
   // The routes card's maps are made here, once, so neither the live story nor a PNG runs with maps missing.
   const routes = !clip && input && cards.some((card) => card.id === "routes") ? yearFacts(input).summary : null;
@@ -99,16 +107,18 @@ export function WrapScreen({ year, format }: { year: number; format: WrapFormat 
   const openSettings = () => setSettingsOpen(true);
   // Going back to the choice with the sheet open must not reopen it in the next player.
   useEffect(() => setSettingsOpen(false), [format]);
+  const races = useMemo(() => settingsOpen && format === "races" && input && provinces ? buildRaces(input, provinces)?.races : undefined, [settingsOpen, format, input, provinces]);
 
   if (cards.length > 0 && offered.length > 0 && !format) {
     return <WrapMessage><WrapChooser year={year} upToToday={isUpToToday(year, today)} summary={cards.at(-1)!} clips={offered} options={options} /></WrapMessage>;
   }
-  if (cards.length > 0 && !(format === "provinces" && provinces === undefined)) {
+  if (cards.length > 0 && !((format === "provinces" || format === "races") && provinces === undefined)) {
     return <>
       {clip
         ? <YearClip key={`${clip.id}-${year}`} clip={clip} options={options} photo={photo} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />
         : <WrapStory key={year} year={year} upToToday={isUpToToday(year, today)} cards={cards} options={options} photo={photo} maps={maps} mapsLoading={mapsLoading} settingsOpen={settingsOpen} onSettings={openSettings} onClose={close} />}
-      {settingsOpen ? <WrapSettings options={options} photo={photo} format={clip?.id ?? "story"} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? <WrapSettings options={options} photo={photo} format={clip?.id ?? "story"}
+        races={clip && races ? { total: clip.seconds(options), names: <RaceNames races={races} names={names} /> } : undefined} onChange={change} onPhoto={setPhoto} onClose={() => setSettingsOpen(false)} /> : null}
     </>;
   }
   return <WrapMessage busy={!current || cards.length > 0}>{

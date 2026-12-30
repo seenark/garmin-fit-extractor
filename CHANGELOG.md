@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Year Races and Race Names
+
+- New Year Wrap format "สนามที่ไปแข่ง" (Year Races): a clip that starts on Thailand, travels to each Race of the year in date order, draws its route on a real map with streets, buildings and water, and ends on the provinces raced in with the totals. Races without GPS or outside Thailand are left out. A year without a Race on the map does not offer it.
+- The runner sets the seconds per Race (3 to 10, default 5.5), the map detail (full, streets and buildings, or the route only), the Color Theme and whether times show, and saves an MP4 or a PNG. The clip is as long as the Races need. It shows where each Race really started and finished.
+- Race Names: in this format's settings the runner can name each Race. The name is kept in the account. A Race left unnamed takes the name other runners gave the same event, which is a Race on the same day that started within 1 km. Others see the name only, never who typed it.
+- The Privacy Policy describes shared Race Names, so everyone is asked to accept the new version once.
+
 ## Unreleased — Expired exports are deleted, and AI reads create none
 
 - An export whose 15-minute link has expired is deleted from the database, when the server starts and then every hour. A download still in progress keeps its export until it ends.

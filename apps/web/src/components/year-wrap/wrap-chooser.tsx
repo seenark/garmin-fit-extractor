@@ -17,7 +17,7 @@ interface Props {
   options: WrapOptions;
 }
 
-const NEWEST: ReadonlySet<WrapFormat> = new Set(["grid", "cover", "art", "provinces"]);
+const NEWEST: ReadonlySet<WrapFormat> = new Set(["races"]);
 
 /** The first thing Year Wrap asks: which format to play. Each choice shows the runner's own year in it. */
 export function WrapChooser({ year, upToToday, summary, clips, options }: Props) {
@@ -56,16 +56,32 @@ export function WrapChooser({ year, upToToday, summary, clips, options }: Props)
 function ClipPreview({ clip, options }: { clip: Clip; options: WrapOptions }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const draw = async () => {
+      await loadLinesFonts();
+      if (signal.aborted) return;
+      const seconds = clip.seconds(options);
+      if (clip.createPreview) {
+        clip.createPreview(canvas.current!).draw(options, seconds, null);
+        return;
+      }
+      const painter = await clip.createPainter(canvas.current!);
+      try {
+        if (signal.aborted) return;
+        await painter.whenReady?.(options, seconds, signal);
+        if (!signal.aborted) painter.draw(options, seconds, null);
+      } finally {
+        painter.dispose?.();
+      }
+    };
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
-      void loadLinesFonts().then(() => {
-        if (active) clip.createPainter(canvas.current!).draw(options, options[clip.id].seconds, null);
-      }).catch(() => {});
+      void draw().catch(() => {});
     });
     observer.observe(canvas.current!);
-    return () => { active = false; observer.disconnect(); };
+    return () => { controller.abort(); observer.disconnect(); };
   }, [clip, options]);
   return <canvas ref={canvas} className="wrap-lines" width={STORY_SIZE.width} height={STORY_SIZE.height} />;
 }

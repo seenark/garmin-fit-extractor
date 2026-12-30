@@ -7,8 +7,9 @@ import { CARD_ENTRIES, DEFAULT_SHOW, type WrapCardId } from "./cards/registry";
 /**
  * `story`: the cards. `lines`: Year Lines, every route piling up. `months`: Year Months, the routes by month and then on a globe.
  * `grid`: Year Grid, a cell per route. `cover`: Year Cover, the year over a photo. `art`: Year Art, routes around words over a photo. `provinces`: Year Provinces, the map of Thailand.
+ * `races`: Year Races, the Races drawn on a real map.
  */
-export type WrapFormat = "story" | "lines" | "months" | "grid" | "cover" | "art" | "provinces";
+export type WrapFormat = "story" | "lines" | "months" | "grid" | "cover" | "art" | "provinces" | "races";
 /** The formats that are one clip. */
 export type ClipId = Exclude<WrapFormat, "story">;
 export const CLIP_SECONDS = { min: 8, max: 30 } as const;
@@ -16,6 +17,10 @@ export const CLIP_SECONDS = { min: 8, max: 30 } as const;
 export const TAGLINE_MAX = 40;
 /** The words of Year Art: lines, and characters in each. */
 export const ART_TEXT_MAX = { lines: 4, line: 16 } as const;
+/** Seconds each Race of Year Races takes. */
+export const RACE_SECONDS = { min: 3, max: 10, step: 0.5 } as const;
+/** Longest Race Name, in Unicode code points as the API counts. */
+export const RACE_NAME_MAX = 60;
 
 /** Look of Year Lines. The Brand Mark is the story's own option. */
 export interface LinesOptions {
@@ -64,6 +69,18 @@ export interface ProvincesOptions {
   themeId: ColorThemeId;
 }
 
+/** How much map Year Races shows near a route. `route`: the route alone, seen from straight above. */
+export type MapDetail = "full" | "streets" | "route";
+
+/** Look of Year Races. The Brand Mark is the story's own option. */
+export interface RacesOptions {
+  /** In steps of RACE_SECONDS. */
+  secondsPerRace: number;
+  detail: MapDetail;
+  themeId: ColorThemeId;
+  time: boolean;
+}
+
 export interface WrapOptions {
   lines: LinesOptions;
   months: MonthsOptions;
@@ -71,6 +88,7 @@ export interface WrapOptions {
   cover: PhotoClipOptions;
   art: PhotoClipOptions;
   provinces: ProvincesOptions;
+  races: RacesOptions;
   /** Which cards are on. The opening and the summary are always true. */
   show: Record<WrapCardId, boolean>;
   brand: boolean;
@@ -88,6 +106,7 @@ export const DEFAULT_WRAP_OPTIONS: Readonly<WrapOptions> = Object.freeze({
   cover: Object.freeze({ seconds: 8, themeId: "sand", text: "สรุปการวิ่งปีนี้", background: "photo", cropX: .5, cropY: .5 }),
   art: Object.freeze({ seconds: 10, themeId: "sand", text: "I\nDREW\nTHIS\nRUNNING", background: "photo", cropX: .5, cropY: .5 }),
   provinces: Object.freeze({ seconds: 8, themeId: "sand" }),
+  races: Object.freeze({ secondsPerRace: 5.5, detail: "full", themeId: "sand", time: true }),
   show: Object.freeze({ ...DEFAULT_SHOW }),
   brand: true,
   routeLayout: "separate",
@@ -98,6 +117,7 @@ export const DEFAULT_WRAP_OPTIONS: Readonly<WrapOptions> = Object.freeze({
 
 const STYLES = ["paper", "glass", "minimal"] as const;
 const LAYOUTS = ["separate", "overlay"] as const;
+const DETAILS = ["full", "streets", "route"] as const;
 
 /** One line of at most TAGLINE_MAX characters; a Thai cluster is never split. */
 export const cleanTagline = (text: string): string => graphemes(text.replace(/\s+/g, " ")).slice(0, TAGLINE_MAX).join("");
@@ -105,6 +125,17 @@ export const cleanTagline = (text: string): string => graphemes(text.replace(/\s
 /** At most ART_TEXT_MAX.lines lines of ART_TEXT_MAX.line characters; a Thai cluster is never split. */
 export const cleanArtText = (text: string): string => text.split(/\r\n?|\n/).slice(0, ART_TEXT_MAX.lines)
   .map((line) => graphemes(line.replace(/\s+/g, " ")).slice(0, ART_TEXT_MAX.line).join("")).join("\n");
+
+/** Whitespace runs become one space, cut to RACE_NAME_MAX code points without splitting a grapheme. The end is not trimmed, so typing a space works. */
+export function cleanRaceName(text: string): string {
+  let name = "", length = 0;
+  for (const grapheme of graphemes(text.replace(/\s+/g, " "))) {
+    length += [...grapheme].length;
+    if (length > RACE_NAME_MAX) break;
+    name += grapheme;
+  }
+  return name;
+}
 
 const record = (value: unknown) => typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
 const parseSeconds = (value: unknown, fallback: number) =>
@@ -168,6 +199,18 @@ function parseProvincesOptions(value: unknown): ProvincesOptions {
   return { seconds: parseSeconds(input.seconds, fallback.seconds), themeId: parseTheme(input.themeId, fallback.themeId) };
 }
 
+function parseRacesOptions(value: unknown): RacesOptions {
+  const input = record(value);
+  const fallback = DEFAULT_WRAP_OPTIONS.races;
+  const { secondsPerRace: seconds } = input;
+  return {
+    secondsPerRace: typeof seconds === "number" && seconds >= RACE_SECONDS.min && seconds <= RACE_SECONDS.max && Number.isInteger(seconds / RACE_SECONDS.step) ? seconds : fallback.secondsPerRace,
+    detail: DETAILS.find((detail) => detail === input.detail) ?? fallback.detail,
+    themeId: parseTheme(input.themeId, fallback.themeId),
+    time: typeof input.time === "boolean" ? input.time : fallback.time,
+  };
+}
+
 /** Each field validates alone so one bad stored value never resets the rest. A stored `size` from the old editor is ignored: every card is 9:16. */
 export function parseWrapOptions(value: unknown): WrapOptions {
   const input = record(value);
@@ -182,6 +225,7 @@ export function parseWrapOptions(value: unknown): WrapOptions {
     cover: parsePhotoClipOptions(input.cover, DEFAULT_WRAP_OPTIONS.cover, cleanTagline),
     art: parsePhotoClipOptions(input.art, DEFAULT_WRAP_OPTIONS.art, cleanArtText),
     provinces: parseProvincesOptions(input.provinces),
+    races: parseRacesOptions(input.races),
     show,
     brand: typeof input.brand === "boolean" ? input.brand : DEFAULT_WRAP_OPTIONS.brand,
     routeLayout: LAYOUTS.find((layout) => layout === input.routeLayout) ?? DEFAULT_WRAP_OPTIONS.routeLayout,
