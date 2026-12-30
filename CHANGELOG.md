@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Expired exports are deleted, and AI reads create none
+
+- An export whose 15-minute link has expired is deleted from the database, when the server starts and then every hour. A download still in progress keeps its export until it ends.
+- The MCP tool `get_activity` no longer creates an export, so it answers while the account is importing or exporting. Its result is unchanged. Several calls at once no longer use up the database connections and fail.
+
 ## Unreleased — four more Year Wrap formats
 
 - "ตารางเส้นทาง" (Year Grid): every route of the year in its own cell, in date order, while the totals count up. Races stay in the accent colour; without a race, the longest run does.

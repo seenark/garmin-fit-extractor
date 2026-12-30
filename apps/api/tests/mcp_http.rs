@@ -745,6 +745,7 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     );
     let denied = call(&app, b, "get_activity", json!({"activityId":activity})).await;
     assert_eq!(denied["isError"], true);
+    assert!(error_message(&denied).starts_with("NOT_FOUND:"), "{denied}");
     assert!(!denied.to_string().contains("schemaVersion"));
 
     // get_thresholds and get_plan
@@ -3612,6 +3613,230 @@ async fn get_activity_is_an_overview_and_pages_laps_and_segments_on_request() {
         let text = error_message(&result);
         assert!(text.contains(expected), "{text}");
     }
+}
+
+#[tokio::test]
+async fn get_activity_equals_the_ai_coach_json_of_the_web_export() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (activity, _) = import_fit(
+        &pool,
+        &who,
+        include_bytes!("fixtures/runs/garmin_lt_pause.fit"),
+    )
+    .await;
+    let (_, tokens) = connect(&app, &who).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    let (status, created) = http_json(
+        &app,
+        &who,
+        "POST",
+        "/api/v2/runs/exports",
+        Some(json!({"activityIds":[activity],"mode":"coach"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let download = created["downloadUrl"].as_str().unwrap();
+    let (status, mut expected) = http_json(&app, &who, "GET", download, None).await;
+    assert_eq!(status, StatusCode::OK, "{expected}");
+    assert!(!expected["privacyOmissions"].as_array().unwrap().is_empty());
+
+    // Only the reshaping the tool does: no samples, lean laps with their stats, its own shoe and
+    // Run Type fields.
+    let coach = expected["activities"][0].as_object_mut().unwrap();
+    assert!(
+        !coach
+            .remove("samples")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(coach.remove("shoes"), Some(json!([])));
+    coach.insert("shoeUsages".into(), json!([]));
+    assert_eq!(coach["runType"], Value::Null);
+    for key in [
+        "runTypeId",
+        "runTypePattern",
+        "runTypeColor",
+        "runTypeSource",
+    ] {
+        coach.insert(key.into(), Value::Null);
+    }
+    let stats = coach.remove("lapStats").unwrap();
+    for lap in coach["laps"].as_array_mut().unwrap() {
+        let stat = stats
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|stat| stat["index"] == lap["index"]);
+        lap["stats"] = stat.cloned().unwrap();
+        lap.as_object_mut().unwrap().remove("sourceReferences");
+        let summary = lap["summary"].as_object_mut().unwrap();
+        summary.remove("sourceReferences");
+        summary.remove("coverage");
+    }
+    let lap_count = coach["laps"].as_array().unwrap().len();
+    assert!(lap_count > 1);
+    coach.insert("lapCount".into(), json!(lap_count));
+    let segment_count = coach["segments"].as_array().unwrap().len();
+    coach.insert("segmentCount".into(), json!(segment_count));
+
+    let sections = ["laps", "segments"];
+    let mut items = [Vec::new(), Vec::new()];
+    let mut offsets = [0, 0];
+    let mut document = loop {
+        let document = payload(
+            &call(
+                &app,
+                access,
+                "get_activity",
+                json!({"activityId":activity,"include":sections,"lapsOffset":offsets[0],"segmentsOffset":offsets[1]}),
+            )
+            .await,
+        );
+        let mut more = false;
+        for (index, section) in sections.iter().enumerate() {
+            let page = &document["activities"][0][*section];
+            items[index].extend(page["items"].as_array().unwrap().clone());
+            more |= !page["nextOffset"].is_null();
+            offsets[index] = page["nextOffset"]
+                .as_u64()
+                .unwrap_or_else(|| page["total"].as_u64().unwrap());
+        }
+        if !more {
+            break document;
+        }
+    };
+    for (section, items) in sections.iter().zip(items) {
+        document["activities"][0][*section] = Value::Array(items);
+    }
+    for side in [&mut document, &mut expected] {
+        assert!(
+            side.as_object_mut()
+                .unwrap()
+                .remove("generatedAt")
+                .is_some()
+        );
+    }
+    assert_eq!(document, expected);
+}
+
+#[tokio::test]
+async fn get_activity_ignores_the_owner_export_lock_and_creates_no_export() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (activity, _) = import(&pool, &who).await;
+    let (_, tokens) = connect(&app, &who).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    let owner = who.id.to_string();
+    let exports = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM runs_exports WHERE owner_id=$1")
+            .bind(&owner)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = exports().await;
+
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(&owner)
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let result = call(&app, access, "get_activity", json!({"activityId":activity})).await;
+    lock.rollback().await.unwrap();
+
+    assert_eq!(payload(&result)["activities"][0]["id"], activity);
+    assert_eq!(exports().await, before);
+}
+
+#[tokio::test]
+async fn a_burst_of_get_activity_calls_all_succeed() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (activity, _) = import(&pool, &who).await;
+    let (_, tokens) = connect(&app, &who).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    // More calls than the pool has connections.
+    let calls = (0..12).map(|_| call(&app, access, "get_activity", json!({"activityId":activity})));
+    for result in futures_util::future::join_all(calls).await {
+        assert_eq!(payload(&result)["activities"][0]["id"], activity);
+    }
+}
+
+#[tokio::test]
+async fn get_activity_refuses_a_deleted_run() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (activity, _) = import(&pool, &who).await;
+    let (_, tokens) = connect(&app, &who).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    store::delete(&pool, who.id, Uuid::parse_str(&activity).unwrap())
+        .await
+        .unwrap();
+    let result = call(&app, access, "get_activity", json!({"activityId":activity})).await;
+    assert!(error_message(&result).starts_with("NOT_FOUND:"), "{result}");
+}
+
+#[tokio::test]
+async fn get_activity_refuses_a_run_deleted_while_it_is_being_read() {
+    let (app, pool) = app().await;
+    let who = runner(&pool, "Approved").await;
+    let (activity, _) = import(&pool, &who).await;
+    let (_, tokens) = connect(&app, &who).await;
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+
+    let mut barrier = pool.begin().await.unwrap();
+    sqlx::query("LOCK runs_revision_chunks IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    let read = {
+        let (app, activity) = (app.clone(), activity.clone());
+        tokio::spawn(async move {
+            call(
+                &app,
+                &access,
+                "get_activity",
+                json!({"activityId":activity}),
+            )
+            .await
+        })
+    };
+    // The read locks the run's row when it selects it, and cannot finish while chunks are locked.
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            let probe = sqlx::query("SELECT 1 FROM runs_activities WHERE id=$1 FOR UPDATE NOWAIT")
+                .bind(&activity)
+                .execute(&pool)
+                .await;
+            match probe {
+                Ok(_) => {}
+                Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03") => {
+                    break;
+                }
+                Err(error) => panic!("{error}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("get_activity must reach the run");
+    sqlx::query("INSERT INTO runs_tombstones(activity_id,owner_id) VALUES($1,$2)")
+        .bind(&activity)
+        .bind(who.id.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    barrier.rollback().await.unwrap();
+
+    let result = read.await.unwrap();
+    assert!(
+        error_message(&result).starts_with("EXPORT_UNAVAILABLE:"),
+        "{result}"
+    );
 }
 
 #[tokio::test]

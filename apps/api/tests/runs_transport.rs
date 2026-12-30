@@ -446,6 +446,15 @@ async fn actual_process_crash_recovers_registry_but_live_expired_reader_never_do
     .execute(&pool)
     .await
     .unwrap();
+    // A second owner's copy of the registry: the owner-scoped erasure below neither
+    // recovers nor deletes it, so only the cleanup can.
+    let stranger = other_owner(&pool).await;
+    let copy = copy_expired(&pool, &token, stranger, false).await;
+    assert_eq!(
+        export::delete_expired(&pool).await.unwrap(),
+        0,
+        "a live reader keeps an expired export"
+    );
     let incomplete = timeout(
         Duration::from_secs(20),
         store::delete(&pool, owner, activity),
@@ -477,6 +486,12 @@ async fn actual_process_crash_recovers_registry_but_live_expired_reader_never_do
             .await
             .unwrap()
     );
+    assert_eq!(
+        export::delete_expired(&pool).await.unwrap(),
+        1,
+        "a proven-dead reader does not protect an expired export"
+    );
+    assert!(!export_exists(&pool, &copy).await);
     cleanup(admin, pool, schema).await;
 }
 
@@ -1050,4 +1065,114 @@ async fn native_coach_callback_chunk_insert_failure_is_http_500_without_publicat
     cleanup(admin, pool, schema).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(error["error"]["code"], "EXPORT_FAILED");
+}
+
+async fn other_owner(pool: &PgPool) -> Uuid {
+    let owner = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO users(id,google_subject,email,created_at,updated_at,status) VALUES($1,$1,$2,$3,$3,'Approved')",
+    )
+    .bind(owner.to_string())
+    .bind(format!("{owner}@example.test"))
+    .bind(db::created_at_now())
+    .execute(pool)
+    .await
+    .unwrap();
+    owner
+}
+
+/// Copies an export with its chunks and reader registry, already expired.
+async fn copy_expired(pool: &PgPool, source: &str, owner: Uuid, revoked: bool) -> String {
+    let token = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO runs_exports(token,owner_id,activity_ids,manifest_ids,byte_length,mode,meta,generated_at,expires_at,revoked) SELECT $2,$3,activity_ids,manifest_ids,byte_length,mode,meta,generated_at,clock_timestamp()-interval '1 second',$4 FROM runs_exports WHERE token=$1")
+        .bind(source).bind(&token).bind(owner.to_string()).bind(revoked).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO runs_export_chunks(token,position,payload) SELECT $2,position,payload FROM runs_export_chunks WHERE token=$1")
+        .bind(source).bind(&token).execute(pool).await.unwrap();
+    token
+}
+
+async fn export_exists(pool: &PgPool, token: &str) -> bool {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs_exports WHERE token=$1)")
+        .bind(token)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cleanup_deletes_every_expired_export_and_keeps_unexpired_downloads() {
+    let (admin, pool, schema, owner, _, token, _) = fixture().await;
+    // More than one batch, so a single-statement cleanup would leave rows behind.
+    for _ in 0..11 {
+        copy_expired(&pool, &token, owner, false).await;
+    }
+    copy_expired(&pool, &token, owner, true).await;
+    let stranger = other_owner(&pool).await;
+    copy_expired(&pool, &token, stranger, false).await;
+
+    assert_eq!(export::delete_expired(&pool).await.unwrap(), 13);
+    assert_eq!(export::delete_expired(&pool).await.unwrap(), 0);
+
+    let remaining: Vec<String> = sqlx::query_scalar("SELECT token FROM runs_exports")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining, [token.as_str()]);
+    let orphaned: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM runs_export_chunks WHERE token<>$1")
+            .bind(&token)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(orphaned, 0);
+    let download = export::serve(&pool, owner, &token).await.unwrap();
+    let bytes = axum::body::to_bytes(download.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        bytes.as_ref(),
+        [vec![b'x'; 65536], vec![b'y'; 65536]].concat()
+    );
+    cleanup(admin, pool, schema).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cleanup_keeps_an_expired_export_until_its_live_reader_ends() {
+    let (admin, pool, schema, owner, _, token, _) = fixture().await;
+    let mut body = export::serve(&pool, owner, &token)
+        .await
+        .unwrap()
+        .into_body()
+        .into_data_stream();
+    let retained = body.next().await.unwrap().unwrap();
+    sqlx::query(
+        "UPDATE runs_exports SET expires_at=clock_timestamp()-interval '1 second' WHERE token=$1",
+    )
+    .bind(&token)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(export::delete_expired(&pool).await.unwrap(), 0);
+    assert!(export_exists(&pool, &token).await);
+    drop(retained);
+    drop(body);
+    timeout(Duration::from_secs(5), async {
+        while export::delete_expired(&pool).await.unwrap() == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a finished reader must not keep an expired export");
+    assert!(!export_exists(&pool, &token).await);
+    cleanup(admin, pool, schema).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cleanup_keeps_an_expired_export_whose_reader_cannot_be_proven_dead() {
+    let (admin, pool, schema, _, _, token, _) = fixture().await;
+    sqlx::query("UPDATE runs_exports SET meta=meta||jsonb_build_object('activeReads',jsonb_build_array($2::text)),expires_at=clock_timestamp()-interval '1 second' WHERE token=$1")
+        .bind(&token).bind(Uuid::new_v4().to_string()).execute(&pool).await.unwrap();
+    assert_eq!(export::delete_expired(&pool).await.unwrap(), 0);
+    assert!(export_exists(&pool, &token).await);
+    cleanup(admin, pool, schema).await;
 }
