@@ -31,7 +31,7 @@ type GoogleClient = CoreClient<
 >;
 
 /// Bump with the web's PRIVACY_VERSION (apps/web/src/lib/privacy.ts) and the policy text; every user must then re-accept.
-pub const PRIVACY_VERSION: &str = "2026-12-30";
+pub const PRIVACY_VERSION: &str = "2026-12-31";
 pub const SESSION_COOKIE: &str = "garmin_fit_session";
 pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 /// The Test Account (ADR 0019). Version 8, so it never equals a v7 sign-up id or a v5 test-login id.
@@ -163,8 +163,8 @@ pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<UserProfi
     .await
     .map_err(|_| ApiError::service_unavailable())?;
 
-    let row = sqlx::query_as::<_, (String, String, Option<String>, String, Option<String>)>(
-        "SELECT u.id, u.email, u.display_name, u.status, u.privacy_version
+    let row = sqlx::query_as::<_, (String, String, Option<String>, String, Option<String>, bool)>(
+        "SELECT u.id, u.email, u.display_name, u.status, u.privacy_version, u.race_editor
          FROM sessions AS s
          JOIN users AS u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -176,16 +176,19 @@ pub async fn session_user(pool: &PgPool, token: &str) -> Result<Option<UserProfi
     .await
     .map_err(|_| ApiError::service_unavailable())?;
 
-    row.map(|(id, email, display_name, status, privacy_version)| {
-        Ok(UserProfile {
-            id: Uuid::parse_str(&id).map_err(|_| ApiError::service_unavailable())?,
-            email,
-            display_name,
-            status: UserStatus::parse(&status).ok_or_else(ApiError::service_unavailable)?,
-            privacy_consent_required: privacy_version.as_deref() != Some(PRIVACY_VERSION),
-            privacy_version,
-        })
-    })
+    row.map(
+        |(id, email, display_name, status, privacy_version, race_editor)| {
+            Ok(UserProfile {
+                id: Uuid::parse_str(&id).map_err(|_| ApiError::service_unavailable())?,
+                email,
+                display_name,
+                status: UserStatus::parse(&status).ok_or_else(ApiError::service_unavailable)?,
+                privacy_consent_required: privacy_version.as_deref() != Some(PRIVACY_VERSION),
+                privacy_version,
+                race_editor,
+            })
+        },
+    )
     .transpose()
 }
 

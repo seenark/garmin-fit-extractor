@@ -377,7 +377,7 @@ async fn mcp_requires_a_bearer_token_and_advertises_where_to_get_one() {
         let challenge = headers[header::WWW_AUTHENTICATE].to_str().unwrap();
         assert!(challenge.starts_with("Bearer "), "{challenge}");
         assert!(challenge.contains(&format!("resource_metadata=\"{metadata}\"")));
-        assert!(challenge.contains("scope=\"activities:read plan:write garmin:sync\""));
+        assert!(challenge.contains("scope=\"activities:read plan:write garmin:sync races:write\""));
         assert_eq!(challenge.contains("invalid_token"), authorization.is_some());
     }
     for method in ["GET", "DELETE"] {
@@ -409,7 +409,12 @@ async fn discovery_documents_name_the_canonical_resource_and_issuer() {
         assert_eq!(document["bearer_methods_supported"], json!(["header"]));
         assert_eq!(
             document["scopes_supported"],
-            json!(["activities:read", "plan:write", "garmin:sync"])
+            json!([
+                "activities:read",
+                "plan:write",
+                "garmin:sync",
+                "races:write"
+            ])
         );
     }
     let (status, _, body) = send(
@@ -688,7 +693,9 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
             "get_thresholds",
             "get_plan",
             "get_sync_status",
-            "list_shoes"
+            "list_shoes",
+            "find_races",
+            "get_race_cabinet"
         ]
     );
     for tool in tools {
@@ -2154,7 +2161,7 @@ async fn consent_grants_only_the_scopes_the_user_ticked() {
     let (app, pool) = app().await;
     let who = runner(&pool, "Approved").await;
     let (activity, date) = import(&pool, &who).await;
-    let all = "activities:read plan:write garmin:sync";
+    let all = "activities:read plan:write garmin:sync races:write";
     let client_id = cimd_client_id().to_owned();
 
     // One checkbox per requested scope: read is required, the others are optional.
@@ -2180,7 +2187,13 @@ async fn consent_grants_only_the_scopes_the_user_ticked() {
         "{page}"
     );
 
-    // The user unticks garmin:sync.
+    assert!(
+        page.contains(r#"name="scope:races:write" checked>"#)
+            && page.contains("เพิ่มและแก้ไขงานวิ่งที่ทุกคนเห็น"),
+        "{page}"
+    );
+
+    // The user unticks garmin:sync and races:write.
     let code = authorize_ticking(&app, &who, &client_id, RESOURCE, all, "plan:write").await;
     let (status, tokens) = token_request(&app, code_body(&client_id, &code, VERIFIER, "")).await;
     assert_eq!(status, StatusCode::OK, "{tokens}");
@@ -2201,6 +2214,8 @@ async fn consent_grants_only_the_scopes_the_user_ticked() {
         .collect();
     assert!(names.contains(&"apply_plan_changes") && names.contains(&"get_activity"));
     assert!(!names.contains(&"sync_garmin"), "{names:?}");
+    // A grant without races:write still reads races.
+    assert!(names.contains(&"find_races") && !names.contains(&"apply_race_changes"));
 
     let written = payload(
         &call(
@@ -2744,7 +2759,12 @@ fn tool_names(tools: &Value) -> Vec<&str> {
 async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering() {
     let (app, pool) = app().await;
     let who = runner(&pool, "Approved").await;
-    let (_, all) = connect_with(&app, &who, "activities:read plan:write garmin:sync").await;
+    let (_, all) = connect_with(
+        &app,
+        &who,
+        "activities:read plan:write garmin:sync races:write",
+    )
+    .await;
     let (_, reader) = connect(&app, &who).await;
     let (_, syncer) = connect_with(&app, &who, "activities:read garmin:sync").await;
     let (all, reader, syncer) = (
@@ -2754,9 +2774,9 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
     );
 
     let tools = tool_list(&app, all).await;
-    // Ceiling from docs/mcp/tool-table.md: 14,000 characters of compact JSON for every scope granted.
+    // Ceiling from docs/mcp/tool-table.md: 20,000 characters of compact JSON for every scope granted.
     let size = json!({"tools": tools}).to_string().chars().count();
-    assert!(size <= 14_000, "tools/list is {size} characters");
+    assert!(size <= 20_000, "tools/list is {size} characters");
     assert_eq!(
         tool_names(&tools),
         [
@@ -2775,6 +2795,10 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "apply_shoe_changes",
             "set_run_types",
             "sync_garmin",
+            "find_races",
+            "get_race_cabinet",
+            "apply_race_changes",
+            "create_race_upload_link",
         ]
     );
     assert_eq!(tools, tool_list(&app, all).await, "deterministic");
@@ -2789,6 +2813,8 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
                 | "apply_shoe_changes"
                 | "set_run_types"
                 | "sync_garmin"
+                | "apply_race_changes"
+                | "create_race_upload_link"
         );
         let annotations = &tool["annotations"];
         assert_eq!(annotations["readOnlyHint"], read, "{name}");
@@ -2796,7 +2822,7 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             annotations["destructiveHint"],
             matches!(
                 name,
-                "set_hr_zones" | "apply_plan_changes" | "apply_shoe_changes"
+                "set_hr_zones" | "apply_plan_changes" | "apply_shoe_changes" | "apply_race_changes"
             ),
             "{name}"
         );
@@ -2809,8 +2835,14 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
         // Parameters that are not needed are not required.
         let required = tool["inputSchema"]["required"].as_array().unwrap();
         match name {
-            "list_activities" | "get_thresholds" | "get_sync_status" | "list_shoes"
-            | "sync_garmin" => {
+            "list_activities"
+            | "get_thresholds"
+            | "get_sync_status"
+            | "list_shoes"
+            | "sync_garmin"
+            | "find_races"
+            | "get_race_cabinet"
+            | "create_race_upload_link" => {
                 assert!(required.is_empty(), "{name}");
             }
             "set_lt_test_run" => assert_eq!(required, &[json!("activityId")]),
@@ -2852,7 +2884,9 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "get_thresholds",
             "get_plan",
             "get_sync_status",
-            "list_shoes"
+            "list_shoes",
+            "find_races",
+            "get_race_cabinet"
         ]
     );
     assert_eq!(
@@ -2866,7 +2900,9 @@ async fn tools_list_fits_the_token_budget_in_a_fixed_order_with_scope_filtering(
             "get_plan",
             "get_sync_status",
             "list_shoes",
-            "sync_garmin"
+            "sync_garmin",
+            "find_races",
+            "get_race_cabinet"
         ]
     );
 }

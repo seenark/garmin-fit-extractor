@@ -52,6 +52,16 @@ trap - ERR
 ( umask 077; cp .env "${dump%.dump}.env" )
 echo "DUMP=$PWD/$dump"
 
+# race files: one copy that follows the store, deletions included. Nothing to copy when the store is not
+# configured, or on the first deploy that brings it
+if [ -n "$(docker compose ps -q --status running rustfs 2>/dev/null)" ] \
+  && docker compose exec -T rustfs sh -c '[ -n "$RUSTFS_ACCESS_KEY" ]' < /dev/null; then
+  mkdir -p backups/race-files
+  docker compose run --rm -T --no-deps --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/backups/race-files:/backup" \
+    --entrypoint sh rustfs -c 'rc alias set app http://rustfs:9000 "$RUSTFS_ACCESS_KEY" "$RUSTFS_SECRET_KEY" >/dev/null \
+      && rc mirror --remove --overwrite "app/$RACE_FILES_BUCKET/" /backup/' < /dev/null >&2
+fi
+
 export GARMIN_FIT_IMAGE=$repo GARMIN_FIT_TAG=$tag
 docker compose pull "$svc" < /dev/null >&2
 docker compose up -d < /dev/null >&2

@@ -11,6 +11,7 @@ async function mock(page: Page, connection: Record<string, unknown> = { status: 
     if (pathname === "/api/v1/auth/me") return json({ user: { id: "u", email: "u@example.test", displayName: "U", status: "Approved" }, isAdmin: false });
     if (pathname === "/api/v2/runs") return json({ items: [], total: 0, limit: 1, offset: 0 });
     if (pathname === "/api/v2/plan") return json({ phases: [], runs: [], workouts: [], weeks: [] });
+    if (pathname === "/api/v2/race-entries") return json({ entries: [] });
     if (pathname === "/api/v2/garmin/connection") return json(connection);
     if (pathname === "/api/v2/garmin/sync/latest") return json({ lastSuccessSyncAt: null, job: null, nextIncrementalAt: null });
     if (pathname === "/api/v2/garmin/sync") return json({ id: "j", kind: "incremental", state: "succeeded", from: "2026-01-01", to: "2026-01-01", found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] });

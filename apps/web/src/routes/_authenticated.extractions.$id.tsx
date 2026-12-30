@@ -14,9 +14,11 @@ import { Sheet } from "../components/sheet";
 import { RunIcon } from "../components/run-icon";
 import { RunExportActions } from "../components/run-export-actions";
 import { RunProcessingStatus } from "../components/run-processing-status";
+import { RunRaceSection } from "../components/races/run-race";
 import { RunShoes } from "../components/run-shoes";
 import { RunTypeCell } from "../components/run-type-cell";
 import { ApiError } from "../lib/api";
+import { isRaceRunType } from "../lib/emblem";
 import { useOffline } from "../lib/offline";
 import { deleteRun, getRun, reprocessRun, validateHistorySearch } from "../lib/runs-api";
 import type { RunExportMode } from "../lib/runs-types";
@@ -80,6 +82,9 @@ function ExtractionDetailPage() {
     { key: "reprocess", label: busy ? "กำลังส่งงาน…" : "ประมวลผลใหม่", onSelect: () => { void reprocess(); }, disabled: reprocessBlocked, title: reason },
     { key: "delete", label: "ลบกิจกรรม", onSelect: () => setConfirmingDelete(true), disabled: busy || offline, title: reason, danger: true },
   ]} />;
+  // Under the stats for a Race. Otherwise it is only a question that arrives late, so it goes last, where it moves nothing.
+  const isRace = !!detail.runType && isRaceRunType(detail.runType);
+  const raceSection = <RunRaceSection key={detail.id} detail={detail} />;
   return <div className="run-detail">
     <LargeTitle title={name} eyebrow={formatDateTime(detail.startTime)} trailing={<RunIcon run={detail} size="lg" />} />
     <NavBar title={name} parentSearch={search}
@@ -98,10 +103,12 @@ function ExtractionDetailPage() {
       <RunShoes activityId={detail.id} usages={detail.shoeUsages ?? []} laps={detail.view?.laps} />
       {detail.sourceUnavailable ? null : <RunTypeCell activityId={detail.id} runType={detail.runType} runTypeId={detail.runTypeId} source={detail.runTypeSource} />}
     </div>
+    {isRace ? raceSection : null}
     {detail.view ? <RunCharts key={`${detail.id}:${detail.revisionId}`} view={detail.view} /> : <section className="rd-section"><header className="rd-head"><h2>กราฟ</h2></header><p className="rd-note">{detail.sourceUnavailable ? "กิจกรรมนี้นำเข้าไว้ก่อนระบบปัจจุบัน และไม่มีข้อมูลรายจุดให้ทำกราฟ ระบบจึงไม่สร้างกราฟหรือเดาข้อมูลที่ขาด" : processing ? "กราฟจะแสดงเมื่อประมวลผลกิจกรรมนี้เสร็จ" : "ยังไม่มีข้อมูลสำหรับทำกราฟของกิจกรรมนี้"}</p></section>}
     {detail.view ? <RunLapChart laps={detail.view.laps} /> : null}
     {detail.view ? <HrZoneBar zones={detail.hrZones} /> : null}
     {limitations.length ? <section className="rd-section run-limitations" aria-labelledby="rd-limits-title"><header className="rd-head"><h2 id="rd-limits-title">ข้อจำกัดของข้อมูล</h2></header><ul className="rd-rows">{limitations.map((text) => <li key={text} className="rd-row"><span className="rd-row-body">{text}</span></li>)}</ul></section> : null}
+    {isRace ? null : raceSection}
     {exporting ? <Sheet title={exporting === "coach" ? "AI-coach JSON" : "Full-data JSON"} testId="run-export-sheet" onClose={() => setExporting(null)}>
       <RunExportActions activityIds={[detail.id]} historyReady={historyReady} only={exporting} inSheet />
     </Sheet> : null}

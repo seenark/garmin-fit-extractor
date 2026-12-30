@@ -18,6 +18,7 @@ async function mock(page: Page, { status = "connected", latest = idle, post }: O
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/runs?*", route => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } }));
   await page.route("**/api/v2/plan?*", route => route.fulfill({ json: { phases: [], runs: [], workouts: [], weeks: [] } }));
+  await page.route("**/api/v2/race-entries", route => route.fulfill({ json: { entries: [] } }));
   await page.route("**/api/v2/lt/**", route => route.fulfill({ json: route.request().url().endsWith("/current") ? { current: null, average: null } : { items: [] } }));
   await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: { status, keyExpiresOn: "2099-01-01", daysLeft: 400 } }));
   await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: latest }));

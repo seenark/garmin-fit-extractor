@@ -9,6 +9,7 @@ Reply in the runner's language. Write titles and Workout Purposes in it too. Poi
 ## Read first
 
 - `get_plan` for the date range you will touch: existing Planned Workouts, Training Phases and the runner's Run Types.
+- `get_race_cabinet` for the races the runner has entered: an entry still planned is a date to build toward.
 - `get_thresholds` for the Field-test Threshold and zones. Use the pace and heart rate only when a Field-test Threshold exists.
 - `list_activities` for the recent weeks, to size the load. Do not plan from nothing.
 

@@ -79,3 +79,21 @@ button.rd-type-option:hover:not(:disabled) { background: var(--color-press); col
 .rd-type-new { align-items: center; display: flex; gap: var(--space-xs); }
 .rd-type-new input { flex: 1; min-inline-size: 0; }
 .run-type-picker { display: grid; gap: var(--space-sm); }
+
+/* The Race's place in the race library. The slot keeps one height, whatever it turns out to hold. */
+.run-race { display: grid; gap: var(--space-xs); }
+.run-race-slot { block-size: 9rem; display: grid; align-content: start; gap: var(--space-xs); min-width: 0; overflow: hidden; }
+.run-race-event { align-items: center; block-size: 5.5rem; color: inherit; display: flex; gap: var(--space-sm); min-width: 0; overflow: hidden; text-decoration: none; }
+.run-race-name { display: block; font-weight: var(--font-weight-semibold); max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-race-actions { display: flex; gap: var(--space-xs); min-block-size: 2.75rem; }
+.run-race-actions > * { margin: 0; min-block-size: 2.75rem; }
+.run-race-actions a.button { align-items: center; display: inline-flex; }
+.run-race-suggestions { display: flex; gap: var(--space-xs); list-style: none; margin: 0; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; padding: 0; }
+.run-race-suggestions li { display: flex; flex: 0 0 min(16rem, 80%); min-width: 0; }
+.run-race-suggestions button { align-items: stretch; block-size: 9rem; display: flex; flex-direction: column; inline-size: 100%; justify-content: flex-start; margin: 0; min-width: 0; padding: var(--space-xs) var(--space-sm); text-align: left; }
+.run-race-reasons { display: -webkit-box; font-size: var(--text-sm); font-weight: var(--font-weight-regular); overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.run-race .race-name input { background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); box-sizing: border-box; color: var(--color-ink); font-size: 1rem; inline-size: 100%; min-block-size: 2.75rem; padding: var(--space-xs) var(--space-sm); }
+
+/* Arrives late, on a run that is not a Race: last in the page and held above the tab bar, so nothing moves. */
+.run-race-question { background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); bottom: calc(var(--tab-height, 0px) + var(--space-xs)); display: grid; gap: var(--space-xs); margin-block-start: var(--space-md); padding: var(--space-sm); position: sticky; }
+.run-race-question p { margin: 0; overflow-wrap: anywhere; }

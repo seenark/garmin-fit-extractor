@@ -7,7 +7,7 @@ import {
 } from "../real-map/camera";
 import { formatShareTimer } from "../share-card/metrics";
 import { thaiDay } from "../summary-card/model";
-import type { RaceName } from "../summary-card/summary-api";
+import type { RaceName } from "../races/types";
 import { STORY_SIZE, type WrapInput } from "./cards/contract";
 import { clamp } from "./lines";
 import { yearFacts } from "./model";

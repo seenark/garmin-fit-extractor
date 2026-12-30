@@ -2,7 +2,7 @@ import { ApiError } from "./api";
 import { sharedGet } from "./prefetch";
 import type { ApiErrorDetail } from "./api-types";
 import type { MapFrameResponse } from "./share-card/map-context";
-import type { RaceName } from "./summary-card/summary-api";
+import type { RaceName } from "./races/types";
 import type { RunDetail, RunTypeSource, RunExportMode, RunExportSnapshot, RunImportResult, RunOrder, RunPage } from "./runs-types";
 const BASE = "/api/v2/runs";
 export async function responseOrError(response: Response): Promise<Response> {
@@ -33,7 +33,7 @@ export function reprocessRun(id: string): Promise<{ activityId: string; status: 
 export async function setRunType(id: string, runTypeId: string | null): Promise<{ runType: string | null; runTypeId: string | null; runTypeSource: RunTypeSource | null }> {
   return (await responseOrError(await fetch(`${BASE}/${encodeURIComponent(id)}/run-type`, { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runTypeId }) }))).json();
 }
-/** Sets or clears (null) the runner's own Race Name; answers with the effective one, so clearing may bring back a shared name. */
+/** Sets or clears (null) the runner's own Race Name; answers with the effective one, so clearing may bring back the event's name. */
 export async function setRaceName(id: string, raceName: string | null): Promise<RaceName | null> {
   const response = await responseOrError(await fetch(`${BASE}/${encodeURIComponent(id)}/race-name`, { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raceName }) }));
   return (await response.json() as { raceName: RaceName | null }).raceName;

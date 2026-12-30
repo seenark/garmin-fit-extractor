@@ -1,4 +1,5 @@
-import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
+import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { BackfillSheet } from "../components/backfill-sheet";
 import { RunSelectionProvider } from "../components/run-selection";
 
@@ -10,6 +11,9 @@ import { NavBar } from "../components/nav-bar";
 import { SignInScreen } from "../components/sign-in-screen";
 import { Route as RootRoute } from "./__root";
 
+/** Google sign-in always comes back to "/", so a copied cabinet link waits here for it. */
+const RETURN_KEY = "rg-return";
+
 export const Route = createFileRoute("/_authenticated")({
   component: AuthenticatedLayout,
 });
@@ -19,6 +23,20 @@ function AuthenticatedLayout() {
   const { authError } = RootRoute.useSearch();
   const { pathname } = useLocation();
   const isPublicRoute = pathname === "/";
+  const router = useRouter();
+  const ready = user?.status === "Approved" && !user.privacyConsentRequired;
+
+  useEffect(() => {
+    // Only same-origin cabinet paths are ever kept or followed.
+    if (!user) {
+      if (pathname.startsWith("/runners/")) sessionStorage.setItem(RETURN_KEY, pathname);
+      return;
+    }
+    if (!ready) return;
+    const kept = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+    if (pathname === "/" && kept?.startsWith("/runners/")) void router.navigate({ href: kept, replace: true });
+  }, [user, ready, pathname, router]);
 
   if (!user && !isPublicRoute) {
     const isHistoryRoute = pathname === "/history";

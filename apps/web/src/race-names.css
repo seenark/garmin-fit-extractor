@@ -1,4 +1,4 @@
-/* The Race Name fields in the Year Races settings sheet; the inputs take .wrap-text from year-wrap.css. */
+/* The Race Name fields of the Year Races settings (inputs take .wrap-text from year-wrap.css) and of the run page. */
 .race-name { display: grid; gap: var(--space-3xs); min-width: 0; }
 .race-name-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-sm); }
 .race-name-head label { min-width: 0; margin: 0; font-variant-numeric: tabular-nums; }
@@ -6,3 +6,8 @@
 .race-name-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-sm); color: var(--color-danger-ink); }
 .race-name-error p { margin: 0; min-width: 0; }
 .race-name-error button { flex: none; min-height: 2.75rem; margin: 0; }
+.race-name-event { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-sm); font-size: var(--text-sm); }
+.race-name-event-text { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.race-name-event-text small { color: var(--color-muted); }
+.race-name-event button { flex: none; min-height: 2.75rem; margin: 0; }
+.race-name-event .error { flex-basis: 100%; margin: 0; }

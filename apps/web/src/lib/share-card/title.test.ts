@@ -19,7 +19,7 @@ describe("share title", () => {
   });
 
   test("a Race Name beats the workout title, and a typed title beats both", () => {
-    const detail = { ...baseInput, view: null, matchedWorkout: { title: "Tempo", kind: "Run" }, raceName: { name: "Bangsaen", source: "shared" } };
+    const detail = { ...baseInput, view: null, matchedWorkout: { title: "Tempo", kind: "Run" }, raceName: { name: "Bangsaen", source: "event" } };
     const named = pinShareInput(detail as never);
     expect(titleOf(renderShareSvg(named, options(), ctx)).text).toBe("BANGSAEN");
     expect(titleOf(renderShareSvg(named, options({ title: "Sunday" }), ctx)).text).toBe("SUNDAY");

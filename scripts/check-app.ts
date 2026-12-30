@@ -72,6 +72,16 @@ async function datasetRuns(session: string, manifest: Manifest) {
   });
 }
 
+/** A request as the Test Account's browser makes it. */
+function signedIn(session: string, path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(new URL(path, baseUrl), {
+    ...init,
+    headers: { cookie: `garmin_fit_session=${session}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(60_000),
+  });
+}
+
 async function mcp(token: string, name: string, args: Record<string, unknown>): Promise<any> {
   const version = "2026-07-28";
   const response = await fetch(new URL("/mcp", baseUrl), {
@@ -125,6 +135,17 @@ try {
   });
   const half = runs.find((run) => run.case === "half-marathon")!;
   const latest = runs.reduce((a, b) => (Date.parse(b.startTimeUtc) > Date.parse(a.startTimeUtc) ? b : a));
+  const raceEvent = manifest.raceEvents.find((event) => event.runs.includes(half.case))!;
+  // The half marathon is the run the dataset load confirms on its event.
+  const { eventId, entryId } = await step("half marathon Race Entry", async () => {
+    const response = await signedIn(credentials.session, `/api/v2/runs/${half.id}/race`);
+    if (!response.ok) throw new Error(`GET the run's race returned ${response.status}`);
+    const race = (await response.json()) as { link: string | null; entryId: string | null; event: { id: string; name: string } | null };
+    if (race.link !== "confirmed" || !race.entryId || race.event?.name !== raceEvent.name) {
+      throw new Error(`the half marathon is not confirmed on ${raceEvent.name} (link ${race.link}, event ${race.event?.name})`);
+    }
+    return { eventId: race.event.id, entryId: race.entryId };
+  });
 
   let page!: Page;
   await step("Home", async () => {
@@ -165,6 +186,50 @@ try {
     await page.goto(new URL(`/extractions/${half.id}`, baseUrl).href);
     await expect(page.getByTestId("run-distance").locator(".rd-num")).toHaveText(formatNumber(half.distanceMeters / 1000));
     await expect(page.getByRole("radiogroup", { name: "เลือกข้อมูลที่แสดง" })).toBeVisible();
+    await expect(page.getByTestId("run-race")).toContainText(raceEvent.name);
+  });
+
+  await step("calendar race day", async () => {
+    await page.goto(new URL(`/calendar?date=${raceEvent.firstDate}`, baseUrl).href);
+    await expect(page.locator('[data-cal-day][aria-pressed="true"]').getByTestId("race-flag")).toBeVisible();
+    await expect(page.getByTestId("day-races").locator(`a[href$="/races/${eventId}"]`)).toContainText(raceEvent.name);
+  });
+
+  await step("Medal Cabinet", async () => {
+    await page.goto(new URL("/cabinet", baseUrl).href);
+    const row = page.getByTestId("cabinet-past").locator(`a[href$="/cabinet/entries/${entryId}"]`);
+    await expect(row).toContainText(raceEvent.name);
+    await expect(row).toHaveAttribute("data-status", "finished");
+    await expect(row.locator(".medal")).toBeVisible();
+  });
+
+  await step("Race Entry file", async () => {
+    const jpeg = Buffer.from((await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 8;
+      return canvas.toDataURL("image/jpeg");
+    })).split(",")[1]!, "base64");
+    const path = `/api/v2/race-entries/${entryId}/files`;
+    const upload = (): RequestInit => {
+      const body = new FormData();
+      body.append("file", new Blob([jpeg], { type: "image/jpeg" }), "check.jpg");
+      return { method: "POST", body };
+    };
+    const stored = await signedIn(credentials.session, path, upload());
+    // The body names the reason, such as RACE_FILES_NOT_CONFIGURED.
+    if (stored.status !== 201) throw new Error(`upload returned ${stored.status}: ${redact(await stored.text()).slice(0, 300)}`);
+    const file = (await stored.json()) as { id: string; url: string };
+    try {
+      const read = await signedIn(credentials.session, file.url);
+      if (!read.ok || read.headers.get("content-type") !== "image/jpeg") {
+        throw new Error(`reading the uploaded file returned ${read.status}`);
+      }
+      const anonymous = await fetch(new URL(path, baseUrl), { ...upload(), redirect: "error", signal: AbortSignal.timeout(60_000) });
+      if (anonymous.status !== 401) throw new Error(`upload without a session returned ${anonymous.status}, expected 401`);
+    } finally {
+      const deleted = await signedIn(credentials.session, `/api/v2/race-files/${file.id}`, { method: "DELETE" });
+      if (deleted.status !== 204) throw new Error(`deleting the uploaded file returned ${deleted.status}`);
+    }
   });
 
   await step("Year Wrap", async () => {
@@ -212,6 +277,32 @@ try {
     if (rows.length < 60 || !rows.every((row: unknown[]) => typeof row[hr] === "number")) {
       throw new Error(`expected 60 rows with heart rate, got ${rows.length}`);
     }
+  });
+
+  await step("MCP find_races", async () => {
+    const { events } = await mcp(credentials.mcpToken, "find_races", {
+      q: raceEvent.name, from: raceEvent.firstDate, to: raceEvent.lastDate,
+    });
+    if (!events.some((event: { id: string }) => event.id === eventId)) {
+      throw new Error(`${raceEvent.name} is not found on ${raceEvent.firstDate}`);
+    }
+  });
+
+  await step("MCP get_race_cabinet", async () => {
+    let offset: number | null = null;
+    do {
+      const page: { entries: { id: string; status: string; event: { id: string } }[]; nextOffset: number | null } =
+        await mcp(credentials.mcpToken, "get_race_cabinet", offset === null ? {} : { offset });
+      const entry = page.entries.find((entry) => entry.id === entryId);
+      if (entry) {
+        if (entry.event.id !== eventId || entry.status !== "finished") {
+          throw new Error(`the entry is ${entry.status} on event ${entry.event.id}`);
+        }
+        return;
+      }
+      offset = page.nextOffset;
+    } while (offset !== null);
+    throw new Error("the half marathon's Race Entry is not listed");
   });
 } catch (error) {
   // A page error explains a missing element better than the timeout does.

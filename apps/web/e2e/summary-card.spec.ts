@@ -18,6 +18,7 @@ async function mock(page: Page, runs: Run[]) {
   await page.clock.setFixedTime(NOW);
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
+  await page.route("**/api/v2/race-events?*", route => route.fulfill({ json: { events: [] } }));
   await page.route("**/api/v2/plan**", route => {
     const url = new URL(route.request().url());
     const [from, to] = [url.searchParams.get("from")!, url.searchParams.get("to")!];

@@ -1,4 +1,4 @@
-use crate::{auth::AuthState, error::ApiError, routes};
+use crate::{auth::AuthState, error::ApiError, races::files::RaceFiles, routes};
 use axum::{
     Router,
     extract::State,
@@ -29,15 +29,22 @@ pub struct AppState {
 #[derive(Clone)]
 pub struct MapTiles(pub Option<PathBuf>);
 
-pub fn router(state: AppState, static_dir: PathBuf) -> Router {
-    router_with_map_tiles(state, static_dir, None)
+/// What a server may have besides its database. Each part is off by default.
+#[derive(Clone, Default)]
+pub struct Services {
+    pub map_tiles: Option<PathBuf>,
+    pub race_files: RaceFiles,
 }
 
-pub fn router_with_map_tiles(
-    state: AppState,
-    static_dir: PathBuf,
-    map_tiles: Option<PathBuf>,
-) -> Router {
+pub fn router(state: AppState, static_dir: PathBuf) -> Router {
+    router_with(state, static_dir, Services::default())
+}
+
+pub fn router_with(state: AppState, static_dir: PathBuf, services: Services) -> Router {
+    let Services {
+        map_tiles,
+        race_files,
+    } = services;
     // ServeFile answers Range requests, which PMTiles needs; a missing file is a plain 404.
     let tiles = SetResponseHeader::overriding(
         ServeFile::new(map_tiles.clone().unwrap_or_default()),
@@ -64,6 +71,7 @@ pub fn router_with_map_tiles(
         .route("/healthz", get(health))
         .fallback_service(static_files)
         .layer(axum::Extension(MapTiles(map_tiles)))
+        .layer(axum::Extension(race_files))
         .layer(CompressionLayer::new().gzip(true).br(true))
         // Added after the compression layer on purpose: the archive is ~850 MB and read by byte range,
         // so it must be served raw instead of being compressed per request.

@@ -17,6 +17,11 @@ import { WorkoutKindEmblem } from "./emblem";
 import { RunIcon } from "./run-icon";
 import { Landscape } from "./landscape";
 import { LtSummary } from "./lt-dashboard-card";
+import { getMyRaces } from "../lib/races/api";
+import { splitEntries } from "../lib/races/cabinet";
+import { raceToday } from "../lib/races/dates";
+import type { MyRaces } from "../lib/races/types";
+import { EntryRow } from "./races/cabinet-entry-row";
 import { NavBar } from "./nav-bar";
 import { LargeTitle } from "./large-title";
 import { GarminSyncButton } from "./garmin-sync-button";
@@ -216,6 +221,20 @@ function AiLink() {
   </Section>;
 }
 
+/** The next race, else the latest medal, and the way into the Medal Cabinet. */
+function CabinetSection({ races }: { races: Load<MyRaces> }) {
+  let entry = undefined;
+  if (races.state === "ready") {
+    const { upcoming, past } = splitEntries(races.data.entries, raceToday());
+    entry = upcoming[0] ?? past.find((e) => e.status === "finished");
+  }
+  return <Section id="cabinet" title="ตู้เหรียญ" more={<Link className="dash-more" to="/cabinet">เปิดตู้</Link>}>
+    {races.state === "error" ? <Failed what="ตู้เหรียญ" />
+      : entry ? <ul className="cabinet-shelf"><li><EntryRow entry={entry} to={`/cabinet/entries/${entry.id}`} /></li></ul>
+      : <p className="dash-note">ยังไม่มีเหรียญหรืองานที่กำลังจะแข่ง</p>}
+  </Section>;
+}
+
 /**
  * Signed-in home. Runs, plan and Field-test Threshold load in parallel and the sections under the landscape appear together once all
  * three have answered, so nothing visible moves as data arrives. The run detail payload is never fetched. A finished sync reloads the data, as a pull does.
@@ -227,11 +246,12 @@ export function Dashboard() {
   const runs = useLoad(() => listRuns({ limit: RUN_ROWS }), reloads);
   const plan = useLoad(() => getPlan(monday, datePlus(28)), reloads, [monday]);
   const lt = useLoad(getLtCurrent, reloads);
+  const races = useLoad(getMyRaces, reloads);
   const now = new Date();
   const wrapYear = wrapShortcutYear(todayIso(now));
   // The shortcut appears when its small years request answers; the rest of the body never waits for it.
   const years = useLoad(() => wrapYear === null ? Promise.resolve([]) : listRunYears(), reloads, [wrapYear]);
-  const settled = runs.state !== "loading" && plan.state !== "loading" && lt.state !== "loading";
+  const settled = runs.state !== "loading" && plan.state !== "loading" && lt.state !== "loading" && races.state !== "loading";
   const { ref, style } = useRememberedHeight<HTMLDivElement>("home-body", settled);
   return <PullToRefresh reload={() => setReloads(count => count + 1)}><div className="dashboard" data-testid="dashboard">
     <NavBar title="วันนี้" />
@@ -242,6 +262,7 @@ export function Dashboard() {
         {wrapYear !== null && years.state === "ready" && years.data.includes(wrapYear) ? <YearWrapLink year={wrapYear} /> : null}
         <LatestRuns runs={runs} />
         <NextWorkouts plan={plan} />
+        <CabinetSection races={races} />
         <Section id="lt" title="LT ของคุณ">
           {lt.state === "ready" ? <LtSummary current={lt.data.current} /> : <Failed what="ค่า LT" />}
         </Section>

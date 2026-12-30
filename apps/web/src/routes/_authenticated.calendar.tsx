@@ -5,6 +5,8 @@ import { ShareIconButton } from "../components/share-icon-button";
 import { YearPicker } from "../components/year-wrap/year-picker";
 import { LargeTitle } from "../components/large-title";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
+import { DayEvents, RaceFlag, raceFlagLabel } from "../components/races/day-events";
+import { EventSheet } from "../components/races/event-sheet";
 import { PlanSheet, type PlanEditing } from "../components/plan-sheet";
 import { RunTypesSheet } from "../components/run-types-sheet";
 import { Sheet } from "../components/sheet";
@@ -19,6 +21,9 @@ import { PLAN_TODAY_EVENT } from "../lib/tab-memory";
 import { VelocityTracker } from "../lib/motion";
 import { useOffline } from "../lib/offline";
 import { deletePhase, deleteWorkout, getPlan, saveWorkout, type PlanRange, type PlannedWorkout, type TrainingPhase } from "../lib/plan-api";
+import { listRaceEvents } from "../lib/races/api";
+import { coversDay } from "../lib/races/dates";
+import type { CalendarRaceEvent } from "../lib/races/types";
 import "../calendar.css";
 
 const PHASE_COLORS = ["var(--color-zone-blue)", "var(--color-zone-green)", "var(--color-zone-orange)", "var(--color-zone-purple)"];
@@ -67,6 +72,29 @@ function CalendarPage() {
   rangeRef.current = { from, to };
   const planRef = useRef(plan);
   planRef.current = plan;
+
+  // Race Events load beside the plan, never ahead of it: a failure here costs the flags and the day's races only.
+  const [races, setRaces] = useState<{ from: string; to: string; events: CalendarRaceEvent[] } | null>(null);
+  const [racesFailed, setRacesFailed] = useState(false);
+  const [racesVersion, setRacesVersion] = useState(0);
+  const [addingRace, setAddingRace] = useState(false);
+  const racesRef = useRef<{ loaded: typeof races; version: number }>({ loaded: null, version: 0 });
+  racesRef.current.loaded = races;
+  useEffect(() => {
+    const { loaded, version } = racesRef.current;
+    if (loaded && version === racesVersion && loaded.from <= from && to <= loaded.to) return;
+    let current = true;
+    listRaceEvents(from, to).then(
+      (events) => { if (current) { racesRef.current.version = racesVersion; setRaces({ from, to, events }); setRacesFailed(false); } },
+      () => { if (current) setRacesFailed(true); },
+    );
+    return () => { current = false; };
+  }, [from, to, racesVersion]);
+  const eventsOn = (day: string) => races?.events.filter((event) => coversDay(event, day)) ?? [];
+  const racesOf = (day: string) => {
+    const events = eventsOn(day);
+    return { count: events.length, mine: events.some((event) => event.mine) };
+  };
 
   // Every reload (first load and after each save, toggle or delete) is dropped when the page has moved to another range meanwhile.
   const load = useCallback(async (isCurrent: () => boolean = () => true) => {
@@ -221,15 +249,17 @@ function CalendarPage() {
             const d = infoOf(day);
             const isSel = day === selected;
             const dots = d.marks.filter(m => m.kind !== "Rest");
+            const race = racesOf(day);
             return <button key={day} type="button" className="cal-day-btn" style={{ gridColumn: c + 1 }} data-cal-mday
               data-selected={isSel || undefined} data-today={day === today || undefined} data-outside={monthOf(day) !== month || undefined}
-              aria-pressed={isSel} aria-current={day === today ? "date" : undefined} aria-label={dayLabel(day, d, today, isSel)} tabIndex={isSel ? 0 : -1}
+              aria-pressed={isSel} aria-current={day === today ? "date" : undefined} aria-label={dayLabel(day, d, today, isSel) + raceFlagLabel(race)} tabIndex={isSel ? 0 : -1}
               onClick={() => goDay(day, "week")}>
               <span className="cal-num" aria-hidden="true">{Number(day.slice(8))}</span>
               <span className="cal-dots" aria-hidden="true">
                 {dots.slice(0, MAX_DOTS).map(m => <i key={m.key} data-done={m.done || undefined} />)}
                 {dots.length > MAX_DOTS ? <span className="cal-more">+</span> : null}
               </span>
+              {race.count ? <RaceFlag races={race} /> : null}
             </button>;
           })}
           {row.map(s => <div key={s.phase.id} className="cal-mband" data-cal-phase={s.phase.id} style={{ gridColumn: `${s.from + 1} / ${s.to + 2}`, ["--cal-phase" as string]: phaseColor(s.phase) }}>
@@ -242,7 +272,7 @@ function CalendarPage() {
       <p className="cal-month-sum">{ready ? (monthItems.length ? `ทำแล้ว ${monthItems.filter(isDone).length} จาก ${monthItems.length} รายการ` : "เดือนนี้ยังไม่มีแผน") : "\u00a0"}</p>
       {ready ? <WeeklyPlanChart weeks={plan.weeks} /> : null}
     </section> : <section key="week" className="cal-fade" aria-label="สัปดาห์">
-      <WeekStrip ref={strip} start={start} selected={selected} today={today} info={infoOf} onSelect={goDay} onPage={delta => goDay(addDays(selected, 7 * delta))} />
+      <WeekStrip ref={strip} start={start} selected={selected} today={today} info={infoOf} races={racesOf} onSelect={goDay} onPage={delta => goDay(addDays(selected, 7 * delta))} />
       <div className="cal-summary" aria-live="polite">
         <p className="cal-sum-line">
           <span className="cal-sum-km">{week
@@ -271,15 +301,20 @@ function CalendarPage() {
           <button type="button" className="cal-text-btn cal-add" disabled={offline} title={reason} onClick={add}>เพิ่มรายการ</button>
         </div>}
       </section>
+      <DayEvents key={selected} events={eventsOn(selected)} />
+      {racesFailed ? <p className="race-note">โหลดงานวิ่งไม่สำเร็จ <button type="button" className="cal-text-btn" onClick={() => setRacesVersion((v) => v + 1)}>ลองใหม่</button></p> : null}
     </section>}
 
     {adding ? <Sheet title="เพิ่ม" onClose={() => setAdding(false)} testId="cal-add-sheet">
       <ul className="cal-actions">
         <li><button type="button" onClick={() => { setAdding(false); setEditing({ type: "workout", item: null, date: selected }); }}>เพิ่มรายการซ้อม</button></li>
         <li><button type="button" onClick={() => { setAdding(false); setEditing({ type: "phase", item: null, date: selected }); }}>เพิ่มช่วงฝึก</button></li>
+        <li><button type="button" onClick={() => { setAdding(false); setAddingRace(true); }}>เพิ่มงานวิ่ง</button></li>
         <li><button type="button" onClick={() => { setAdding(false); setManagingTypes(true); }}>จัดการประเภท</button></li>
       </ul>
     </Sheet> : null}
+    {addingRace ? <EventSheet event={null} preset={{ firstDate: selected, lastDate: selected }} onClose={() => setAddingRace(false)}
+      onSaved={(event) => { setAddingRace(false); setRacesVersion((v) => v + 1); if (event) goDay(event.firstDate, "week"); }} /> : null}
     {editing ? <PlanSheet editing={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} onDelete={() => setDeleting(editing)} /> : null}
     {managingTypes ? <RunTypesSheet onClose={() => setManagingTypes(false)} onChanged={() => void load()} /> : null}
     {deleting ? <ConfirmDeleteDialog title={deleting.type === "workout" ? "ลบรายการซ้อมนี้?" : "ลบช่วงฝึกนี้?"} description={deleting.type === "workout" ? (deleting.item as PlannedWorkout).title : (deleting.item as TrainingPhase).name} confirmLabel="ลบรายการ" busy={busy} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} />

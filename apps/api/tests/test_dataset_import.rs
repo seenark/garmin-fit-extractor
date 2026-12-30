@@ -1,3 +1,4 @@
+// The dataset imports, and its Race Events are matched to its race runs as their shapes intend.
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode, header},
@@ -81,6 +82,66 @@ async fn send(app: &axum::Router, request: Request<Body>) -> (StatusCode, Value)
         .await
         .unwrap();
     (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+/// Adds the manifest's Race Events, marks their runs as Race and checks what matching says about each:
+/// chosen for the half and for one of the two events of a day, only suggested for a DNF and a midnight start.
+async fn race_events_match_their_runs(
+    app: &axum::Router,
+    cookie: &str,
+    manifest: &Value,
+    ids: &[String],
+) {
+    let request = |method: &str, path: String, body: Option<Value>| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .unwrap()
+    };
+    let events = manifest["raceEvents"].as_array().unwrap();
+    for event in events {
+        let mut body = event.clone();
+        body.as_object_mut().unwrap().remove("runs");
+        let (status, added) = send(
+            app,
+            request("POST", "/api/v2/race-events".into(), Some(body)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{added}");
+    }
+    // Every account starts with a "Race" Run Type.
+    let (status, types) = send(app, request("GET", "/api/v2/run-types".into(), None)).await;
+    assert_eq!(status, StatusCode::OK, "{types}");
+    let types = types["items"].as_array().unwrap();
+    let race = types.iter().find(|kind| kind["name"] == "Race").unwrap();
+
+    let runs = manifest["runs"].as_array().unwrap();
+    for event in events {
+        for case in event["runs"].as_array().unwrap() {
+            let at = runs.iter().position(|run| run["case"] == *case).unwrap();
+            let body = serde_json::json!({"runTypeId": race["id"]});
+            let path = format!("/api/v2/runs/{}/run-type", ids[at]);
+            let (status, set) = send(app, request("PUT", path, Some(body))).await;
+            assert_eq!(status, StatusCode::OK, "{set}");
+
+            let path = format!("/api/v2/runs/{}/race", ids[at]);
+            let (status, found) = send(app, request("GET", path, None)).await;
+            assert_eq!(status, StatusCode::OK, "{found}");
+            if case == "half-marathon" || case == "same-day" {
+                assert_eq!(found["link"], "auto", "{case} {found}");
+                assert_eq!(found["event"]["name"], event["name"], "{case}");
+            } else {
+                assert!(found["link"].is_null(), "{case} {found}");
+                assert_eq!(
+                    found["suggestions"][0]["event"]["name"], event["name"],
+                    "{case} {found}"
+                );
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -167,6 +228,13 @@ async fn every_dataset_file_imports_and_becomes_ready() {
             assert_ne!(detail["localDate"], utc_date);
         }
     }
+
+    race_events_match_their_runs(&app, &cookie, &manifest, &ids).await;
+    sqlx::query("DELETE FROM race_events WHERE added_by=$1")
+        .bind(owner.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
 
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(owner.to_string())

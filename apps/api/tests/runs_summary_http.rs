@@ -3,7 +3,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use garmin_fit_extractor_api::{
-    app::{AppState, router_with_map_tiles},
+    app::{AppState, Services, router_with},
     auth::{AuthState, hash_token},
     db,
     runs::{jobs, store},
@@ -35,14 +35,17 @@ async fn app(map_tiles: Option<PathBuf>) -> (axum::Router, PgPool) {
     );
     verification.close().await;
     let pool = db::connect(&url).await.unwrap();
-    let app = router_with_map_tiles(
+    let app = router_with(
         AppState {
             db: pool.clone(),
             auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
-        map_tiles,
+        Services {
+            map_tiles,
+            ..Default::default()
+        },
     );
     (app, pool)
 }

@@ -91,4 +91,14 @@ describe("races", () => {
     expect(draw(rows, 3)).toContain('data-wrap="best"');
     expect(draw(rows, 3)).toContain("10K");
   });
+
+  test("a linked Race is classed by its Race Distance and compared there; the printed time and pace stay the watch's", () => {
+    const linked = { raceEvent: { id: "e", distanceMeters: 21_100, link: "confirmed" as const } };
+    const data = build([row("2025-01-01", 21.1, 6600), row("2025-03-01", 21.6, 6480, "Race", linked)])!;
+    expect(data.medals.map((m) => m.distanceClass)).toEqual(["HALF", "HALF"]);
+    const medal = data.medals[1]!;
+    expect(medal).toMatchObject({ pb: true, distanceMeters: 21_600, timerSeconds: 6480, paceSecondsPerKm: 300 });
+    // Unlinked, the same recording is classed by the watch.
+    expect(build([row("2025-03-01", 21.6, 6480)])!.medals[0]!.distanceClass).toBe("22K");
+  });
 });

@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 import { WEEKDAYS, addDays, dayLabel, weekDays, type DayInfo } from "../lib/calendar-model";
 import { dragAxis, pageTarget } from "../lib/calendar-swipe";
+import { RaceFlag, raceFlagLabel, type DayRaces } from "./races/day-events";
 import { VelocityTracker, spring } from "../lib/motion";
 
 const MAX_DOTS = 3;
@@ -23,6 +24,7 @@ interface WeekStripProps {
   selected: string;
   today: string;
   info: (day: string) => DayInfo;
+  races: (day: string) => DayRaces;
   onSelect: (day: string) => void;
   /** A swipe settled on the next (+1) or previous (-1) week. */
   onPage: (delta: -1 | 1) => void;
@@ -32,7 +34,7 @@ interface WeekStripProps {
  * Three weeks side by side (previous, shown, next) in a track one screen wide. A sideways drag moves the track 1:1 once it passes 10px;
  * on release the flick is projected and the track springs to the nearest week. The release of a drag is never a tap on a day.
  */
-export function WeekStrip({ ref, start, selected, today, info, onSelect, onPage }: WeekStripProps) {
+export function WeekStrip({ ref, start, selected, today, info, races, onSelect, onPage }: WeekStripProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const x = useRef(0);
@@ -118,14 +120,16 @@ export function WeekStrip({ ref, start, selected, today, info, onSelect, onPage 
             const d = info(day);
             const isSel = day === selected;
             const dots = d.marks.filter(m => m.kind !== "Rest");
+            const race = races(day);
             return <button key={day} type="button" className="cal-day-btn" data-cal-day data-selected={isSel || undefined} data-today={day === today || undefined}
-              aria-pressed={isSel} aria-current={day === today ? "date" : undefined} aria-label={dayLabel(day, d, today, isSel)} tabIndex={isSel ? 0 : -1} onClick={() => onSelect(day)}>
+              aria-pressed={isSel} aria-current={day === today ? "date" : undefined} aria-label={dayLabel(day, d, today, isSel) + raceFlagLabel(race)} tabIndex={isSel ? 0 : -1} onClick={() => onSelect(day)}>
               <span className="cal-wd" aria-hidden="true">{WEEKDAYS[i]}</span>
               <span className="cal-num" aria-hidden="true">{Number(day.slice(8))}</span>
               <span className="cal-dots" aria-hidden="true">
                 {dots.slice(0, MAX_DOTS).map(m => <i key={m.key} data-done={m.done || undefined} />)}
                 {dots.length > MAX_DOTS ? <span className="cal-more">+</span> : null}
               </span>
+              {race.count ? <RaceFlag races={race} /> : null}
             </button>;
           })}
         </div>;

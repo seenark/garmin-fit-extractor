@@ -9,7 +9,8 @@ const run: RunDetail = {
   summary: { distanceMeters: 21_100, timerTimeSeconds: 6300, elapsedTimeSeconds: 6360, movingTimeSeconds: null, averageSpeedMps: 3.3, averagePaceSecondsPerKm: 300, averageHeartRateBpm: 148, averagePowerWatts: null, averageCadenceStepsPerMinute: null },
   processing: { status: "processing", stale: false, updateFailed: false, errorCode: null },
   localDate: "2026-12-02", matchedWorkout: { title: "Long Run", kind: "Run" }, routeShape: null,
-  raceName: { name: "บางแสน 21", source: "shared" },
+  raceName: { name: "บางแสน 21", source: "event" },
+  raceEvent: { id: "race-event", distanceMeters: 21_100, link: "confirmed" },
   view: { laps: [], timerEvents: [], series: { gapSeconds: 5, originalCount: 0, lines: [] }, deviceReportedThresholds: [], warnings: [] },
 };
 

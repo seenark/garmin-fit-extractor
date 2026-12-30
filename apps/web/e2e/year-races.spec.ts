@@ -10,7 +10,7 @@ const OPTIONS_KEY = "runner-garage.year-wrap-options.v1";
 const MAP_WAIT = { timeout: 60_000 };
 test.describe.configure({ timeout: 180_000 });
 
-type RaceName = { name: string; source: "own" | "shared" };
+type RaceName = { name: string; source: "own" | "event" };
 type Run = {
   distanceMeters: number; timerTimeSeconds: number; raceName?: RaceName;
   runType?: string;
@@ -26,6 +26,12 @@ const AT_SEA = { north: 10.51, south: 10.49, west: 100.99, east: 101.01 };
 
 const runId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 
+const raceEvent = (id: string, name: string) => ({
+  id, name, firstDate: "2026-01-10", lastDate: "2026-01-10", province: "TH-10", country: null, city: null, venue: null, pin: null,
+  surface: null, link: null, cover: null, version: 1, distances: [{ id: `${id}-10k`, meters: 10_000, name: null, startDate: null, startTime: null }],
+});
+const noEvent = { raceName: null, event: null, distanceId: null, entryId: null, link: null, suggestions: [], question: null };
+
 // Stand-in for the APIs the screen reads and the one it writes; their contracts are covered by the API's own HTTP tests.
 async function mock(page: Page, runs: Run[] = RACES) {
   // Only the date is fixed: frames and timers run as usual.
@@ -34,6 +40,7 @@ async function mock(page: Page, runs: Run[] = RACES) {
   await page.route("**/api/v2/garmin/sync/latest", (route) => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
   await page.route("**/api/v2/runs/years", (route) => route.fulfill({ json: { years: [2026] } }));
   await page.route("**/api/v2/shoes", (route) => route.fulfill({ json: { shoes: [] } }));
+  await page.route("**/api/v2/runs/*/race", (route) => route.fulfill({ json: noEvent }));
   await page.route("**/api/v2/runs/summary**", (route) => route.fulfill({ json: { from: "2026-01-01", to: "2026-12-31", items: runs.map((run, i) => {
     const frame = run.frame === undefined ? frameOf(i * 8) : run.frame;
     const type = run.runType ?? "Race";
@@ -223,29 +230,34 @@ test("closing the settings on a name still being saved keeps the save buttons of
   await expect(picture(page)).toHaveAttribute("aria-label", /งานช้า กรุงเทพฯ/);
 });
 
-test("marks a name from other runners, and leaving it as it is sends nothing", async ({ page }) => {
-  await mock(page, [{ ...RACES[0]!, raceName: { name: "งานจากเพื่อน", source: "shared" } }, RACES[1]!]);
-  const puts: string[] = [];
-  await page.route("**/api/v2/runs/*/race-name", (route) => {
-    const { raceName } = route.request().postDataJSON() as { raceName: string };
-    puts.push(raceName);
-    return route.fulfill({ json: { raceName: { name: raceName, source: "own" } } });
+test("shows each Race's event in the settings, and changing it renames the clip without reading the year again", async ({ page }) => {
+  const before = raceEvent("before", "งานในคลัง"), after = raceEvent("after", "งานที่ใช่จริง");
+  await mock(page, [{ ...RACES[0]!, raceName: { name: before.name, source: "event" } }, RACES[1]!]);
+  let years = 0;
+  page.on("request", (request) => { if (request.url().includes("/api/v2/runs/summary")) years += 1; });
+  const sent: unknown[] = [];
+  await page.route(`**/api/v2/runs/${runId(0)}/race`, (route) => {
+    if (route.request().method() !== "PUT") {
+      return route.fulfill({ json: { ...noEvent, raceName: { name: before.name, source: "event" }, event: before, distanceId: "before-10k", link: "auto", suggestions: [{ event: after, distanceId: "after-10k", reasons: ["วันตรงกัน"] }] } });
+    }
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...noEvent, raceName: { name: after.name, source: "event" }, event: after, distanceId: "after-10k", entryId: "entry", link: "confirmed" } });
   });
+  await page.route("**/api/v2/race-events/search**", (route) => route.fulfill({ json: { events: [] } }));
   await openResting(page);
-  await expect(picture(page)).toHaveAttribute("aria-label", /งานจากเพื่อน กรุงเทพฯ/);
+  await expect(picture(page)).toHaveAttribute("aria-label", /งานในคลัง กรุงเทพฯ/);
   await page.getByTestId("wrap-settings").click();
-  const shared = settings(page).getByRole("textbox", { name: /กรุงเทพฯ · 10 km/ });
-  await expect(shared).toHaveValue("งานจากเพื่อน");
-  await expect(shared).toHaveAccessibleDescription("จากนักวิ่งคนอื่น");
-  await expect(settings(page)).toContainText("ช่วยเติมให้นักวิ่งคนอื่น");
+  await expect(settings(page)).toContainText("ระบบเลือกให้");
+  // The field holds only the runner's own name, never the event's.
+  await expect(settings(page).getByRole("textbox", { name: /กรุงเทพฯ · 10 km/ })).toHaveValue("");
+  const loaded = years;
+  await settings(page).getByRole("button", { name: "เปลี่ยนงาน" }).click();
+  await page.getByTestId("run-race-picker").getByRole("button", { name: /งานที่ใช่จริง/ }).click();
 
-  await shared.focus();
-  // Leaving the first field for the second, then naming that one: only its save may have gone out.
-  const own = settings(page).getByRole("textbox", { name: /กรุงเทพฯ · 21\.1 km/ });
-  await own.fill("งานของฉัน");
-  await own.press("Enter");
-  await expect(picture(page)).toHaveAttribute("aria-label", /งานของฉัน กรุงเทพฯ/);
-  expect(puts).toEqual(["งานของฉัน"]);
+  await expect(picture(page)).toHaveAttribute("aria-label", /งานที่ใช่จริง กรุงเทพฯ/);
+  await expect(settings(page)).toContainText("งานที่ใช่จริง");
+  expect(sent).toEqual([{ eventId: "after", distanceId: "after-10k" }]);
+  expect(years).toBe(loaded);
 });
 
 test("the settings set the clip's length and are kept across a reload", async ({ page }) => {

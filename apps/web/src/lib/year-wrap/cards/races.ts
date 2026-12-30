@@ -32,7 +32,11 @@ export const MAX_MEDALS = 6;
 
 const paceOf = (row: SummaryRow): number | null =>
   row.timerTimeSeconds !== null && (row.distanceMeters ?? 0) > 0 ? row.timerTimeSeconds / (row.distanceMeters! / 1000) : null;
-const classOf = (row: SummaryRow) => shorthand(row.distanceMeters !== null ? { value: String(row.distanceMeters / 1000), unit: "km" } : undefined);
+/** A linked Race is classed by the organiser's distance, so a half the watch recorded as 21.34 km stays a half. */
+const classOf = (row: SummaryRow) => {
+  const meters = row.raceEvent?.distanceMeters ?? row.distanceMeters;
+  return shorthand(meters !== null ? { value: String(meters / 1000), unit: "km" } : undefined);
+};
 const isRace = (row: SummaryRow) => row.runType !== null && isRaceRunType(row.runType.name);
 
 /** Nominal distance of a class label (FULL, HALF, nK); other labels fall back to the run's own distance. */

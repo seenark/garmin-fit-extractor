@@ -13,19 +13,26 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated.index'
+import { Route as AuthenticatedCabinetRouteImport } from './routes/_authenticated.cabinet'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated.calendar'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated.history'
 import { Route as AuthenticatedLtRouteImport } from './routes/_authenticated.lt'
+import { Route as AuthenticatedRunnersRouteImport } from './routes/_authenticated.runners'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated.settings'
 import { Route as AuthenticatedShoesRouteImport } from './routes/_authenticated.shoes'
 import { Route as AuthenticatedSummaryRouteImport } from './routes/_authenticated.summary'
 import { Route as AuthenticatedExtractionsIdRouteImport } from './routes/_authenticated.extractions.$id'
 import { Route as AuthenticatedLtProtocolRouteImport } from './routes/_authenticated.lt_.protocol'
+import { Route as AuthenticatedRacesIdRouteImport } from './routes/_authenticated.races_.$id'
+import { Route as AuthenticatedRacesModerateRouteImport } from './routes/_authenticated.races_.moderate'
+import { Route as AuthenticatedRunnersIdRouteImport } from './routes/_authenticated.runners_.$id'
 import { Route as AuthenticatedShoesIdRouteImport } from './routes/_authenticated.shoes_.$id'
 import { Route as AuthenticatedShoesUnassignedRouteImport } from './routes/_authenticated.shoes_.unassigned'
 import { Route as AuthenticatedWrapYearRouteImport } from './routes/_authenticated.wrap.$year'
+import { Route as AuthenticatedCabinetEntriesIdRouteImport } from './routes/_authenticated.cabinet_.entries.$id'
 import { Route as AuthenticatedExtractionsIdShareRouteImport } from './routes/_authenticated.extractions_.$id.share'
 import { Route as AuthenticatedShoesIdShareRouteImport } from './routes/_authenticated.shoes_.$id_.share'
+import { Route as AuthenticatedRunnersIdEntriesEntryIdRouteImport } from './routes/_authenticated.runners_.$id_.entries.$entryId'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
@@ -46,6 +53,11 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedCabinetRoute = AuthenticatedCabinetRouteImport.update({
+  id: '/cabinet',
+  path: '/cabinet',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedCalendarRoute = AuthenticatedCalendarRouteImport.update({
   id: '/calendar',
   path: '/calendar',
@@ -59,6 +71,11 @@ const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
 const AuthenticatedLtRoute = AuthenticatedLtRouteImport.update({
   id: '/lt',
   path: '/lt',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedRunnersRoute = AuthenticatedRunnersRouteImport.update({
+  id: '/runners',
+  path: '/runners',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
@@ -87,6 +104,22 @@ const AuthenticatedLtProtocolRoute = AuthenticatedLtProtocolRouteImport.update({
   path: '/lt/protocol',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedRacesIdRoute = AuthenticatedRacesIdRouteImport.update({
+  id: '/races_/$id',
+  path: '/races/$id',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedRacesModerateRoute =
+  AuthenticatedRacesModerateRouteImport.update({
+    id: '/races_/moderate',
+    path: '/races/moderate',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedRunnersIdRoute = AuthenticatedRunnersIdRouteImport.update({
+  id: '/runners_/$id',
+  path: '/runners/$id',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedShoesIdRoute = AuthenticatedShoesIdRouteImport.update({
   id: '/shoes_/$id',
   path: '/shoes/$id',
@@ -103,6 +136,12 @@ const AuthenticatedWrapYearRoute = AuthenticatedWrapYearRouteImport.update({
   path: '/wrap/$year',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedCabinetEntriesIdRoute =
+  AuthenticatedCabinetEntriesIdRouteImport.update({
+    id: '/cabinet_/entries/$id',
+    path: '/cabinet/entries/$id',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedExtractionsIdShareRoute =
   AuthenticatedExtractionsIdShareRouteImport.update({
     id: '/extractions_/$id/share',
@@ -115,62 +154,89 @@ const AuthenticatedShoesIdShareRoute =
     path: '/shoes/$id/share',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedRunnersIdEntriesEntryIdRoute =
+  AuthenticatedRunnersIdEntriesEntryIdRouteImport.update({
+    id: '/runners_/$id_/entries/$entryId',
+    path: '/runners/$id/entries/$entryId',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/privacy': typeof PrivacyRoute
   '/sign-in': typeof SignInRoute
+  '/cabinet': typeof AuthenticatedCabinetRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/lt': typeof AuthenticatedLtRoute
+  '/runners': typeof AuthenticatedRunnersRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shoes': typeof AuthenticatedShoesRoute
   '/summary': typeof AuthenticatedSummaryRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
   '/lt/protocol': typeof AuthenticatedLtProtocolRoute
+  '/races/$id': typeof AuthenticatedRacesIdRoute
+  '/races/moderate': typeof AuthenticatedRacesModerateRoute
+  '/runners/$id': typeof AuthenticatedRunnersIdRoute
   '/shoes/$id': typeof AuthenticatedShoesIdRoute
   '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/wrap/$year': typeof AuthenticatedWrapYearRoute
+  '/cabinet/entries/$id': typeof AuthenticatedCabinetEntriesIdRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
   '/shoes/$id/share': typeof AuthenticatedShoesIdShareRoute
+  '/runners/$id/entries/$entryId': typeof AuthenticatedRunnersIdEntriesEntryIdRoute
 }
 export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/sign-in': typeof SignInRoute
+  '/cabinet': typeof AuthenticatedCabinetRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/lt': typeof AuthenticatedLtRoute
+  '/runners': typeof AuthenticatedRunnersRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shoes': typeof AuthenticatedShoesRoute
   '/summary': typeof AuthenticatedSummaryRoute
   '/': typeof AuthenticatedIndexRoute
   '/extractions/$id': typeof AuthenticatedExtractionsIdRoute
   '/lt/protocol': typeof AuthenticatedLtProtocolRoute
+  '/races/$id': typeof AuthenticatedRacesIdRoute
+  '/races/moderate': typeof AuthenticatedRacesModerateRoute
+  '/runners/$id': typeof AuthenticatedRunnersIdRoute
   '/shoes/$id': typeof AuthenticatedShoesIdRoute
   '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/wrap/$year': typeof AuthenticatedWrapYearRoute
+  '/cabinet/entries/$id': typeof AuthenticatedCabinetEntriesIdRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
   '/shoes/$id/share': typeof AuthenticatedShoesIdShareRoute
+  '/runners/$id/entries/$entryId': typeof AuthenticatedRunnersIdEntriesEntryIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/privacy': typeof PrivacyRoute
   '/sign-in': typeof SignInRoute
+  '/_authenticated/cabinet': typeof AuthenticatedCabinetRoute
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
   '/_authenticated/lt': typeof AuthenticatedLtRoute
+  '/_authenticated/runners': typeof AuthenticatedRunnersRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shoes': typeof AuthenticatedShoesRoute
   '/_authenticated/summary': typeof AuthenticatedSummaryRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/extractions/$id': typeof AuthenticatedExtractionsIdRoute
   '/_authenticated/lt_/protocol': typeof AuthenticatedLtProtocolRoute
+  '/_authenticated/races_/$id': typeof AuthenticatedRacesIdRoute
+  '/_authenticated/races_/moderate': typeof AuthenticatedRacesModerateRoute
+  '/_authenticated/runners_/$id': typeof AuthenticatedRunnersIdRoute
   '/_authenticated/shoes_/$id': typeof AuthenticatedShoesIdRoute
   '/_authenticated/shoes_/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/_authenticated/wrap/$year': typeof AuthenticatedWrapYearRoute
+  '/_authenticated/cabinet_/entries/$id': typeof AuthenticatedCabinetEntriesIdRoute
   '/_authenticated/extractions_/$id/share': typeof AuthenticatedExtractionsIdShareRoute
   '/_authenticated/shoes_/$id_/share': typeof AuthenticatedShoesIdShareRoute
+  '/_authenticated/runners_/$id_/entries/$entryId': typeof AuthenticatedRunnersIdEntriesEntryIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -178,56 +244,77 @@ export interface FileRouteTypes {
     | '/'
     | '/privacy'
     | '/sign-in'
+    | '/cabinet'
     | '/calendar'
     | '/history'
     | '/lt'
+    | '/runners'
     | '/settings'
     | '/shoes'
     | '/summary'
     | '/extractions/$id'
     | '/lt/protocol'
+    | '/races/$id'
+    | '/races/moderate'
+    | '/runners/$id'
     | '/shoes/$id'
     | '/shoes/unassigned'
     | '/wrap/$year'
+    | '/cabinet/entries/$id'
     | '/extractions/$id/share'
     | '/shoes/$id/share'
+    | '/runners/$id/entries/$entryId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/privacy'
     | '/sign-in'
+    | '/cabinet'
     | '/calendar'
     | '/history'
     | '/lt'
+    | '/runners'
     | '/settings'
     | '/shoes'
     | '/summary'
     | '/'
     | '/extractions/$id'
     | '/lt/protocol'
+    | '/races/$id'
+    | '/races/moderate'
+    | '/runners/$id'
     | '/shoes/$id'
     | '/shoes/unassigned'
     | '/wrap/$year'
+    | '/cabinet/entries/$id'
     | '/extractions/$id/share'
     | '/shoes/$id/share'
+    | '/runners/$id/entries/$entryId'
   id:
     | '__root__'
     | '/_authenticated'
     | '/privacy'
     | '/sign-in'
+    | '/_authenticated/cabinet'
     | '/_authenticated/calendar'
     | '/_authenticated/history'
     | '/_authenticated/lt'
+    | '/_authenticated/runners'
     | '/_authenticated/settings'
     | '/_authenticated/shoes'
     | '/_authenticated/summary'
     | '/_authenticated/'
     | '/_authenticated/extractions/$id'
     | '/_authenticated/lt_/protocol'
+    | '/_authenticated/races_/$id'
+    | '/_authenticated/races_/moderate'
+    | '/_authenticated/runners_/$id'
     | '/_authenticated/shoes_/$id'
     | '/_authenticated/shoes_/unassigned'
     | '/_authenticated/wrap/$year'
+    | '/_authenticated/cabinet_/entries/$id'
     | '/_authenticated/extractions_/$id/share'
     | '/_authenticated/shoes_/$id_/share'
+    | '/_authenticated/runners_/$id_/entries/$entryId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -266,6 +353,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/cabinet': {
+      id: '/_authenticated/cabinet'
+      path: '/cabinet'
+      fullPath: '/cabinet'
+      preLoaderRoute: typeof AuthenticatedCabinetRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/calendar': {
       id: '/_authenticated/calendar'
       path: '/calendar'
@@ -285,6 +379,13 @@ declare module '@tanstack/react-router' {
       path: '/lt'
       fullPath: '/lt'
       preLoaderRoute: typeof AuthenticatedLtRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/runners': {
+      id: '/_authenticated/runners'
+      path: '/runners'
+      fullPath: '/runners'
+      preLoaderRoute: typeof AuthenticatedRunnersRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/settings': {
@@ -322,6 +423,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedLtProtocolRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/races_/$id': {
+      id: '/_authenticated/races_/$id'
+      path: '/races/$id'
+      fullPath: '/races/$id'
+      preLoaderRoute: typeof AuthenticatedRacesIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/races_/moderate': {
+      id: '/_authenticated/races_/moderate'
+      path: '/races/moderate'
+      fullPath: '/races/moderate'
+      preLoaderRoute: typeof AuthenticatedRacesModerateRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/runners_/$id': {
+      id: '/_authenticated/runners_/$id'
+      path: '/runners/$id'
+      fullPath: '/runners/$id'
+      preLoaderRoute: typeof AuthenticatedRunnersIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/shoes_/$id': {
       id: '/_authenticated/shoes_/$id'
       path: '/shoes/$id'
@@ -343,6 +465,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWrapYearRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/cabinet_/entries/$id': {
+      id: '/_authenticated/cabinet_/entries/$id'
+      path: '/cabinet/entries/$id'
+      fullPath: '/cabinet/entries/$id'
+      preLoaderRoute: typeof AuthenticatedCabinetEntriesIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/extractions_/$id/share': {
       id: '/_authenticated/extractions_/$id/share'
       path: '/extractions/$id/share'
@@ -357,41 +486,63 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShoesIdShareRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/runners_/$id_/entries/$entryId': {
+      id: '/_authenticated/runners_/$id_/entries/$entryId'
+      path: '/runners/$id/entries/$entryId'
+      fullPath: '/runners/$id/entries/$entryId'
+      preLoaderRoute: typeof AuthenticatedRunnersIdEntriesEntryIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
   }
 }
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedCabinetRoute: typeof AuthenticatedCabinetRoute
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
   AuthenticatedLtRoute: typeof AuthenticatedLtRoute
+  AuthenticatedRunnersRoute: typeof AuthenticatedRunnersRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedShoesRoute: typeof AuthenticatedShoesRoute
   AuthenticatedSummaryRoute: typeof AuthenticatedSummaryRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedExtractionsIdRoute: typeof AuthenticatedExtractionsIdRoute
   AuthenticatedLtProtocolRoute: typeof AuthenticatedLtProtocolRoute
+  AuthenticatedRacesIdRoute: typeof AuthenticatedRacesIdRoute
+  AuthenticatedRacesModerateRoute: typeof AuthenticatedRacesModerateRoute
+  AuthenticatedRunnersIdRoute: typeof AuthenticatedRunnersIdRoute
   AuthenticatedShoesIdRoute: typeof AuthenticatedShoesIdRoute
   AuthenticatedShoesUnassignedRoute: typeof AuthenticatedShoesUnassignedRoute
   AuthenticatedWrapYearRoute: typeof AuthenticatedWrapYearRoute
+  AuthenticatedCabinetEntriesIdRoute: typeof AuthenticatedCabinetEntriesIdRoute
   AuthenticatedExtractionsIdShareRoute: typeof AuthenticatedExtractionsIdShareRoute
   AuthenticatedShoesIdShareRoute: typeof AuthenticatedShoesIdShareRoute
+  AuthenticatedRunnersIdEntriesEntryIdRoute: typeof AuthenticatedRunnersIdEntriesEntryIdRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedCabinetRoute: AuthenticatedCabinetRoute,
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
   AuthenticatedLtRoute: AuthenticatedLtRoute,
+  AuthenticatedRunnersRoute: AuthenticatedRunnersRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedShoesRoute: AuthenticatedShoesRoute,
   AuthenticatedSummaryRoute: AuthenticatedSummaryRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedExtractionsIdRoute: AuthenticatedExtractionsIdRoute,
   AuthenticatedLtProtocolRoute: AuthenticatedLtProtocolRoute,
+  AuthenticatedRacesIdRoute: AuthenticatedRacesIdRoute,
+  AuthenticatedRacesModerateRoute: AuthenticatedRacesModerateRoute,
+  AuthenticatedRunnersIdRoute: AuthenticatedRunnersIdRoute,
   AuthenticatedShoesIdRoute: AuthenticatedShoesIdRoute,
   AuthenticatedShoesUnassignedRoute: AuthenticatedShoesUnassignedRoute,
   AuthenticatedWrapYearRoute: AuthenticatedWrapYearRoute,
+  AuthenticatedCabinetEntriesIdRoute: AuthenticatedCabinetEntriesIdRoute,
   AuthenticatedExtractionsIdShareRoute: AuthenticatedExtractionsIdShareRoute,
   AuthenticatedShoesIdShareRoute: AuthenticatedShoesIdShareRoute,
+  AuthenticatedRunnersIdEntriesEntryIdRoute:
+    AuthenticatedRunnersIdEntriesEntryIdRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(

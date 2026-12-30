@@ -32,6 +32,8 @@ pub struct UserProfile {
     pub privacy_version: Option<String>,
     /// Derived: `privacy_version != PRIVACY_VERSION`.
     pub privacy_consent_required: bool,
+    /// Looks after the Race Event library.
+    pub race_editor: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

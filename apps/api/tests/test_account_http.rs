@@ -392,3 +392,52 @@ async fn one_account_that_admin_can_switch_off_and_reset_replaces() {
     let output = command(&["someone@example.test"], Some(ORIGIN));
     assert!(!output.status.success() && output.stdout.is_empty());
 }
+
+#[tokio::test]
+async fn race_writes_of_the_test_account_reach_no_one_else() {
+    let _turn = ACCOUNT.lock().await;
+    let (app, pool) = app().await;
+    let other = other_runner(&pool).await;
+    let issued = issue(&[]);
+    let unique = Uuid::new_v4().simple().to_string();
+    let event = |name: &str| {
+        json!({"name": format!("{name} {}", &unique[20..]), "firstDate": "1907-03-04",
+            "lastDate": "1907-03-04", "province": "TH-20", "distances": [{"meters": 10_000}]})
+    };
+    let request = Request::post("/api/v2/race-events")
+        .header(
+            header::COOKIE,
+            format!("garmin_fit_session={}", other.session),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(event("จริง").to_string()))
+        .unwrap();
+    let (status, real) = send(&app, request).await;
+    assert_eq!(status, StatusCode::CREATED, "{real}");
+
+    let change = json!({"operations": [{"op": "edit_event", "eventId": real["id"], "version": 1, "venue": "x"}]});
+    let (_, result) = tool(&app, &issued.token, "apply_race_changes", change).await;
+    assert_eq!(result["isError"], true, "{result}");
+    assert!(
+        result.to_string().contains("TEST_ACCOUNT_LIMITED"),
+        "{result}"
+    );
+
+    let mut add = event("ทดสอบ");
+    add["op"] = json!("add_event");
+    add["notDuplicate"] = json!(true);
+    let added = ok_tool(
+        &app,
+        &issued.token,
+        "apply_race_changes",
+        json!({"operations": [add]}),
+    )
+    .await;
+    let id = added["results"][0]["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/v2/race-events/{id}");
+    assert_eq!(get(&app, &path, &issued.session).await.0, StatusCode::OK);
+    assert_eq!(
+        get(&app, &path, &other.session).await.0,
+        StatusCode::NOT_FOUND
+    );
+}

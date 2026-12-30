@@ -25,6 +25,19 @@ FIT_EPOCH = datetime(1989, 12, 31, tzinfo=timezone.utc)
 BANGKOK = timezone(timedelta(hours=7))
 HOME = (10.5, 101.0)  # open water in the Gulf of Thailand
 FAR = (11.3, 101.6)  # more than 100 km from every other run
+# Race places, open water too: each more than 30 km from the others, so no event is suggested for another's run.
+DNF_PLACE = (10.0, 101.0)
+PAIR_PLACE = (10.0, 101.6)
+MIDNIGHT_PLACE = (9.5, 101.3)
+# Library events: (name, run case that starts where the event does, days the event is after that run,
+# official meters, run cases that belong to it). All carry a real province code and a pin, as they lie at sea.
+RACE_EVENTS = (
+    ("ฮาล์ฟอ่าวสมมติ", "half-marathon", 0, 21100, ["half-marathon"]),
+    ("ครึ่งมาราธอนเกาะสมมติ", "dnf", 0, 21100, ["dnf"]),
+    ("เที่ยงคืนรันสมมติ", "before-midnight", 1, 10000, ["before-midnight"]),
+    ("สิบโลทุ่นสมมติ", "same-day", 0, 10000, ["same-day"]),
+    ("ห้าโลทุ่นสมมติ", "same-day", 0, 5000, []),
+)
 METERS_PER_DEGREE = 111_320
 SEMICIRCLES = 2**31 / 180
 VERTICES = 720
@@ -154,7 +167,7 @@ def plan_runs(monday):
     runs = [
         ("duration-plan", "duration-plan", start(0, 7, 10), 6000, 2400, 5, loop, HOME, False),
         ("early-morning", "early-morning", start(7, 5, 20), 5000, 1800, 5, block, HOME, False),
-        ("half-marathon", "half-marathon", start(15, 5, 0), 21100, 9000, 1, loop, HOME, False),
+        ("half-marathon", "half-marathon", start(15, 5, 0), 21340, 9000, 1, loop, HOME, False),
         ("out-and-back", "out-and-back", start(19, 8, 0), 8000, 2880, 5, out_and_back, HOME, False),
         ("far-away", "far-away", start(23, 16, 0), 7000, 2520, 5, eight, FAR, False),
         ("overlapping-laps", "overlapping-laps", start(30, 18, 0), 5000, 1700, 5, knot, HOME, True),
@@ -167,7 +180,25 @@ def plan_runs(monday):
         center = (HOME[0] + (k % 5 - 2) * 0.008, HOME[1] + (k % 7 - 3) * 0.006)
         runs.append((f"ordinary-{k + 1:02}", "ordinary", start(7 * k + 3, *((5, 40), (6, 30), (17, 30))[k % 3]),
                      meters, seconds, 5, shapes[k % len(shapes)], center, False))
+    # Appended last, so the runs above keep their place in the sequence.
+    runs += [
+        ("dnf", "dnf", start(26, 6, 0), 12040, 4500, 5, out_and_back, DNF_PLACE, False),
+        ("same-day", "same-day", start(33, 6, 0), 10040, 3300, 5, block, PAIR_PLACE, False),
+        ("before-midnight", "before-midnight", start(48, 23, 50), 10050, 3600, 5, loop, MIDNIGHT_PLACE, False),
+    ]
     return runs
+
+
+def race_events(starts):
+    """`starts` maps a run case to its Thai start date and first position."""
+    events = []
+    for name, case, days_after, meters, cases in RACE_EVENTS:
+        day, (lat, lon) = starts[case]
+        day = (day + timedelta(days=days_after)).isoformat()
+        events.append({"name": name, "firstDate": day, "lastDate": day, "province": "TH-20",
+                       "pin": {"lat": round(lat / SEMICIRCLES, 6), "lon": round(lon / SEMICIRCLES, 6)},
+                       "distances": [{"meters": meters}], "runs": cases})
+    return events
 
 
 def main():
@@ -179,9 +210,12 @@ def main():
     monday = reference - timedelta(days=reference.weekday())
     arguments.out.mkdir(parents=True, exist_ok=True)
     entries = []
+    starts = {}
     digest = hashlib.sha256()
     for k, (stem, case, start, meters, seconds, step, shape, center, overlap) in enumerate(plan_runs(monday)):
         at = route(shape, k, meters, center) if shape else None
+        if at:
+            starts[case] = start.date(), at(0)
         content = activity(start, meters, seconds, step, k, at, overlap)
         (arguments.out / f"{stem}.fit").write_bytes(content)
         digest.update(content)
@@ -189,10 +223,12 @@ def main():
                         "startTimeUtc": start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "startDateBangkok": start.date().isoformat(), "distanceMeters": meters,
                         "timerSeconds": seconds, "hasGps": at is not None})
+    events = race_events(starts)
+    digest.update(json.dumps(events).encode())
     # The digest marks which dataset an account holds, so a changed case is loaded without waiting a week.
     title = f"Test data {digest.hexdigest()[:8]}: easy 45 minutes"
     manifest = {"version": 1, "referenceDate": reference.isoformat(), "referenceWeekStart": monday.isoformat(),
-                "runs": entries,
+                "runs": entries, "raceEvents": events,
                 "plannedWorkouts": [{"date": monday.isoformat(), "kind": "Run",
                                      "title": title, "targetDurationSeconds": 2700}]}
     (arguments.out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

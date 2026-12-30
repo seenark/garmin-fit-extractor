@@ -28,6 +28,24 @@ pub struct GarminConfig {
     pub mcp_sync_wait: std::time::Duration,
 }
 
+/// The S3 store of race files (`GARMIN_FIT_S3_*`). Without it file requests answer 503.
+#[derive(Clone)]
+pub struct RaceFilesConfig {
+    pub endpoint: String,
+    pub bucket: String,
+    pub access_key: String,
+    pub secret_key: String,
+}
+
+impl std::fmt::Debug for RaceFilesConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RaceFilesConfig")
+            .field("endpoint", &self.endpoint)
+            .field("bucket", &self.bucket)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for GarminConfig {
     fn default() -> Self {
         Self {
@@ -57,6 +75,9 @@ pub struct Config {
     pub google: Option<GoogleConfig>,
     pub garmin: GarminConfig,
     pub map_tiles: Option<PathBuf>,
+    pub race_files: Option<RaceFilesConfig>,
+    /// The most race files and images may take for the whole app (`GARMIN_FIT_RACE_FILES_MAX_GB`).
+    pub race_files_max_bytes: i64,
 }
 
 #[derive(Debug, Error)]
@@ -77,6 +98,12 @@ pub enum ConfigError {
     InvalidGarminBaseUrl,
     #[error("ADMIN_PASSWORD_HASH must be an argon2id PHC string (see the admin-hash binary)")]
     InvalidAdminPasswordHash,
+    #[error(
+        "GARMIN_FIT_S3_ENDPOINT, GARMIN_FIT_S3_ACCESS_KEY and GARMIN_FIT_S3_SECRET_KEY must be set together"
+    )]
+    InvalidRaceFilesConfig,
+    #[error("GARMIN_FIT_RACE_FILES_MAX_GB must be a whole number of gigabytes")]
+    InvalidRaceFilesLimit,
 }
 
 impl Config {
@@ -140,6 +167,26 @@ impl Config {
             _ => None,
         };
 
+        let race_files = match [
+            nonempty_env("GARMIN_FIT_S3_ENDPOINT"),
+            nonempty_env("GARMIN_FIT_S3_ACCESS_KEY"),
+            nonempty_env("GARMIN_FIT_S3_SECRET_KEY"),
+        ] {
+            [None, None, None] => None,
+            [Some(endpoint), Some(access_key), Some(secret_key)] => Some(RaceFilesConfig {
+                endpoint,
+                bucket: nonempty_env("GARMIN_FIT_S3_BUCKET")
+                    .unwrap_or_else(|| "race-files".to_owned()),
+                access_key,
+                secret_key,
+            }),
+            _ => return Err(ConfigError::InvalidRaceFilesConfig),
+        };
+        let race_files_max_bytes = nonempty_env("GARMIN_FIT_RACE_FILES_MAX_GB")
+            .map_or(Ok(20), |value| value.trim().parse::<u32>())
+            .map_err(|_| ConfigError::InvalidRaceFilesLimit)?;
+        let race_files_max_bytes = i64::from(race_files_max_bytes) << 30;
+
         Ok(Self {
             garmin: GarminConfig {
                 encryption_key,
@@ -150,6 +197,8 @@ impl Config {
             bind,
             database_url,
             map_tiles: nonempty_env("GARMIN_FIT_MAP_TILES").map(PathBuf::from),
+            race_files,
+            race_files_max_bytes,
             static_dir,
             google,
             app_origin,

@@ -1,0 +1,51 @@
+/* Runners: the cabinet list, a runner's page and one of their entries. Tokens only. */
+.runners-page { gap: var(--space-md); min-width: 0; }
+.runners-page h1 { overflow-wrap: anywhere; }
+.runner-search { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.runner-search label { flex-basis: 100%; }
+.runner-search input.field-control { -webkit-appearance: none; appearance: none; flex: 1; width: 0; }
+.runner-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.runner-clear { font-size: 1.5rem; line-height: 1; margin: 0; min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+.runner-sub { color: var(--color-muted); font-size: var(--text-sm); margin: 0; overflow-wrap: anywhere; }
+.runner-list, .runner-pbs, .runner-covers, .runner-photos, .runner-documents { list-style: none; margin: 0; padding: 0; }
+.runner-list { display: grid; gap: var(--space-sm); }
+.runner-more { min-block-size: 2.75rem; }
+
+.runner-card { background: var(--color-surface); border-radius: 0.75rem; box-shadow: var(--lift); display: grid; gap: var(--space-xs); min-width: 0; padding: var(--space-sm); position: relative; }
+.runner-head { align-items: center; display: flex; gap: var(--space-sm); min-width: 0; }
+.runner-who { display: grid; flex: 1; min-width: 0; }
+.runner-link { color: var(--color-ink); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; text-decoration: none; }
+.runner-link::after { border-radius: 0.75rem; content: ""; inset: 0; position: absolute; }
+.runner-link:focus-visible { outline: none; }
+.runner-link:focus-visible::after { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -2px; }
+.runner-when { align-self: flex-start; flex: none; }
+
+/* A letter on a text-safe colour: the paper colour reads on each in both themes. */
+.runner-face { background: var(--color-pace); block-size: 2.75rem; border-radius: 50%; color: var(--color-paper); display: grid; flex: none; font-weight: var(--font-weight-semibold); inline-size: 2.75rem; object-fit: cover; place-items: center; }
+.runner-face[data-tone="1"] { background: var(--color-hr); }
+.runner-face[data-tone="2"] { background: var(--color-power); }
+.runner-face[data-tone="3"] { background: var(--color-cadence); }
+.runner-face[data-tone="4"] { background: var(--color-elevation); }
+
+.runner-pbs { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.runner-pbs li { background: var(--color-fill); border-radius: var(--radius-pill); font-size: var(--text-sm); font-variant-numeric: tabular-nums; padding: 0 var(--space-xs); }
+
+.runner-covers { display: grid; gap: var(--space-xs); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.runner-covers a { color: inherit; display: block; position: relative; text-decoration: none; z-index: 1; }
+.runner-covers .race-cover[data-size="card"] { aspect-ratio: 3 / 4; }
+/* A third of a phone wide: the drawn cover keeps only the name. */
+.runner-covers .race-drawn-text { padding: var(--space-2xs); }
+.runner-covers .race-drawn-name { font-size: var(--text-sm); }
+.runner-covers .race-drawn-name ~ *, .runner-covers .race-drawn-date { display: none; }
+
+.runner-year { font-family: var(--font-display); font-size: var(--text-xl); font-weight: var(--font-weight-semibold); margin: 0 0 var(--space-2xs); }
+
+.runner-badge { background: var(--color-accent-soft); border-radius: var(--radius-pill); color: var(--color-accent-strong); font-size: var(--text-sm); font-weight: var(--font-weight-semibold); justify-self: start; margin: 0; padding: 0 var(--space-xs); }
+.runner-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.runner-results > div { border-block-end: var(--rule-thin) solid var(--color-rule); min-width: 0; padding-block: var(--space-xs); }
+.runner-results dt { color: var(--color-muted); font-size: var(--text-sm); }
+.runner-results dd { font-family: var(--font-display); font-size: var(--text-xl); font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); margin: 0; overflow-wrap: anywhere; }
+.runner-photos { display: grid; gap: var(--space-2xs); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.runner-photos button { aspect-ratio: 1; background: var(--color-paper-2); border: 0; display: block; inline-size: 100%; margin: 0; overflow: hidden; padding: 0; }
+.runner-photos img { block-size: 100%; inline-size: 100%; object-fit: cover; }
+.runner-documents a { align-items: center; display: flex; min-block-size: 2.75rem; }

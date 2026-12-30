@@ -417,7 +417,17 @@ async fn list_exposes_only_identity_fields_and_filters_by_status() {
         .unwrap();
     let mut keys: Vec<_> = ours.as_object().unwrap().keys().cloned().collect();
     keys.sort();
-    assert_eq!(keys, ["createdAt", "displayName", "email", "id", "status"]);
+    assert_eq!(
+        keys,
+        [
+            "createdAt",
+            "displayName",
+            "email",
+            "id",
+            "raceEditor",
+            "status"
+        ]
+    );
     assert!(!users.iter().any(|user| user["id"] == approved.to_string()));
 
     let (_, _, all) = send(&app, "GET", "/api/admin/users", Some(&admin), None, None).await;
@@ -838,5 +848,15 @@ async fn audit_pages_newest_first_and_exposes_no_run_data() {
         .cloned()
         .collect();
     keys.sort();
-    assert_eq!(keys, ["createdAt", "displayName", "email", "id", "status"]);
+    assert_eq!(
+        keys,
+        [
+            "createdAt",
+            "displayName",
+            "email",
+            "id",
+            "raceEditor",
+            "status"
+        ]
+    );
 }

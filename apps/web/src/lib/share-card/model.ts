@@ -17,7 +17,7 @@ export interface ShareInput extends MetricSource {
   localDate: string | null;
   routeShape: RunDetail["routeShape"];
   matchedWorkout: RunDetail["matchedWorkout"];
-  /** The Race Name of this run, own or shared; null when it has none. */
+  /** The Race Name of this run, own or its event's; null when it has none. */
   raceName: string | null;
   /** Rendered Map Context for this revision's route, once the share screen has made it. Not part of the pinned run data. */
   mapImage?: MapContextImage | null;

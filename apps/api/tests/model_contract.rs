@@ -83,6 +83,7 @@ fn current_user_serializes_with_camel_case_profile_fields() {
             status: UserStatus::Approved,
             privacy_version: None,
             privacy_consent_required: true,
+            race_editor: false,
         }),
     };
 
@@ -95,7 +96,8 @@ fn current_user_serializes_with_camel_case_profile_fields() {
                 "displayName": "Alice",
                 "status": "Approved",
                 "privacyVersion": null,
-                "privacyConsentRequired": true
+                "privacyConsentRequired": true,
+                "raceEditor": false
             }
         })
     );

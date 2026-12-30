@@ -3,7 +3,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use garmin_fit_extractor_api::{
-    app::{AppState, router_with_map_tiles},
+    app::{AppState, Services, router_with},
     auth::{AuthState, hash_token},
     db,
     model::Analysis,
@@ -52,14 +52,17 @@ async fn app_with_map_tiles(map_tiles: Option<PathBuf>) -> (axum::Router, PgPool
     .unwrap();
     sqlx::query("INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000Z')")
         .bind(hash_token(&token)).bind(owner.to_string()).bind(db::created_at_now()).execute(&pool).await.unwrap();
-    let app = router_with_map_tiles(
+    let app = router_with(
         AppState {
             db: pool.clone(),
             auth: Arc::new(AuthState::new(None)),
             app_origin: None,
         },
         PathBuf::from("nonexistent-test-static"),
-        map_tiles,
+        Services {
+            map_tiles,
+            ..Default::default()
+        },
     );
     (app, pool, owner, token)
 }
