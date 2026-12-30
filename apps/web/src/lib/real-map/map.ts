@@ -119,7 +119,10 @@ async function openArchive(url: string): Promise<Archive> {
   const [{ default: maplibre }, { PMTiles }] = await Promise.all([import("maplibre-gl"), import("pmtiles")]);
   // Its own instance and protocol: the library remembers a failed header, and the Share Card's map must not be touched by a retry here.
   const tiles = new PMTiles(url);
-  const header = await tiles.getHeader();
+  // The library puts no time limit on it, and every later opening would wait for the same answer.
+  const { promise: late, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(() => reject(mapFailure()), STALL_MS);
+  const header = await Promise.race([tiles.getHeader(), late]).finally(() => clearTimeout(timer));
   const archive: Archive = {
     url, protocol: `real-map-${++opened}`, tiles,
     minzoom: header.minZoom, maxzoom: header.maxZoom, bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],

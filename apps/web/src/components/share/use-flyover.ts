@@ -48,7 +48,7 @@ export function useFlyover({ activityId, revisionId, routeShape, chosen, onChoos
   useEffect(() => {
     if (!wanted || answer || asked.current === key) return;
     asked.current = key;
-    void ask(activityId, routeShape).then((found) => setAnswered({ key, answer: found }));
+    void ask(activityId, routeShape).then((found) => { if (asked.current === key) setAnswered({ key, answer: found }); });
   }, [wanted, answer, key]);
 
   useEffect(() => {

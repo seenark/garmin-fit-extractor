@@ -79,7 +79,7 @@ const DRAW = { from: 3, to: 6 };
 const during = (seconds: number, { from, to }: { from: number; to: number }) => smooth((seconds - from) / (to - from));
 const LIT: readonly number[] = [1];
 /** Frame pixels the map's edge fades over where its tiles end. */
-const EDGE_FADE = 24;
+const EDGE_FADE = 96;
 
 /** `drawn`: share of the route run by then. `words`: how far the words have faded in. */
 export function flyoverMoment(progress: number) {

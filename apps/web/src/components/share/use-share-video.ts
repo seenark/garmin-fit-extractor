@@ -8,7 +8,7 @@ interface Props {
   disabled?: boolean; filename?: string; onNote: (text: string | null, alert: boolean) => void;
 }
 
-type Outcome = { failed: string } | "shareFailed" | "ready" | "shared";
+type Outcome = { failed: string; /** The save to start again when only the map failed. */ again?: "download" | "share" } | "shareFailed" | "ready" | "shared";
 
 const MP4 = "video/mp4";
 const canShareMp4 = (name: string) => typeof navigator.canShare === "function" && typeof navigator.share === "function"
@@ -89,7 +89,7 @@ export function useShareVideo({ source, disabled = false, filename = "run-card.m
         setOutcome(failure instanceof DOMException && failure.name === "NotAllowedError" ? "ready" : "shareFailed");
       }
     } catch (failure) {
-      if (!controller.signal.aborted) setOutcome(failure instanceof MapFailure ? { failed: failure.message } : { failed: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง" });
+      if (!controller.signal.aborted) setOutcome(failure instanceof MapFailure ? { failed: failure.message, again: failure.kind === "map" ? mode : undefined } : { failed: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง" });
     } finally {
       if (running.current === controller) {
         running.current = null;
@@ -99,6 +99,7 @@ export function useShareVideo({ source, disabled = false, filename = "run-card.m
   }
 
   const rendering = progress !== null;
+  const again = typeof outcome === "object" ? outcome?.again : undefined;
   const unsupported = codec === null;
   const note = typeof outcome === "object" && outcome ? { text: outcome.failed, alert: true }
     : outcome === "shareFailed" ? { text: "แชร์วิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true }
@@ -117,6 +118,8 @@ export function useShareVideo({ source, disabled = false, filename = "run-card.m
     start: () => void start("download"),
     /** Present only when the browser reports it can share an MP4 file. */
     share: shareable && !unsupported ? () => void start("share") : undefined,
+    /** Present after a save whose map failed to load. */
+    retry: again && (() => void start(again)),
     disabled: disabled || rendering || codec === undefined || unsupported,
     busy: rendering,
     title: unsupported ? noteText ?? undefined : undefined,

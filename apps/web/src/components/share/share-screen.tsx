@@ -92,7 +92,7 @@ export function ShareScreen({ detail, back }: Props) {
   const newer = detail.revisionId !== pinned.revisionId;
   const notice = error || downloadError ? null : flyover.notice;
   const message = error ?? downloadError ?? (notice ? FLYOVER_TEXT[notice] : videoNote?.alert ? videoNote.text : status || videoNote?.text) ?? "";
-  const retry = error ? () => setAttempt(attempt + 1) : notice === "failed" ? () => flyover.choose("flyover") : null;
+  const retry = error ? () => setAttempt(attempt + 1) : notice === "failed" ? () => flyover.choose("flyover") : downloadError || notice ? null : video.retry ?? null;
   const context: ToolContext = {
     pinned, options: shown, photo, map, onChange: change, onStyle: flyover.choose, flyoverBlocked: flyover.blocked,
     defaultTitle: defaultShareTitle(pinned),
@@ -101,7 +101,7 @@ export function ShareScreen({ detail, back }: Props) {
   return <ShareModal
     search={back}
     testId="share-screen"
-    center={<button type="button" className="quiet share-play" disabled={!png || flyover.holding} onClick={() => setPlayCount(playCount + 1)}>
+    center={<button type="button" className="quiet share-play" disabled={!png || flyover.holding || Boolean(rendering && source.backdrop)} onClick={() => setPlayCount(playCount + 1)}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>Replay
     </button>}
     trailing={<ShareSaveMenu
@@ -114,7 +114,7 @@ export function ShareScreen({ detail, back }: Props) {
       <ShareLive input={input} options={shown} photo={photo} source={source} attempt={attempt} visible={!settled && !flyover.holding} />
       {png ? <img className="share-preview" src={png.url} alt="ภาพตัวอย่างการ์ดแชร์" hidden={!settled} /> : null}
       {rendering && !png && !flyover.holding ? <p role="status">กำลังสร้างภาพตัวอย่าง…</p> : null}
-      {png ? <ShareReplay source={source} playCount={playCount} /> : null}
+      {png ? <ShareReplay source={source} playCount={playCount} attempt={attempt} /> : null}
       {flyover.asking ? <p className="share-stage-notice" role="status">กำลังโหลดแผนที่…</p> : null}
     </div>
     <p className="share-status" role={error || downloadError || notice || videoNote?.alert ? "alert" : "status"}>{message}{retry ? <> <button type="button" className="quiet" onClick={retry}>ลองอีกครั้ง</button></> : null}</p>

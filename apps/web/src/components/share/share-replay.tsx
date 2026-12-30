@@ -4,13 +4,13 @@ import { drawSharePhoto } from "../../lib/share-card/raster";
 import { SHARE_VIDEO } from "../../lib/share-card/video-file";
 import type { FrameBackdrop, FrameSource } from "./frame-source";
 
-interface Props { source: FrameSource; /** Each increment plays the Replay once. */ playCount: number }
+interface Props { source: FrameSource; /** Each increment plays the Replay once. */ playCount: number; /** Each increment is a retry of the still, which makes an old failure here stale. */ attempt?: number }
 
 /** A wait this long for the moving background is said on screen. */
 const STALL_NOTICE_MS = 400;
 
 /** Replay of the Share Video over the preview. Frames are inline SVG using the page's loaded Kanit faces, so no per-frame raster is needed. */
-export function ShareReplay({ source, playCount }: Props) {
+export function ShareReplay({ source, playCount, attempt = 0 }: Props) {
   const [playing, setPlaying] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -98,7 +98,7 @@ export function ShareReplay({ source, playCount }: Props) {
     settle();
     setFailure(null);
     setPlaying(false);
-  }, [source]);
+  }, [source, attempt]);
 
   return <div className="share-replay" hidden={!playing && !stalled && !failure} data-playing={playing || undefined}>
     <canvas ref={under} aria-hidden="true" />

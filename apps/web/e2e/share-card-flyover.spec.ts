@@ -113,7 +113,7 @@ async function expectSaved(page: Page, size: [number, number]) {
   return saved;
 }
 
-test("Flyover shows the run on the map and saves that picture, also after a Replay and in another size", async ({ page }) => {
+test("Flyover shows the run on the map and saves that picture, also after a Replay and in the other sizes", async ({ page }) => {
   await open(page);
   await pickFlyover(page);
   await expectMap(page);
@@ -133,11 +133,13 @@ test("Flyover shows the run on the map and saves that picture, also after a Repl
   expect(await apart(page, before, await expectSaved(page, [1080, 1920]))).toBeLessThan(16);
 
   await tab(page, "ขนาด");
-  const story = await preview(page).getAttribute("src");
-  await page.getByRole("radiogroup", { name: "ขนาดภาพ" }).getByRole("radio", { name: /1:1/ }).click();
-  await redrawn(page, story);
-  await expectMap(page);
-  await expectSaved(page, [1080, 1080]);
+  for (const [name, height] of [[/4:5/, 1350], [/1:1/, 1080]] as const) {
+    const shown = await preview(page).getAttribute("src");
+    await page.getByRole("radiogroup", { name: "ขนาดภาพ" }).getByRole("radio", { name }).click();
+    await redrawn(page, shown);
+    await expectMap(page);
+    await expectSaved(page, [1080, height]);
+  }
 });
 
 test("Flyover's video lasts 8 seconds at the card's size", async ({ page }) => {
@@ -243,7 +245,7 @@ test("tiles that fail show a retry, and nothing with a hole in it can be saved",
   const video = saveSheet(page).getByRole("button", { name: "บันทึกวิดีโอ" });
   await expect(video).toBeEnabled();
   await video.click();
-  await expect(mapAlert(page)).toBeVisible(MAP_WAIT);
+  await expect(mapAlert(page).getByRole("button", { name: "ลองอีกครั้ง" })).toBeVisible(MAP_WAIT);
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();
   await expect(video).toBeEnabled();
   expect(downloads).toBe(0);
