@@ -142,6 +142,8 @@ test("a confirmed event can be unlinked", async ({ page }) => {
   await expect(button(page, "ใช่ งานนี้")).toHaveCount(0);
   await button(page, "เลิกผูกงาน").click();
   await expect(section(page)).toContainText("ยังไม่ได้เลือกงานวิ่ง");
+  // The entry may be gone with the link.
+  await expect(section(page).getByRole("link", { name: "ดูการแข่งของฉัน" })).toHaveCount(0);
   expect(writes).toEqual([{ method: "DELETE", path: "race", body: null }]);
 });
 

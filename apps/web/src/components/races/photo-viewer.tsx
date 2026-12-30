@@ -31,6 +31,8 @@ export function PhotoViewer({ files, index, onClose, downloadOriginal }: PhotoVi
   const go = (to: number) => {
     const target = Math.max(0, Math.min(files.length - 1, to));
     strip.current!.scrollTo({ left: target * strip.current!.clientWidth, behavior: "instant" });
+    // The scroll event comes a frame later; the next key must already count from here.
+    setCurrent(target);
   };
   const file = files[current];
 

@@ -26,7 +26,7 @@ export function DeleteAccountDialog({ email, onCancel }: { email: string; onCanc
   return (
     <ConfirmDeleteDialog
       title="ลบบัญชี"
-      description={`ข้อมูลทั้งหมดของคุณ (การวิ่ง แผนซ้อม คีย์ Garmin และการเชื่อมต่อ AI) จะถูกลบถาวรและกู้คืนไม่ได้ การลบบัญชีคือการถอนความยินยอม เราจะเก็บบันทึกการลบ (อีเมลและเวลา) ไว้เป็นหลักฐานว่าลบแล้ว${error ? ` — ${error}` : ""}`}
+      description={`ข้อมูลทั้งหมดของคุณ (การวิ่ง แผนซ้อม การแข่งและไฟล์ที่อัปโหลด ตู้เหรียญ คีย์ Garmin และการเชื่อมต่อ AI) จะถูกลบถาวรและกู้คืนไม่ได้ การลบบัญชีคือการถอนความยินยอม เราจะเก็บบันทึกการลบ (อีเมลและเวลา) ไว้เป็นหลักฐานว่าลบแล้ว${error ? ` — ${error}` : ""}`}
       confirmLabel="ลบบัญชีถาวร"
       confirmationPhrase={email}
       confirmationPrompt={`พิมพ์อีเมล ${email} เพื่อยืนยัน`}

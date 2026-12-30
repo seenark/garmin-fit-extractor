@@ -53,7 +53,7 @@ export function CabinetSettings({ cabinet, onClose, onSaved }: { cabinet: MyCabi
   return <Sheet title="ตั้งค่าตู้เหรียญ" onClose={onClose} testId="cabinet-settings" closeButton={false}>
     <form className="plan-form" onSubmit={(event) => { void submit(event); }}>
       {cabinet.name ? null : <div className="cabinet-explain">
-        <p><b>ตั้งชื่อแล้ว นักวิ่งทุกคนที่เข้าสู่ระบบจะค้นหาคุณเจอ</b> (เมื่อเปิด public)</p>
+        <p><b>ตั้งชื่อแล้ว นักวิ่งทุกคนที่เข้าสู่ระบบจะค้นหาคุณเจอ</b> (เมื่อเปิด public และมีการแข่งที่คนอื่นเห็นได้อย่างน้อยหนึ่งรายการ)</p>
         <p>เขาเห็น: ชื่อและรูปของตู้ การแข่งที่เป็น public หลังวันแข่ง ระยะ เวลา อันดับ PB และรูปกับใบประกาศที่เป็น public</p>
         <p>ที่ยังเป็นของคุณคนเดียว: อีเมล ชื่อ Google หัวใจ GPS กิจกรรมวิ่ง เอกสารก่อนแข่ง เลข BIB และการแข่งที่ยังไม่ถึง (เว้นแต่คุณเปิดเอง)</p>
       </div>}

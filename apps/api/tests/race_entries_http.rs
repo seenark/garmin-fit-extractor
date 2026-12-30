@@ -427,3 +427,165 @@ async fn races_on_no_event_are_listed_until_confirmed() {
     let mine = ok(&app, "GET", "/api/v2/race-entries", &who, None).await;
     assert_eq!(mine["unlinkedRaces"], json!([]));
 }
+
+async fn entries(app: &Router, who: &Runner) -> Vec<Value> {
+    let mine = ok(app, "GET", "/api/v2/race-entries", who, None).await;
+    mine["entries"].as_array().unwrap().clone()
+}
+
+async fn unlink(app: &Router, who: &Runner, run: &str) {
+    ok(
+        app,
+        "DELETE",
+        &format!("/api/v2/runs/{run}/race"),
+        who,
+        None,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn correcting_a_wrong_choice_leaves_no_race_nobody_ran() {
+    let (app, pool) = app().await;
+    let (who, viewer) = (runner(&pool).await, runner(&pool).await);
+    let cabinet = ok(
+        &app,
+        "PATCH",
+        "/api/v2/race-cabinet",
+        &who,
+        Some(json!({"name": format!("ตู้ {}", Uuid::new_v4().simple())})),
+    )
+    .await;
+    let theirs = format!("/api/v2/race-cabinets/{}", cabinet["id"].as_str().unwrap());
+    let date = past();
+    let wrong = event(&app, &who, &date, &[10_000]).await;
+    let right = event(&app, &who, &date, &[10_000]).await;
+    let run = race(&app, &pool, &who, &date, 10_000.0, 3_000.0).await;
+
+    confirm(&app, &who, &run, &wrong, false).await;
+    confirm(&app, &who, &run, &right, false).await;
+    let mine = entries(&app, &who).await;
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(mine[0]["event"]["id"], right["id"]);
+    let seen = ok(&app, "GET", &theirs, &viewer, None).await;
+    assert_eq!(seen["entries"].as_array().unwrap().len(), 1, "{seen}");
+
+    unlink(&app, &who, &run).await;
+    assert_eq!(entries(&app, &who).await, Vec::<Value>::new());
+    let seen = ok(&app, "GET", &theirs, &viewer, None).await;
+    assert_eq!(seen["entries"], json!([]), "{seen}");
+}
+
+#[tokio::test]
+async fn unlinking_keeps_what_the_runner_made_or_said() {
+    let (app, pool) = app().await;
+    let who = runner(&pool).await;
+    let date = past();
+
+    // Entered beforehand: only the finish that confirming set is undone.
+    let planned = event(&app, &who, &date, &[10_000]).await;
+    let entry = enter(&app, &who, &planned, 0, json!({})).await;
+    let run = race(&app, &pool, &who, &date, 10_000.0, 3_000.0).await;
+    confirm(&app, &who, &run, &planned, false).await;
+    unlink(&app, &who, &run).await;
+    let path = format!("/api/v2/race-entries/{}", entry["id"].as_str().unwrap());
+    let kept = ok(&app, "GET", &path, &who, None).await;
+    assert_eq!(
+        (&kept["status"], &kept["activityId"]),
+        (&json!("planned"), &Value::Null)
+    );
+
+    // A typed result is the runner's word, the finish with it.
+    let typed = event(&app, &who, &date, &[10_000]).await;
+    let run = race(&app, &pool, &who, &date, 10_000.0, 3_000.0).await;
+    let (_, link) = confirm(&app, &who, &run, &typed, false).await;
+    let path = format!("/api/v2/race-entries/{}", link["entryId"].as_str().unwrap());
+    let result = json!({"officialTimeSeconds": 2990});
+    ok(&app, "PATCH", &path, &who, Some(result)).await;
+    unlink(&app, &who, &run).await;
+    let kept = ok(&app, "GET", &path, &who, None).await;
+    assert_eq!(
+        (&kept["status"], &kept["officialTimeSeconds"]),
+        (&json!("finished"), &json!(2990))
+    );
+
+    // A choice about who sees it keeps the entry, but it was not run.
+    let hidden = event(&app, &who, &date, &[10_000]).await;
+    let run = race(&app, &pool, &who, &date, 10_000.0, 3_000.0).await;
+    let (_, link) = confirm(&app, &who, &run, &hidden, false).await;
+    let path = format!("/api/v2/race-entries/{}", link["entryId"].as_str().unwrap());
+    ok(&app, "PATCH", &path, &who, Some(json!({"isPublic": false}))).await;
+    unlink(&app, &who, &run).await;
+    assert_eq!(
+        ok(&app, "GET", &path, &who, None).await["status"],
+        "planned"
+    );
+}
+
+#[tokio::test]
+async fn a_replaced_run_keeps_the_entry_and_a_deleted_run_keeps_the_finish() {
+    let (app, pool) = app().await;
+    let who = runner(&pool).await;
+    let date = past();
+    let event = event(&app, &who, &date, &[10_000]).await;
+    let full = race(&app, &pool, &who, &date, 10_000.0, 3_000.0).await;
+    let short = race(&app, &pool, &who, &date, 4_000.0, 1_500.0).await;
+    let (_, link) = confirm(&app, &who, &full, &event, false).await;
+    let path = format!("/api/v2/race-entries/{}", link["entryId"].as_str().unwrap());
+    // Sending what is stored says nothing new.
+    ok(
+        &app,
+        "PATCH",
+        &path,
+        &who,
+        Some(json!({"status": "finished"})),
+    )
+    .await;
+
+    let (status, body) = confirm(&app, &who, &short, &event, true).await;
+    assert_eq!(
+        (status, &body["entryId"]),
+        (StatusCode::OK, &link["entryId"])
+    );
+    assert_eq!(
+        ok(&app, "GET", &path, &who, None).await["status"],
+        "planned"
+    );
+    unlink(&app, &who, &short).await;
+    assert_eq!(
+        send(&app, "GET", &path, &who, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let again = race(&app, &pool, &who, &date, 10_000.0, 3_000.0).await;
+    confirm(&app, &who, &again, &event, false).await;
+    delete_run(&app, &pool, &who, &again).await;
+    let mine = entries(&app, &who).await;
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(
+        (&mine[0]["status"], &mine[0]["activityId"]),
+        (&json!("finished"), &Value::Null)
+    );
+}
+
+#[tokio::test]
+async fn a_race_not_yet_run_cannot_be_finished() {
+    let (app, pool) = app().await;
+    let who = runner(&pool).await;
+    let event = event(&app, &who, "2099-06-01", &[10_000]).await;
+    let body = json!({"eventId": event["id"], "status": "finished"});
+    let (status, answer) = send(&app, "POST", "/api/v2/race-entries", &who, Some(body)).await;
+    assert_eq!(
+        (status, &answer["error"]["code"]),
+        (StatusCode::CONFLICT, &json!("RACE_NOT_YET"))
+    );
+    let entry = enter(&app, &who, &event, 0, json!({})).await;
+    let path = format!("/api/v2/race-entries/{}", entry["id"].as_str().unwrap());
+    let (status, answer) = send(&app, "PATCH", &path, &who, Some(json!({"status": "dnf"}))).await;
+    assert_eq!(
+        (status, &answer["error"]["code"]),
+        (StatusCode::CONFLICT, &json!("RACE_NOT_YET"))
+    );
+    let dns = ok(&app, "PATCH", &path, &who, Some(json!({"status": "dns"}))).await;
+    assert_eq!(dns["status"], "dns");
+}

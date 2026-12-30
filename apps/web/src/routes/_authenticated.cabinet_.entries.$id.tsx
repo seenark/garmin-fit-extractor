@@ -41,7 +41,8 @@ function EntryPage() {
   const [error, setError] = useState<string | null>(null);
   const today = raceToday();
   const meters = entry.distance?.meters ?? null;
-  const reload = () => router.invalidate();
+  // `sync`: resolve only when a load has finished, not at once because one is already running.
+  const reload = () => router.invalidate({ sync: true });
 
   async function save(fields: Partial<RaceEntryFields>) {
     setBusy(true); setError(null);

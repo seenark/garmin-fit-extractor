@@ -38,7 +38,11 @@ export function EntryFiles({ entry, usage, onChanged }: { entry: RaceEntry; usag
   const stored = uploads.filter((upload) => upload.fileId !== null);
   const unseen = stored.filter((upload) => !entry.files.some((file) => file.id === upload.fileId)).map((upload) => upload.fileId).join();
   useEffect(() => {
-    if (unseen) void onChanged();
+    if (!unseen) return;
+    let waiting = true;
+    // The first reload may join one that began before this file was stored, so ask again, one at a time and only a few times.
+    void (async () => { for (let ask = 0; ask < 3 && waiting; ask++) await onChanged(); })();
+    return () => { waiting = false; };
   }, [unseen]);
   useEffect(() => {
     for (const upload of stored) if (entry.files.some((file) => file.id === upload.fileId)) queue.dismiss(upload.key);

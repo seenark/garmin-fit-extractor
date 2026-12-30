@@ -84,6 +84,27 @@ test("old races without a run: a result makes a PB, a DNF earns no medal", async
   await expect(pbs).toContainText("45:09");
 });
 
+test("a sheet opened before a result was saved elsewhere changes only what was typed in it", async ({ page }) => {
+  const id = unique();
+  await signIn(page, `race-stale-${id}`);
+  const entry = await enter(page, await addEvent(page, `งานสองแท็บ ${id}`, "2019-03-10", 10_000));
+  await page.goto(`/cabinet/entries/${entry}`);
+  await page.getByTestId("entry-page").getByRole("button", { name: "แก้ไขผล" }).click();
+  const sheet = page.getByTestId("entry-sheet");
+  // What the other tab saves while this sheet is open.
+  const saved = await page.request.patch(`/api/v2/race-entries/${entry}`, { data: { status: "finished", officialTimeSeconds: 3510, rankOverall: 42 } });
+  expect(saved.status()).toBe(200);
+  await sheet.getByLabel("เลข BIB").fill("A123");
+  await sheet.getByRole("button", { name: "บันทึก" }).click();
+  await expect(sheet).toBeHidden();
+
+  const fact = (label: string) => page.getByTestId("entry-page").locator("dl > div").filter({ hasText: label });
+  await expect(fact("BIB")).toContainText("A123");
+  await expect(fact("ผล")).toContainText("จบการแข่ง");
+  await expect(fact("เวลา")).toContainText("58:30");
+  await expect(fact("อันดับรวม")).toContainText("42");
+});
+
 test("deleting an entry names how many files go with it", async ({ page }) => {
   const id = unique();
   const name = `งานจะลบ ${id}`;

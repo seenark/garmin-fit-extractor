@@ -1,5 +1,5 @@
 //! Race Entry writes, the owner's view of them, and PBs.
-use super::{database, events, files, matching, visibility};
+use super::{database, events, files, matching, today, visibility};
 use crate::{error::ApiError, routes::race_name::is_race};
 use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer};
@@ -153,6 +153,12 @@ pub async fn save(
     if !["planned", "finished", "dnf", "dns"].contains(&status.as_str()) {
         return Err(invalid("status must be planned, finished, dnf or dns."));
     }
+    if matches!(status.as_str(), "finished" | "dnf")
+        && (status != row.get::<String, _>("status")
+            || distance != row.get::<Option<String>, _>("distance_id"))
+    {
+        check_started(conn, &event, distance.as_deref()).await?;
+    }
     let bib: Option<String> = body
         .bib
         .unwrap_or_else(|| row.get("bib"))
@@ -196,7 +202,11 @@ pub async fn save(
     let cover: Option<String> = body
         .cover_file_id
         .unwrap_or_else(|| row.get("cover_file_id"));
-    sqlx::query("UPDATE race_entries SET distance_id=$2, status=$3, bib=$4, official_time_seconds=$5, rank_overall=$6, rank_gender=$7, rank_age_group=$8, is_public=$9, show_bib=$10, show_before_race=$11, cover_file_id=$12, updated_at=now() WHERE id=$1")
+    // Saying something about the race makes it the runner's own; any other change still keeps the entry.
+    sqlx::query("UPDATE race_entries SET distance_id=$2, status=$3, bib=$4, official_time_seconds=$5, rank_overall=$6, rank_gender=$7, rank_age_group=$8, is_public=$9, show_bib=$10, show_before_race=$11, cover_file_id=$12, updated_at=now(), \
+        made_by_link=CASE WHEN (status,bib,official_time_seconds,rank_overall,rank_gender,rank_age_group) IS DISTINCT FROM ($3,$4,$5,$6,$7,$8) THEN NULL \
+        WHEN made_by_link='entry' AND (distance_id,is_public,show_bib,show_before_race,cover_file_id) IS DISTINCT FROM ($2,$9,$10,$11,$12) THEN 'status' \
+        ELSE made_by_link END WHERE id=$1")
         .bind(&id)
         .bind(distance)
         .bind(status)
@@ -215,6 +225,29 @@ pub async fn save(
     let after = visibility::snapshot(conn, &id).await?;
     visibility::record_change(conn, &id, before, after).await?;
     Ok(id)
+}
+
+/// A race cannot be finished, or left unfinished, before its first day.
+async fn check_started(
+    conn: &mut PgConnection,
+    event: &str,
+    distance: Option<&str>,
+) -> Result<(), ApiError> {
+    let early: bool = sqlx::query_scalar("SELECT COALESCE(d.start_date,ev.first_date) > $3::date FROM race_events ev LEFT JOIN race_distances d ON d.event_id=ev.id AND d.id=$2 WHERE ev.id=$1")
+        .bind(event)
+        .bind(distance)
+        .bind(today().to_string())
+        .fetch_one(conn)
+        .await
+        .map_err(database)?;
+    if early {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "RACE_NOT_YET",
+            "The race has not started yet: before its day the status can only be planned or dns.",
+        ));
+    }
+    Ok(())
 }
 
 /// Deletes the entry and, by cascade, its files; the run stays.
@@ -323,19 +356,15 @@ pub async fn confirm_run(
         }
         reject(conn, owner, &other, &event).await?;
     }
-    sqlx::query("UPDATE race_entries SET activity_id=NULL, updated_at=now() WHERE owner_id=$1 AND activity_id=$2 AND event_id<>$3")
-        .bind(owner)
-        .bind(activity)
-        .bind(&event)
-        .execute(&mut *conn)
-        .await
-        .map_err(database)?;
+    // Leaving another event undoes what confirming did there.
+    end_link(conn, owner, activity, Some(&event)).await?;
     sqlx::query("DELETE FROM race_rejections WHERE activity_id=$1 AND event_id=$2")
         .bind(activity)
         .bind(&event)
         .execute(&mut *conn)
         .await
         .map_err(database)?;
+    let new = existing.is_none();
     let (id, before) = match existing {
         Some(row) => {
             let id: String = row.get("id");
@@ -347,14 +376,23 @@ pub async fn confirm_run(
             visibility::Snapshot::default(),
         ),
     };
-    sqlx::query("UPDATE race_entries SET activity_id=$2, distance_id=COALESCE($3,distance_id), \
-        status=CASE WHEN status='planned' AND $4::float8 >= $5 * (SELECT meters FROM race_distances WHERE id=COALESCE($3,race_entries.distance_id)) THEN 'finished' ELSE status END, \
-        updated_at=now() WHERE id=$1")
+    // While confirming is all that was said about the entry, its status follows the run. A finish that stayed
+    // after its run was deleted is the runner's record.
+    sqlx::query("WITH e AS (SELECT status, \
+            COALESCE($4::float8 >= $5 * (SELECT meters FROM race_distances WHERE id=COALESCE($3,r.distance_id)), false) AS full_run, \
+            CASE WHEN $6 THEN 'entry' WHEN r.activity_id IS NOT NULL OR r.status='planned' THEN r.made_by_link END AS made \
+            FROM race_entries r WHERE r.id=$1) \
+        UPDATE race_entries SET activity_id=$2, distance_id=COALESCE($3,distance_id), \
+        status=CASE WHEN e.made IS NOT NULL THEN CASE WHEN e.full_run THEN 'finished' ELSE 'planned' END \
+            WHEN e.status='planned' AND e.full_run THEN 'finished' ELSE e.status END, \
+        made_by_link=COALESCE(e.made, CASE WHEN e.status='planned' AND e.full_run THEN 'status' END), \
+        updated_at=now() FROM e WHERE id=$1")
         .bind(&id)
         .bind(activity)
         .bind(distance_id)
         .bind(meters)
         .bind(FINISHED_SHARE)
+        .bind(new)
         .execute(&mut *conn)
         .await
         .map_err(database)?;
@@ -374,13 +412,46 @@ pub async fn unlink_run(
         return Ok(());
     };
     let event = events::lock(conn, &[&event]).await?.remove(0);
-    sqlx::query("UPDATE race_entries SET activity_id=NULL, updated_at=now() WHERE owner_id=$1 AND activity_id=$2")
+    end_link(conn, owner, activity, None).await?;
+    reject(conn, owner, activity, &event).await
+}
+
+/// Takes the run off the entry it is confirmed on, unless that entry is for `staying`, and undoes what confirming
+/// did by itself: an entry it made goes, unless files were added, and a finish it set goes back to planned.
+/// The caller holds the run's and the events' locks.
+async fn end_link(
+    conn: &mut PgConnection,
+    owner: &str,
+    activity: &str,
+    staying: Option<&str>,
+) -> Result<(), ApiError> {
+    // Locked first, so that an upload in progress has stored its file before the files are looked for.
+    let Some(id) = sqlx::query_scalar::<_, String>("SELECT id FROM race_entries WHERE owner_id=$1 AND activity_id=$2 AND event_id IS DISTINCT FROM $3 FOR UPDATE")
         .bind(owner)
         .bind(activity)
+        .bind(staying)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(database)?
+    else {
+        return Ok(());
+    };
+    let deleted = sqlx::query("DELETE FROM race_entries WHERE id=$1 AND made_by_link='entry' AND NOT EXISTS(SELECT 1 FROM race_files WHERE entry_id=$1)")
+        .bind(&id)
         .execute(&mut *conn)
         .await
         .map_err(database)?;
-    reject(conn, owner, activity, &event).await
+    if deleted.rows_affected() > 0 {
+        return Ok(());
+    }
+    let before = visibility::snapshot(conn, &id).await?;
+    sqlx::query("UPDATE race_entries SET activity_id=NULL, status=CASE WHEN made_by_link IS NULL THEN status ELSE 'planned' END, made_by_link=NULL, updated_at=now() WHERE id=$1")
+        .bind(&id)
+        .execute(&mut *conn)
+        .await
+        .map_err(database)?;
+    let after = visibility::snapshot(conn, &id).await?;
+    visibility::record_change(conn, &id, before, after).await
 }
 
 /// Moves every entry of a merged event onto the survivor. A runner on both keeps the survivor's entry: its empty
@@ -433,6 +504,7 @@ pub async fn combine(
             .map_err(database)?;
         sqlx::query("WITH l AS (DELETE FROM race_entries WHERE id=$2 RETURNING *) \
             UPDATE race_entries s SET distance_id=COALESCE(s.distance_id,$3), status=CASE WHEN s.status='planned' THEN l.status ELSE s.status END, \
+            made_by_link=CASE WHEN s.made_by_link IS NOT NULL AND l.made_by_link IS NOT NULL THEN GREATEST(s.made_by_link,l.made_by_link) END, \
             bib=COALESCE(s.bib,l.bib), official_time_seconds=COALESCE(s.official_time_seconds,l.official_time_seconds), \
             rank_overall=COALESCE(s.rank_overall,l.rank_overall), rank_gender=COALESCE(s.rank_gender,l.rank_gender), \
             rank_age_group=COALESCE(s.rank_age_group,l.rank_age_group), activity_id=COALESCE(s.activity_id,l.activity_id), \

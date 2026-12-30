@@ -4,10 +4,9 @@ import "../../race-names.css";
 import { ApiError } from "../../lib/api";
 import { formatApiError } from "../../lib/copy";
 import { isRaceRunType } from "../../lib/emblem";
-import { formatKm } from "../../lib/formatters";
 import { useOffline } from "../../lib/offline";
 import { confirmRunRace, getRunRace, rejectRunRace } from "../../lib/races/api";
-import { nearestDistance } from "../../lib/races/format";
+import { distanceLabel, nearestDistance } from "../../lib/races/format";
 import type { RaceEvent, RaceEventInput, RaceName, RaceSuggestion, RunRace } from "../../lib/races/types";
 import { eventPreset, startProvince } from "../../lib/races/run-preset";
 import type { RunDetail } from "../../lib/runs-types";
@@ -109,7 +108,7 @@ function useEventChoice({ run, date, meters, suggestions, province, onChanged }:
 
 const distanceText = (event: RaceEvent, distanceId: string | null) => {
   const chosen = event.distances.find((distance) => distance.id === distanceId);
-  return (chosen ? [chosen] : event.distances).map((distance) => [distance.name, `${formatKm(distance.meters)} km`].filter(Boolean).join(" ")).join(", ");
+  return (chosen ? [chosen] : event.distances).map((distance) => [distance.name, distanceLabel(distance.meters)].filter(Boolean).join(" ")).join(", ");
 };
 
 /** The `งานวิ่ง` section of the run page. A run that is not a Race shows only the question about a strong match. */

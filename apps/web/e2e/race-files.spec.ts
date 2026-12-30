@@ -105,10 +105,17 @@ test("files: batch upload, one refused and retried, defaults, PDF warning, cover
   await page.keyboard.press("ArrowLeft");
   await expect(viewer).toContainText("1 / 2");
   const touch = await page.context().newCDPSession(page);
-  const swipe = (xDistance: number) => touch.send("Input.synthesizeScrollGesture", { x: 195, y: 420, xDistance, gestureSourceType: "touch" });
-  await swipe(-300);
+  // Real touch events: a synthesized scroll gesture does nothing on a runner without a GPU.
+  async function swipe(x: number, y: number, dx: number, dy: number) {
+    const send = (type: "touchStart" | "touchMove", step: number) =>
+      touch.send("Input.dispatchTouchEvent", { type, touchPoints: [{ x: x + (dx * step) / 10, y: y + (dy * step) / 10, id: 1 }] });
+    await send("touchStart", 0);
+    for (let step = 1; step <= 10; step++) await send("touchMove", step);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await swipe(345, 420, -300, 0);
   await expect(viewer).toContainText("2 / 2");
-  await swipe(300);
+  await swipe(45, 420, 300, 0);
   await expect(viewer).toContainText("1 / 2");
   await page.keyboard.press("Escape");
   await expect(viewer).toBeHidden();
@@ -116,7 +123,7 @@ test("files: batch upload, one refused and retried, defaults, PDF warning, cover
 
   await photo.click();
   await expect(viewer).toBeVisible();
-  await touch.send("Input.synthesizeScrollGesture", { x: 195, y: 250, yDistance: 450, gestureSourceType: "touch" });
+  await swipe(195, 250, 0, 450);
   await expect(viewer).toBeHidden();
 
   await manage("gps.jpg").click();
@@ -124,6 +131,26 @@ test("files: batch upload, one refused and retried, defaults, PDF warning, cover
   await sheet.getByRole("link", { name: /ดาวน์โหลดต้นฉบับ/ }).click();
   const downloaded = await readFile(await (await downloading).path());
   expect(downloaded.equals(jpeg)).toBe(true);
+});
+
+test("twelve files sent together all reach the grid, though each reload answers late", async ({ page }) => {
+  const id = unique();
+  await signIn(page, `race-many-${id}`);
+  const entry = await pastEntry(page, `งานหลายไฟล์ ${id}`);
+  await page.goto(`/cabinet/entries/${entry}`);
+  await expect(page.getByTestId("entry-upload")).toBeVisible();
+  // Each reload is answered with what was stored when it began, a second later, so later uploads finish while it runs.
+  await page.route("**/api/v2/race-entries", async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.fulfill({ response });
+  });
+  await page.getByTestId("entry-upload").locator("input").setInputFiles(
+    Array.from({ length: 12 }, (_, i) => ({ name: `${i + 1}.pdf`, mimeType: "application/pdf", buffer: PDF })));
+  await page.getByTestId("upload-sheet").getByRole("button", { name: "ส่งไฟล์" }).click();
+  await expect(page.getByTestId("race-file")).toHaveCount(12, { timeout: 15_000 });
+  await expect(page.getByRole("list", { name: "กำลังอัปโหลด" })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("another runner gets a copy of a photo without its EXIF, and not the private PDF", async ({ page, browser }) => {

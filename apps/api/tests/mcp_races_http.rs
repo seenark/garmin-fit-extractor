@@ -661,7 +661,9 @@ async fn cabinets_answer_over_mcp_exactly_as_the_web_answers_the_same_runner() {
     let public = enter(&server, &owner, &event(&server, &owner).await).await;
     let private = enter(&server, &owner, &event(&server, &owner).await).await;
     let future = add_event(&server.app, &owner, event_fields(&unique("งาน"), &day(29))).await;
-    let upcoming = enter(&server, &owner, &future).await;
+    // Not run yet, so it is entered as planned.
+    let body = json!({"eventId": future["id"]});
+    let upcoming = id(&web(&server, "POST", "/api/v2/race-entries", &owner, Some(body)).await);
     let name = unique("ตู้");
     apply(
         &server,
@@ -935,4 +937,30 @@ async fn moderation_follows_the_role_at_the_time_of_each_call() {
         let text = err(&server, &write, "find_races", arguments).await;
         assert!(text.contains("NOT_RACE_EDITOR"), "{text}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_from_an_upload_link_keeps_an_unlinked_entry() {
+    let server = server().await;
+    let me = runner(&server.pool).await;
+    let token_ = token(&server, &me, WRITE).await;
+    let event = event(&server, &me).await;
+    let run = run_on(&server, &me, &event).await;
+    let link = json!([{"op": "link_run", "activityId": run, "eventId": event["id"],
+        "distanceId": event["distances"][0]["id"]}]);
+    let entry = id(&apply(&server, &token_, link).await[0]);
+    attach(&server, &token_, &entry, "photo", &jpeg()).await;
+    apply(
+        &server,
+        &token_,
+        json!([{"op": "reject_run", "activityId": run, "confirm": true}]),
+    )
+    .await;
+    let path = format!("/api/v2/race-entries/{entry}");
+    let kept = web(&server, "GET", &path, &me, None).await;
+    assert_eq!(
+        (&kept["status"], &kept["activityId"]),
+        (&json!("planned"), &Value::Null)
+    );
+    assert_eq!(kept["files"].as_array().unwrap().len(), 1, "{kept}");
 }

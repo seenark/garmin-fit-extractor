@@ -20,7 +20,8 @@ All writes go through `apply_race_changes`. Read ids and versions first. Give a 
 - Add an event only after searching: `add_event` needs name, dates, a province (or country and city) and distances. If it answers with similar events, show them and ask; use `apply_race_changes.operations.notDuplicate` only for a different race.
 - `edit_event` and `delete_event` on an event others use come back as proposed: tell the runner a Race Editor decides.
 - `enter_race`, `update_entry` and `delete_entry` keep results. Record only what the runner gave you, never a guess; without an official time the watch time counts.
-- `link_run` confirms a run's event (the run becomes a Race); `reject_run` says it is not that race. Do not pick among suggestions for the runner.
+- `link_run` confirms a run's event (the run becomes a Race); `reject_run` says it is not that race. Moving or unlinking a run undoes what confirming did: an entry it made goes, unless the runner added a result or a file since.
+- Before its first day a race cannot be "finished" or "dnf" (`RACE_NOT_YET`); "planned" and "dns" can. Do not pick among suggestions for the runner.
 - `update_file`, `delete_file`, `update_cabinet` change what others see.
 
 ## Ask before

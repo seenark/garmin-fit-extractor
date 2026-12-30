@@ -95,6 +95,9 @@ CREATE TABLE race_entries (
     -- The run its owner confirmed.
     activity_id TEXT UNIQUE,
     status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'finished', 'dnf', 'dns')),
+    -- What confirming a run did here by itself, undone when the run is moved or unlinked: made the whole entry, or only
+    -- set it to finished. NULL once the runner has said something about the race.
+    made_by_link TEXT CHECK (made_by_link IN ('entry', 'status')),
     bib TEXT CHECK (char_length(bib) BETWEEN 1 AND 20),
     official_time_seconds INTEGER CHECK (official_time_seconds BETWEEN 1 AND 604800),
     rank_overall INTEGER CHECK (rank_overall > 0),
