@@ -10,6 +10,8 @@ const BACKGROUNDS: { id: ShareBackground; name: string }[] = [
 
 interface Props {
   opaque?: boolean;
+  /** Why only the theme background can be used; the chosen one is kept. */
+  locked?: string;
   value: ShareBackground;
   photo: ImageBitmap | null;
   onChange: (background: ShareBackground) => void;
@@ -17,9 +19,10 @@ interface Props {
 }
 
 /** Background chips plus the local photo input. The photo is decoded in the browser and never uploaded; a rejected file leaves the previous photo in place. */
-export function BackgroundPicker({ opaque = false, value, photo, onChange, onPhoto }: Props) {
+export function BackgroundPicker({ opaque = false, locked, value: chosen, photo, onChange, onPhoto }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const value = locked ? "theme" : chosen;
 
   async function pick(file: File | undefined) {
     if (!file) return;
@@ -38,8 +41,9 @@ export function BackgroundPicker({ opaque = false, value, photo, onChange, onPho
 
   return <div className="share-background">
     <div className="share-strip" role="radiogroup" aria-label="พื้นหลัง">
-      {BACKGROUNDS.filter(({ id }) => !opaque || id !== "transparent").map(({ id, name }) => <button key={id} type="button" role="radio" aria-checked={id === value} className="share-chip" onClick={() => choose(id)}>{name}</button>)}
+      {BACKGROUNDS.filter(({ id }) => !opaque || id !== "transparent").map(({ id, name }) => <button key={id} type="button" role="radio" aria-checked={id === value} className="share-chip" disabled={locked !== undefined && id !== "theme"} aria-describedby={locked && id !== "theme" ? "share-background-hint" : undefined} onClick={() => choose(id)}>{name}</button>)}
     </div>
+    {locked ? <p id="share-background-hint" className="share-hint">{locked}</p> : null}
     {value === "photo" ? <button type="button" className="secondary" onClick={() => input.current?.click()}>{photo ? "เปลี่ยนภาพถ่าย" : "เลือกภาพถ่าย"}</button> : null}
     <input ref={input} hidden type="file" accept="image/jpeg,image/png,image/webp" aria-label="ไฟล์ภาพถ่าย" onChange={(event) => {
       const file = event.currentTarget.files?.[0];

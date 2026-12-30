@@ -136,12 +136,23 @@ async fn seed(pool: &PgPool, who: &Runner, date: &str, start: Option<(f64, f64)>
         .bind(&activity).bind(&owner).bind(&source).bind(&digest).bind(&at)
         .bind(store::versions().to_string()).bind(projection)
         .execute(pool).await.unwrap();
+    // The smallest normalized archive the run detail can read.
+    let archive = b"{}";
+    let normalized = json!({"schemaVersion": "2.0.0", "documents": {"archive": {
+        "byteLength": archive.len(), "chunkCount": 1, "sha256": format!("{:x}", Sha256::digest(archive))
+    }}});
     let mut revisions = Vec::new();
     for stage in ["decoded", "normalized", "analysis"] {
         let revision = Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO runs_revisions(id,owner_id,activity_id,stage,generation,versions,input_revision_ids,payload,legacy_projection,validation) VALUES($1,$2,$3,$4,1,'{}','[]','{\"schemaVersion\":\"2.0.0\"}',$5::jsonb,'{}')")
+        sqlx::query("INSERT INTO runs_revisions(id,owner_id,activity_id,stage,generation,versions,input_revision_ids,payload,legacy_projection,validation) VALUES($1,$2,$3,$4,1,'{}','[]',$6::jsonb,$5::jsonb,'{}')")
             .bind(&revision).bind(&owner).bind(&activity).bind(stage)
-            .bind((stage == "normalized").then_some("{}")).execute(pool).await.unwrap();
+            .bind((stage == "normalized").then_some("{}"))
+            .bind(normalized.to_string())
+            .execute(pool).await.unwrap();
+        if stage == "normalized" {
+            sqlx::query("INSERT INTO runs_revision_chunks(revision_id,owner_id,document,position,payload) VALUES($1,$2,'archive',0,$3)")
+                .bind(&revision).bind(&owner).bind(&archive[..]).execute(pool).await.unwrap();
+        }
         revisions.push(revision);
     }
     let manifest = Uuid::new_v4().to_string();
@@ -222,6 +233,15 @@ async fn put_name(
 async fn named(app: &axum::Router, who: &Runner, activity: &str, name: Option<&str>) -> Value {
     let (status, body) = put_name(app, who, activity, name).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    body["raceName"].clone()
+}
+
+/// `raceName` of the run detail.
+async fn detailed(app: &axum::Router, who: &Runner, activity: &str) -> Value {
+    let path = format!("/api/v2/runs/{activity}");
+    let (status, body) = send(app, "GET", &path, who, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.as_object().unwrap().contains_key("raceName"), "{body}");
     body["raceName"].clone()
 }
 
@@ -630,4 +650,28 @@ async fn a_shared_name_goes_with_its_run_account_or_approval() {
         }
         assert_eq!(shown(&app, &me, &mine).await, Value::Null, "{ending}");
     }
+}
+
+#[tokio::test]
+async fn the_run_detail_carries_the_same_name_and_nothing_about_its_giver() {
+    let (app, pool) = app().await;
+    let at = spot();
+    let (me, donor) = (runner(&pool).await, runner(&pool).await);
+    let mine = race(&app, &pool, &me, DATE, Some(at)).await;
+    let easy = seed(&pool, &me, DATE, Some(at)).await;
+    set_type(&app, &pool, &me, &easy, Some("Easy")).await;
+    assert_eq!(detailed(&app, &me, &mine).await, Value::Null);
+
+    let theirs = race(&app, &pool, &donor, DATE, Some(north(at, 0.3))).await;
+    named(&app, &donor, &theirs, Some("Bangsaen")).await;
+    assert_eq!(detailed(&app, &me, &mine).await, shared("Bangsaen"));
+    assert_eq!(detailed(&app, &me, &easy).await, Value::Null);
+    let (_, body) = send(&app, "GET", &format!("/api/v2/runs/{mine}"), &me, None).await;
+    let text = body.to_string();
+    for private in [donor.id.to_string(), donor.email(), theirs.clone()] {
+        assert!(!text.contains(&private), "{private}");
+    }
+
+    named(&app, &me, &mine, Some("My own")).await;
+    assert_eq!(detailed(&app, &me, &mine).await, own("My own"));
 }

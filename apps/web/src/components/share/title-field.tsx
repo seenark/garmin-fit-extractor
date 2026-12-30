@@ -3,7 +3,7 @@ import { clampTitle, TITLE_PRESETS } from "../../lib/share-card/title";
 interface Props {
   /** null = the default title. */
   value: string | null;
-  /** What the card shows while `value` is null: the matched workout title, else "RUN". */
+  /** What the card shows while `value` is null: the Race Name, else the matched workout title, else "RUN". */
   defaultTitle: string;
   onChange: (title: string | null) => void;
 }

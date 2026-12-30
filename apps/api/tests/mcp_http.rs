@@ -741,6 +741,7 @@ async fn claude_connector_flow_reads_only_the_owners_data() {
     assert!(
         !text.contains("routeShape")
             && !text.contains("matchedWorkout")
+            && !text.contains("raceName")
             && !text.contains("tilesUrl")
     );
     let denied = call(&app, b, "get_activity", json!({"activityId":activity})).await;

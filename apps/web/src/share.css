@@ -25,6 +25,10 @@
 /* Replay covers the PNG with the same frame box; the stage colour hides a transparent card underneath. */
 .share-replay, .share-live { position: absolute; inset: 0; background: var(--share-desk); }
 .share-replay[hidden], .share-live[hidden] { display: none; }
+/* Waiting for a moving background or failed: the preview stays in sight under the notice until a frame has been drawn. */
+.share-replay:not([data-playing]) { background: none; }
+.share-replay:not([data-playing]) > :is(canvas, div) { visibility: hidden; }
+.share-replay > p, .share-live > p, .share-stage > p.share-stage-notice { position: absolute; inset: auto var(--space-sm) var(--space-sm); margin: 0; padding: var(--space-2xs) var(--space-sm); background: var(--color-surface-raised); border-radius: var(--radius-control); text-align: center; }
 .share-replay > canvas, .share-replay > div, .share-live > canvas, .share-live > div { position: absolute; inset: var(--space-3xs); width: calc(100% - 2 * var(--space-3xs)); height: calc(100% - 2 * var(--space-3xs)); object-fit: contain; }
 /* Size the SVG box to the card itself: its overflow (contours) would otherwise show past the card edge. */
 .share-replay > div, .share-live > div { container-type: size; display: grid; place-items: center; }
@@ -61,6 +65,10 @@
 .share-style > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-thumb { display: block; position: relative; width: 100%; height: 4.5rem; background: var(--color-paper-2); border-radius: .25rem; overflow: hidden; }
 .share-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* A style this run cannot use: the picture fades, the reason over it stays readable. */
+.share-style:disabled { opacity: 1; }
+.share-style:disabled .share-thumb img { opacity: .3; }
+.share-thumb-reason { position: absolute; inset: auto 0 0; padding: var(--space-3xs) 0; text-align: center; white-space: normal; background: var(--color-surface-raised); color: var(--color-ink); font-size: .625rem; line-height: 1.3; }
 
 /* Panel controls: sections lose their cards; switches keep the iOS look. */
 .share-panel .share-section { display: grid; gap: var(--space-xs); background: none; box-shadow: none; padding: 0; min-width: 0; }

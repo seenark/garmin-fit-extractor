@@ -1,4 +1,4 @@
-export type ShareFont = { weight: 500 | 700; italic: boolean; size: number };
+export type ShareFont = { weight: 500 | 700 | 800; italic: boolean; size: number };
 /** Pixel width of a text run. Browser: canvas with the embedded Kanit faces. Tests: a deterministic stub. */
 export type TextMeasure = (text: string, font: ShareFont) => number;
 

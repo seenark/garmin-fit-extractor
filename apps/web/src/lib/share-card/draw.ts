@@ -12,7 +12,7 @@ const num = (value: number) => String(Math.round(value * 10) / 10);
 
 export interface TextSpec {
   x: number; y: number; text: string; size: number; fill: string;
-  weight: 500 | 700; italic?: boolean; anchor?: "start" | "middle" | "end";
+  weight: 500 | 700 | 800; italic?: boolean; anchor?: "start" | "middle" | "end";
 }
 
 export function textElement({ x, y, text, size, fill, weight, italic = false, anchor = "start" }: TextSpec): string {

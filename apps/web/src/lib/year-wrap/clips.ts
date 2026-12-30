@@ -17,23 +17,15 @@ import { createProvincesPainter } from "./provinces-paint";
 import { buildRaces, racesSeconds, racesSummary } from "./races";
 import { createRacesPainter, createRacesPreview } from "./races-paint";
 
-/** What stopped a clip from being drawn, in words for the runner. `unsupported`: this browser cannot, so a retry is pointless. */
-export class ClipFailure extends Error {
-  constructor(readonly kind: "map" | "unsupported", message: string) {
-    super(message);
-    this.name = "ClipFailure";
-  }
-}
-
 export interface ClipPainter {
   /** `photo` is the runner's own picture, or null; only the clips with a `background` option draw it. */
   draw(options: WrapOptions, seconds: number, photo: ImageBitmap | null): void;
   /**
-   * Only a painter that fetches what it draws. True when the frame at `seconds` can be drawn; false starts fetching it. Throws ClipFailure when it cannot be.
+   * Only a painter that fetches what it draws. True when the frame at `seconds` can be drawn; false starts fetching it. Throws MapFailure when it cannot be.
    * While `playing`, a passing frame may lack detail for a moment; otherwise it is whole.
    */
   ready?(options: WrapOptions, seconds: number, playing: boolean): boolean;
-  /** Resolves once the whole frame can be drawn. Rejects with ClipFailure, or an AbortError when `signal` aborts. */
+  /** Resolves once the whole frame can be drawn. Rejects with MapFailure, or an AbortError when `signal` aborts. */
   whenReady?(options: WrapOptions, seconds: number, signal?: AbortSignal): Promise<void>;
   /** Frees what lives outside the canvas. Called once. */
   dispose?(): void;

@@ -1,3 +1,4 @@
+import type { MapDetail } from "../real-map/detail";
 import { DEFAULT_SHARE_OPTIONS, parseShareOptions, type ShareBackground } from "../share-card/options";
 import { graphemes } from "../share-card/text";
 import { COLOR_THEMES, type ColorThemeId } from "../share-card/themes";
@@ -68,9 +69,6 @@ export interface ProvincesOptions {
   seconds: number;
   themeId: ColorThemeId;
 }
-
-/** How much map Year Races shows near a route. `route`: the route alone, seen from straight above. */
-export type MapDetail = "full" | "streets" | "route";
 
 /** Look of Year Races. The Brand Mark is the story's own option. */
 export interface RacesOptions {

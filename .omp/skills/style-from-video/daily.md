@@ -13,6 +13,8 @@ What a style must hold, checked by `styles.test.ts` for every registered style:
 
 Motion: `ctx.progress` runs 0 to 1. Absent means the still, and 1 must draw the same image. The SVG is rasterised for every video frame, so keep filters and node counts low.
 
+A moving picture under the words, such as the real map in Flyover: the style returns SVG with a clear background, `useShareCardSource` gives the frame source a `backdrop`, and both take their camera from one pure module (`flyover.ts`). Which options such a style ignores lives in `optionsInForce`. See ADR 0021.
+
 A reference is usually 9:16 only. Decide what gives way at 4:5 and 1:1 before building. Backgrounds can be a photo or transparent, so text must stay readable without the theme's own background.
 
 Background reading: ADR 0011 (styles, themes, Route Shape), ADR 0012 (video), ADR 0013 (Map Context).

@@ -1,5 +1,6 @@
 import type { WorkoutKind } from "./plan-api";
 import type { ShoeUsage } from "./shoes-api";
+import type { RaceName } from "./summary-card/summary-api";
 export type RunTypeSource = "user" | "ai" | "plan";
 export type RunOrder = "asc" | "desc";
 export interface RunMetrics {
@@ -31,6 +32,8 @@ export interface RunDetail extends RunSummary {
   localDate: string | null;
   /** The Planned Workout matched to this Run Activity. */
   matchedWorkout: { title: string; kind: WorkoutKind } | null;
+  /** The Race Name, own or shared; null when the run is not a Race or has none. */
+  raceName?: RaceName | null;
   /** Unitless 0..1 outline of the GPS trace (no coordinates); null when there are fewer than 2 GPS points. */
   routeShape: { points: [number, number][] } | null;
   /** Shoe Usages of this activity. */
