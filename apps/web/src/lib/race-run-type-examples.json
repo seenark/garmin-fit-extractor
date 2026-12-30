@@ -1,0 +1,18 @@
+[
+  { "name": "Race", "race": true },
+  { "name": " RACE ", "race": true },
+  { "name": "rAcE day", "race": true },
+  { "name": "Half Marathon Race", "race": true },
+  { "name": "แข่ง", "race": true },
+  { "name": "แข่ง 10K", "race": true },
+  { "name": "  วิ่งแข่งขัน  ", "race": true },
+  { "name": "Trace run", "race": true },
+  { "name": "Embrace", "race": true },
+  { "name": "", "race": false },
+  { "name": "   ", "race": false },
+  { "name": "Easy", "race": false },
+  { "name": "Long Run", "race": false },
+  { "name": "Rac e", "race": false },
+  { "name": "วิ่งยาว", "race": false },
+  { "name": "ซ้อมแข็งแรง", "race": false }
+]

@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const VERSION: &str = "2026-12-10";
+const VERSION: &str = "2026-12-30";
 
 async fn app() -> (axum::Router, PgPool) {
     let url = std::env::var("TEST_DATABASE_URL").expect("dedicated disposable TEST_DATABASE_URL");
@@ -150,7 +150,7 @@ async fn login_refuses_consent_carried_by_a_cross_site_link() {
 #[tokio::test]
 async fn user_without_consent_is_blocked_until_they_accept_the_current_version() {
     let (app, pool) = app().await;
-    for stale in [None, Some("2000-01-01")] {
+    for stale in [None, Some("2000-01-01"), Some("2026-12-10")] {
         let (id, token, _) = user(&pool, stale).await;
 
         let (status, _, me) = send(&app, "GET", "/api/v1/auth/me", &token, None).await;

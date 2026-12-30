@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EMBLEM_KINDS, emblemKind, isRaceRunType, SHOE_TINTS, shoeTint, type EmblemKind } from "./emblem";
+import raceExamples from "./race-run-type-examples.json";
 
 describe("emblemKind", () => {
   test("maps the default Run Types", () => {
@@ -72,5 +73,12 @@ describe("isRaceRunType", () => {
 
   test("other Run Types are not races", () => {
     for (const name of ["Easy", "Long Run", "", "วิ่งยาว"]) expect(isRaceRunType(name)).toBe(false);
+  });
+});
+
+// The API holds its own copy of the Race rule to the same list.
+describe("race rule shared with the API", () => {
+  test("agrees with every example", () => {
+    expect(raceExamples.map(({ name }) => ({ name, race: isRaceRunType(name) }))).toEqual(raceExamples);
   });
 });
