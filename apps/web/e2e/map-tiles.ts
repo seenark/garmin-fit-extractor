@@ -1,4 +1,20 @@
-import type { Route } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import type { Page, Route } from "@playwright/test";
+
+/**
+ * Serves the fixture at the app's tile URL. `requests` counts every ask. While `failing`, each one is answered with an error;
+ * `"tiles"` still serves the start of the file, so the archive opens and only the tiles are missing.
+ */
+export async function mockTiles(page: Page) {
+  const tiles = await readFile(new URL("./fixtures/map-fixture.pmtiles", import.meta.url));
+  const seen: { requests: number; failing: boolean | "tiles" } = { requests: 0, failing: false };
+  await page.route("**/map/tiles.pmtiles", (route) => {
+    seen.requests += 1;
+    const opening = route.request().headers().range?.startsWith("bytes=0-");
+    return seen.failing === true || (seen.failing && !opening) ? route.fulfill({ status: 500 }) : serveTiles(route, tiles);
+  });
+  return seen;
+}
 
 /** Serves the PMTiles fixture the way the API does: whole, or by byte range. */
 export async function serveTiles(route: Route, tiles: Buffer) {

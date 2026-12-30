@@ -3,12 +3,16 @@ import { sharedGet } from "../prefetch";
 import { responseOrError } from "../runs-api";
 
 export interface SummaryRunType { id: string; name: string; color: string; pattern: string }
+/** What a Race was called: by this runner, or by others who ran the same event. */
+export interface RaceName { name: string; source: "own" | "shared" }
 /** One Shoe Usage of a run: the shoe and the distance it carried (a whole-activity usage is the run's own distance). */
 export interface SummaryShoe { id: string; distanceMeters: number | null }
 export interface SummaryRow {
   id: string; localDate: string; legacy: boolean;
   distanceMeters: number | null; timerTimeSeconds: number | null; elevationGainMeters: number | null;
   runType: SummaryRunType | null;
+  /** Null for a run that is not a Race and for a Race nobody has named. */
+  raceName?: RaceName | null;
   shoes: SummaryShoe[];
   routeShape: { points: [number, number][] } | null;
   mapFrame: MapFrameResponse;

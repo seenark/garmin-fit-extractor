@@ -25,6 +25,8 @@
 .wrap-icon:disabled { opacity: .5; cursor: default; }
 .wrap-video-percent { font-size: var(--text-xs, .75rem); font-variant-numeric: tabular-nums; }
 .wrap-status { margin: 0; justify-self: center; padding: var(--space-3xs) var(--space-sm); border-radius: 999px; background: rgb(0 0 0 / .6); font-size: var(--text-sm); }
+.wrap-status { text-align: center; }
+.wrap-status button.quiet, .wrap-status button.quiet:hover:not(:disabled) { color: #fff; text-decoration: underline; }
 .wrap-story-empty { background: var(--color-paper); color: var(--color-ink); }
 .wrap-empty { padding: var(--space-md); text-align: center; }
 .wrap-empty-close { position: absolute; top: max(var(--space-2xs), env(safe-area-inset-top)); left: var(--space-sm); background: var(--color-paper-2); color: var(--color-ink); }

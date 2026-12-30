@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as
 import { downloadPng } from "../../lib/share-card/raster";
 import { downloadMp4, shareVideoSupport } from "../../lib/share-card/video-file";
 import { STORY_SIZE } from "../../lib/year-wrap/cards/contract";
+import { ClipFailure } from "../../lib/year-wrap/clips";
 import { HOLD_MS } from "../../lib/year-wrap/player";
 
 // What both Year Wrap players share: the chrome, the press on a tap zone and the two ways of saving.
@@ -59,7 +60,8 @@ export interface Saves {
   videoCodec: string | null | undefined;
   /** 0..1 while a video renders, else null. */
   videoProgress: number | null;
-  saveImage: (render: () => Promise<Blob>, name: string) => Promise<void>;
+  /** `signal` aborts when the player closes. */
+  saveImage: (render: (signal: AbortSignal) => Promise<Blob>, name: string) => Promise<void>;
   saveVideo: (render: (job: VideoJob) => Promise<Blob>, name: string) => Promise<void>;
 }
 
@@ -70,19 +72,23 @@ export function useSaves(): Saves {
   const [videoCodec, setVideoCodec] = useState<string | null | undefined>(undefined);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const videoRun = useRef<AbortController | null>(null);
+  const imageRun = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
     void shareVideoSupport(STORY_SIZE.width, STORY_SIZE.height).then((found) => { if (active) setVideoCodec(found); });
     return () => { active = false; };
   }, []);
-  useEffect(() => () => videoRun.current?.abort(), []);
+  useEffect(() => () => { videoRun.current?.abort(); imageRun.current?.abort(); }, []);
 
-  async function saveImage(render: () => Promise<Blob>, name: string) {
+  async function saveImage(render: (signal: AbortSignal) => Promise<Blob>, name: string) {
+    const controller = new AbortController();
+    imageRun.current = controller;
     setBusy(true);
     setStatus(null);
     try {
-      const blob = await render();
+      const blob = await render(controller.signal);
+      if (controller.signal.aborted) return;
       const file = new File([blob], name, { type: "image/png" });
       if (typeof navigator.canShare === "function" && typeof navigator.share === "function" && navigator.canShare({ files: [file] })) {
         try { await navigator.share({ files: [file] }); return; }
@@ -91,7 +97,7 @@ export function useSaves(): Saves {
       downloadPng(blob, name);
       setStatus({ text: "ส่ง PNG ให้เบราว์เซอร์แล้ว ตรวจรายการดาวน์โหลด", alert: false });
     } catch (failure) {
-      setStatus({ text: failure instanceof Error ? failure.message : "บันทึกภาพไม่สำเร็จ ลองอีกครั้ง", alert: true });
+      if (!controller.signal.aborted) setStatus({ text: failure instanceof Error ? failure.message : "บันทึกภาพไม่สำเร็จ ลองอีกครั้ง", alert: true });
     } finally {
       setBusy(false);
     }
@@ -113,7 +119,7 @@ export function useSaves(): Saves {
       downloadMp4(blob, name);
       setStatus({ text: "ส่งวิดีโอให้เบราว์เซอร์แล้ว ตรวจรายการดาวน์โหลด", alert: false });
     } catch (failure) {
-      if (!controller.signal.aborted && !isAbort(failure)) setStatus({ text: "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true });
+      if (!controller.signal.aborted && !isAbort(failure)) setStatus({ text: failure instanceof ClipFailure ? failure.message : "สร้างวิดีโอไม่สำเร็จ ลองอีกครั้ง", alert: true });
     } finally {
       if (videoRun.current === controller) { videoRun.current = null; setVideoProgress(null); }
     }

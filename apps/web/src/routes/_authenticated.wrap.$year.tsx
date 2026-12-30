@@ -2,11 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import "../share.css";
 import "../summary.css";
 import "../year-wrap.css";
+import "../race-names.css";
 import { WrapMessage, WrapScreen } from "../components/year-wrap/wrap-screen";
 import type { WrapFormat } from "../lib/year-wrap/options";
 
 // Listed here, not imported: this file is in the main bundle, and options.ts would bring every card with it.
-const FORMATS: readonly WrapFormat[] = ["story", "lines", "months", "grid", "cover", "art", "provinces"];
+const FORMATS: readonly WrapFormat[] = ["story", "lines", "months", "grid", "cover", "art", "provinces", "races"];
 
 export const Route = createFileRoute("/_authenticated/wrap/$year")({
   // No format: the runner is asked for one.

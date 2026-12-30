@@ -9,6 +9,7 @@ pub mod hr_zones;
 pub mod mcp;
 pub mod oauth;
 pub mod plan;
+pub mod race_name;
 pub mod run_types;
 pub mod runs;
 pub mod runs_summary;
@@ -31,6 +32,7 @@ pub fn router(state: crate::app::AppState) -> axum::Router<crate::app::AppState>
         .merge(plan::router())
         .merge(run_types::router())
         .merge(activity_run_type::router())
+        .merge(race_name::router())
         .merge(runs::router())
         .merge(shoes::router())
         .merge(shoes_unassigned::router())

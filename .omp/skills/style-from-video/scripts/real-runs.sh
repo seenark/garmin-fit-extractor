@@ -71,12 +71,12 @@ SELECT COALESCE(NULLIF(:'user',''), (
 \gset
 \warn real-runs: runs of account :owner
 WITH runs AS (
-  SELECT a.owner_id, a.id, a.local_date AS day, a.start_order, false AS legacy, a.summary, a.summary_projection AS projection
+  SELECT a.owner_id, a.id, a.local_date AS day, a.start_order, false AS legacy, a.summary, a.summary_projection AS projection, a.race_name
   FROM runs_activities a
   WHERE a.processing_status='ready' AND a.current_manifest_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)
   UNION ALL
-  SELECT l.owner_id, l.id, (l.start_order AT TIME ZONE 'UTC')::date, l.start_order, true, l.summary, NULL::jsonb
+  SELECT l.owner_id, l.id, (l.start_order AT TIME ZONE 'UTC')::date, l.start_order, true, l.summary, NULL::jsonb, NULL::text
   FROM runs_legacy_summaries l
   WHERE l.processing_status='ready'
 ), in_year AS (
@@ -92,18 +92,10 @@ SELECT json_build_object(
     'distanceMeters', r.summary->'distanceMeters',
     'timerTimeSeconds', r.summary->'timerTimeSeconds',
     'elevationGainMeters', r.projection->'elevationGainMeters',
-    'runType', (
-      SELECT json_build_object('id', COALESCE(own.id,pt.id), 'name', COALESCE(own.name,pt.name),
-        'color', COALESCE(own.color,pt.color), 'pattern', COALESCE(own.pattern,pt.pattern))
-      FROM runs_activities a
-      LEFT JOIN run_types own ON own.id=a.run_type_id AND own.owner_id=a.owner_id
-      LEFT JOIN LATERAL (
-        SELECT rt.id, rt.name, rt.pattern, rt.color FROM planned_workouts p
-        JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id
-        WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1
-      ) pt ON true
-      WHERE a.id=r.id AND a.owner_id=r.owner_id AND COALESCE(own.id,pt.id) IS NOT NULL
-    ),
+    'runType', kind.type,
+    -- Own names only: the API also fills a shared one from other accounts, and this script reads one account's data.
+    'raceName', CASE WHEN r.race_name IS NOT NULL AND lower(kind.type->>'name') ~ 'race|แข่ง'
+      THEN json_build_object('name', r.race_name, 'source', 'own') END,
     'shoes', (
       SELECT COALESCE(json_agg(json_build_object('id', s.id,
         'distanceMeters', COALESCE(to_jsonb(u.distance_meters), r.summary->'distanceMeters'))
@@ -122,7 +114,20 @@ SELECT json_build_object(
     END
   ) ORDER BY r.day, r.start_order, r.id), '[]'::json)
 )
-FROM in_year r WHERE r.owner_id=:'owner';
+FROM in_year r
+LEFT JOIN LATERAL (
+  SELECT json_build_object('id', COALESCE(own.id,pt.id), 'name', COALESCE(own.name,pt.name),
+    'color', COALESCE(own.color,pt.color), 'pattern', COALESCE(own.pattern,pt.pattern)) AS type
+  FROM runs_activities a
+  LEFT JOIN run_types own ON own.id=a.run_type_id AND own.owner_id=a.owner_id
+  LEFT JOIN LATERAL (
+    SELECT rt.id, rt.name, rt.pattern, rt.color FROM planned_workouts p
+    JOIN run_types rt ON rt.id=p.run_type_id AND rt.owner_id=p.owner_id
+    WHERE p.owner_id=a.owner_id AND p.matched_run_activity_id=a.id LIMIT 1
+  ) pt ON true
+  WHERE a.id=r.id AND a.owner_id=r.owner_id AND COALESCE(own.id,pt.id) IS NOT NULL
+) kind ON true
+WHERE r.owner_id=:'owner';
 COMMIT;
 SQL
 
