@@ -28,9 +28,12 @@ export class ClipFailure extends Error {
 export interface ClipPainter {
   /** `photo` is the runner's own picture, or null; only the clips with a `background` option draw it. */
   draw(options: WrapOptions, seconds: number, photo: ImageBitmap | null): void;
-  /** Only a painter that fetches what it draws. True when the frame at `seconds` can be drawn whole; false starts fetching it. Throws ClipFailure when it cannot be. */
-  ready?(options: WrapOptions, seconds: number): boolean;
-  /** Resolves once `ready` is true for that frame. Rejects with ClipFailure, or an AbortError when `signal` aborts. */
+  /**
+   * Only a painter that fetches what it draws. True when the frame at `seconds` can be drawn; false starts fetching it. Throws ClipFailure when it cannot be.
+   * While `playing`, a passing frame may lack detail for a moment; otherwise it is whole.
+   */
+  ready?(options: WrapOptions, seconds: number, playing: boolean): boolean;
+  /** Resolves once the whole frame can be drawn. Rejects with ClipFailure, or an AbortError when `signal` aborts. */
   whenReady?(options: WrapOptions, seconds: number, signal?: AbortSignal): Promise<void>;
   /** Frees what lives outside the canvas. Called once. */
   dispose?(): void;

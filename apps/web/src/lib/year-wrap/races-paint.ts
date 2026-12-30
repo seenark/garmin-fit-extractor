@@ -29,6 +29,8 @@ const ENDING_DRAW = 0.8;
 /** Tiles are asked for this far ahead of the clock, looking at the camera this often. */
 const AHEAD_SECONDS = 6;
 const AHEAD_STEP = 0.2;
+/** How long live playback may go on without the map's detail before the clock waits for it. */
+const COARSE_SECONDS = 0.8;
 
 const smooth = (value: number) => {
   const t = clamp(value);
@@ -308,15 +310,19 @@ export async function createRacesPainter(canvas: HTMLCanvasElement, story: Races
     scanned.from = seconds;
     if (cameras.length) map.fetchAhead(cameras);
   };
+  /** The latest moment played with all its detail. */
+  let sharp = 0;
 
   return {
-    // Only live playback asks this. While the camera moves a frame may be coarser for a moment rather than late; at rest, and in an export, it is whole.
-    ready(options, seconds) {
+    ready(options, seconds, playing) {
       lookAhead(options.races, seconds);
       const moment = racesAt(story, options.races, seconds);
       const next = racesAt(story, options.races, seconds + 1 / 30).camera;
       const gliding = next.x !== moment.camera.x || next.y !== moment.camera.y || next.scale !== moment.camera.scale;
-      return map.show(viewOf(options, moment), gliding);
+      const missing = seconds - sharp;
+      const drawable = map.show(viewOf(options, moment), playing && gliding && missing >= 0 && missing < COARSE_SECONDS);
+      if (map.isWhole()) sharp = seconds;
+      return drawable;
     },
     whenReady(options, seconds, signal) {
       lookAhead(options.races, seconds);

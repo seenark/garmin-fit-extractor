@@ -121,7 +121,7 @@ export function YearClip({ clip, options, photo, naming, settingsOpen, onSetting
       if (due === null && passed > 0) due = Math.min(seconds, time.current + passed / 1000);
       if (due !== null) {
         try {
-          if (current.ready?.(options, due) === false) {
+          if (current.ready?.(options, due, running) === false) {
             waited += passed;
             if (waited >= STALL_NOTICE_MS) setStalled(true);
           } else {

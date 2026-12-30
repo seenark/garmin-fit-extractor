@@ -30,6 +30,8 @@ export interface RacesMap {
    * `coarse`: also true when only detail is missing and the wide tiles under it are there, so nothing is blank.
    */
   show(view: RacesView, coarse?: boolean): boolean;
+  /** Whether the view last drawn had all its detail. */
+  isWhole(): boolean;
   whenShown(view: RacesView, signal?: AbortSignal): Promise<void>;
   /** Asks for the tiles these cameras will need. */
   fetchAhead(cameras: readonly Camera[]): void;
@@ -46,6 +48,7 @@ const CHECK_MS = 50;
 const LAYOUT = 2;
 const TILE_SIZE = 512;
 
+/** Deep enough for coasts and main roads, shallow enough that a few tiles cover a whole glide. */
 const UNDER_ZOOM = 7;
 
 // Tiles: one archive for the maps alive at once (player and export), with the bytes kept so a tile asked for ahead is there when the camera is.
@@ -409,6 +412,7 @@ export async function createRacesMap(story: RacesStory, tilesUrl: string): Promi
     canvas: map.getCanvas(),
     bounds: archive.bounds,
     show,
+    isWhole: () => whole !== "",
     whenShown(view, signal) {
       const { promise, resolve, reject } = Promise.withResolvers<void>();
       let settled = false;
