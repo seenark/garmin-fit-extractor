@@ -29,7 +29,7 @@ use std::{
     task::{Context, Poll},
     time::{Duration, Instant},
 };
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, oneshot, watch};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -181,6 +181,11 @@ mod cause {
             "invalid header value".into()
         }
     }
+    impl From<tokio::sync::AcquireError> for Cause {
+        fn from(_: tokio::sync::AcquireError) -> Self {
+            "build permits closed".into()
+        }
+    }
     impl From<std::cell::BorrowMutError> for Cause {
         fn from(_: std::cell::BorrowMutError) -> Self {
             "export transaction busy".into()
@@ -300,8 +305,15 @@ impl ReadConnection {
         Ok(())
     }
 }
-fn monitor_creation(pool: PgPool, owner: String, ids: Arc<Vec<String>>) -> watch::Receiver<bool> {
+/// Cancels a build when the activity or one it depends on is deleted. Dropping the returned sender,
+/// as a dropped request does, cancels it too.
+fn monitor_creation(
+    pool: PgPool,
+    owner: String,
+    ids: Arc<Vec<String>>,
+) -> (watch::Receiver<bool>, oneshot::Sender<()>) {
     let (signal, cancel) = watch::channel(false);
+    let (request, mut abandoned) = oneshot::channel();
     tokio::spawn(async move {
         loop {
             let check = async {
@@ -316,6 +328,7 @@ fn monitor_creation(pool: PgPool, owner: String, ids: Arc<Vec<String>>) -> watch
             };
             let cancelled = tokio::select! {
                 _=signal.closed()=>return,
+                _=&mut abandoned=>break,
                 result=tokio::time::timeout(Duration::from_secs(5),check)=>match result {
                     Ok(Ok(cancelled)) => cancelled,
                     Ok(Err(error)) => {
@@ -332,13 +345,17 @@ fn monitor_creation(pool: PgPool, owner: String, ids: Arc<Vec<String>>) -> watch
                 },
             };
             if cancelled {
-                let _ = signal.send(true);
-                return;
+                break;
             }
-            tokio::select! {_=signal.closed()=>return,_=tokio::time::sleep(Duration::from_millis(100))=>{}}
+            tokio::select! {
+                _=signal.closed()=>return,
+                _=&mut abandoned=>break,
+                _=tokio::time::sleep(Duration::from_millis(100))=>{},
+            }
         }
+        let _ = signal.send(true);
     });
-    cancel
+    (cancel, request)
 }
 
 fn check_creation(cancel: &watch::Receiver<bool>) -> io::Result<()> {
@@ -380,29 +397,48 @@ async fn missing_run(
     }
 }
 
-pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Result<Value, ApiError> {
-    validate_selection(&request)?;
-    let ids: Arc<Vec<_>> = Arc::new(request.activity_ids.iter().map(Uuid::to_string).collect());
-    let owner = owner.to_string();
+/// A lock wait that outlives `statement_timeout` means another operation holds the account.
+#[track_caller]
+fn lock_failed(error: sqlx::Error) -> ApiError {
+    match &error {
+        sqlx::Error::Database(database) if database.code().as_deref() == Some("57014") => busy(),
+        _ => failed(&error),
+    }
+}
+
+async fn begin_build(pool: &PgPool) -> Result<Transaction<'static, Postgres>, ApiError> {
     let mut transaction = pool.begin().await.or_internal()?;
     sqlx::query("SET LOCAL statement_timeout='5s'")
         .execute(&mut *transaction)
         .await
         .or_internal()?;
-    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))")
-        .bind(&owner)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| match &error {
-            sqlx::Error::Database(database) if database.code().as_deref() == Some("57014") => {
-                busy()
-            }
-            _ => failed(&error),
-        })?;
+    Ok(transaction)
+}
+
+/// The pinned revisions of the selected runs and the context read beside them.
+struct Selection {
+    pins: Vec<Pin>,
+    manifests: Vec<String>,
+    /// Only a coach document reads these.
+    contexts: Vec<CoachContext>,
+    shoes: Vec<Vec<(Value, Option<f64>, String)>>,
+    run_types: Vec<Value>,
+}
+
+/// Pins each run's current manifest and estimate. The `FOR SHARE` row lock holds them until the
+/// transaction ends: reprocessing, history recomputation and deletion (also of a run the estimate
+/// depends on) all have to update this activity row before they can commit.
+async fn select_runs(
+    pool: &PgPool,
+    transaction: &mut Transaction<'static, Postgres>,
+    owner: &str,
+    ids: &[String],
+    mode: ExportMode,
+) -> Result<Selection, ApiError> {
     let rows = sqlx::query(readable_runs!("a.id,m.id AS manifest_id,m.decoded_revision_id,m.normalized_revision_id,m.analysis_revision_id,e.id AS estimate_id", "a.id=ANY($2)", " FOR SHARE OF a"))
-        .bind(&owner).bind(&*ids).bind(OBSERVATION_RULE).fetch_all(&mut *transaction).await.or_internal()?;
+        .bind(owner).bind(ids).bind(OBSERVATION_RULE).fetch_all(&mut **transaction).await.map_err(lock_failed)?;
     if rows.len() != ids.len() {
-        return Err(missing_run(&mut transaction, &owner, &ids).await);
+        return Err(missing_run(transaction, owner, ids).await);
     }
     let mut by_id = BTreeMap::new();
     for row in rows {
@@ -410,7 +446,7 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     }
     let mut pins = Vec::with_capacity(ids.len());
     let mut manifests = Vec::with_capacity(ids.len());
-    for id in ids.iter() {
+    for id in ids {
         let row = by_id.remove(id).ok_or_else(invalid_selection)?;
         manifests.push(row.try_get::<String, _>("manifest_id").or_internal()?);
         pins.push(Pin {
@@ -421,6 +457,119 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
             estimate: row.try_get("estimate_id").or_internal()?,
         });
     }
+    let mut contexts = Vec::new();
+    if mode == ExportMode::Coach {
+        for id in ids {
+            contexts.push(coach_context(pool, transaction, owner, id).await?);
+        }
+    }
+    let mut shoes = Vec::new();
+    for id in ids {
+        shoes.push(shoe_rows(transaction, owner, id).await?);
+    }
+    let mut run_types = Vec::new();
+    for id in ids {
+        run_types.push(run_type_value(transaction, owner, id).await?);
+    }
+    Ok(Selection {
+        pins,
+        manifests,
+        contexts,
+        shoes,
+        run_types,
+    })
+}
+
+struct Built {
+    transaction: Transaction<'static, Postgres>,
+    /// The whole document for `Destination::Memory`; empty once a stored export is flushed.
+    bytes: Vec<u8>,
+    /// Bytes stored as chunks.
+    length: u64,
+    omissions: Value,
+}
+
+/// Writes the selection's document to `destination` on a blocking thread. A deletion that stops
+/// the build reports the export unavailable.
+#[allow(clippy::too_many_arguments)]
+async fn build_document(
+    pool: &PgPool,
+    transaction: Transaction<'static, Postgres>,
+    destination: Destination,
+    owner: &str,
+    ids: &[String],
+    selection: Selection,
+    request: ExportRequest,
+    generated: String,
+    cancel: watch::Receiver<bool>,
+) -> Result<Built, ApiError> {
+    let build_owner = owner.to_owned();
+    let build_cancel = cancel.clone();
+    let built = tokio::task::spawn_blocking(move || {
+        let mut writer =
+            PrettyWriter::new(SnapshotWriter::new(transaction, destination, build_cancel));
+        let omissions =
+            write_snapshot(&mut writer, &build_owner, &selection, &request, &generated)?;
+        writer.inner.write_all(b"\n").or_internal()?;
+        writer.inner.flush().or_internal()?;
+        Ok::<_, ApiError>(Built {
+            transaction: Rc::try_unwrap(writer.inner.transaction)
+                // Hidden: the error is the transaction handle itself; `failed` logs the reason.
+                .map_err(|_shared| failed("snapshot transaction still shared"))?
+                .into_inner(),
+            bytes: writer.inner.buffer,
+            length: writer.inner.length,
+            omissions,
+        })
+    })
+    .await
+    .or_internal()?;
+    if built.is_err()
+        && check_creation(&cancel).is_err()
+        && matches!(
+            sqlx::query_scalar::<_, bool>(AFFECTED_TOMBSTONES)
+                .bind(owner)
+                .bind(ids)
+                .fetch_one(pool)
+                .await,
+            Ok(true)
+        )
+    {
+        return Err(unavailable());
+    }
+    built
+}
+
+/// The last fence before a built document leaves: no deletion may have landed during the build.
+async fn ensure_not_deleted(
+    transaction: &mut Transaction<'static, Postgres>,
+    owner: &str,
+    ids: &[String],
+    cancel: &watch::Receiver<bool>,
+) -> Result<(), ApiError> {
+    let deleted: bool = sqlx::query_scalar(AFFECTED_TOMBSTONES)
+        .bind(owner)
+        .bind(ids)
+        .fetch_one(&mut **transaction)
+        .await
+        .or_internal()?;
+    if deleted || check_creation(cancel).is_err() {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
+pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Result<Value, ApiError> {
+    validate_selection(&request)?;
+    let ids: Arc<Vec<_>> = Arc::new(request.activity_ids.iter().map(Uuid::to_string).collect());
+    let owner = owner.to_string();
+    let mut transaction = begin_build(pool).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))")
+        .bind(&owner)
+        .execute(&mut *transaction)
+        .await
+        .map_err(lock_failed)?;
+    let selection = select_runs(pool, &mut transaction, &owner, &ids, request.mode).await?;
     let generated_at = Utc::now();
     let generated = generated_at.to_rfc3339_opts(SecondsFormat::Millis, true);
     let expires =
@@ -428,75 +577,29 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
     let token = Uuid::new_v4().to_string();
     let mode = mode_name(request.mode);
     sqlx::query("INSERT INTO runs_exports(token,owner_id,activity_ids,manifest_ids,byte_length,mode,meta,generated_at,expires_at) VALUES($1,$2,$3,$4,0,$5,'{}'::jsonb,$6,$7::timestamptz)")
-        .bind(&token).bind(&owner).bind(&*ids).bind(&manifests).bind(mode).bind(&generated).bind(&expires).execute(&mut *transaction).await.or_internal()?;
-    let mut contexts = Vec::new();
-    if request.mode == ExportMode::Coach {
-        for id in ids.iter() {
-            contexts.push(coach_context(pool, &mut transaction, &owner, id).await?);
-        }
-    }
-    let mut shoes = Vec::new();
-    for id in ids.iter() {
-        shoes.push(shoe_rows(&mut transaction, &owner, id).await?);
-    }
-    let mut run_types = Vec::new();
-    for id in ids.iter() {
-        run_types.push(run_type_value(&mut transaction, &owner, id).await?);
-    }
-    let snapshot_token = token.clone();
-    let snapshot_generated = generated.clone();
-    let cancel = monitor_creation(pool.clone(), owner.clone(), ids.clone());
-    let publication_cancel = cancel.clone();
-    let snapshot_owner = owner.clone();
-    let (mut transaction, byte_length, omissions) = match tokio::task::spawn_blocking(move || {
-        let mut writer =
-            PrettyWriter::new(SnapshotWriter::new(transaction, snapshot_token, cancel));
-        let omissions = write_snapshot(
-            &mut writer,
-            &snapshot_owner,
-            &pins,
-            &request,
-            &snapshot_generated,
-            &PerRun {
-                contexts: &contexts,
-                shoes: &shoes,
-                run_types: &run_types,
-            },
-        )?;
-        writer.inner.write_all(b"\n").or_internal()?;
-        writer.inner.flush().or_internal()?;
-        Ok::<_, ApiError>((
-            Rc::try_unwrap(writer.inner.transaction)
-                // Hidden: the error is the transaction handle itself; `failed` logs the reason.
-                .map_err(|_shared| failed("snapshot transaction still shared"))?
-                .into_inner(),
-            writer.inner.length,
-            omissions,
-        ))
-    })
-    .await
-    .or_internal()?
-    {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            if check_creation(&publication_cancel).is_err()
-                && matches!(
-                    sqlx::query_scalar::<_, bool>(AFFECTED_TOMBSTONES)
-                        .bind(&owner)
-                        .bind(&*ids)
-                        .fetch_one(pool)
-                        .await,
-                    Ok(true)
-                )
-            {
-                return Err(unavailable());
-            }
-            return Err(error);
-        }
-    };
+        .bind(&token).bind(&owner).bind(&*ids).bind(&selection.manifests).bind(mode).bind(&generated).bind(&expires).execute(&mut *transaction).await.or_internal()?;
+    let (cancel, _request) = monitor_creation(pool.clone(), owner.clone(), ids.clone());
+    let Built {
+        mut transaction,
+        length: byte_length,
+        omissions,
+        ..
+    } = build_document(
+        pool,
+        transaction,
+        Destination::Stored {
+            token: token.clone(),
+            position: 0,
+        },
+        &owner,
+        &ids,
+        selection,
+        request,
+        generated.clone(),
+        cancel.clone(),
+    )
+    .await?;
     let meta = json!({"privacyOmissions":omissions,"policyVersion":privacy::POLICY_VERSION});
-    // Hidden: the only cause is a cancelled creation, which "unavailable" already says.
-    check_creation(&publication_cancel).map_err(|_cancelled| unavailable())?;
     sqlx::query("UPDATE runs_exports SET byte_length=$2,meta=$3::jsonb WHERE token=$1")
         .bind(&token)
         .bind(i64::try_from(byte_length).or_internal()?)
@@ -504,68 +607,53 @@ pub async fn create(pool: &PgPool, owner: Uuid, request: ExportRequest) -> Resul
         .execute(&mut *transaction)
         .await
         .or_internal()?;
-    let cancelled: bool = sqlx::query_scalar(AFFECTED_TOMBSTONES)
-        .bind(&owner)
-        .bind(&*ids)
-        .fetch_one(&mut *transaction)
-        .await
-        .or_internal()?;
-    if cancelled || check_creation(&publication_cancel).is_err() {
-        return Err(unavailable());
-    }
+    ensure_not_deleted(&mut transaction, &owner, &ids, &cancel).await?;
     transaction.commit().await.or_internal()?;
     Ok(
         json!({"token":token,"generatedAt":generated,"expiresAt":expires,"byteLength":byte_length,"privacyOmissions":meta["privacyOmissions"],"downloadUrl":format!("/api/v2/runs/exports/{token}")}),
     )
 }
 
-/// Builds an in-process export of one activity (privacy defaults: no location, no device
-/// identifiers), reads it back and removes the snapshot row again when no reader holds it.
-async fn read_export(
-    pool: &PgPool,
-    owner: Uuid,
-    activity: Uuid,
-    mode: ExportMode,
-) -> Result<Value, ApiError> {
-    let created = create(
+/// Parallel `get_activity` builds. Each holds one of the pool's five connections and borrows more
+/// for its context and monitor, so an unbounded burst would leave every build waiting for another.
+static COACH_BUILDS: Semaphore = Semaphore::const_new(2);
+
+/// The AI-coach JSON of one activity without its samples, for the MCP `get_activity` tool
+/// (privacy defaults: no location, no device identifiers). Built in memory: it writes nothing
+/// and does not wait for the owner lock.
+pub async fn coach_document(pool: &PgPool, owner: Uuid, activity: Uuid) -> Result<Value, ApiError> {
+    let request = ExportRequest {
+        activity_ids: vec![activity],
+        mode: ExportMode::Coach,
+        include_location: false,
+        include_device_identifiers: false,
+    };
+    let ids = Arc::new(vec![activity.to_string()]);
+    let owner = owner.to_string();
+    let _permit = COACH_BUILDS.acquire().await.or_internal()?;
+    let mut transaction = begin_build(pool).await?;
+    let selection = select_runs(pool, &mut transaction, &owner, &ids, request.mode).await?;
+    let generated = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    let (cancel, _request) = monitor_creation(pool.clone(), owner.clone(), ids.clone());
+    let Built {
+        mut transaction,
+        bytes,
+        ..
+    } = build_document(
         pool,
-        owner,
-        ExportRequest {
-            activity_ids: vec![activity],
-            mode,
-            include_location: false,
-            include_device_identifiers: false,
-        },
+        transaction,
+        Destination::Memory,
+        &owner,
+        &ids,
+        selection,
+        request,
+        generated,
+        cancel.clone(),
     )
     .await?;
-    let token = created["token"].as_str().or_internal()?;
-    let response = serve(pool, owner, token).await?;
-    let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024 * 1024)
-        .await
-        .or_internal()?;
-    let document: Value = serde_json::from_slice(&bytes).or_internal()?;
-    // Best effort: a still-registered read keeps the row until it expires on its own.
-    let _ = sqlx::query("DELETE FROM runs_exports WHERE token=$1 AND owner_id=$2 AND COALESCE(meta->'activeReads','[]'::jsonb)='[]'::jsonb")
-        .bind(token)
-        .bind(owner.to_string())
-        .execute(pool)
-        .await;
-    Ok(document)
-}
-
-/// The AI-coach JSON for one activity, read back in-process for the MCP `get_activity` tool.
-/// `samples` is dropped unless asked for.
-pub async fn coach_document(
-    pool: &PgPool,
-    owner: Uuid,
-    activity: Uuid,
-    include_samples: bool,
-) -> Result<Value, ApiError> {
-    let mut document = read_export(pool, owner, activity, ExportMode::Coach).await?;
-    if !include_samples && let Some(coach) = document["activities"][0].as_object_mut() {
-        coach.remove("samples");
-    }
-    Ok(document)
+    ensure_not_deleted(&mut transaction, &owner, &ids, &cancel).await?;
+    transaction.rollback().await.or_internal()?;
+    serde_json::from_slice(&bytes).or_internal()
 }
 
 trait SliceOrEmpty {
@@ -1040,6 +1128,28 @@ pub(crate) async fn recover_readers(pool: &PgPool, owner: Option<&str>) -> Resul
         .await
         .map_err(|error| recovery_failed(error))?;
     Ok(())
+}
+
+/// Deletes expired exports of every owner that no reader still holds. A reader that
+/// cannot be proven dead counts as active, the same fence as erasure.
+pub async fn delete_expired(pool: &PgPool) -> Result<u64, ApiError> {
+    recover_readers(pool, None).await?;
+    let mut connection = ReadConnection::acquire(pool).await.or_internal()?;
+    let mut deleted = 0;
+    loop {
+        // MATERIALIZED keeps the planner from re-running the locking LIMIT per row.
+        let batch = sqlx::query("WITH batch AS MATERIALIZED (SELECT token FROM runs_exports WHERE expires_at<=clock_timestamp() AND COALESCE(meta->'activeReads','[]'::jsonb)='[]'::jsonb LIMIT 10 FOR UPDATE SKIP LOCKED) DELETE FROM runs_exports e USING batch WHERE e.token=batch.token")
+            .execute(&mut *connection.connection)
+            .await
+            .or_internal()?
+            .rows_affected();
+        if batch == 0 {
+            break;
+        }
+        deleted += batch;
+    }
+    connection.finish().await.or_internal()?;
+    Ok(deleted)
 }
 
 async fn read_lease(
@@ -1825,28 +1935,37 @@ fn coach_samples(
     (Value::Array(output), transformation, coach)
 }
 
+/// Where the builder's bytes go.
+enum Destination {
+    /// Chunk rows of a stored export.
+    Stored { token: String, position: i64 },
+    /// Kept whole in the writer's buffer, without samples.
+    Memory,
+}
+
 struct SnapshotWriter {
     transaction: Rc<RefCell<Transaction<'static, Postgres>>>,
-    token: String,
+    destination: Destination,
     buffer: Vec<u8>,
-    position: i64,
     length: u64,
     cancel: watch::Receiver<bool>,
 }
 impl SnapshotWriter {
     fn new(
         transaction: Transaction<'static, Postgres>,
-        token: String,
+        destination: Destination,
         cancel: watch::Receiver<bool>,
     ) -> Self {
         Self {
             transaction: Rc::new(RefCell::new(transaction)),
-            token,
+            destination,
             buffer: Vec::with_capacity(CHUNK_BYTES),
-            position: 0,
             length: 0,
             cancel,
         }
+    }
+    fn keeps_samples(&self) -> bool {
+        matches!(self.destination, Destination::Stored { .. })
     }
 }
 impl Write for SnapshotWriter {
@@ -1855,6 +1974,14 @@ impl Write for SnapshotWriter {
             check_creation(&self.cancel)?;
         }
         let total = bytes.len();
+        if matches!(self.destination, Destination::Memory) {
+            // Cancellation is looked at once per chunk, as between stored chunks.
+            if (self.buffer.len() + total) / CHUNK_BYTES > self.buffer.len() / CHUNK_BYTES {
+                check_creation(&self.cancel)?;
+            }
+            self.buffer.extend_from_slice(bytes);
+            return Ok(total);
+        }
         while !bytes.is_empty() {
             let n = bytes.len().min(CHUNK_BYTES - self.buffer.len());
             self.buffer.extend_from_slice(&bytes[..n]);
@@ -1871,6 +1998,9 @@ impl Write for SnapshotWriter {
     }
     fn flush(&mut self) -> io::Result<()> {
         check_creation(&self.cancel)?;
+        let Destination::Stored { token, position } = &mut self.destination else {
+            return Ok(());
+        };
         if self.buffer.is_empty() {
             return Ok(());
         }
@@ -1884,14 +2014,14 @@ impl Write for SnapshotWriter {
                 sqlx::query(
                     "INSERT INTO runs_export_chunks(token,position,payload) VALUES($1,$2,$3)",
                 )
-                .bind(&self.token)
-                .bind(self.position)
+                .bind(token.as_str())
+                .bind(*position)
                 .bind(self.buffer.as_slice())
                 .execute(&mut **transaction),
             )
             // The caller logs this cause, so it carries the database category.
             .map_err(|error| io_error(Cause::from(error).context("export storage failed")))?;
-        self.position += 1;
+        *position += 1;
         self.buffer.clear();
         Ok(())
     }
@@ -2095,19 +2225,12 @@ fn write_archive<W: Write>(
     projection.into_inner().finish_checked()
 }
 
-struct PerRun<'a> {
-    contexts: &'a [CoachContext],
-    shoes: &'a [Vec<(Value, Option<f64>, String)>],
-    run_types: &'a [Value],
-}
-
 fn write_snapshot(
     writer: &mut PrettyWriter<SnapshotWriter>,
     owner: &str,
-    pins: &[Pin],
+    selection: &Selection,
     request: &ExportRequest,
     generated: &str,
-    per_run: &PerRun,
 ) -> Result<Value, ApiError> {
     let transaction = writer.inner.transaction.clone();
     let cancel = writer.inner.cancel.clone();
@@ -2118,7 +2241,7 @@ fn write_snapshot(
     let mut omissions = BTreeMap::new();
     let mut transformations = Vec::new();
     literal(writer, b"{\"activities\":[")?;
-    for (index, pin) in pins.iter().enumerate() {
+    for (index, pin) in selection.pins.iter().enumerate() {
         let row = {
             let mut transaction = transaction.try_borrow_mut().or_internal()?;
             tokio::runtime::Handle::current().block_on(sqlx::query("SELECT d.payload::text AS decoded,n.payload::text AS normalized,r.payload::text AS analysis,e.payload::text AS history FROM runs_revisions d,runs_revisions n,runs_revisions r,runs_estimates e WHERE d.id=$1 AND n.id=$2 AND r.id=$3 AND e.id=$4 AND d.owner_id=$5 AND n.owner_id=$5 AND r.owner_id=$5 AND e.owner_id=$5")
@@ -2180,7 +2303,7 @@ fn write_snapshot(
                 super::thresholds::export_projection(&safe["analysis"]["thresholds"]);
         }
         let shoes = resolve_shoes(
-            &per_run.shoes[index],
+            &selection.shoes[index],
             normalized["summary"]["distanceMeters"].as_f64(),
         );
         if index > 0 {
@@ -2218,12 +2341,12 @@ fn write_snapshot(
             )?;
             merge_omissions(&mut omissions, removed)?;
             literal(writer, b",\"runType\":")?;
-            encoded(writer, &per_run.run_types[index])?;
+            encoded(writer, &selection.run_types[index])?;
             literal(writer, b",\"shoes\":")?;
             encoded(writer, &shoes)?;
             literal(writer, b"}")?;
         } else {
-            let context = &per_run.contexts[index];
+            let context = &selection.contexts[index];
             let transformation = write_coach(
                 writer,
                 owner,
@@ -2235,7 +2358,7 @@ fn write_snapshot(
                     plan: &context.plan,
                     field_test: &context.field_test,
                     shoes: &shoes,
-                    run_type: &per_run.run_types[index],
+                    run_type: &selection.run_types[index],
                 },
                 &mut omissions,
                 Projection::with_source(Document::Normalized, policy, &source),
@@ -2352,7 +2475,11 @@ fn write_coach(
     result?;
     literal(writer, b"],\"quality\":")?;
     encoded(writer, &safe["analysis"]["quality"])?;
-    literal(writer, b",\"samples\":[")?;
+    // An in-memory document has no `samples`; they still run through `Coach` for the statistics.
+    let keeps_samples = writer.inner.keeps_samples();
+    if keeps_samples {
+        literal(writer, b",\"samples\":[")?;
+    }
     let mut coach = Coach::new(boundaries, &laps, zones);
     let mut first = true;
     let reader = archive_reader(
@@ -2363,6 +2490,9 @@ fn write_coach(
         &writer.inner.cancel,
     )?;
     let mut emit = |value| {
+        if !keeps_samples {
+            return Ok(());
+        }
         if !first {
             literal(writer, b",")?;
         }
@@ -2391,7 +2521,9 @@ fn write_coach(
     let transformation = coach.finish(&mut emit)?;
     merge_omissions(omissions, projection.finish_checked()?)?;
     let extras = coach.extras(&root["summary"], field_test, plan);
-    literal(writer, b"]")?;
+    if keeps_samples {
+        literal(writer, b"]")?;
+    }
     for (key, value) in extras.as_object().or_internal()? {
         literal(writer, b",")?;
         encoded(writer, &json!(key))?;

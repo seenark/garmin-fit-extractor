@@ -617,7 +617,7 @@ async fn call(state: &AppState, owner: Uuid, tool: Tool, args: &Value) -> Result
             let args: ActivityArguments = arguments(args)?;
             let activity = Uuid::parse_str(&args.activity_id)
                 .map_err(|_| "activityId must be an id from list_activities.".to_owned())?;
-            let mut document = export::coach_document(&state.db, owner, activity, false)
+            let mut document = export::coach_document(&state.db, owner, activity)
                 .await
                 .map_err(error_text)?;
             let usages = shoes::usages_json(&state.db, &owner.to_string(), &activity.to_string())

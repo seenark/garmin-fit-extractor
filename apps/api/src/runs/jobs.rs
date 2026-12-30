@@ -563,13 +563,32 @@ struct Job {
     cancelled: AtomicBool,
 }
 pub fn start_worker(pool: PgPool) {
+    let exports = pool.clone();
+    // Its own task, so a slow or failing cleanup never delays import jobs.
+    tokio::spawn(async move {
+        loop {
+            match tokio::time::timeout(
+                Duration::from_secs(60),
+                super::export::delete_expired(&exports),
+            )
+            .await
+            {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => tracing::warn!(
+                    code = error.code(),
+                    file = error.location().map(|at| at.file()),
+                    line = error.location().map(|at| at.line()),
+                    "Runs expired export cleanup failed"
+                ),
+                Err(elapsed) => {
+                    tracing::warn!(cause = %elapsed, "Runs expired export cleanup failed")
+                }
+            }
+            sleep(Duration::from_secs(3600)).await;
+        }
+    });
     tokio::spawn(async move {
         let _ = tokio::task::spawn_blocking(process::sweep_spools).await;
-        let _ = tokio::time::timeout(
-            Duration::from_secs(5),
-            super::export::recover_readers(&pool, None),
-        )
-        .await;
         let mut next_sweep = Instant::now() + Duration::from_secs(3600);
         let mut next_scan = Instant::now();
         loop {
