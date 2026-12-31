@@ -1,7 +1,24 @@
-/* Signed-in home: a landscape panel, then sections made of a heading and rows split by inset hairlines. No cards. */
+/* Signed-in home: the nearest race's card, a landscape panel, then sections made of a heading and rows split by inset hairlines. */
 .dashboard { min-width: 0; }
 .dash-num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .dash-note { color: var(--color-muted); font-size: var(--text-sm); }
+
+.next-race { background: var(--color-surface); border-radius: var(--radius-card); box-shadow: var(--lift); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 9rem 2.75rem; margin-block-end: var(--space-sm); }
+.next-race p { margin: 0; }
+.next-race-body { display: grid; min-block-size: 0; overflow: hidden; }
+.next-race .dash-skeleton { align-content: center; padding: var(--space-sm); }
+.next-race-note { align-content: center; display: grid; gap: var(--space-xs); justify-items: center; padding-inline: var(--space-sm); text-align: center; }
+.next-race-link { align-items: center; border-radius: var(--radius-card) var(--radius-card) 0 0; color: inherit; display: grid; gap: var(--space-sm); grid-template-columns: 4rem minmax(0, 1fr); padding-inline: var(--space-sm); text-decoration: none; }
+.next-race-link:active { background: var(--color-press); }
+.next-race-link:focus-visible, .next-race-all:focus-visible { outline: var(--rule-emphasis) solid var(--color-focus); outline-offset: -3px; }
+.next-race-text { display: grid; min-width: 0; }
+/* The padding holds the first line's Thai tone marks, which the clamp would cut. */
+.next-race-name { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; font-weight: var(--font-weight-semibold); line-height: 1.5; overflow: hidden; overflow-wrap: anywhere; padding-block-start: 0.25em; }
+.next-race-sub { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.45; min-block-size: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next-race-status { align-items: center; column-gap: var(--space-xs); display: flex; flex-wrap: wrap; font-size: var(--text-sm); line-height: 1.45; }
+.next-race-status b { color: var(--color-accent-strong); }
+.next-race-all { align-items: center; border-block-start: var(--rule-thin) solid var(--color-rule); color: var(--color-accent-strong); display: flex; justify-content: center; text-decoration: none; }
+.next-race-all:active { opacity: 0.6; }
 
 /* Panel: the landscape's own height is the reserved height; the copy sits on the sky. */
 .dash-hero { border-radius: 1.125rem; box-shadow: var(--lift); isolation: isolate; overflow: hidden; position: relative; }

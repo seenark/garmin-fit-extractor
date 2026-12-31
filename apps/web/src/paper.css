@@ -129,6 +129,7 @@ html:root, body { background: var(--color-paper); }
   min-width: 0;
   text-decoration: none;
   transition: opacity var(--dur-micro) ease-out;
+  white-space: nowrap;
 }
 .tab-bar a:active { opacity: 0.55; }
 .tab-bar a[aria-current="page"] { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }

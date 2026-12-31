@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import "../../races.css";
 import { areaName, distanceList } from "../../lib/races/format";
-import type { CalendarRaceEvent } from "../../lib/races/types";
+import type { CalendarRaceEvent, RaceEvent } from "../../lib/races/types";
 import { EventCover } from "./event-cover";
 
 const SHOWN = 3;
@@ -18,6 +18,19 @@ export const RaceFlag = ({ races }: { races: DayRaces }) =>
 /** Said after the day's own label. */
 export const raceFlagLabel = (races: DayRaces) => (races.count ? ` มีงานวิ่ง ${races.count} งาน${races.mine ? " รวมงานที่คุณลงแข่ง" : ""}` : "");
 
+export function EventRow({ event, dates }: { event: RaceEvent & { mine: boolean }; dates?: string }) {
+  return <Link className="race-row" data-mine={event.mine || undefined} to="/races/$id" params={{ id: event.id }}>
+    <span aria-hidden="true"><EventCover event={event} size="row" /></span>
+    <span className="race-row-text">
+      <span className="race-row-title">{event.name}</span>
+      {dates ? <span className="race-row-sub">{dates}</span> : null}
+      <span className="race-row-sub">{[areaName(event), distanceList(event.distances)].filter(Boolean).join(" · ")}</span>
+      {event.mine ? <span className="race-badge">ลงแข่ง</span> : null}
+    </span>
+    <span className="race-chev" aria-hidden="true">›</span>
+  </Link>;
+}
+
 /** `events` arrive already ordered: entered first, then nearby, then by name. */
 export function DayEvents({ events }: { events: CalendarRaceEvent[] }) {
   const [all, setAll] = useState(false);
@@ -25,17 +38,7 @@ export function DayEvents({ events }: { events: CalendarRaceEvent[] }) {
   return <section className="race-day" data-testid="day-races" aria-labelledby="day-races-title">
     <h3 id="day-races-title">งานวิ่งวันนี้</h3>
     <ul className="race-rows">
-      {(all ? events : events.slice(0, SHOWN)).map((event) => <li key={event.id}>
-        <Link className="race-row" data-mine={event.mine || undefined} to="/races/$id" params={{ id: event.id }}>
-          <span aria-hidden="true"><EventCover event={event} size="row" /></span>
-          <span className="race-row-text">
-            <span className="race-row-title">{event.name}</span>
-            <span className="race-row-sub">{[areaName(event), distanceList(event.distances)].filter(Boolean).join(" · ")}</span>
-            {event.mine ? <span className="race-badge">ลงแข่ง</span> : null}
-          </span>
-          <span className="race-chev" aria-hidden="true">›</span>
-        </Link>
-      </li>)}
+      {(all ? events : events.slice(0, SHOWN)).map((event) => <li key={event.id}><EventRow event={event} /></li>)}
     </ul>
     {!all && events.length > SHOWN ? <button type="button" className="quiet race-all" onClick={() => setAll(true)}>ดูทั้งหมด ({events.length})</button> : null}
   </section>;

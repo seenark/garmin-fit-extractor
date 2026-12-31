@@ -92,8 +92,8 @@ function CabinetPage() {
 
     {entries.length === 0 && unlinkedRaces.length === 0 ? <section className="cabinet-section" data-testid="cabinet-empty">
       <p>ยังไม่มีการแข่งในตู้</p>
-      <p className="cabinet-note">เริ่มจากเลือกงานวิ่งในปฏิทิน หรือตั้งประเภทของรันเป็น Race แล้วผูกกับงานจากหน้ารันนั้น</p>
-      <Link className="button cabinet-link" to="/calendar">เปิดปฏิทิน</Link>
+      <p className="cabinet-note">เริ่มจากเลือกงานในหน้างานวิ่ง หรือตั้งประเภทของรันเป็น Race แล้วผูกกับงานจากหน้ารันนั้น</p>
+      <Link className="button cabinet-link" to="/races">เปิดงานวิ่ง</Link>
       <Link className="button secondary cabinet-link" to="/history" search={{ order: "desc" }}>เลือกจาก Runs</Link>
     </section> : null}
 

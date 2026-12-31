@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LargeTitle } from "../components/large-title";
 import { NavBar } from "../components/nav-bar";
+import { RACES_PARENT } from "../lib/back";
 import { useOffline } from "../lib/offline";
 import { decideRaceProposal, hideRaceEvent, listModeratedEvents, listRaceProposals } from "../lib/races/api";
 import { raceFailure } from "../lib/races/cabinet";
@@ -13,7 +14,7 @@ import type { RaceDistance, RaceProposalReview } from "../lib/races/types";
 import "../races.css";
 
 export const Route = createFileRoute("/_authenticated/races_/moderate")({
-  staticData: { parent: { to: "/calendar", title: "แผนซ้อม", label: "กลับไปแผนซ้อม" } },
+  staticData: { parent: RACES_PARENT },
   loader: async () => {
     const [proposals, hidden] = await Promise.all([listRaceProposals(), listModeratedEvents("", true)]);
     return { proposals, hidden };

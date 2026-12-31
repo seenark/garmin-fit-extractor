@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatBytes, parseRaceTime, splitEntries, visibilitySentence } from "./cabinet";
+import { formatBytes, nextRaceDays, parseRaceTime, splitEntries, visibilitySentence } from "./cabinet";
+import type { NextRace, RaceEvent } from "./types";
 
 describe("splitEntries", () => {
   test("a race today is still ahead until it has a result; a past one without a result is not", () => {
@@ -11,6 +12,29 @@ describe("splitEntries", () => {
     );
     expect(upcoming.map((e) => e.raceDate)).toEqual(["2027-01-10", "2027-03-01"]);
     expect(past).toEqual([entry("2027-01-10", "finished"), entry("2027-01-09")]);
+  });
+});
+
+describe("nextRaceDays", () => {
+  const event = (firstDate: string, lastDate = firstDate): RaceEvent => ({
+    id: "e", name: "งาน", firstDate, lastDate, province: "TH-20", country: null, city: null, venue: null, pin: null, surface: null, link: null, cover: null, version: 1, distances: [],
+  });
+  const anywhere = (firstDate: string, lastDate?: string): NextRace => ({ reason: "anywhere", event: event(firstDate, lastDate), entry: null });
+  const entered = (raceDate: string, firstDate: string, lastDate?: string): NextRace => ({ reason: "entered", event: event(firstDate, lastDate), entry: { id: "r", raceDate } });
+
+  test("a race not entered counts to its first day", () => {
+    expect(nextRaceDays(anywhere("2027-01-10"), "2027-01-10")).toBe("วันนี้");
+    expect(nextRaceDays(anywhere("2027-01-11"), "2027-01-10")).toBe("พรุ่งนี้");
+    expect(nextRaceDays(anywhere("2027-01-22", "2027-01-23"), "2027-01-10")).toBe("อีก 12 วัน");
+  });
+
+  test("one that lasts several days is under way from its first day to its last", () => {
+    for (const today of ["2027-01-10", "2027-01-11", "2027-01-12"]) expect(nextRaceDays(anywhere("2027-01-10", "2027-01-12"), today)).toBe("กำลังจัดอยู่");
+  });
+
+  test("an entered race counts to the runner's own day, even while the event is on", () => {
+    expect(nextRaceDays(entered("2027-01-12", "2027-01-10", "2027-01-12"), "2027-01-10")).toBe("อีก 2 วัน");
+    expect(nextRaceDays(entered("2027-01-12", "2027-01-10", "2027-01-12"), "2027-01-12")).toBe("วันนี้");
   });
 });
 

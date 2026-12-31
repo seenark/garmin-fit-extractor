@@ -1,8 +1,8 @@
 // How a Medal Cabinet reads its Race Entries: what is still ahead, which medal, and who can see one.
 import { ApiError } from "../api";
 import { formatApiError } from "../copy";
-import { daysUntil, shortDate } from "./dates";
-import type { MyCabinet, RaceEntry, RaceStatus } from "./types";
+import { coversDay, daysUntil, shortDate } from "./dates";
+import type { MyCabinet, NextRace, RaceEntry, RaceStatus } from "./types";
 
 type Dated = { raceDate: string; status: RaceStatus };
 
@@ -61,6 +61,12 @@ export function visibilitySentence(
 export function daysLeftText(day: string, today?: string): string {
   const days = daysUntil(day, today);
   return days === 0 ? "วันนี้" : days === 1 ? "พรุ่งนี้" : `อีก ${days} วัน`;
+}
+
+export function nextRaceDays(next: NextRace, today: string): string {
+  if (next.reason === "entered") return daysLeftText(next.entry.raceDate, today);
+  const { firstDate, lastDate } = next.event;
+  return firstDate !== lastDate && coversDay(next.event, today) ? "กำลังจัดอยู่" : daysLeftText(firstDate, today);
 }
 
 export const raceFailure = (cause: unknown, fallback = "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง") =>

@@ -13,7 +13,7 @@ export function installPageEasing(): void {
   document.documentElement.style.setProperty("--page-duration", `${duration}ms`);
 }
 
-export const TAB_ROOTS = new Set(["/", "/history", "/calendar", "/lt", "/shoes"]);
+export const TAB_ROOTS = new Set(["/", "/history", "/calendar", "/races", "/lt", "/shoes"]);
 
 /** Tab roots sit at depth 0; every other path is as deep as its segment count. */
 function depth(pathname: string): number {

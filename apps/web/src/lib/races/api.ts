@@ -1,20 +1,26 @@
 import { sharedGet } from "../prefetch";
 import { responseOrError } from "../runs-api";
 import type {
-  CabinetPage, CalendarRaceEvent, MyCabinet, MyRaces, RaceChange, RaceEntry, RaceEntryFields, RaceEvent, RaceEventInput, RaceEventPage,
-  RaceEventReview, RaceFile, RaceFileCategory, RaceImage, RaceProposalReview, RunRace, SeenCabinet, SeenEntry,
+  CabinetPage, CalendarRaceEvent, MyCabinet, MyRaces, NextRace, RaceChange, RaceDistanceGroup, RaceEntry, RaceEntryFields, RaceEvent, RaceEventInput,
+  RaceEventList, RaceEventPage, RaceEventReview, RaceFile, RaceFileCategory, RaceImage, RaceProposalReview, RunRace, SeenCabinet, SeenEntry,
 } from "./types";
 
 const BASE = "/api/v2";
 const id = encodeURIComponent;
 const get = async <T>(path: string): Promise<T> =>
   (await responseOrError(await sharedGet(`${BASE}${path}`, { credentials: "same-origin", cache: "no-store" }))).json() as Promise<T>;
+let writes = 0;
+export const raceWrites = () => writes;
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await responseOrError(await fetch(`${BASE}${path}`, {
-    method, credentials: "same-origin",
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  }));
-  return (response.status === 204 ? undefined : await response.json()) as T;
+  try {
+    const response = await responseOrError(await fetch(`${BASE}${path}`, {
+      method, credentials: "same-origin",
+      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    }));
+    return (response.status === 204 ? undefined : await response.json()) as T;
+  } finally {
+    writes += 1;
+  }
 }
 const query = (values: Record<string, string | number | null | undefined>) => {
   const search = new URLSearchParams();
@@ -23,6 +29,11 @@ const query = (values: Record<string, string | number | null | undefined>) => {
 };
 
 export const listRaceEvents = (from: string, to: string) => get<{ events: CalendarRaceEvent[] }>(`/race-events${query({ from, to })}`).then((r) => r.events);
+/** `provinces` holds ISO 3166-2 codes and "abroad". */
+export interface RaceListQuery { q: string; provinces: readonly string[]; groups: readonly RaceDistanceGroup[] }
+export const listRaces = ({ q, provinces, groups }: RaceListQuery, cursor?: string | null) =>
+  get<RaceEventList>(`/race-events/list${query({ q: q.trim(), provinces: provinces.join(","), groups: groups.join(","), cursor })}`);
+export const getNextRace = () => get<{ next: NextRace | null }>("/race-events/next").then((r) => r.next);
 export const searchRaceEvents = (q: string, around?: string | null) => get<{ events: RaceEvent[] }>(`/race-events/search${query({ q, around })}`).then((r) => r.events);
 export const similarRaceEvents = (input: RaceEventInput) => send<{ events: RaceEvent[] }>("POST", "/race-events/similar", input).then((r) => r.events);
 export const addRaceEvent = (input: RaceEventInput) => send<RaceEvent>("POST", "/race-events", input);

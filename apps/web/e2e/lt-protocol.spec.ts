@@ -17,6 +17,7 @@ async function mock(page: Page, tests: LtTest[], posts: Array<Record<string, unk
   await page.route("**/api/v2/lt/zone-time*", (route) => route.fulfill({ status: 409, json: { error: { code: "LTHR_UNAVAILABLE", message: "x" } } }));
   await page.route("**/api/v2/plan?*", (route) => route.fulfill({ json: { workouts: [], phases: [], weeks: [], runs: [] } }));
   await page.route("**/api/v2/race-entries", (route) => route.fulfill({ json: { entries: [] } }));
+  await page.route("**/api/v2/race-events/next", (route) => route.fulfill({ json: { next: null } }));
   await page.route("**/api/v2/plan/workouts", async (route) => {
     posts.push(route.request().postDataJSON() as Record<string, unknown>);
     await route.fulfill({ json: { id: "w1", author: "User", matchedRunActivityId: null, matchSource: "None", matchedActivity: null, ...posts[posts.length - 1] } });

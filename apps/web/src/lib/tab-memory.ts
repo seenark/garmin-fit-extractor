@@ -1,4 +1,4 @@
-export const TAB_ROOT_LIST = ["/", "/history", "/calendar", "/lt", "/shoes"] as const;
+export const TAB_ROOT_LIST = ["/", "/history", "/calendar", "/races", "/lt", "/shoes"] as const;
 
 export type TabRoot = (typeof TAB_ROOT_LIST)[number];
 
@@ -25,6 +25,7 @@ const OWNER_PREFIXES: readonly (readonly [string, TabRoot])[] = [
   ["/extractions", "/history"],
   ["/history", "/history"],
   ["/calendar", "/calendar"],
+  ["/races", "/races"],
   ["/lt", "/lt"],
   ["/shoes", "/shoes"],
 ];

@@ -10,6 +10,7 @@ async function mock(page: Page, control: { runsDelayMs: number; ltPutDelayMs: nu
   });
   await page.route("**/api/v2/plan?*", route => route.fulfill({ json: { workouts: [], phases: [], weeks: [], runs: [] } }));
   await page.route("**/api/v2/race-entries", route => route.fulfill({ json: { entries: [] } }));
+  await page.route("**/api/v2/race-events/next", route => route.fulfill({ json: { next: null } }));
   await page.route("**/api/v2/garmin/connection", route => route.fulfill({ json: { status: "none", keyExpiresOn: null, daysLeft: null } }));
   await page.route("**/api/v2/garmin/sync/latest", route => route.fulfill({ json: { lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
   await page.route("**/api/v2/lt/tests", route => route.fulfill({ json: { items: [] } }));
