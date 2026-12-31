@@ -28,9 +28,11 @@ scripts/deploy.sh <sha>    # commit ที่ระบุ (ต้องเคย
 4. mirror ไฟล์ของ Race Entry และภาพปกจาก RustFS ไปที่ `backups/race-files/` พร้อมลบไฟล์ที่ถูกลบในแอปออกจากสำเนา, แล้ว `pg_dump -Fc` ไปที่ `backups/pg-<UTC>-<short sha>.dump` (chmod 600; หยุดถ้าไฟล์ว่าง), แล้ว mirror อีกรอบโดยไม่ลบ (ข้าม mirror ถ้ายังไม่ได้ตั้งค่า หรือ service `rustfs` ยังไม่รัน)
 5. `GARMIN_FIT_TAG=main-<sha>` (ตั้งใน environment ของคำสั่ง ไม่แก้ `.env`) แล้ว `docker compose pull garmin-fit-extractor && docker compose up -d`
 6. poll `/healthz` ทั้งผ่าน public URL และ `localhost:8100` ไม่เกิน ~90 วินาที แล้วตรวจ `GET /` ได้ 200 และเป็น HTML
-7. สรุป sha, image และไฟล์ dump
+7. ตรวจ production ด้วยบัญชีทดสอบ (`scripts/check-production.sh`)
+8. ลบ dump จากการ deploy ให้เหลือ 3 ชุดล่าสุด พร้อม `.env` ที่คู่กัน (ลบไม่สำเร็จจะเตือน แต่ deploy ยังนับว่าสำเร็จ) ถ้าขั้นก่อนหน้าล้มเหลวจะไม่ลบอะไร
+9. สรุป sha, image และไฟล์ dump
 
-รันซ้ำด้วย sha เดิมได้: ผลลัพธ์ลงที่สถานะเดียวกัน (เพิ่มแค่ไฟล์ dump ใหม่)
+รันซ้ำด้วย sha เดิมได้: ผลลัพธ์ลงที่สถานะเดียวกัน (เพิ่มไฟล์ dump ใหม่ และชุดที่เก่าเกิน 3 ชุดล่าสุดถูกลบ)
 
 หมายเหตุ: `.env` ยังมี `GARMIN_FIT_TAG` ของตัวเอง; ค่าที่สคริปต์ export มีผลเหนือกว่าเฉพาะตอน deploy. การรัน `docker compose up` ด้วยมือหลังจากนั้นจะใช้ tag ใน `.env` ดังนั้นแก้ `.env` ให้ตรงกับ tag ที่ต้องการถ้าจะรันเอง
 
@@ -52,7 +54,7 @@ docker compose up -d garmin-fit-extractor
 
 - ข้อมูลอยู่ที่ bind mount `./db-data` ห้ามใช้ `docker compose down -v` หรือลบ `db-data` กับ stack ที่มีข้อมูล
 - พอร์ต 5432 bind ที่ `127.0.0.1` เท่านั้น (เข้าจากภายนอกเครื่องไม่ได้)
-- `backups/` ถูก gitignore; dump ไม่ถูกลบอัตโนมัติ ลบไฟล์เก่าเองเมื่อไม่ต้องใช้แล้ว และเก็บสำเนานอกเครื่องสำหรับข้อมูลสำคัญ
+- `backups/` ถูก gitignore; `scripts/deploy.sh` เก็บ `pg-<UTC>-<short sha>.dump` แค่ 3 ชุดล่าสุด ถ้า deploy หลายครั้งในวันเดียว ทั้ง 3 ชุดอาจมาจากวันนั้น dump ที่ต้องเก็บนานกว่านั้นให้ตั้งชื่อแบบอื่น เช่น `pg-<UTC>-pre-<เรื่อง>.dump` ซึ่งสคริปต์ไม่ลบ และเก็บสำเนานอกเครื่องสำหรับข้อมูลสำคัญ
 
 ## ไฟล์ของ Race Entry และภาพปก (RustFS)
 
