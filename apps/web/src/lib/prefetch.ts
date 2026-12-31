@@ -31,6 +31,9 @@ export function settleSession(user: { status: string } | null): void {
   if (!user || user.status !== "Approved") pending.clear();
 }
 
+/** Called after a write: an answer requested before it may no longer be true. */
+export const dropSpeculation = (): void => pending.clear();
+
 /**
  * Runs each real API call now so its GET starts early; results and failures are ignored.
  * Each call must start its request synchronously (a plain call to an API function does). Does nothing without the session hint.

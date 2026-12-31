@@ -155,6 +155,25 @@ test("coming back to the tab later shows what another runner added meanwhile", a
   await expect(names(page)).toHaveText([`a ${id}`, `b ${id}`]);
 });
 
+test("a race entered soon after a visit to Home opens, and Home shows it", async ({ page }) => {
+  const id = unique(), name = `ลงเร็ว ${id}`;
+  await signIn(page, `races-join-${id}`);
+  await seedEvent(page, name, new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10));
+  await page.goto(`/races?q=${id}`);
+  await expect(names(page)).toHaveText([name]);
+  // Touch, not click: a touch makes the router load Home's data twice, and one answer stays unused.
+  await tab(page, "Home").tap();
+  await expect(page.getByTestId("next-race").getByRole("link").first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await tab(page, "งานวิ่ง").tap();
+  await rows(page).first().tap();
+  await page.getByRole("button", { name: "ลงแข่งงานนี้" }).tap();
+  await expect(page.getByTestId("entry-page")).toBeVisible();
+  await tab(page, "Home").tap();
+  await expect(page.getByTestId("next-race")).toContainText(name);
+  await expect(page.getByTestId("next-race")).toContainText("ลงแข่ง");
+});
+
 test("provinces, abroad and distance groups narrow the list together, show as chips and clear at once", async ({ page }) => {
   const id = unique(), day = randomDay();
   const [bangsaen, phuket, half, abroad] = [`ก ${id}`, `ข ${id}`, `ค ${id}`, `ง ${id}`];

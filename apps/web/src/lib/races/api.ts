@@ -1,4 +1,4 @@
-import { sharedGet } from "../prefetch";
+import { dropSpeculation, sharedGet } from "../prefetch";
 import { responseOrError } from "../runs-api";
 import type {
   CabinetPage, CalendarRaceEvent, MyCabinet, MyRaces, NextRace, RaceChange, RaceDistanceGroup, RaceEntry, RaceEntryFields, RaceEvent, RaceEventInput,
@@ -20,6 +20,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
     return (response.status === 204 ? undefined : await response.json()) as T;
   } finally {
     writes += 1;
+    dropSpeculation();
   }
 }
 const query = (values: Record<string, string | number | null | undefined>) => {
