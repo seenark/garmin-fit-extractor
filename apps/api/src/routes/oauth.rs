@@ -414,10 +414,16 @@ async fn consent_page(
         .as_ref()
         .and_then(|url| url.host_str().map(str::to_owned))
         .unwrap_or_default();
-    let client_host = Url::parse(&request.client_id)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned))
-        .unwrap_or_default();
+    // Our own host here would vouch for a program that nobody has identified.
+    let source = if request.client_id == agent_client_id(origin(state)?) {
+        "ที่เราตรวจสอบไม่ได้ว่าเป็นโปรแกรมใด".to_owned()
+    } else {
+        let client_host = Url::parse(&request.client_id)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        format!("จาก <code>{}</code>", escape(&client_host))
+    };
     let loopback_warning = if redirect.as_ref().is_some_and(is_loopback) {
         "<p><strong>คำเตือน:</strong> รหัสอนุญาตจะถูกส่งไปยังโปรแกรมที่ทำงานอยู่บนคอมพิวเตอร์เครื่องนี้ อนุญาตเฉพาะเมื่อคุณเพิ่งเปิดโปรแกรมนั้นเองและเชื่อถือโปรแกรมนั้น</p>"
     } else {
@@ -440,13 +446,12 @@ async fn consent_page(
 <style>body{{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.6}}
 button{{font:inherit;padding:.6rem 1.2rem;margin-right:.5rem;cursor:pointer}}code{{color:#555}}</style></head>
 <body><h1>อนุญาตการเข้าถึง</h1>
-<p><strong>{name}</strong> จาก <code>{client_host}</code> (ส่งผลลัพธ์กลับไปที่ <code>{host}</code>) ขอสิทธิ์เข้าถึง Runner's Garage ในนามของคุณ:</p>{loopback_warning}
+<p><strong>{name}</strong> {source} (ส่งผลลัพธ์กลับไปที่ <code>{host}</code>) ขอสิทธิ์เข้าถึง Runner's Garage ในนามของคุณ:</p>{loopback_warning}
 <form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="{token}">
 <p>เลือกสิทธิ์ที่จะอนุญาต (สิทธิ์อ่านจำเป็นต้องมี ส่วนที่เหลือเลือกได้):</p><ul style="list-style:none;padding:0">{scopes}</ul>
 <button type="submit" name="decision" value="approve">อนุญาต</button>
 <button type="submit" name="decision" value="deny">ไม่อนุญาต</button></form></body></html>"#,
         name = escape(&client.client_name),
-        client_host = escape(&client_host),
         host = escape(&host),
         token = escape(request_token),
     );
@@ -530,7 +535,7 @@ async fn token(
         .as_deref()
         .ok_or(OAuthProtocolError("invalid_client"))?;
     // The code or refresh token is bound to this client_id; no document fetch is needed here.
-    if !state.auth.cimd.is_client_id(client_id) {
+    if client_id != agent_client_id(origin) && !state.auth.cimd.is_client_id(client_id) {
         return Err(OAuthProtocolError("invalid_client"));
     }
     let missing = || OAuthProtocolError("invalid_request");

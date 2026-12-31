@@ -214,6 +214,40 @@ async fn cimd_client_reaches_tokens_and_refresh_stays_bound_to_it() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// A development origin is plain http on its own port, which no other client_id may be.
+#[tokio::test]
+async fn the_published_client_can_redeem_a_code_on_a_development_origin() {
+    let (_, pool) = app(CimdConfig::default()).await;
+    let app = router(
+        AppState {
+            db: pool,
+            auth: Arc::new(AuthState::new(None)),
+            app_origin: Some("http://127.0.0.1:5173".to_owned()),
+        },
+        PathBuf::from("nonexistent-test-static"),
+    );
+    for (client_id, error) in [
+        (
+            "http://127.0.0.1:5173/oauth/agent-client.json",
+            "invalid_grant",
+        ),
+        ("http://127.0.0.1:5173/oauth/other.json", "invalid_client"),
+    ] {
+        let (_, body) = token(
+            &app,
+            form(&[
+                ("grant_type", "authorization_code"),
+                ("client_id", client_id),
+                ("code", "unknown"),
+                ("redirect_uri", "http://localhost:3000/callback"),
+                ("code_verifier", VERIFIER),
+            ]),
+        )
+        .await;
+        assert_eq!(body["error"], error, "{client_id}");
+    }
+}
+
 /// An agent without a client document of its own signs in with the one this server publishes. The
 /// production resolver is in use and runner.test does not exist, so a network fetch would fail here.
 #[tokio::test]
@@ -267,6 +301,11 @@ async fn an_agent_signs_in_with_the_published_client() {
         assert_eq!(status, StatusCode::OK);
         let page = String::from_utf8(page).unwrap();
         assert!(page.contains("coding agent"), "{page}");
+        assert!(page.contains("ตรวจสอบไม่ได้ว่าเป็นโปรแกรมใด"), "{page}");
+        assert!(
+            !page.contains("runner.test"),
+            "our host must not vouch for it: {page}"
+        );
         assert!(page.contains("คำเตือน"), "{page}");
         let request = page
             .split("name=\"request\" value=\"")
