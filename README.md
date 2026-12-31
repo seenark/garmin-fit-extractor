@@ -273,10 +273,10 @@ Runner's Garage is a remote MCP server (Streamable HTTP, `POST /mcp`) on the sam
 
 **Claude Code:** `claude mcp add --transport http runners-garage https://runner-garage.codesook.dev/mcp`, then run `/mcp` inside Claude Code and choose Authenticate. It opens the browser for the same Google sign-in and consent and receives the code on a loopback `http://localhost` URL.
 
-**Other agents on your computer (omp, for example):** an agent that opens the sign-in without a `client_id` gets `invalid_request`. Set its OAuth client ID to the document this server publishes for that case, `https://runner-garage.codesook.dev/oauth/agent-client.json`. The agent must receive the code at `http://localhost:<any port>/callback` or `http://127.0.0.1:<any port>/callback`. For omp, add this under `mcpServers` in `~/.omp/agent/mcp.json`, then run `/mcp reload` and `/mcp reauth runner-garage`:
+**Other agents on your computer (omp, for example):** an agent that opens the sign-in without a `client_id` gets `invalid_request`. Set its OAuth client ID to the document this server publishes for that case, `https://runner-garage.codesook.dev/oauth/agent-client.json`. The agent must receive the code at `http://localhost:<any port>/callback` or `http://127.0.0.1:<any port>/callback`. For omp, add this under `mcpServers` in `~/.omp/agent/mcp.json`, then run `/mcp reload` and `/mcp reauth runners-garage`:
 
 ```json
-"runner-garage": {
+"runners-garage": {
   "type": "http",
   "url": "https://runner-garage.codesook.dev/mcp",
   "oauth": { "clientId": "https://runner-garage.codesook.dev/oauth/agent-client.json" }

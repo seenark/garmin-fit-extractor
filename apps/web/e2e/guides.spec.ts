@@ -42,18 +42,23 @@ test("AI guide shows this origin's server URL and copies the URL, config snippet
   await page.goto("/settings");
   const guide = page.getByTestId("ai-guide");
   const url = `${new URL(page.url()).origin}/mcp`;
+  const clientId = `${new URL(page.url()).origin}/oauth/agent-client.json`;
   await expect(guide.getByText(url, { exact: true })).toBeVisible();
 
   await guide.getByRole("button", { name: "คัดลอกURL ของ server" }).click();
   await expect(guide.getByText("คัดลอกแล้ว")).toBeVisible();
-  await guide.getByRole("button", { name: "คัดลอกตัวอย่างค่า config" }).click();
+  await guide.getByRole("button", { name: "คัดลอกตัวอย่างค่า config", exact: true }).click();
   await guide.getByRole("button", { name: "คัดลอกประโยคให้ agent ตั้งค่าแทน" }).click();
+  await guide.getByRole("button", { name: "คัดลอกOAuth client ID" }).click();
+  await guide.getByRole("button", { name: "คัดลอกตัวอย่างค่า config ของ omp" }).click();
   await guide.getByRole("button", { name: "คัดลอกคำสั่งตัวอย่าง 1" }).click();
   await guide.getByRole("button", { name: "คัดลอกคำสั่งตัวอย่าง 2" }).click();
   expect(await copied(page)).toEqual([
     url,
     JSON.stringify({ mcpServers: { "runners-garage": { type: "http", url } } }, null, 2),
-    `เพิ่ม MCP server ชื่อ runners-garage แบบ HTTP ที่ URL ${url} ให้หน่อย`,
+    `เพิ่ม MCP server ชื่อ runners-garage แบบ HTTP ที่ URL ${url} ให้หน่อย ถ้าคุณไม่มี OAuth client ID ของตัวเอง ให้ตั้งเป็น ${clientId}`,
+    clientId,
+    JSON.stringify({ mcpServers: { "runners-garage": { type: "http", url, oauth: { clientId } } } }, null, 2),
     "ดูการวิ่ง 4 สัปดาห์ล่าสุดของฉัน แล้ววางแผนซ้อมสัปดาห์หน้าให้หน่อย",
     "ตั้งโซนหัวใจของฉันจาก LTHR ล่าสุดให้หน่อย",
   ]);
