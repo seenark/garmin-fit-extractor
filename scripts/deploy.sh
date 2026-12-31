@@ -121,4 +121,16 @@ if ! "$(dirname "${BASH_SOURCE[0]}")/check-production.sh" </dev/null; then
   echo "deploy: $summary" >&2
   exit 1
 fi
+
+# 9. keep the three newest deploy dumps, each with its .env. Only names this script writes are deleted, so
+# dumps made by hand stay. The new version is already live, so a failure here only warns.
+ssh "$HOST" bash -s -- "$REPO_DIR" <<'PRUNE' || echo "deploy: warning: could not delete old dumps in $HOST:$REPO_DIR/backups" >&2
+set -euo pipefail
+cd "$1/backups"
+ls -1 | { grep -E '^pg-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7}\.dump$' || true; } | sort -r | tail -n +4 \
+  | while IFS= read -r old; do
+    rm -f -- "$old" "${old%.dump}.env"
+    echo "deploy: deleted old dump $old"
+  done
+PRUNE
 echo "deploy: OK $summary"
