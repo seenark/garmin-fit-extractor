@@ -3,6 +3,7 @@
 ## Unreleased — Sign in from other coding agents
 
 - Coding agents without an OAuth client document of their own, such as omp, can connect to the MCP server: set the agent's client ID to `https://runner-garage.codesook.dev/oauth/agent-client.json`. Signing in without a client ID now says so instead of only `invalid_request`.
+- Settings → "เชื่อมกับ AI" shows that client ID and a ready omp config to copy, and the sentence for an agent to set itself up includes it.
 
 ## Unreleased — Races page, and the nearest race on Home
 

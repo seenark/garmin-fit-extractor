@@ -3,8 +3,11 @@ import "../guides.css";
 
 export const AI_GUIDE_ID = "ai-guide";
 
-const SNIPPET = (url: string) => JSON.stringify({ mcpServers: { "runners-garage": { type: "http", url } } }, null, 2);
-const ASK_AGENT = (url: string) => `เพิ่ม MCP server ชื่อ runners-garage แบบ HTTP ที่ URL ${url} ให้หน่อย`;
+const config = (server: object) => JSON.stringify({ mcpServers: { "runners-garage": server } }, null, 2);
+const SNIPPET = (url: string) => config({ type: "http", url });
+const OMP_SNIPPET = (url: string, clientId: string) => config({ type: "http", url, oauth: { clientId } });
+const ASK_AGENT = (url: string, clientId: string) =>
+  `เพิ่ม MCP server ชื่อ runners-garage แบบ HTTP ที่ URL ${url} ให้หน่อย ถ้าคุณไม่มี OAuth client ID ของตัวเอง ให้ตั้งเป็น ${clientId}`;
 const STARTER_PROMPTS = [
   "ดูการวิ่ง 4 สัปดาห์ล่าสุดของฉัน แล้ววางแผนซ้อมสัปดาห์หน้าให้หน่อย",
   "ตั้งโซนหัวใจของฉันจาก LTHR ล่าสุดให้หน่อย",
@@ -12,7 +15,9 @@ const STARTER_PROMPTS = [
 
 /** Settings section: how to connect an AI assistant to the MCP server at this app's own origin. */
 export function AiGuide() {
-  const url = `${window.location.origin}/mcp`;
+  const { origin } = window.location;
+  const url = `${origin}/mcp`;
+  const clientId = `${origin}/oauth/agent-client.json`;
   return <section className="card ai-guide" id={AI_GUIDE_ID} aria-labelledby="ai-guide-title" data-testid="ai-guide">
     <h2 id="ai-guide-title">เชื่อมกับ AI</h2>
     <p className="muted">ให้ผู้ช่วย AI อ่านการวิ่ง ช่วยวางแผนซ้อม และจัดการงานวิ่งให้ คุณเลือกเองว่าจะอนุญาตอะไร</p>
@@ -42,7 +47,16 @@ export function AiGuide() {
       <p>ใช้ URL เดียวกับด้านบน ถ้าแอปให้ตั้งค่าเป็นไฟล์ ใช้รูปแบบ HTTP MCP ทั่วไปนี้</p>
       <CopyBlock label="ตัวอย่างค่า config" text={SNIPPET(url)} />
       <p>หรือให้ agent ตั้งค่าให้เอง โดยคัดลอกประโยคนี้ไปบอก</p>
-      <CopyBlock label="ประโยคให้ agent ตั้งค่าแทน" text={ASK_AGENT(url)} />
+      <CopyBlock label="ประโยคให้ agent ตั้งค่าแทน" text={ASK_AGENT(url, clientId)} />
+    </div>
+
+    <div className="ai-guide-part">
+      <h3>ถ้าล็อกอินจาก agent ไม่ผ่าน</h3>
+      <p>ถ้าหน้าล็อกอินขึ้น <code>invalid_request</code> หรือ agent ถามหา OAuth client ID ให้ใช้ค่านี้</p>
+      <CopyBlock label="OAuth client ID" text={clientId} />
+      <p>สำหรับ omp ใส่ค่านี้ใน <code>~/.omp/agent/mcp.json</code> แล้วรัน <code>/mcp reload</code> และ <code>/mcp reauth runners-garage</code></p>
+      <CopyBlock label="ตัวอย่างค่า config ของ omp" text={OMP_SNIPPET(url, clientId)} />
+      <p>หน้าอนุมัติจะบอกว่าเราตรวจสอบไม่ได้ว่าเป็นโปรแกรมใด ซึ่งเป็นเรื่องปกติของวิธีนี้ กดอนุญาตเฉพาะเมื่อคุณเพิ่งสั่งล็อกอินเอง</p>
     </div>
 
     <div className="ai-guide-part">
