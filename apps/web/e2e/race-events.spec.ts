@@ -350,7 +350,13 @@ test("a Race Editor reaches the proposals from Settings, sees old and new side b
   await editor.goto("/settings");
   await editor.getByTestId("settings-race-editor").click();
   await expect(editor).toHaveURL(/\/races\/moderate$/);
+  await expect(editor.locator(".nav-bar .navbar-back")).toHaveText("งานวิ่ง");
+  await expect(editor.locator(".nav-bar .navbar-back")).toHaveAttribute("href", "/races");
   const proposal = editor.getByRole("article", { name: `เสนอแก้ไข ${original}` });
+  await proposal.getByRole("link", { name: original }).click();
+  await expect(editor.locator(".nav-bar .navbar-back")).toHaveText("ดูแลงานวิ่ง");
+  await editor.locator(".nav-bar .navbar-back").click();
+  await expect(editor).toHaveURL(/\/races\/moderate$/);
   const change = proposal.locator("dl").filter({ has: editor.getByText("ชื่องาน", { exact: true }) }).locator("dd");
   await expect(change).toContainText([original, renamed]);
   await proposal.getByRole("button", { name: "อนุมัติ", exact: true }).click();

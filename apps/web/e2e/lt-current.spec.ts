@@ -13,6 +13,7 @@ async function mock(page: Page, state: { value: LtCurrentState; puts: unknown[] 
   await page.route("**/api/v2/garmin/sync/latest", (route) => route.fulfill({ json: { latest: null } }));
   await page.route("**/api/v2/plan?*", (route) => route.fulfill({ json: { workouts: [], phases: [], weeks: [], runs: [] } }));
   await page.route("**/api/v2/race-entries", (route) => route.fulfill({ json: { entries: [] } }));
+  await page.route("**/api/v2/race-events/next", (route) => route.fulfill({ json: { next: null } }));
   await page.route("**/api/v2/lt/tests", (route) => route.fulfill({ json: { items: [newer, older] } }));
   await page.route("**/api/v2/lt/current", (route) => {
     if (route.request().method() === "PUT") {

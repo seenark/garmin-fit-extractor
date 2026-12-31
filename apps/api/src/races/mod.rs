@@ -5,6 +5,7 @@ pub mod entries;
 pub mod events;
 pub mod files;
 pub mod images;
+pub mod listing;
 pub mod matching;
 pub mod moderation;
 pub mod places;

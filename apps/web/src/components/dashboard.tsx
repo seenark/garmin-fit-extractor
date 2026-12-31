@@ -17,11 +17,12 @@ import { WorkoutKindEmblem } from "./emblem";
 import { RunIcon } from "./run-icon";
 import { Landscape } from "./landscape";
 import { LtSummary } from "./lt-dashboard-card";
-import { getMyRaces } from "../lib/races/api";
+import { getMyRaces, getNextRace } from "../lib/races/api";
 import { splitEntries } from "../lib/races/cabinet";
 import { raceToday } from "../lib/races/dates";
 import type { MyRaces } from "../lib/races/types";
 import { EntryRow } from "./races/cabinet-entry-row";
+import { NextRaceCard } from "./races/next-race-card";
 import { NavBar } from "./nav-bar";
 import { LargeTitle } from "./large-title";
 import { GarminSyncButton } from "./garmin-sync-button";
@@ -39,7 +40,7 @@ const todayLabel = (now: Date) => `${DAYS[now.getDay()]} ${now.getDate()} ${MONT
 /** Days left in the Monday-start week, today included. */
 const daysLeft = (now: Date) => 7 - ((now.getDay() + 6) % 7);
 
-type Load<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T };
+export type Load<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T };
 
 /** One request per section; a failed section says so without taking the others down. A reload keeps what is shown until the new answer arrives. */
 function useLoad<T>(load: () => Promise<T>, reloads: number, deps: unknown[] = []): Load<T> {
@@ -221,23 +222,19 @@ function AiLink() {
   </Section>;
 }
 
-/** The next race, else the latest medal, and the way into the Medal Cabinet. */
+/** The latest medal, and the way into the Medal Cabinet. */
 function CabinetSection({ races }: { races: Load<MyRaces> }) {
-  let entry = undefined;
-  if (races.state === "ready") {
-    const { upcoming, past } = splitEntries(races.data.entries, raceToday());
-    entry = upcoming[0] ?? past.find((e) => e.status === "finished");
-  }
+  const entry = races.state === "ready" ? splitEntries(races.data.entries, raceToday()).past.find((e) => e.status === "finished") : undefined;
   return <Section id="cabinet" title="ตู้เหรียญ" more={<Link className="dash-more" to="/cabinet">เปิดตู้</Link>}>
     {races.state === "error" ? <Failed what="ตู้เหรียญ" />
       : entry ? <ul className="cabinet-shelf"><li><EntryRow entry={entry} to={`/cabinet/entries/${entry.id}`} /></li></ul>
-      : <p className="dash-note">ยังไม่มีเหรียญหรืองานที่กำลังจะแข่ง</p>}
+      : <p className="dash-note">ยังไม่มีเหรียญ</p>}
   </Section>;
 }
 
 /**
  * Signed-in home. Runs, plan and Field-test Threshold load in parallel and the sections under the landscape appear together once all
- * three have answered, so nothing visible moves as data arrives. The run detail payload is never fetched. A finished sync reloads the data, as a pull does.
+ * three have answered, so nothing visible moves as data arrives. The race card above has a height of its own and loads by itself. The run detail payload is never fetched. A finished sync reloads the data, as a pull does.
  */
 export function Dashboard() {
   const [reloads, setReloads] = useState(0);
@@ -247,6 +244,7 @@ export function Dashboard() {
   const plan = useLoad(() => getPlan(monday, datePlus(28)), reloads, [monday]);
   const lt = useLoad(getLtCurrent, reloads);
   const races = useLoad(getMyRaces, reloads);
+  const nextRace = useLoad(getNextRace, reloads);
   const now = new Date();
   const wrapYear = wrapShortcutYear(todayIso(now));
   // The shortcut appears when its small years request answers; the rest of the body never waits for it.
@@ -256,6 +254,7 @@ export function Dashboard() {
   return <PullToRefresh reload={() => setReloads(count => count + 1)}><div className="dashboard" data-testid="dashboard">
     <NavBar title="วันนี้" />
     <LargeTitle title="วันนี้" eyebrow={todayLabel(now)} />
+    <NextRaceCard next={nextRace} />
     <Hero plan={plan} monday={monday} now={now} />
     <div ref={ref} style={style} className={settled ? "dash-body" : "dash-body dash-body-loading"}>
       {settled ? <>

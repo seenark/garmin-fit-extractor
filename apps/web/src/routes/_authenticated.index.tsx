@@ -5,13 +5,13 @@ import { datePlus, getLatestSync, weekStart } from "../lib/garmin-api";
 import { getLtCurrent } from "../lib/lt-api";
 import { getPlan } from "../lib/plan-api";
 import { speculate } from "../lib/prefetch";
-import { getMyRaces } from "../lib/races/api";
+import { getMyRaces, getNextRace } from "../lib/races/api";
 import { listRuns } from "../lib/runs-api";
 import { Route as RootRoute } from "./__root";
 
 export const Route = createFileRoute("/_authenticated/")({
   // Starts the cards' requests now; they join them when they render. Nothing is awaited, so the page never waits on data.
-  loader: ({ cause }) => { if (cause !== "stay") speculate(() => listRuns({ limit: 3 }), () => getPlan(weekStart(), datePlus(28)), getLtCurrent, getMyRaces, getLatestSync); },
+  loader: ({ cause }) => { if (cause !== "stay") speculate(getNextRace, () => listRuns({ limit: 3 }), () => getPlan(weekStart(), datePlus(28)), getLtCurrent, getMyRaces, getLatestSync); },
   component: HomeRoute,
 });
 

@@ -157,7 +157,7 @@ fn invalid_distances() -> ApiError {
 }
 
 /// The viewer's private view of the library: only the Test Account sees its own events.
-fn is_test(user: &str) -> bool {
+pub(super) fn is_test(user: &str) -> bool {
     user == TEST_ACCOUNT_ID.to_string()
 }
 
@@ -402,9 +402,13 @@ macro_rules! events {
         )
     };
 }
+pub(super) use events;
 
 /// The rows as events, in order, with their distances read in one query.
-async fn hydrate(conn: &mut PgConnection, rows: Vec<PgRow>) -> Result<Vec<Event>, ApiError> {
+pub(super) async fn hydrate(
+    conn: &mut PgConnection,
+    rows: Vec<PgRow>,
+) -> Result<Vec<Event>, ApiError> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }

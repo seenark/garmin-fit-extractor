@@ -1,5 +1,6 @@
 import { Link, createFileRoute, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { Back } from "../components/back";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LargeTitle } from "../components/large-title";
 import { NavBar } from "../components/nav-bar";
@@ -8,6 +9,8 @@ import { Sheet } from "../components/sheet";
 import { EventCover } from "../components/races/event-cover";
 import { EventPicker } from "../components/races/event-picker";
 import { EventSheet } from "../components/races/event-sheet";
+import { eventParent, RACES_PARENT } from "../lib/back";
+import { previousPath } from "../lib/nav-history";
 import { useOffline } from "../lib/offline";
 import { addRaceEntry, deleteRaceEvent, getRaceEvent, hideRaceEvent, mergeRaceEvent, restoreRaceEvent, reviewRaceEvent } from "../lib/races/api";
 import { raceFailure } from "../lib/races/cabinet";
@@ -17,15 +20,22 @@ import type { RaceEvent, RaceEventReview, RaceHistoryRow, RaceProposal, RaceStat
 import "../races.css";
 
 export const Route = createFileRoute("/_authenticated/races_/$id")({
-  staticData: { parent: { to: "/calendar", title: "แผนซ้อม", label: "กลับไปแผนซ้อม" } },
+  staticData: { parent: RACES_PARENT },
   loader: ({ params }) => getRaceEvent(params.id),
   errorComponent: EventError,
   component: EventPage,
 });
 
+/** Read once: live history has already moved on while this page is leaving. */
+function EventBack({ date }: { date?: string }) {
+  const router = useRouter();
+  const [parent] = useState(() => eventParent(previousPath(router.history)));
+  return <Back parent={parent} search={parent.to === "/calendar" ? { date } : undefined} />;
+}
+
 function EventError({ error }: ErrorComponentProps) {
   return <div className="page-stack">
-    <NavBar title="งานวิ่ง" />
+    <NavBar title="งานวิ่ง" leading={<EventBack />} />
     <p className="error" role="alert">{raceFailure(error, "โหลดงานวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง")}</p>
   </div>;
 }
@@ -78,7 +88,7 @@ function EventPage() {
   const remove = () => act(async () => {
     const done = await deleteRaceEvent(event.id);
     if (done.result !== "deleted") { await router.invalidate(); return; }
-    await router.navigate({ to: "/calendar", search: { date: event.firstDate } });
+    await router.navigate({ to: "/races", replace: true });
   });
   const hide = (hidden: boolean) => act(async () => { await hideRaceEvent(event.id, hidden); await router.invalidate(); });
   const merge = (into: RaceEvent) => act(async () => {
@@ -92,7 +102,7 @@ function EventPage() {
   const surface = event.surface === "road" ? "ถนน" : event.surface === "trail" ? "เทรล" : null;
 
   return <div className="page-stack race-page" data-testid="event-page">
-    <NavBar title={event.name} parentSearch={{ date: event.firstDate }} actions={<RunActionsMenu title="จัดการงานวิ่ง" testId="event-actions-sheet" items={[
+    <NavBar title={event.name} leading={<EventBack date={event.firstDate} />} actions={<RunActionsMenu title="จัดการงานวิ่ง" testId="event-actions-sheet" items={[
       { key: "edit", label: canEditDirectly ? "แก้ไขงาน" : "เสนอแก้ไข", onSelect: () => setPanel({ kind: "edit" }), ...writes },
       { key: "delete", label: canEditDirectly ? "ลบงาน" : "เสนอให้ลบ", onSelect: () => setPanel({ kind: "delete" }), danger: true, ...writes },
     ]} />} />

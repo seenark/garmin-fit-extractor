@@ -1,0 +1,22 @@
+.races-page { gap: var(--space-sm); min-width: 0; }
+.nav-trailing .quiet.races-add { font-size: 1.75rem; line-height: 1; min-inline-size: 2.75rem; }
+.races-controls { display: grid; gap: var(--space-2xs); min-width: 0; }
+.races-search { display: flex; gap: var(--space-2xs); }
+.races-search input.field-control { -webkit-appearance: none; appearance: none; flex: 1; line-height: 1.75; width: 0; }
+.races-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.races-clear { font-size: 1.5rem; line-height: 1; margin: 0; min-block-size: 2.75rem; min-inline-size: 2.75rem; }
+
+.races-groups { display: grid; gap: var(--space-2xs); grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); }
+.races-groups button.race-chip { align-content: center; display: grid; justify-items: center; line-height: 1.5; padding: var(--space-3xs) var(--space-2xs); }
+
+.races-active { display: flex; gap: var(--space-2xs); margin-inline: -3px; min-width: 0; overflow-x: auto; padding: 3px; scrollbar-width: none; }
+.races-active > * { flex: none; }
+.races-action { margin: 0; min-block-size: 2.75rem; }
+
+.races-list { display: grid; gap: var(--space-sm); min-width: 0; }
+.races-month { font-family: var(--font-display); font-size: var(--text-base); font-weight: var(--font-weight-semibold); margin: 0; }
+
+.races-areas { list-style: none; margin: 0; padding: 0; }
+.races-areas label { align-items: center; display: flex; gap: var(--space-sm); min-block-size: 2.75rem; }
+.races-areas input { block-size: 1.25rem; flex: none; inline-size: 1.25rem; margin: 0; }
+.races-areas-rest { margin-block-start: var(--space-sm); }

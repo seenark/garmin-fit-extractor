@@ -16,6 +16,10 @@ test("tabOf maps every page to its owning tab", () => {
   expect(tabOf("/extractions/7")).toBe("/history");
   expect(tabOf("/extractions/7/share")).toBe("/history");
   expect(tabOf("/calendar")).toBe("/calendar");
+  expect(tabOf("/races")).toBe("/races");
+  expect(tabOf("/races/9")).toBe("/races");
+  expect(tabOf("/races/moderate")).toBe("/races");
+  expect(tabOf("/racesfoo")).toBeNull();
   expect(tabOf("/lt")).toBe("/lt");
   expect(tabOf("/lt/zones")).toBe("/lt");
   expect(tabOf("/shoes")).toBe("/shoes");
@@ -75,6 +79,14 @@ test("re-tapping the plan away from today returns to today; at today it scrolls 
   expect(targetForTabTap(EMPTY_TAB_MEMORY, at("/calendar", "?date=2026-12-09"), "/calendar")).toEqual({ kind: "today" });
   expect(targetForTabTap(EMPTY_TAB_MEMORY, at("/calendar", "?date=2026-12-09&view=month"), "/calendar")).toEqual({ kind: "today" });
   expect(targetForTabTap(EMPTY_TAB_MEMORY, at("/calendar"), "/calendar")).toEqual({ kind: "scrollTop" });
+});
+
+test("the Races tab keeps its filtered list, resumes an event page and pops from it", () => {
+  const list = remember(EMPTY_TAB_MEMORY, at("/races", "?q=run"));
+  expect(targetForTabTap(list, at("/lt"), "/races")).toEqual({ kind: "navigate", href: "/races?q=run" });
+  expect(targetForTabTap(list, at("/races", "?q=run"), "/races")).toEqual({ kind: "scrollTop" });
+  expect(targetForTabTap(list, at("/races/9"), "/races")).toEqual({ kind: "root", href: "/races" });
+  expect(parseTabMemory(serializeTabMemory(remember(list, at("/races/9"))))).toEqual({ "/races": "/races/9" });
 });
 
 test("memory survives a serialize and parse round trip", () => {

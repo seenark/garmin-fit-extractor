@@ -2,6 +2,7 @@
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import "../cabinet.css";
+import { Back } from "../components/back";
 import { ConfirmDeleteDialog } from "../components/confirm-delete-dialog";
 import { LargeTitle } from "../components/large-title";
 import { NavBar } from "../components/nav-bar";
@@ -10,12 +11,15 @@ import { EntryFiles } from "../components/races/entry-files";
 import { EntrySheet, STATUS_LABEL } from "../components/races/entry-sheet";
 import { EventCover } from "../components/races/event-cover";
 import { ApiError } from "../lib/api";
+import { previousPath } from "../lib/nav-history";
 import { useOffline } from "../lib/offline";
 import { deleteRaceEntry, getMyRaces, saveRaceEntry } from "../lib/races/api";
 import { daysLeftText, raceFailure, visibilitySentence } from "../lib/races/cabinet";
 import { raceToday, shortDate } from "../lib/races/dates";
 import { distanceName, placeName, raceTime } from "../lib/races/format";
 import type { RaceEntryFields, RaceStatus } from "../lib/races/types";
+
+const HOME_PARENT = { to: "/", title: "วันนี้", label: "กลับไปหน้าแรก" };
 
 export const Route = createFileRoute("/_authenticated/cabinet_/entries/$id")({
   staticData: { parent: { to: "/cabinet", title: "ตู้เหรียญ", label: "กลับไปตู้เหรียญ" } },
@@ -73,7 +77,7 @@ function EntryPage() {
   ] as const).filter(([, value]) => value !== null);
 
   return <div className="page-stack cabinet-page" data-testid="entry-page">
-    <NavBar title={entry.event.name} />
+    <NavBar title={entry.event.name} leading={<Back parent={previousPath(router.history) === HOME_PARENT.to ? HOME_PARENT : undefined} />} />
     <EventCover event={entry.event} size="hero" src={entryCoverUrl(entry)} />
     <LargeTitle title={entry.event.name} trailing={entry.status === "finished" ? <Medal meters={meters} /> : null}
       subtitle={[shortDate(entry.raceDate), meters === null ? null : distanceName(meters), placeName(entry.event), entry.isPb ? "PB" : null].filter(Boolean).join(" · ")} />

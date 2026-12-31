@@ -135,7 +135,7 @@ const navCases = [
 
 for (const [name, viewport] of [["390px", { width: 390, height: 844 }]] as const) {
   for (const theme of ["light", "dark"] as const) {
-    test(`shell nav at ${name} in ${theme}: five tabs, at most one active, no add-run pill`, async ({ page }) => {
+    test(`shell nav at ${name} in ${theme}: six tabs, at most one active, no add-run pill`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.addInitScript(t => localStorage.setItem("rg-theme", t), theme);
       await mockApp(page);
@@ -143,7 +143,7 @@ for (const [name, viewport] of [["390px", { width: 390, height: 844 }]] as const
         await page.goto(path);
         const nav = page.getByRole("navigation", { name: "เมนูหลัก" });
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "LT", "รองเท้า"]);
+        await expect(nav.getByRole("link")).toHaveText(["Home", "Runs", "แผนซ้อม", "งานวิ่ง", "LT", "รองเท้า"]);
         await expect(nav.locator('[aria-current="page"]')).toHaveText(item ?? []);
         await expect(nav.getByRole("link", { name: "เพิ่มข้อมูลวิ่ง" })).toHaveCount(0);
         await expect(page.locator(".scene, [data-scene], .runner, .stick-figure")).toHaveCount(0);
@@ -168,7 +168,7 @@ for (const [name, viewport] of [["390px", { width: 390, height: 844 }]] as const
   }
 }
 
-test("รองเท้า is the fifth tab and carries aria-current on /shoes", async ({ page }) => {
+test("รองเท้า is the last tab and carries aria-current on /shoes", async ({ page }) => {
   await mockApp(page);
   await page.goto("/shoes");
   await expect(page.getByRole("navigation", { name: "เมนูหลัก" }).locator('[aria-current="page"]')).toHaveText("รองเท้า");

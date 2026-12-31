@@ -131,6 +131,11 @@ test("deleting an entry names how many files go with it", async ({ page }) => {
   await dialog.getByRole("button", { name: "ลบการแข่ง", exact: true }).click();
   await expect(page).toHaveURL(/\/cabinet$/);
   await expect(page.getByTestId("cabinet-empty")).toBeVisible();
+  const toRaces = page.getByTestId("cabinet-empty").getByRole("link", { name: "เปิดงานวิ่ง" });
+  await expect(page.getByTestId("cabinet-empty")).toContainText("หน้างานวิ่ง");
+  await expect(toRaces).toHaveAttribute("href", "/races");
+  await toRaces.click();
+  await expect(page).toHaveURL(/\/races$/);
   for (const url of urls) expect((await page.request.get(url)).status()).toBe(404);
 });
 
@@ -155,7 +160,7 @@ test("past races filter by distance", async ({ page }) => {
   await expect(rows).toHaveCount(2);
 });
 
-test("the cabinet opens from Home and from Runs, in the dark, with the five tabs unchanged", async ({ page }) => {
+test("the cabinet opens from Home and from Runs, in the dark, with the tabs unchanged", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   const id = unique();
   await signIn(page, `race-entrances-${id}`);
@@ -163,11 +168,11 @@ test("the cabinet opens from Home and from Runs, in the dark, with the five tabs
   const tabs = page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("link");
 
   await page.goto("/");
-  await expect(tabs).toHaveCount(5);
+  await expect(tabs).toHaveCount(6);
   await page.getByRole("link", { name: "เปิดตู้" }).click();
   const row = page.getByTestId("cabinet-past").getByTestId("race-entry-row");
   await expect(row).toBeVisible();
-  await expect(tabs).toHaveCount(5);
+  await expect(tabs).toHaveCount(6);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   // Dark words on a dark page would be unreadable: the text has to be the lighter of the two.
   const [text, background] = await row.evaluate((node) => {

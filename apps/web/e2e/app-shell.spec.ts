@@ -9,6 +9,7 @@ const tabs = [
   { name: "Home", path: "/", url: /\/$/ },
   { name: "Runs", path: "/history", url: /\/history/ },
   { name: "แผนซ้อม", path: "/calendar", url: /\/calendar/ },
+  { name: "งานวิ่ง", path: "/races", url: /\/races$/ },
   { name: "LT", path: "/lt", url: /\/lt$/ },
   { name: "รองเท้า", path: "/shoes", url: /\/shoes$/ },
 ] as const;
@@ -16,7 +17,7 @@ const tabs = [
 test.describe("phone shell", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("the five tabs navigate and exactly the current one is marked; Settings is not a tab", async ({ page }) => {
+  test("the six tabs navigate and exactly the current one is marked; Settings is not a tab", async ({ page }) => {
     await mockApp(page);
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "เมนูหลัก" });

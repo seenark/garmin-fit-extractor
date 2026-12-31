@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { dateRange, raceToday } from "../src/lib/races/dates";
 import { wrapShortcutYear } from "../src/lib/year-wrap/model";
 
 const viewports = [{ name: "mobile", width: 390, height: 844 }];
@@ -24,6 +25,7 @@ const week = { weekStart: monday, plannedRuns: 3, plannedDistanceMeters: 30000, 
 const ltValue = { source: "latest-test", lthrBpm: 165, ltPaceSecondsPerKm: 312.5, testedAt: "2026-11-28T06:00:00Z", updatedAt: null, reason: null, activityIds: [] };
 
 interface Mock {
+  next?: unknown; entries?: unknown[];
   runs: unknown[]; plan: { workouts: unknown[]; weeks: unknown[] };
   connection: { status: string; keyExpiresOn: string | null; daysLeft: number | null };
   sync: { job: unknown; lastSuccessSyncAt: string | null; nextIncrementalAt: string | null };
@@ -52,7 +54,8 @@ async function mock(page: Page, data: Mock) {
   await page.route("**/api/v2/plan?*", (route) => route.fulfill({ json: { phases: [], runs: [], ...data.plan } }));
   await page.route("**/api/v2/garmin/connection", (route) => route.fulfill({ json: data.connection }));
   await page.route("**/api/v2/garmin/sync/latest", (route) => route.fulfill({ json: data.sync }));
-  await page.route("**/api/v2/race-entries", (route) => route.fulfill({ json: { entries: [] } }));
+  await page.route("**/api/v2/race-entries", (route) => route.fulfill({ json: { entries: data.entries ?? [], unlinkedRaces: [], pbs: [], usage: { bytes: 0, limitBytes: 1 }, cabinet: { id: "c", name: null, isPublic: false, picture: null } } }));
+  await page.route("**/api/v2/race-events/next", (route) => route.fulfill({ json: { next: data.next ?? null } }));
   await page.route("**/api/v2/garmin/sync", (route) => route.fulfill({ json: data.sync.job ?? { id: "j", kind: "incremental", state: "succeeded", from: day(-1), to: day(0), found: 0, counts: { imported: 0, duplicate: 0, unsupported: 0, failed: 0 }, error: null, failures: [], skipped: [] } }));
   // The LT card belongs to the LT area; give it whatever it loads.
   await page.route("**/api/v2/lt/**", (route) => {
@@ -174,3 +177,174 @@ for (const theme of themes) {
     });
   }
 }
+
+const EVENT_ID = "77777777-7777-4777-8777-777777777777";
+const ENTRY_ID = "88888888-8888-4888-8888-888888888888";
+const raceDay = (offset: number) => raceToday(new Date(Date.now() + offset * 86_400_000));
+const distance = (id: string, meters: number) => ({ id, meters, name: null, startDate: null, startTime: null });
+const raceEvent = (changes: Record<string, unknown> = {}) => ({
+  id: EVENT_ID, name: "บางแสน ฮาล์ฟมาราธอน", firstDate: raceDay(12), lastDate: raceDay(12), province: "TH-20", country: null, city: null,
+  venue: null, pin: null, surface: null, link: null, cover: null, version: 1, distances: [distance("d21", 21_100), distance("d10", 10_000)], ...changes,
+});
+const raceEntry = (id: string, name: string, status: string, date: string) => ({
+  id, event: raceEvent({ name, firstDate: date, lastDate: date }), distance: null, raceDate: date, status, activityId: null, timeSeconds: null, timeSource: null, files: [], isPb: false,
+  distanceId: null, bib: null, officialTimeSeconds: null, rankOverall: null, rankGender: null, rankAgeGroup: null, isPublic: false, showBib: false, showBeforeRace: false, coverFileId: null,
+});
+const near = (changes: Record<string, unknown> = {}) => ({ reason: "near", event: raceEvent(changes), entry: null });
+const anywhere = (changes: Record<string, unknown> = {}) => ({ reason: "anywhere", event: raceEvent(changes), entry: null });
+const entered = { reason: "entered", event: raceEvent({ firstDate: raceDay(10), lastDate: raceDay(11) }), entry: { id: ENTRY_ID, raceDate: raceDay(11) } };
+
+for (const [next, days, href] of [[entered, "อีก 11 วัน", `/cabinet/entries/${ENTRY_ID}`], [near(), "อีก 12 วัน", `/races/${EVENT_ID}`], [anywhere(), "อีก 12 วัน", `/races/${EVENT_ID}`]] as const) {
+  test(`the race card says what the ${next.reason} race is and where it leads`, async ({ page }) => {
+    await mock(page, { ...full, next });
+    await page.goto("/");
+    const card = page.getByTestId("next-race");
+    await expect(card).toContainText("บางแสน ฮาล์ฟมาราธอน");
+    await expect(card).toContainText(dateRange(next.event.firstDate, next.event.lastDate));
+    await expect(card).toContainText("ชลบุรี");
+    await expect(card).toContainText("10 · 21.1 กม.");
+    await expect(card.getByText(days, { exact: true })).toBeVisible();
+    await expect(card.getByText("ใกล้ที่คุณวิ่งบ่อย")).toHaveCount(next.reason === "near" ? 1 : 0);
+    await expect(card.getByText("ลงแข่ง", { exact: true })).toHaveCount(next.reason === "entered" ? 1 : 0);
+    await expect(card.getByRole("link", { name: /บางแสน/ })).toHaveAttribute("href", href);
+    await expect(card.getByRole("link", { name: "ดูงานทั้งหมด" })).toHaveAttribute("href", "/races");
+  });
+}
+
+test("a race today says so, and one of several days that has begun is under way", async ({ page }) => {
+  await mock(page, { ...full, next: anywhere({ firstDate: raceDay(0), lastDate: raceDay(0) }) });
+  await page.goto("/");
+  await expect(page.getByTestId("next-race").getByText("วันนี้", { exact: true })).toBeVisible();
+
+  await page.route("**/api/v2/race-events/next", (route) => route.fulfill({ json: { next: anywhere({ firstDate: raceDay(-1), lastDate: raceDay(1) }) } }));
+  await page.reload();
+  await expect(page.getByTestId("next-race").getByText("กำลังจัดอยู่")).toBeVisible();
+});
+
+test("an empty library offers to add a race and opens the new one", async ({ page, context }) => {
+  await mock(page, empty);
+  await page.route("**/api/v2/race-events/similar", (route) => route.fulfill({ json: { events: [] } }));
+  await page.route("**/api/v2/race-events", (route) => route.fulfill({ json: raceEvent() }));
+  await page.route(`**/api/v2/race-events/${EVENT_ID}`, (route) => route.fulfill({ json: { event: raceEvent(), entry: null, canEditDirectly: false, canModerate: false, proposal: null, runners: [] } }));
+  await page.goto("/");
+  const card = page.getByTestId("next-race");
+  await expect(card).toContainText("ยังไม่มีงานที่กำลังจะมา");
+  const add = card.getByRole("button", { name: "เพิ่มงานวิ่ง" });
+
+  await context.setOffline(true);
+  await expect(add).toBeDisabled();
+  await expect(add).toHaveAttribute("title", "ใช้ไม่ได้ขณะออฟไลน์");
+  await context.setOffline(false);
+
+  await add.click();
+  const sheet = page.getByTestId("event-sheet");
+  await expect(sheet.getByLabel("วันแข่ง", { exact: true })).toHaveValue("");
+  await sheet.getByLabel("ชื่องาน").fill("บางแสน ฮาล์ฟมาราธอน");
+  await sheet.getByLabel("วันแข่ง", { exact: true }).fill(raceDay(12));
+  await sheet.getByLabel("จังหวัด").selectOption("TH-20");
+  await sheet.getByRole("button", { name: "10 กม." }).click();
+  await sheet.getByRole("button", { name: "บันทึก" }).click();
+  await expect(page).toHaveURL(new RegExp(`/races/${EVENT_ID}$`));
+});
+
+test("a race card that cannot load says so and the rest of home works", async ({ page }) => {
+  await mock(page, full);
+  await page.route("**/api/v2/race-events/next", (route) => route.fulfill({ status: 500, json: { error: { code: "REQUEST_FAILED", message: "x" } } }));
+  await page.goto("/");
+  const card = page.getByTestId("next-race");
+  await expect(card.getByRole("alert")).toContainText("โหลดงานวิ่งไม่สำเร็จ");
+  await expect(card.getByRole("link", { name: "ดูงานทั้งหมด" })).toBeVisible();
+  await expect(page.getByTestId("dash-garmin")).toContainText("ซิงก์ล่าสุด");
+  await page.getByTestId("dash-run-link").click();
+  await expect(page).toHaveURL(new RegExp(`/extractions/${RUN_ID}`));
+});
+
+test("tapping the runner's own race opens the entry and back returns to วันนี้", async ({ page }) => {
+  await mock(page, { ...full, next: entered, entries: [raceEntry(ENTRY_ID, "บางแสน ฮาล์ฟมาราธอน", "planned", raceDay(11))] });
+  await page.goto("/");
+  await page.getByTestId("next-race").getByRole("link", { name: /บางแสน/ }).click();
+  await expect(page.getByTestId("entry-page")).toBeVisible();
+  await page.getByRole("link", { name: "กลับไปหน้าแรก" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("next-race")).toContainText("บางแสน");
+
+  await page.goto(`/cabinet/entries/${ENTRY_ID}`);
+  await expect(page.getByRole("link", { name: "กลับไปตู้เหรียญ" })).toBeVisible();
+});
+
+test("tapping another race opens its page and back returns to วันนี้; ดูงานทั้งหมด opens the races tab", async ({ page }) => {
+  await mock(page, { ...full, next: near() });
+  await page.route(`**/api/v2/race-events/${EVENT_ID}`, (route) => route.fulfill({ json: { event: raceEvent(), entry: null, canEditDirectly: false, canModerate: false, proposal: null, runners: [] } }));
+  await page.route("**/api/v2/race-events/list*", (route) => route.fulfill({ json: { events: [], nextCursor: null, today: raceDay(0), frequentProvinces: [] } }));
+  await page.goto("/");
+  await page.getByTestId("next-race").getByRole("link", { name: /บางแสน/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/races/${EVENT_ID}$`));
+  await page.locator(".nav-bar .navbar-back").click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.getByTestId("next-race").getByRole("link", { name: "ดูงานทั้งหมด" }).click();
+  await expect(page).toHaveURL(/\/races(\?|$)/);
+});
+
+for (const [state, answer, text] of [
+  ["ready", { json: { next: near({ name: "งานที่มาช้า" }) } }, "งานที่มาช้า"],
+  ["empty", { json: { next: null } }, "ยังไม่มีงานที่กำลังจะมา"],
+  ["failed", { status: 500, json: { error: { code: "REQUEST_FAILED", message: "x" } } }, "โหลดงานวิ่งไม่สำเร็จ"],
+] as const) {
+  test(`a late ${state} race answer holds nothing back and moves nothing`, async ({ page }) => {
+    await mock(page, full);
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    await page.route("**/api/v2/race-events/next", async (route) => { await released; await route.fulfill(answer); });
+    await page.goto("/");
+    await expect(page.getByTestId("dash-garmin")).toContainText("ซิงก์ล่าสุด");
+    const card = page.getByTestId("next-race");
+    await expect(card.getByRole("status")).toBeVisible();
+    const boxes = () => Promise.all([card.boundingBox(), page.getByTestId("dash-week").boundingBox()]);
+    await page.evaluate(() => document.fonts.ready);
+    const [cardBefore, heroBefore] = await boxes();
+    expect(heroBefore!.y + heroBefore!.height).toBeLessThanOrEqual(844);
+    release();
+    await expect(card).toContainText(text);
+    const [cardAfter, heroAfter] = await boxes();
+    expect(cardAfter).toEqual(cardBefore);
+    expect(heroAfter).toEqual(heroBefore);
+  });
+}
+
+for (const width of [390, 320]) {
+  test(`a very long race name stays within two lines at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const name = `${"งานวิ่งการกุศลเฉลิมพระเกียรติ".repeat(4)} ${"Supercalifragilistic".repeat(4)}`;
+    await mock(page, { ...full, next: near({ name, firstDate: raceDay(-1), lastDate: raceDay(40) }) });
+    await page.goto("/");
+    const title = page.getByTestId("next-race").locator(".next-race-name");
+    await expect(title).toBeVisible();
+    expect(await title.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return el.getBoundingClientRect().height - parseFloat(style.paddingTop) <= parseFloat(style.lineHeight) * 2 + 1;
+    })).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const body = await page.getByTestId("next-race").locator(".next-race-body").boundingBox();
+    const status = await page.getByTestId("next-race").locator(".next-race-status").boundingBox();
+    expect(status!.y + status!.height).toBeLessThanOrEqual(body!.y + body!.height);
+  });
+}
+
+test("the cabinet section shows the latest medal, not the race ahead", async ({ page }) => {
+  await mock(page, { ...full, entries: [
+    raceEntry("a", "งานข้างหน้า", "planned", raceDay(20)),
+    raceEntry("b", "เหรียญเก่า", "finished", raceDay(-90)),
+    raceEntry("c", "เหรียญล่าสุด", "finished", raceDay(-5)),
+  ] });
+  await page.goto("/");
+  const rows = page.getByTestId("dash-cabinet").getByTestId("race-entry-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("เหรียญล่าสุด");
+});
+
+test("a cabinet with a race ahead but no finished one has no medal yet", async ({ page }) => {
+  await mock(page, { ...full, entries: [raceEntry("a", "งานข้างหน้า", "planned", raceDay(20))] });
+  await page.goto("/");
+  await expect(page.getByTestId("dash-cabinet")).toContainText("ยังไม่มีเหรียญ");
+  await expect(page.getByTestId("dash-cabinet").getByTestId("race-entry-row")).toHaveCount(0);
+});

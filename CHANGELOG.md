@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Races page, and the nearest race on Home
+
+- New tab "งานวิ่ง", between แผนซ้อม and LT: every upcoming race in the library by month, soonest first. Races the runner entered are marked. More load on scroll.
+- Search by part of a name also finds past races, below the upcoming ones. Filters take several provinces, races abroad and several distance groups (5K, 10K, half, marathon, ultra), and combine with the search. The three provinces where the runner runs most come first in the list of provinces; only the runner sees them.
+- A race can be added from the page's + button, or from a search that finds nothing.
+- Home starts with the nearest race: the runner's own next one, else the soonest where they often run, else the soonest anywhere. The Medal Cabinet section on Home now shows the latest medal only.
+- A race's page returns to the page it was opened from, or to งานวิ่ง when opened from a link. Deleting a race, the moderation page and an empty Medal Cabinet lead to งานวิ่ง instead of the calendar.
+
 ## Unreleased — Flyover, and Race Names on Share Cards
 
 - New Share Style "Flyover": the Share Video starts on Thailand, flies down to the run and draws its route on a real, tilted map, then rests on the title, province, date and the chosen numbers. The PNG is that last picture. It works at 9:16, 4:5 and 1:1 and in every Color Theme.

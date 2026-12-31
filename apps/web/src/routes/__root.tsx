@@ -17,6 +17,7 @@ import { SignInScreen } from "../components/sign-in-screen";
 import type { UserStatus } from "../lib/api-types";
 import { formatApiError } from "../lib/copy";
 import { OfflineBanner } from "../lib/offline";
+import { keepRaceListsFor } from "../lib/races/list-store";
 import { getGarminConnection } from "../lib/garmin-api";
 import { settleSession, speculate } from "../lib/prefetch";
 import { useSignOut } from "../lib/sign-out";
@@ -35,10 +36,12 @@ export const Route = createRootRoute({
     try {
       const me = await getCurrentUser();
       settleSession(me.user);
+      keepRaceListsFor(me.user?.id ?? null);
       return me;
     } catch (error) {
       if (error instanceof ApiError && error.code === "AUTH_REQUIRED") {
         settleSession(null);
+        keepRaceListsFor(null);
         return { user: null };
       }
       throw error;
@@ -83,6 +86,7 @@ const icon = (d: string) => (
 const ICON_HOME = icon("M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10");
 const ICON_RUNS = icon("M4 19h16M6 15l4-4 3 3 5-6");
 const ICON_PLAN = icon("M4 6h16v14H4zM4 10h16M8 3v4M16 3v4");
+const ICON_RACES = icon("M5 21V4M5 4h13l-3 4 3 4H5");
 const ICON_LT = icon("M3 12h4l3-8 4 16 3-8h4");
 const ICON_SHOES = icon("M3 17h18v2H3zM4 17V8l5 3 4-2 4 3v5");
 
@@ -179,7 +183,7 @@ function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: b
             {children}
           </main>
         </div>
-        {/* Fixed bottom tab bar. Five destinations; Settings is the account button on each tab root. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
+        {/* Fixed bottom tab bar. Six destinations; Settings is the account button on each tab root. Tabs lead only into the app, so signed-out visitors and accounts still waiting for approval get none. */}
         {approved ? (
           <nav className="tab-bar" aria-label="เมนูหลัก">
             <Link to="/" {...current(isHome)} onClick={onTabTap("/")}>
@@ -190,6 +194,9 @@ function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: b
             </Link>
             <Link to="/calendar" search={{}} {...current(under("/calendar"))} onClick={onTabTap("/calendar")}>
               <NavLabel icon={ICON_PLAN} label="แผนซ้อม" />
+            </Link>
+            <Link to="/races" search={{}} {...current(under("/races"))} onClick={onTabTap("/races")}>
+              <NavLabel icon={ICON_RACES} label="งานวิ่ง" />
             </Link>
             <Link to="/lt" {...current(under("/lt"))} onClick={onTabTap("/lt")}>
               <NavLabel icon={ICON_LT} label="LT" />

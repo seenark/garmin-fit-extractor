@@ -12,6 +12,20 @@ export interface RaceEvent {
 }
 /** `mine`: the runner has a Race Entry. `near`: in a province where they often run. */
 export interface CalendarRaceEvent extends RaceEvent { mine: boolean; near: boolean }
+export type RaceDistanceGroup = "5k" | "10k" | "half" | "marathon" | "ultra";
+/** `past`: its last day is over. Past events come only with a search, after every upcoming one. */
+export interface ListedRaceEvent extends RaceEvent { mine: boolean; past: boolean }
+export interface RaceEventList {
+  events: ListedRaceEvent[]; nextCursor: string | null;
+  /** The Bangkok date the list was read for; later pages keep the first page's. */
+  today: string;
+  /** Up to three provinces where the runner runs most, most often first. Null on later pages. */
+  frequentProvinces: string[] | null;
+}
+/** The race on Home. `entered`: the runner's own soonest one. */
+export type NextRace =
+  | { reason: "entered"; event: RaceEvent; entry: { id: string; raceDate: string } }
+  | { reason: "near" | "anywhere"; event: RaceEvent; entry: null };
 export interface RaceDistanceInput { id?: string; meters: number; name?: string | null; startDate?: string | null; startTime?: string | null }
 export interface RaceEventInput {
   name: string; firstDate: string; lastDate: string;

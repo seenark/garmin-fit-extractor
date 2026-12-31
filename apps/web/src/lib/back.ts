@@ -12,3 +12,24 @@ export function resolveParentPath(to: string, params: Record<string, string | un
 export function backAction(previousPath: string | undefined, parentPath: string): BackAction {
   return previousPath === parentPath ? "history" : "replace";
 }
+
+export const RACES_PARENT: ParentDecl = { to: "/races", title: "งานวิ่ง", label: "กลับไปงานวิ่ง" };
+
+const EVENT_ORIGINS: readonly (readonly [RegExp, title: string, label: string])[] = [
+  [/^\/races$/, RACES_PARENT.title, RACES_PARENT.label],
+  [/^\/calendar$/, "แผนซ้อม", "กลับไปแผนซ้อม"],
+  [/^\/$/, "วันนี้", "กลับไปหน้าแรก"],
+  [/^\/extractions\/[^/]+$/, "กิจกรรมวิ่ง", "กลับไปกิจกรรมวิ่ง"],
+  [/^\/cabinet\/entries\/[^/]+$/, "การแข่งของฉัน", "กลับไปการแข่งของฉัน"],
+  [/^\/runners\/[^/]+\/entries\/[^/]+$/, "การแข่ง", "กลับไปการแข่ง"],
+  [/^\/races\/moderate$/, "ดูแลงานวิ่ง", "กลับไปดูแลงานวิ่ง"],
+];
+
+export function eventParent(previousPath: string | undefined): ParentDecl {
+  if (previousPath !== undefined) {
+    for (const [path, title, label] of EVENT_ORIGINS) {
+      if (path.test(previousPath)) return { to: previousPath, title, label };
+    }
+  }
+  return RACES_PARENT;
+}

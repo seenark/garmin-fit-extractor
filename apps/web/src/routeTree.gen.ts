@@ -17,6 +17,7 @@ import { Route as AuthenticatedCabinetRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated.calendar'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated.history'
 import { Route as AuthenticatedLtRouteImport } from './routes/_authenticated.lt'
+import { Route as AuthenticatedRacesRouteImport } from './routes/_authenticated.races'
 import { Route as AuthenticatedRunnersRouteImport } from './routes/_authenticated.runners'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated.settings'
 import { Route as AuthenticatedShoesRouteImport } from './routes/_authenticated.shoes'
@@ -71,6 +72,11 @@ const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
 const AuthenticatedLtRoute = AuthenticatedLtRouteImport.update({
   id: '/lt',
   path: '/lt',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedRacesRoute = AuthenticatedRacesRouteImport.update({
+  id: '/races',
+  path: '/races',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedRunnersRoute = AuthenticatedRunnersRouteImport.update({
@@ -169,6 +175,7 @@ export interface FileRoutesByFullPath {
   '/calendar': typeof AuthenticatedCalendarRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/lt': typeof AuthenticatedLtRoute
+  '/races': typeof AuthenticatedRacesRoute
   '/runners': typeof AuthenticatedRunnersRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shoes': typeof AuthenticatedShoesRoute
@@ -193,6 +200,7 @@ export interface FileRoutesByTo {
   '/calendar': typeof AuthenticatedCalendarRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/lt': typeof AuthenticatedLtRoute
+  '/races': typeof AuthenticatedRacesRoute
   '/runners': typeof AuthenticatedRunnersRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shoes': typeof AuthenticatedShoesRoute
@@ -220,6 +228,7 @@ export interface FileRoutesById {
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
   '/_authenticated/lt': typeof AuthenticatedLtRoute
+  '/_authenticated/races': typeof AuthenticatedRacesRoute
   '/_authenticated/runners': typeof AuthenticatedRunnersRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shoes': typeof AuthenticatedShoesRoute
@@ -248,6 +257,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/history'
     | '/lt'
+    | '/races'
     | '/runners'
     | '/settings'
     | '/shoes'
@@ -272,6 +282,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/history'
     | '/lt'
+    | '/races'
     | '/runners'
     | '/settings'
     | '/shoes'
@@ -298,6 +309,7 @@ export interface FileRouteTypes {
     | '/_authenticated/calendar'
     | '/_authenticated/history'
     | '/_authenticated/lt'
+    | '/_authenticated/races'
     | '/_authenticated/runners'
     | '/_authenticated/settings'
     | '/_authenticated/shoes'
@@ -379,6 +391,13 @@ declare module '@tanstack/react-router' {
       path: '/lt'
       fullPath: '/lt'
       preLoaderRoute: typeof AuthenticatedLtRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/races': {
+      id: '/_authenticated/races'
+      path: '/races'
+      fullPath: '/races'
+      preLoaderRoute: typeof AuthenticatedRacesRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/runners': {
@@ -501,6 +520,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
   AuthenticatedLtRoute: typeof AuthenticatedLtRoute
+  AuthenticatedRacesRoute: typeof AuthenticatedRacesRoute
   AuthenticatedRunnersRoute: typeof AuthenticatedRunnersRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedShoesRoute: typeof AuthenticatedShoesRoute
@@ -525,6 +545,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
   AuthenticatedLtRoute: AuthenticatedLtRoute,
+  AuthenticatedRacesRoute: AuthenticatedRacesRoute,
   AuthenticatedRunnersRoute: AuthenticatedRunnersRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedShoesRoute: AuthenticatedShoesRoute,
