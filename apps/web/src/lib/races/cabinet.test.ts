@@ -32,9 +32,11 @@ describe("nextRaceDays", () => {
     for (const today of ["2027-01-10", "2027-01-11", "2027-01-12"]) expect(nextRaceDays(anywhere("2027-01-10", "2027-01-12"), today)).toBe("กำลังจัดอยู่");
   });
 
-  test("an entered race counts to the runner's own day, even while the event is on", () => {
-    expect(nextRaceDays(entered("2027-01-12", "2027-01-10", "2027-01-12"), "2027-01-10")).toBe("อีก 2 วัน");
-    expect(nextRaceDays(entered("2027-01-12", "2027-01-10", "2027-01-12"), "2027-01-12")).toBe("วันนี้");
+  test("an entered race counts to the runner's own day, and says so while the event is on", () => {
+    const own = entered("2027-01-12", "2027-01-10", "2027-01-12");
+    expect(nextRaceDays(own, "2027-01-08")).toBe("อีก 4 วัน");
+    expect(nextRaceDays(own, "2027-01-10")).toBe("กำลังจัดอยู่ · แข่งอีก 2 วัน");
+    expect(nextRaceDays(own, "2027-01-12")).toBe("กำลังจัดอยู่ · แข่งวันนี้");
   });
 });
 

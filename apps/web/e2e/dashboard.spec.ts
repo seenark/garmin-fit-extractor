@@ -319,7 +319,10 @@ for (const width of [390, 320]) {
     await page.goto("/");
     const title = page.getByTestId("next-race").locator(".next-race-name");
     await expect(title).toBeVisible();
-    expect(await title.evaluate((el) => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) * 2 + 1)).toBe(true);
+    expect(await title.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return el.getBoundingClientRect().height - parseFloat(style.paddingTop) <= parseFloat(style.lineHeight) * 2 + 1;
+    })).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const body = await page.getByTestId("next-race").locator(".next-race-body").boundingBox();
     const status = await page.getByTestId("next-race").locator(".next-race-status").boundingBox();

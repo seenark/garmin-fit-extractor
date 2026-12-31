@@ -119,6 +119,42 @@ test("the answer to an older search never replaces the newer one", async ({ page
   await expect(search(page)).toHaveValue("new");
 });
 
+test("a tap right after typing opens the race and is not undone by the search", async ({ page }) => {
+  const id = unique(), name = `แตะเร็ว ${id}`;
+  await signIn(page, `races-tap-${id}`);
+  const eventId = await seedEvent(page, name, randomDay());
+  await page.goto(`/races?q=${id}`);
+  await expect(names(page)).toHaveText([name]);
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route(`**/api/v2/race-events/${eventId}`, async (route) => { await held; await route.continue(); });
+
+  await search(page).press("End");
+  await search(page).pressSequentially(" x");
+  await rows(page).first().click();
+  // Longer than the pause after typing, with the event still loading.
+  await page.waitForTimeout(600);
+  release();
+  await expect(page.getByTestId("event-page")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/races/${eventId}$`));
+});
+
+test("coming back to the tab later shows what another runner added meanwhile", async ({ page, browser }) => {
+  const id = unique(), day = randomDay();
+  await signIn(page, `races-return-${id}`);
+  await seedEvent(page, `a ${id}`, day);
+  await page.goto(`/races?q=${id}`);
+  await expect(names(page)).toHaveText([`a ${id}`]);
+  await tab(page, "Home").click();
+  const other = await (await browser.newContext()).newPage();
+  await signIn(other, `races-return-other-${id}`);
+  await seedEvent(other, `b ${id}`, day);
+  await other.context().close();
+
+  await page.clock.setFixedTime(Date.now() + 60_000);
+  await tab(page, "งานวิ่ง").click();
+  await expect(names(page)).toHaveText([`a ${id}`, `b ${id}`]);
+});
+
 test("provinces, abroad and distance groups narrow the list together, show as chips and clear at once", async ({ page }) => {
   const id = unique(), day = randomDay();
   const [bangsaen, phuket, half, abroad] = [`ก ${id}`, `ข ${id}`, `ค ${id}`, `ง ${id}`];
@@ -144,7 +180,8 @@ test("provinces, abroad and distance groups narrow the list together, show as ch
   await chooseProvince(page, "ภูเก็ต");
   await expect(names(page)).toHaveText([phuket, half]);
   await chip(page, "ฮาล์ฟ").click();
-  await chip(page, "ภูเก็ต").click();
+  await chip(page, "ภูเก็ต").press("Enter");
+  await expect(page.getByRole("button", { name: "เลือกจังหวัด" })).toBeFocused();
   await chooseProvince(page, "ต่างประเทศ");
   await expect(names(page)).toHaveText([bangsaen, half, abroad]);
 

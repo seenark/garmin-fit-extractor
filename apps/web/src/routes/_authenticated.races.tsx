@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../cabinet.css";
 import "../forms.css";
@@ -12,7 +12,7 @@ import { useOffline } from "../lib/offline";
 import { raceFailure } from "../lib/races/cabinet";
 import { dateRange } from "../lib/races/dates";
 import {
-  DISTANCE_GROUPS, peekRaceList, raceListKey, raceQuery, readMoreRaces, readRaceList, SEARCH_MAX, validateRacesSearch,
+  DISTANCE_GROUPS, peekRaceList, raceListKey, raceQuery, readMoreRaces, readRaceList, SEARCH_MAX, validateRacesSearch, wantsReread,
   type HeldRaceList, type RacesSearch,
 } from "../lib/races/list-store";
 import { raceSections } from "../lib/races/months";
@@ -38,6 +38,7 @@ const shownOf = (query: RaceListQuery, list: HeldRaceList): Shown =>
 function RacesPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const router = useRouter();
   const change = useCallback((next: Partial<RacesSearch>) => {
     void navigate({ search: (previous: RacesSearch) => ({ ...previous, ...next }), replace: true, resetScroll: false });
   }, [navigate]);
@@ -54,11 +55,13 @@ function RacesPage() {
   useEffect(() => {
     if (text === sent.current) return;
     const timer = setTimeout(() => {
+      // The runner already tapped through to another page, which is still loading: do not pull them back.
+      if (router.latestLocation.pathname !== "/races") return;
       sent.current = text;
       change({ q: text || undefined });
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [text, change]);
+  }, [text, change, router]);
 
   const query = useMemo(() => raceQuery({ q: search.q, provinces: search.provinces, groups: search.groups }), [search.q, search.provinces, search.groups]);
   const key = raceListKey(query);
@@ -77,6 +80,11 @@ function RacesPage() {
       const list = await (after ? readMoreRaces(wanted, after) : readRaceList(wanted));
       if (turn !== latest.current) return;
       setShown(shownOf(wanted, list));
+      if (!after && wantsReread(list)) {
+        const again = await readRaceList(wanted, true).catch(() => list);
+        if (turn !== latest.current) return;
+        setShown(shownOf(wanted, again));
+      }
     } catch (cause) {
       if (turn !== latest.current) return;
       setError(raceFailure(cause, "โหลดงานวิ่งไม่สำเร็จ ลองใหม่อีกครั้ง"));
@@ -120,7 +128,9 @@ function RacesPage() {
     change({ groups: next.join(",") || undefined });
   };
   const filtering = query.provinces.length + query.groups.length > 0;
-  const clearFilters = () => change({ provinces: undefined, groups: undefined });
+  // The pressed chip goes away, so focus moves to the control that stays.
+  const chooser = useRef<HTMLButtonElement>(null);
+  const clearFilters = () => { change({ provinces: undefined, groups: undefined }); chooser.current?.focus(); };
   const addButton = <button type="button" className="secondary races-action" disabled={offline} title={reason} onClick={() => setAdding(true)}>เพิ่มงานวิ่ง</button>;
 
   return <div className="page-stack races-page" data-testid="races">
@@ -138,11 +148,11 @@ function RacesPage() {
         </button>)}
       </div>
       <div className="races-active" data-testid="race-filters">
-        <button type="button" className="race-chip" aria-haspopup="dialog" onClick={() => setChoosing(true)}>เลือกจังหวัด</button>
+        <button ref={chooser} type="button" className="race-chip" aria-haspopup="dialog" onClick={() => setChoosing(true)}>เลือกจังหวัด</button>
         {filtering ? <button type="button" className="quiet races-action" onClick={clearFilters}>ล้างตัวกรอง</button> : null}
-        {query.provinces.map((area) => <button key={area} type="button" className="race-chip" data-near aria-label={`เอาตัวกรอง ${areaLabel(area)} ออก`} onClick={() => toggleArea(area)}>{areaLabel(area)} ×</button>)}
+        {query.provinces.map((area) => <button key={area} type="button" className="race-chip" data-near aria-label={`เอาตัวกรอง ${areaLabel(area)} ออก`} onClick={() => { toggleArea(area); chooser.current?.focus(); }}>{areaLabel(area)} ×</button>)}
         {DISTANCE_GROUPS.filter(([value]) => query.groups.includes(value)).map(([value, name]) =>
-          <button key={value} type="button" className="race-chip" data-near aria-label={`เอาตัวกรอง ${name} ออก`} onClick={() => toggleGroup(value)}>{name} ×</button>)}
+          <button key={value} type="button" className="race-chip" data-near aria-label={`เอาตัวกรอง ${name} ออก`} onClick={() => { toggleGroup(value); chooser.current?.focus(); }}>{name} ×</button>)}
       </div>
     </div>
 

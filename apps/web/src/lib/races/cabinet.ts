@@ -64,9 +64,14 @@ export function daysLeftText(day: string, today?: string): string {
 }
 
 export function nextRaceDays(next: NextRace, today: string): string {
-  if (next.reason === "entered") return daysLeftText(next.entry.raceDate, today);
   const { firstDate, lastDate } = next.event;
-  return firstDate !== lastDate && coversDay(next.event, today) ? "กำลังจัดอยู่" : daysLeftText(firstDate, today);
+  const underWay = firstDate !== lastDate && coversDay(next.event, today);
+  // The runner's own day may differ from the event's days, so an entered race says both.
+  if (next.reason === "entered") {
+    const left = daysLeftText(next.entry.raceDate, today);
+    return underWay ? `กำลังจัดอยู่ · แข่ง${left}` : left;
+  }
+  return underWay ? "กำลังจัดอยู่" : daysLeftText(firstDate, today);
 }
 
 export const raceFailure = (cause: unknown, fallback = "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง") =>
