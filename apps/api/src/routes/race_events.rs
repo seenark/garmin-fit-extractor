@@ -6,6 +6,7 @@ use crate::{
     races::{
         database,
         events::{self, Actor, Change, Edit, EventBody},
+        listing::{self, ListQuery},
         places, today, visibility,
     },
     routes::{race_moderation::body, race_name},
@@ -31,6 +32,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v2/race-events", get(calendar).post(add))
         .route("/api/v2/race-events/search", get(search))
+        .route("/api/v2/race-events/list", get(list))
+        .route("/api/v2/race-events/next", get(next))
         .route("/api/v2/race-events/similar", post(similar))
         .route(
             "/api/v2/race-events/{id}",
@@ -62,11 +65,11 @@ fn listed(found: &[events::Event]) -> Json<Value> {
     Json(json!({"events": found.iter().map(events::event_json).collect::<Vec<_>>()}))
 }
 
-/// The three provinces where the runner's runs of the last year started most often.
+/// The three provinces where the runner's runs of the last year started most often, most often first.
 async fn frequent_provinces(
     conn: &mut PgConnection,
     owner: &str,
-) -> Result<HashSet<&'static str>, ApiError> {
+) -> Result<Vec<&'static str>, ApiError> {
     let rows = sqlx::query("SELECT (a.summary_projection->'routeShape'->'points'->0)::text AS point, (a.summary_projection->'frame')::text AS frame \
         FROM runs_activities a WHERE a.owner_id=$1 AND a.local_date > $2::date - 365 \
         AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id)")
@@ -122,7 +125,7 @@ async fn calendar(
             .into_iter()
             .collect();
     let near = if found.is_empty() {
-        HashSet::new()
+        Vec::new()
     } else {
         frequent_provinces(&mut conn, &viewer).await?
     };
@@ -130,7 +133,7 @@ async fn calendar(
         .into_iter()
         .map(|event| {
             let mine = mine.contains(&event.id);
-            let near = event.province.as_deref().is_some_and(|p| near.contains(p));
+            let near = event.province.as_deref().is_some_and(|p| near.contains(&p));
             (mine, near, event)
         })
         .collect();
@@ -146,6 +149,82 @@ async fn calendar(
         })
         .collect();
     Ok(Json(json!({ "events": found })))
+}
+
+#[derive(Deserialize)]
+struct Listing {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    provinces: String,
+    #[serde(default)]
+    groups: String,
+    cursor: Option<String>,
+}
+
+async fn list(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    params: Result<Query<Listing>, QueryRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Listing {
+        q,
+        provinces,
+        groups,
+        cursor,
+    } = query(params)?;
+    let asked = ListQuery::parse(&q, &provinces, &groups, cursor.as_deref())?;
+    let first = asked.first_page();
+    let viewer = user_id.to_string();
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    let page = listing::page(&mut conn, &viewer, asked).await?;
+    let frequent = if first {
+        Some(frequent_provinces(&mut conn, &viewer).await?)
+    } else {
+        None
+    };
+    let events: Vec<Value> = page
+        .events
+        .into_iter()
+        .map(|listed| {
+            let mut answer = events::event_json(&listed.event);
+            answer["mine"] = listed.mine.into();
+            answer["past"] = listed.past.into();
+            answer
+        })
+        .collect();
+    Ok(Json(json!({
+        "events": events,
+        "nextCursor": page.next_cursor,
+        "today": page.today,
+        "frequentProvinces": frequent,
+    })))
+}
+
+async fn next(
+    State(state): State<AppState>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+) -> Result<Json<Value>, ApiError> {
+    let viewer = user_id.to_string();
+    let mut conn = state.db.acquire().await.map_err(database)?;
+    if let Some(mine) = listing::entered(&mut conn, &viewer).await? {
+        return Ok(Json(json!({"next": {
+            "reason": "entered",
+            "event": events::event_json(&mine.event),
+            "entry": {"id": mine.entry_id, "raceDate": mine.race_date},
+        }})));
+    }
+    let near = frequent_provinces(&mut conn, &viewer).await?;
+    let found = match listing::soonest(&mut conn, &viewer, Some(&near)).await? {
+        Some(event) => Some(("near", event)),
+        None => listing::soonest(&mut conn, &viewer, None)
+            .await?
+            .map(|event| ("anywhere", event)),
+    };
+    let next = found.map(|(reason, event)| {
+        json!({"reason": reason, "event": events::event_json(&event), "entry": null})
+    });
+    Ok(Json(json!({ "next": next })))
 }
 
 #[derive(Deserialize)]
