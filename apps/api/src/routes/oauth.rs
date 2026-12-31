@@ -18,6 +18,7 @@ use url::{Url, form_urlencoded};
 use crate::{
     app::AppState,
     auth::{SESSION_COOKIE, TEST_ACCOUNT_ID, session_user},
+    cimd::{ClientMetadata, ResolveError},
     db::{self, OAuthAuthorizationCode, OAuthGrant, OAuthLoginRequest},
     model::UserStatus,
 };
@@ -43,6 +44,7 @@ pub fn supported_scope() -> String {
     SCOPES.map(|(name, _)| name).join(" ")
 }
 const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
+const AGENT_CLIENT_PATH: &str = "/oauth/agent-client.json";
 const CODE_TTL_SECONDS: i64 = 5 * 60;
 const LOGIN_TTL_SECONDS: i64 = 10 * 60;
 const ACCESS_TTL_SECONDS: i64 = 60 * 60;
@@ -115,6 +117,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/oauth/authorize", get(authorize).post(consent))
         .route("/oauth/token", post(token))
+        .route(AGENT_CLIENT_PATH, get(agent_client_document))
         .route(
             "/.well-known/oauth-protected-resource",
             get(protected_resource),
@@ -175,6 +178,48 @@ async fn authorization_server(
         "token_endpoint_auth_methods_supported": ["none"],
         "code_challenge_methods_supported": ["S256"],
     })))
+}
+
+/// The `client_id` for agents that have no client document of their own.
+fn agent_client_id(origin: &str) -> String {
+    format!("{origin}{AGENT_CLIENT_PATH}")
+}
+
+/// Any program on the user's computer can use this client, so its name claims no more than that.
+fn agent_client() -> ClientMetadata {
+    ClientMetadata {
+        client_name: "โปรแกรมบนคอมพิวเตอร์เครื่องนี้ (coding agent)".to_owned(),
+        redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"]
+            .map(str::to_owned)
+            .to_vec(),
+    }
+}
+
+async fn agent_client_document(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, OAuthProtocolError> {
+    let client = agent_client();
+    Ok(Json(json!({
+        "client_id": agent_client_id(origin(&state)?),
+        "client_name": client.client_name,
+        "redirect_uris": client.redirect_uris,
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "application_type": "native",
+        "token_endpoint_auth_method": "none",
+    })))
+}
+
+/// This server's own document is known here, so it is never fetched over the network.
+async fn resolve_client(state: &AppState, client_id: &str) -> Result<ClientMetadata, ResolveError> {
+    if state
+        .app_origin
+        .as_deref()
+        .is_some_and(|origin| client_id == agent_client_id(origin))
+    {
+        return Ok(agent_client());
+    }
+    state.auth.cimd.resolve(client_id).await
 }
 
 fn is_loopback(url: &Url) -> bool {
@@ -274,18 +319,24 @@ async fn authorize(
         return consent_page(&state, &pending, resume).await;
     }
 
-    let client_id = query
-        .client_id
-        .as_deref()
-        .ok_or(OAuthProtocolError("invalid_request"))?;
-    let client = state
-        .auth
-        .cimd
-        .resolve(client_id)
+    let Some(client_id) = query.client_id.as_deref() else {
+        // Shown in the browser of someone whose agent has no client document of its own.
+        let description = format!(
+            "client_id is missing. Set the OAuth client ID of your agent to {}",
+            agent_client_id(origin)
+        );
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({ "error": "invalid_request", "error_description": description })),
+        )
+            .into_response());
+    };
+    let client = resolve_client(&state, client_id)
         .await
         .map_err(|error| match error {
-            crate::cimd::ResolveError::Busy => OAuthProtocolError("temporarily_unavailable"),
-            crate::cimd::ResolveError::Invalid => OAuthProtocolError("invalid_request"),
+            ResolveError::Busy => OAuthProtocolError("temporarily_unavailable"),
+            ResolveError::Invalid => OAuthProtocolError("invalid_request"),
         })?;
     let redirect_uri = query
         .redirect_uri
@@ -352,16 +403,12 @@ async fn consent_page(
     request: &OAuthLoginRequest,
     request_token: &str,
 ) -> Result<Response, OAuthProtocolError> {
-    let client =
-        state
-            .auth
-            .cimd
-            .resolve(&request.client_id)
-            .await
-            .map_err(|error| match error {
-                crate::cimd::ResolveError::Busy => OAuthProtocolError("temporarily_unavailable"),
-                crate::cimd::ResolveError::Invalid => OAuthProtocolError("invalid_grant"),
-            })?;
+    let client = resolve_client(state, &request.client_id)
+        .await
+        .map_err(|error| match error {
+            ResolveError::Busy => OAuthProtocolError("temporarily_unavailable"),
+            ResolveError::Invalid => OAuthProtocolError("invalid_grant"),
+        })?;
     let redirect = Url::parse(&request.redirect_uri).ok();
     let host = redirect
         .as_ref()
