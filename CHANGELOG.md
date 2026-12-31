@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Sign in from other coding agents
+
+- Coding agents without an OAuth client document of their own, such as omp, can connect to the MCP server: set the agent's client ID to `https://runner-garage.codesook.dev/oauth/agent-client.json`. Signing in without a client ID now says so instead of only `invalid_request`.
+
 ## Unreleased — Races page, and the nearest race on Home
 
 - New tab "งานวิ่ง", between แผนซ้อม and LT: every upcoming race in the library by month, soonest first. Races the runner entered are marked. More load on scroll.

@@ -214,6 +214,151 @@ async fn cimd_client_reaches_tokens_and_refresh_stays_bound_to_it() {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// A development origin is plain http on its own port, which no other client_id may be.
+#[tokio::test]
+async fn the_published_client_can_redeem_a_code_on_a_development_origin() {
+    let (_, pool) = app(CimdConfig::default()).await;
+    let app = router(
+        AppState {
+            db: pool,
+            auth: Arc::new(AuthState::new(None)),
+            app_origin: Some("http://127.0.0.1:5173".to_owned()),
+        },
+        PathBuf::from("nonexistent-test-static"),
+    );
+    for (client_id, error) in [
+        (
+            "http://127.0.0.1:5173/oauth/agent-client.json",
+            "invalid_grant",
+        ),
+        ("http://127.0.0.1:5173/oauth/other.json", "invalid_client"),
+    ] {
+        let (_, body) = token(
+            &app,
+            form(&[
+                ("grant_type", "authorization_code"),
+                ("client_id", client_id),
+                ("code", "unknown"),
+                ("redirect_uri", "http://localhost:3000/callback"),
+                ("code_verifier", VERIFIER),
+            ]),
+        )
+        .await;
+        assert_eq!(body["error"], error, "{client_id}");
+    }
+}
+
+/// An agent without a client document of its own signs in with the one this server publishes. The
+/// production resolver is in use and runner.test does not exist, so a network fetch would fail here.
+#[tokio::test]
+async fn an_agent_signs_in_with_the_published_client() {
+    let (app, pool) = app(CimdConfig::default()).await;
+    let cookie = approved_cookie(&pool).await;
+    let get = |uri: String| Request::get(uri).header(header::COOKIE, &cookie);
+
+    let without_client =
+        authorize_url("x", "http://localhost:3000/callback").replace("client_id=x&", "");
+    let (status, _, body) = send(&app, get(without_client).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let refused: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(refused["error"], "invalid_request");
+    let client_id = refused["error_description"]
+        .as_str()
+        .and_then(|text| text.split(' ').next_back())
+        .unwrap();
+
+    let path = client_id.strip_prefix(ORIGIN).unwrap();
+    let (status, headers, body) = send(&app, Request::get(path).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+    let document: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(document["client_id"], client_id);
+    assert_eq!(document["token_endpoint_auth_method"], "none");
+
+    for refused in [
+        CALLBACK,
+        "http://localhost:3000/elsewhere",
+        "http://evil.test/callback",
+    ] {
+        assert_eq!(
+            authorize_status(&app, client_id, refused).await,
+            StatusCode::BAD_REQUEST,
+            "{refused}"
+        );
+    }
+
+    for callback in [
+        "http://localhost:3000/callback",
+        "http://127.0.0.1:41999/callback",
+    ] {
+        let (status, _, page) = send(
+            &app,
+            get(authorize_url(client_id, callback))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let page = String::from_utf8(page).unwrap();
+        assert!(page.contains("coding agent"), "{page}");
+        assert!(page.contains("ตรวจสอบไม่ได้ว่าเป็นโปรแกรมใด"), "{page}");
+        assert!(
+            !page.contains("runner.test"),
+            "our host must not vouch for it: {page}"
+        );
+        assert!(page.contains("คำเตือน"), "{page}");
+        let request = page
+            .split("name=\"request\" value=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap();
+        let (status, headers, _) = send(
+            &app,
+            Request::post("/oauth/authorize")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(header::COOKIE, &cookie)
+                .body(Body::from(form(&[
+                    ("request", request),
+                    ("decision", "approve"),
+                ])))
+                .unwrap(),
+        )
+        .await;
+        assert!(status.is_redirection());
+        let location = headers[header::LOCATION].to_str().unwrap();
+        assert!(location.starts_with(callback), "{location}");
+        let code = url::Url::parse(location)
+            .unwrap()
+            .query_pairs()
+            .find(|(key, _)| key == "code")
+            .unwrap()
+            .1
+            .into_owned();
+        let (status, tokens) = token(
+            &app,
+            form(&[
+                ("grant_type", "authorization_code"),
+                ("client_id", client_id),
+                ("code", &code),
+                ("redirect_uri", callback),
+                ("code_verifier", VERIFIER),
+            ]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{tokens}");
+        let (status, _) = token(
+            &app,
+            form(&[
+                ("grant_type", "refresh_token"),
+                ("client_id", client_id),
+                ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+            ]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+}
+
 #[tokio::test]
 async fn metadata_announces_cimd_and_register_is_gone() {
     let (app, _) = app(local()).await;

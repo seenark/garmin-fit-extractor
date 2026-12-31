@@ -22,4 +22,6 @@ status: accepted
 
 **CIMD hardening เกิน spec.** ดึงเอกสารเฉพาะ port 443, ต้องเป็น `Content-Type: application/json`, ปฏิเสธเอกสารที่มี `client_secret`, cache ผลล้มเหลว 60 วินาที (negative cache), และดึงพร้อมกันได้ 4 รายการ ที่เกินตอบ `temporarily_unavailable` หน้า consent แสดง host ของ `client_id` และเตือนเมื่อ redirect เป็น loopback
 
+**เอกสาร client ของเราเอง (เพิ่ม 2026-12-31).** agent ที่ไม่มีเอกสาร CIMD ของตัวเอง (เช่น omp) ใช้ `<origin>/oauth/agent-client.json` เป็น `client_id` ได้ รับเฉพาะ loopback `/callback` เซิร์ฟเวอร์รู้เนื้อหาเอกสารนี้อยู่แล้วจึงไม่ดึงผ่านเครือข่าย โปรแกรมใดบนเครื่องผู้ใช้ก็ใช้ `client_id` นี้ได้ หน้า consent จึงเรียกมันว่าโปรแกรมบนเครื่องนี้ ไม่ใช้ชื่อแอปเรา และยังแสดงคำเตือน loopback ไม่เลือกเปิด Dynamic Client Registration กลับมา ผู้ใช้ agent กลุ่มนี้จึงต้องตั้ง client ID เองหนึ่งครั้ง
+
 **ข้อยกเว้นของกฎ HTTP seam.** unit test ของตัวกรอง address ใน `cimd.rs` ตั้งใจเป็นข้อยกเว้น: ทดสอบ IP สาธารณะ/ภายในผ่าน HTTP ไม่ได้เพราะปลอม address ไม่ได้
