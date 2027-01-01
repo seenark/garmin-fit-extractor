@@ -31,6 +31,7 @@ import { Route as AuthenticatedShoesIdRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedShoesUnassignedRouteImport } from './routes/_authenticated.shoes_.unassigned'
 import { Route as AuthenticatedWrapYearRouteImport } from './routes/_authenticated.wrap.$year'
 import { Route as AuthenticatedCabinetEntriesIdRouteImport } from './routes/_authenticated.cabinet_.entries.$id'
+import { Route as AuthenticatedExtractionsIdReplayRouteImport } from './routes/_authenticated.extractions_.$id.replay'
 import { Route as AuthenticatedExtractionsIdShareRouteImport } from './routes/_authenticated.extractions_.$id.share'
 import { Route as AuthenticatedShoesIdShareRouteImport } from './routes/_authenticated.shoes_.$id_.share'
 import { Route as AuthenticatedRunnersIdEntriesEntryIdRouteImport } from './routes/_authenticated.runners_.$id_.entries.$entryId'
@@ -148,6 +149,12 @@ const AuthenticatedCabinetEntriesIdRoute =
     path: '/cabinet/entries/$id',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedExtractionsIdReplayRoute =
+  AuthenticatedExtractionsIdReplayRouteImport.update({
+    id: '/extractions_/$id/replay',
+    path: '/extractions/$id/replay',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedExtractionsIdShareRoute =
   AuthenticatedExtractionsIdShareRouteImport.update({
     id: '/extractions_/$id/share',
@@ -189,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/wrap/$year': typeof AuthenticatedWrapYearRoute
   '/cabinet/entries/$id': typeof AuthenticatedCabinetEntriesIdRoute
+  '/extractions/$id/replay': typeof AuthenticatedExtractionsIdReplayRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
   '/shoes/$id/share': typeof AuthenticatedShoesIdShareRoute
   '/runners/$id/entries/$entryId': typeof AuthenticatedRunnersIdEntriesEntryIdRoute
@@ -215,6 +223,7 @@ export interface FileRoutesByTo {
   '/shoes/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/wrap/$year': typeof AuthenticatedWrapYearRoute
   '/cabinet/entries/$id': typeof AuthenticatedCabinetEntriesIdRoute
+  '/extractions/$id/replay': typeof AuthenticatedExtractionsIdReplayRoute
   '/extractions/$id/share': typeof AuthenticatedExtractionsIdShareRoute
   '/shoes/$id/share': typeof AuthenticatedShoesIdShareRoute
   '/runners/$id/entries/$entryId': typeof AuthenticatedRunnersIdEntriesEntryIdRoute
@@ -243,6 +252,7 @@ export interface FileRoutesById {
   '/_authenticated/shoes_/unassigned': typeof AuthenticatedShoesUnassignedRoute
   '/_authenticated/wrap/$year': typeof AuthenticatedWrapYearRoute
   '/_authenticated/cabinet_/entries/$id': typeof AuthenticatedCabinetEntriesIdRoute
+  '/_authenticated/extractions_/$id/replay': typeof AuthenticatedExtractionsIdReplayRoute
   '/_authenticated/extractions_/$id/share': typeof AuthenticatedExtractionsIdShareRoute
   '/_authenticated/shoes_/$id_/share': typeof AuthenticatedShoesIdShareRoute
   '/_authenticated/runners_/$id_/entries/$entryId': typeof AuthenticatedRunnersIdEntriesEntryIdRoute
@@ -271,6 +281,7 @@ export interface FileRouteTypes {
     | '/shoes/unassigned'
     | '/wrap/$year'
     | '/cabinet/entries/$id'
+    | '/extractions/$id/replay'
     | '/extractions/$id/share'
     | '/shoes/$id/share'
     | '/runners/$id/entries/$entryId'
@@ -297,6 +308,7 @@ export interface FileRouteTypes {
     | '/shoes/unassigned'
     | '/wrap/$year'
     | '/cabinet/entries/$id'
+    | '/extractions/$id/replay'
     | '/extractions/$id/share'
     | '/shoes/$id/share'
     | '/runners/$id/entries/$entryId'
@@ -324,6 +336,7 @@ export interface FileRouteTypes {
     | '/_authenticated/shoes_/unassigned'
     | '/_authenticated/wrap/$year'
     | '/_authenticated/cabinet_/entries/$id'
+    | '/_authenticated/extractions_/$id/replay'
     | '/_authenticated/extractions_/$id/share'
     | '/_authenticated/shoes_/$id_/share'
     | '/_authenticated/runners_/$id_/entries/$entryId'
@@ -491,6 +504,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCabinetEntriesIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/extractions_/$id/replay': {
+      id: '/_authenticated/extractions_/$id/replay'
+      path: '/extractions/$id/replay'
+      fullPath: '/extractions/$id/replay'
+      preLoaderRoute: typeof AuthenticatedExtractionsIdReplayRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/extractions_/$id/share': {
       id: '/_authenticated/extractions_/$id/share'
       path: '/extractions/$id/share'
@@ -535,6 +555,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedShoesUnassignedRoute: typeof AuthenticatedShoesUnassignedRoute
   AuthenticatedWrapYearRoute: typeof AuthenticatedWrapYearRoute
   AuthenticatedCabinetEntriesIdRoute: typeof AuthenticatedCabinetEntriesIdRoute
+  AuthenticatedExtractionsIdReplayRoute: typeof AuthenticatedExtractionsIdReplayRoute
   AuthenticatedExtractionsIdShareRoute: typeof AuthenticatedExtractionsIdShareRoute
   AuthenticatedShoesIdShareRoute: typeof AuthenticatedShoesIdShareRoute
   AuthenticatedRunnersIdEntriesEntryIdRoute: typeof AuthenticatedRunnersIdEntriesEntryIdRoute
@@ -560,6 +581,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedShoesUnassignedRoute: AuthenticatedShoesUnassignedRoute,
   AuthenticatedWrapYearRoute: AuthenticatedWrapYearRoute,
   AuthenticatedCabinetEntriesIdRoute: AuthenticatedCabinetEntriesIdRoute,
+  AuthenticatedExtractionsIdReplayRoute: AuthenticatedExtractionsIdReplayRoute,
   AuthenticatedExtractionsIdShareRoute: AuthenticatedExtractionsIdShareRoute,
   AuthenticatedShoesIdShareRoute: AuthenticatedShoesIdShareRoute,
   AuthenticatedRunnersIdEntriesEntryIdRoute:

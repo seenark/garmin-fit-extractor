@@ -119,6 +119,25 @@ struct FindArguments {
     offset: Option<usize>,
 }
 
+/// Race Replay is drawn only in the web app, so MCP answers leave out its flag.
+pub(super) fn without_replay(mut answer: Value) -> Value {
+    match &mut answer {
+        Value::Object(map) => {
+            map.remove("raceReplay");
+            for value in map.values_mut() {
+                *value = without_replay(value.take());
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                *item = without_replay(item.take());
+            }
+        }
+        _ => {}
+    }
+    answer
+}
+
 pub(super) async fn find_races(caller: &Caller, args: &Value) -> Result<Value, String> {
     let args: FindArguments = arguments(args)?;
     let scope = &caller.grant.scope;

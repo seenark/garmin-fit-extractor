@@ -90,3 +90,4 @@ button.rd-type-option:hover:not(:disabled) { background: var(--color-press); col
 /* Arrives late, on a run that is not a Race: last in the page and held above the tab bar, so nothing moves. */
 .run-race-question { background: var(--color-paper-2); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-control); bottom: calc(var(--tab-height, 0px) + var(--space-xs)); display: grid; gap: var(--space-xs); margin-block-start: var(--space-md); padding: var(--space-sm); position: sticky; }
 .run-race-question p { margin: 0; overflow-wrap: anywhere; }
+.run-race-replay { align-items: center; display: flex; justify-content: center; margin: 0; min-block-size: 2.75rem; }

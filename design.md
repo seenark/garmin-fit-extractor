@@ -133,6 +133,7 @@ Every page asks the API for a view built for that page, never for an archive it 
 - **LT** (`/lt`): current LTHR and LT pace with the source, personal zones as rows with coloured zone chips, the test list. The LT test sheet adds a test.
 - **รองเท้า** (`/shoes`): active shoes with photo or emblem and total distance, retired shoes, the **ยังไม่ระบุรองเท้า** list and the default-shoe rows. `+` opens the shoe sheet. A shoe opens its page (back **‹ รองเท้า**).
 - **Share** (`/extractions/:id/share`): a full-screen modal editor (see Share modal).
+- **Race Replay** (`/extractions/:id/replay`): a full-screen modal in the Share editor’s frame, for a run with a Race Scene. The picture fills it and keeps its own colours and words; the paper controls below hold play, the scrubber, the cameras, the Runner Look and the options. **วิดีโอ** makes an MP4 of what is on screen.
 - **Settings** (`/settings`): a full-height sheet over the previous tab. Sections in order: **บัญชี** (name, email, **ออกจากระบบ**), **Garmin**, **ธีม**, HR zone source and boundaries, the AI guide. These sections are inset grouped lists, as in every sheet.
 
 ## Sheets
@@ -184,7 +185,7 @@ Damping 0.86 gives the sheet one small overshoot on open. Everything else is cri
 
 Navigation uses the View Transitions API (`lib/transitions.ts`, `transitions.css`). Direction comes from path depth: tab roots are depth 0, every other path is its segment count.
 
-- A deeper page pushes in from the right over the old page, which drifts 30% left and dims. Going back is the mirror. Tab to tab is instant, like an iOS tab bar.
+- A deeper page pushes in from the right over the old page, which drifts 30% left and dims. Going back is a 150 ms crossfade in place: nothing moves sideways, and the returning page is already where it was scrolled. Tab to tab is instant, like an iOS tab bar.
 - The curve is the damping 1.0, response 0.38 spring, generated once as a CSS `linear()` easing plus its settle time (`--page-ease`, `--page-duration`, `lib/spring-easing.ts`).
 - Only the column’s content moves. The nav bar, tab bar and back chevron have their own view-transition names, so they never slide. The title and back label crossfade. While a transition runs the nav bar is solid paper, because a backdrop blur cannot be captured.
 - A transition starts after the next page’s data is ready, so it never adds delay.

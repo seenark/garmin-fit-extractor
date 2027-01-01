@@ -2,7 +2,11 @@ use crate::{
     app::{AppState, MapTiles},
     auth::AuthenticatedUser,
     error::ApiError,
-    races::matching,
+    races::{matching, scenes},
+    routes::{
+        activity_run_type,
+        race_name::{is_race, stored_start},
+    },
     runs::{
         export, history, import, ingest, jobs, legacy, route_shape, store,
         stream::OBSERVATION_RULE, view,
@@ -40,6 +44,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v2/runs/{id}/reprocess", post(reprocess))
         .route("/api/v2/runs/{id}/evidence", get(evidence))
         .route("/api/v2/runs/{id}/map-frame", get(map_frame))
+        .route("/api/v2/runs/{id}/race-replay", get(race_replay))
         .route("/api/v2", axum::routing::any(api_not_found))
         .route("/api/v2/{*path}", axum::routing::any(api_not_found))
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
@@ -388,6 +393,125 @@ async fn map_frame(
     Ok(Json(
         json!({"status":"available","frame":frame,"tilesUrl":"/map/tiles.pmtiles"}),
     ))
+}
+
+/// Owner-only track of a run of a Race Scene, with the owner's best earlier Race to run against (ADR 0024).
+/// Like the map frame it is computed per request and part of no detail, share, MCP or export payload.
+async fn race_replay(
+    State(state): State<AppState>,
+    Extension(MapTiles(tiles)): Extension<MapTiles>,
+    AuthenticatedUser { user_id, .. }: AuthenticatedUser,
+    Path(activity): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let activity = id(&activity)?;
+    let row = sqlx::query(
+        "SELECT current_manifest_id, local_date::text AS day, (summary->>'distanceMeters')::float8 AS meters, \
+         (summary->>'elapsedTimeSeconds')::float8 AS elapsed, \
+         (summary_projection->'routeShape'->'points'->0)::text AS point, (summary_projection->'frame')::text AS frame \
+         FROM runs_activities WHERE owner_id=$1 AND id=$2",
+    )
+    .bind(user_id.to_string())
+    .bind(activity.to_string())
+    .fetch_optional(&state.db)
+    .await
+    .map_err(database)?
+    .ok_or_else(ApiError::not_found)?;
+    let unavailable = || Json(json!({"status":"unavailable"}));
+    let meters: Option<f64> = row.try_get("meters").map_err(database)?;
+    let scene = scenes::of(
+        row.try_get("day").map_err(database)?,
+        stored_start(
+            row.try_get("point").map_err(database)?,
+            row.try_get("frame").map_err(database)?,
+        ),
+        meters,
+    );
+    let manifest: Option<String> = row.try_get("current_manifest_id").map_err(database)?;
+    let (Some(scene), Some(meters), Some(manifest)) = (scene, meters, manifest) else {
+        return Ok(unavailable());
+    };
+    if !tiles.is_some_and(|path| path.is_file()) {
+        return Ok(unavailable());
+    }
+    let bytes = load_document(&state.db, user_id, activity, &manifest, true).await?;
+    let Some(track) = read_track(bytes).await? else {
+        return Ok(unavailable());
+    };
+    let elapsed = elapsed_seconds(row.try_get("elapsed").map_err(database)?, &track);
+    let best = best_race(&state.db, user_id, activity, meters).await?;
+    Ok(Json(json!({
+        "status": "available",
+        "scene": scene.id,
+        "tilesUrl": "/map/tiles.pmtiles",
+        "elapsedSeconds": elapsed,
+        "track": track,
+        "best": best,
+    })))
+}
+
+/// `None` for an unreadable track or one of fewer than two samples.
+async fn read_track(bytes: Vec<u8>) -> Result<Option<route_shape::Track>, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        route_shape::track(&bytes)
+            .ok()
+            .filter(|track| track.time.len() >= 2)
+    })
+    .await
+    .map_err(|_| ApiError::processing_error())
+}
+
+/// The summary's Elapsed Time, else the time the track spans.
+fn elapsed_seconds(summary: Option<f64>, track: &route_shape::Track) -> i64 {
+    summary.map_or_else(
+        || track.time[track.time.len() - 1] - track.time[0],
+        |seconds| seconds.round() as i64,
+    )
+}
+
+/// The owner's fastest earlier Race of about this distance that has a track, without its coordinates.
+async fn best_race(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    activity: Uuid,
+    meters: f64,
+) -> Result<Option<Value>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT a.id, a.current_manifest_id, (a.summary->>'elapsedTimeSeconds')::float8 AS elapsed \
+         FROM runs_activities a JOIN runs_activities this ON this.id=$2 AND this.owner_id=a.owner_id \
+         WHERE a.owner_id=$1 AND a.start_order < this.start_order AND a.current_manifest_id IS NOT NULL \
+         AND abs((a.summary->>'distanceMeters')::float8 - $3) <= $3 * 0.05 \
+         AND NOT EXISTS(SELECT 1 FROM runs_tombstones t WHERE t.activity_id=a.id) \
+         ORDER BY elapsed NULLS LAST, a.start_order, a.id",
+    )
+    .bind(owner.to_string())
+    .bind(activity.to_string())
+    .bind(meters)
+    .fetch_all(pool)
+    .await
+    .map_err(database)?;
+    let ids: Vec<String> = rows.iter().map(|row| row.get("id")).collect();
+    let types = activity_run_type::effective_for(pool, &owner.to_string(), &ids).await?;
+    for (row, id) in rows.iter().zip(&ids) {
+        if !types.get(id).is_some_and(|kind| is_race(&kind.name)) {
+            continue;
+        }
+        let other = Uuid::parse_str(id).map_err(|_| ApiError::database_error())?;
+        // One that cannot be read leaves the next fastest.
+        let Ok(bytes) =
+            load_document(pool, owner, other, row.get("current_manifest_id"), true).await
+        else {
+            continue;
+        };
+        if let Some(track) = read_track(bytes).await? {
+            let seconds: Vec<i64> = track.time.iter().map(|at| at - track.time[0]).collect();
+            return Ok(Some(json!({
+                "elapsedSeconds": elapsed_seconds(row.get("elapsed"), &track),
+                "seconds": seconds,
+                "distance": track.distance,
+            })));
+        }
+    }
+    Ok(None)
 }
 
 /// The Share Card outline from the pinned decoded archive. It is a side projection: when the

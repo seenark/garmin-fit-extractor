@@ -17,9 +17,15 @@ function precache(): Plugin {
     async writeBundle(_, bundle) {
       // The map renderer is fetched when Map Context is first switched on; tiles never work offline, so it stays out of the shell.
       const isMapChunk = (name: string) => { const item = bundle[name]; return item?.type === "chunk" && item.moduleIds.some(id => /node_modules\/(maplibre-gl|pmtiles)\//.test(id)); };
+      // Race Replay: three.js, the scenes and the figures come with the first replay a runner opens, and it needs a connection anyway.
+      const isReplay = (name: string) => {
+        const item = bundle[name];
+        return item?.type === "chunk" ? item.moduleIds.some(id => /node_modules\/three\/|\/race-replay\/(stage|scenes\/[^/]+\/)/.test(id))
+          : item?.originalFileNames.some(file => file.includes("lib/race-replay/")) ?? false;
+      };
       // The province boundaries are fetched only by a year that may show them.
       const isProvinceData = (name: string) => /provinces-[^/]*\.json$/.test(name);
-      const files = [...Object.keys(bundle).filter(name => !name.endsWith(".map") && !isMapChunk(name) && !isProvinceData(name)).map(name => `/${name}`),
+      const files = [...Object.keys(bundle).filter(name => !name.endsWith(".map") && !isMapChunk(name) && !isReplay(name) && !isProvinceData(name)).map(name => `/${name}`),
         "/favicon.png", "/favicon-32.png", "/icon-192.png", "/icon-512.png", "/maskable-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"].sort();
       const build = createHash("sha256").update(files.join()).digest("hex").slice(0, 12);
       const path = join(outDir, "sw.js");

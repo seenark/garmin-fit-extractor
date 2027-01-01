@@ -75,6 +75,16 @@ pub async fn app_with_store() -> (Router, PgPool, Arc<InMemory>) {
     (router_with(state, no_static(), services), pool, memory)
 }
 
+/// The app serving map tiles from `tiles`.
+pub async fn app_with_tiles(tiles: PathBuf) -> (Router, PgPool) {
+    let (state, pool) = database().await;
+    let services = Services {
+        map_tiles: Some(tiles),
+        ..Default::default()
+    };
+    (router_with(state, no_static(), services), pool)
+}
+
 /// An Approved runner on the current Privacy Policy, signed in.
 pub async fn runner(pool: &PgPool) -> Runner {
     let id = Uuid::new_v4();

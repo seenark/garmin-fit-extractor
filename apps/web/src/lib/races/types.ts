@@ -52,6 +52,8 @@ export interface RunRace {
   link: "confirmed" | "auto" | null; suggestions: RaceSuggestion[];
   /** Asked about a run that is not marked as a Race. */
   question: { event: RaceEvent; distanceId: string | null } | null;
+  /** The run has a Race Replay, whether or not it is linked to an event. */
+  raceReplay: boolean;
 }
 
 export type RaceStatus = "planned" | "finished" | "dnf" | "dns";
@@ -69,6 +71,8 @@ export interface RaceEntryFields {
 export interface RaceEntry extends RaceEntryFields {
   id: string; event: RaceEvent; distance: RaceDistance | null; raceDate: string; activityId: string | null;
   timeSeconds: number | null; timeSource: "official" | "watch" | null; files: RaceFile[]; isPb: boolean;
+  /** The linked run has a Race Replay. */
+  raceReplay: boolean;
 }
 export interface RacePb { label: string; meters: number; timeSeconds: number; entryId: string }
 export interface UnlinkedRace { activityId: string; localDate: string; distanceMeters: number | null; timerSeconds: number | null; race: RunRace }

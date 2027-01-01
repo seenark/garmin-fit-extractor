@@ -41,25 +41,75 @@ struct Field {
 /// Records without a valid pair of native position fields are skipped.
 pub fn positions(decoded_archive: &[u8]) -> Result<Vec<(f64, f64)>, serde_json::Error> {
     let decoded: Decoded = serde_json::from_slice(decoded_archive)?;
-    let coordinate = |message: &Message, number: u64| {
-        message
-            .fields
-            .iter()
-            .find(|f| {
-                f.field_number == number
-                    && f.role == "native"
-                    && f.validity == "valid"
-                    && f.developer_identity.is_null()
-            })
-            .and_then(|f| f.raw_value.as_f64())
-            .map(|semicircles| semicircles * SEMICIRCLES_TO_DEGREES)
-    };
     Ok(decoded
         .messages
         .iter()
         .filter(|m| m.global_message_number == 20)
         .filter_map(|m| Some((coordinate(m, 0)?, coordinate(m, 1)?)))
         .collect())
+}
+
+/// The raw value of a record's valid native field.
+fn raw(message: &Message, number: u64) -> Option<f64> {
+    message
+        .fields
+        .iter()
+        .find(|f| {
+            f.field_number == number
+                && f.role == "native"
+                && f.validity == "valid"
+                && f.developer_identity.is_null()
+        })
+        .and_then(|f| f.raw_value.as_f64())
+}
+
+fn coordinate(message: &Message, number: u64) -> Option<f64> {
+    raw(message, number).map(|semicircles| semicircles * SEMICIRCLES_TO_DEGREES)
+}
+
+/// Unix time of the FIT epoch, 1989-12-31T00:00:00Z.
+const FIT_EPOCH: i64 = 631_065_600;
+
+/// A run over time, one element of each array per sample. Race Replay draws it (ADR 0024).
+#[derive(Default, Serialize)]
+pub struct Track {
+    /// Unix seconds, strictly rising.
+    pub time: Vec<i64>,
+    pub lon: Vec<f64>,
+    pub lat: Vec<f64>,
+    /// Cumulative metres, never falling.
+    pub distance: Vec<f64>,
+}
+
+/// The records of a decoded archive document that have a time, a position and a distance.
+pub fn track(decoded_archive: &[u8]) -> Result<Track, serde_json::Error> {
+    let decoded: Decoded = serde_json::from_slice(decoded_archive)?;
+    let round = |value: f64, per: f64| (value * per).round() / per;
+    let mut track = Track::default();
+    for message in decoded
+        .messages
+        .iter()
+        .filter(|m| m.global_message_number == 20)
+    {
+        let (Some(time), Some(lat), Some(lon), Some(centimetres)) = (
+            raw(message, 253),
+            coordinate(message, 0),
+            coordinate(message, 1),
+            raw(message, 5),
+        ) else {
+            continue;
+        };
+        let time = FIT_EPOCH + time as i64;
+        if track.time.last().is_some_and(|last| time <= *last) {
+            continue;
+        }
+        let before = track.distance.last().copied().unwrap_or(0.0);
+        track.time.push(time);
+        track.lat.push(round(lat, 1e7));
+        track.lon.push(round(lon, 1e7));
+        track.distance.push((centimetres / 100.0).max(before));
+    }
+    Ok(track)
 }
 
 /// Projects (latitude, longitude) degrees to a Route Shape.

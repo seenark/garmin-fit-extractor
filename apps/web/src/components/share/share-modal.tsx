@@ -16,6 +16,7 @@ interface Props {
   /** Where "ยกเลิก" and a downward drag lead: the parent route's search. */
   search: object;
   testId: string;
+  label?: string;
   closeLabel?: string;
   center?: ReactNode;
   trailing?: ReactNode;
@@ -26,7 +27,7 @@ interface Props {
  * The Share editor's modal frame. It slides up from the bottom when the run page is right behind it (a direct load just appears),
  * and leaves the way it came: "ยกเลิก" or a pull down on the top bar slides it away, then the single back rule runs.
  */
-export function ShareModal({ search, testId, closeLabel = "ยกเลิก", center, trailing, children }: Props) {
+export function ShareModal({ search, testId, label = "แชร์โซเชียล", closeLabel = "ยกเลิก", center, trailing, children }: Props) {
   const router = useRouter();
   const { parent, params } = useRouterState({
     select: state => {
@@ -109,7 +110,7 @@ export function ShareModal({ search, testId, closeLabel = "ยกเลิก", 
     window.addEventListener("pointercancel", end);
   }
 
-  return <div ref={root} className="share-editor" role="dialog" aria-modal="true" aria-label="แชร์โซเชียล" data-testid={testId}>
+  return <div ref={root} className="share-editor" role="dialog" aria-modal="true" aria-label={label} data-testid={testId}>
     <div className="share-topbar" onPointerDown={down}>
       <button type="button" className="quiet share-cancel" onClick={() => dismiss()}>{closeLabel}</button>
       <div className="share-top-center">{center}</div>

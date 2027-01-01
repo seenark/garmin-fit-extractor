@@ -1,6 +1,6 @@
 //! Which Race Event a run belongs to (ADR 0022). Automatic choices are computed when read and never stored.
 //! `decide` is pure and owns every threshold.
-use super::{database, entries, events, places, starts};
+use super::{database, entries, events, places, scenes, starts};
 use crate::{
     error::ApiError,
     routes::{
@@ -114,7 +114,7 @@ struct Ranked {
 }
 
 /// Great-circle distance between two (latitude, longitude) points.
-fn meters(a: (f64, f64), b: (f64, f64)) -> f64 {
+pub(super) fn meters(a: (f64, f64), b: (f64, f64)) -> f64 {
     let (from, to) = (a.0.to_radians(), b.0.to_radians());
     let h = ((to - from) / 2.0).sin().powi(2)
         + from.cos() * to.cos() * ((b.1 - a.1).to_radians() / 2.0).sin().powi(2);
@@ -521,6 +521,7 @@ pub async fn race(
         let mut answer = json!({
             "raceName": null, "event": null, "distanceId": null, "entryId": null,
             "link": null, "suggestions": [], "question": null,
+            "raceReplay": scenes::of(&stored.run.day, stored.run.start, stored.run.distance_meters).is_some(),
         });
         let mut name = None;
         if let Some(confirmed) = stored.confirmed {

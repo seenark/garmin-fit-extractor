@@ -3,9 +3,17 @@ import { MapFailure } from "../../lib/real-map/failure";
 import { downloadMp4, renderShareVideo, shareVideoSupport } from "../../lib/share-card/video-file";
 import type { FrameBackdrop, FrameSource } from "./frame-source";
 
-interface Props {
-  source: FrameSource;
+interface Save {
   disabled?: boolean; filename?: string; onNote: (text: string | null, alert: boolean) => void;
+}
+interface Props extends Save { source: FrameSource }
+interface RenderedProps extends Save {
+  width: number; height: number;
+  /** What the video shows. Any change discards a running or finished render. */
+  subject: unknown;
+  make: (codec: string, onProgress: (fraction: number) => void, signal: AbortSignal) => Promise<Blob>;
+  /** Said while nothing else is. */
+  hint?: string;
 }
 
 type Outcome = { failed: string; /** The save to start again when only the map failed. */ again?: "download" | "share" } | "shareFailed" | "ready" | "shared";
@@ -25,14 +33,30 @@ function openBackdrop(backdrop: NonNullable<FrameSource["backdrop"]>, signal: Ab
   return promise;
 }
 
-/** Share Video state: renders the video client-side, then downloads it or hands it to the share sheet. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
-export function useShareVideo({ source, disabled = false, filename = "run-card.mp4", onNote }: Props) {
-  const { width, height } = source;
+/** Share Video state of a frame source. */
+export function useShareVideo({ source, ...save }: Props) {
+  return useRenderedVideo({
+    ...save, width: source.width, height: source.height, subject: source,
+    hint: source.transparent ? "วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้" : undefined,
+    async make(codec, onProgress, signal) {
+      const renderer = await source.load();
+      const backdrop = source.backdrop && await openBackdrop(source.backdrop, signal);
+      try {
+        return await renderShareVideo((progress) => renderer.frame(progress, true), source.width, source.height, source.photo, codec, onProgress, signal, backdrop);
+      } finally {
+        backdrop?.dispose();
+      }
+    },
+  });
+}
+
+/** Renders a video client-side, then downloads it or hands it to the share sheet. Call it from a component that stays mounted while the action sheet closes, so a running render and its notes survive; notes surface through `onNote`. */
+export function useRenderedVideo({ width, height, subject, make, hint, disabled = false, filename = "run-card.mp4", onNote }: RenderedProps) {
   const [codec, setCodec] = useState<string | null | undefined>(undefined);
   const [progress, setProgress] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const running = useRef<AbortController | null>(null);
-  // The last finished render of this source, so a second share press (a fresh user gesture) needs no new render.
+  // The last finished render of this subject, so a second share press (a fresh user gesture) needs no new render.
   const rendered = useRef<Blob | null>(null);
   const shareable = useMemo(() => canShareMp4(filename), [filename]);
 
@@ -43,28 +67,20 @@ export function useShareVideo({ source, disabled = false, filename = "run-card.m
     return () => { active = false; };
   }, [width, height]);
 
-  // A render belongs to one source; any change or unmount discards it.
+  // A render belongs to one subject; any change or unmount discards it.
   useEffect(() => () => {
     running.current?.abort();
     running.current = null;
     rendered.current = null;
     setProgress(null);
     setOutcome(null);
-  }, [source]);
+  }, [subject]);
 
   async function render(controller: AbortController): Promise<Blob | null> {
     if (rendered.current) return rendered.current;
     if (!codec) return null;
     setProgress(0);
-    const onProgress = (fraction: number) => { if (!controller.signal.aborted) setProgress(fraction); };
-    const renderer = await source.load();
-    const backdrop = source.backdrop && await openBackdrop(source.backdrop, controller.signal);
-    let blob: Blob;
-    try {
-      blob = await renderShareVideo((progress) => renderer.frame(progress, true), width, height, source.photo, codec, onProgress, controller.signal, backdrop);
-    } finally {
-      backdrop?.dispose();
-    }
+    const blob = await make(codec, (fraction) => { if (!controller.signal.aborted) setProgress(fraction); }, controller.signal);
     if (controller.signal.aborted) return null;
     rendered.current = blob;
     return blob;
@@ -107,7 +123,7 @@ export function useShareVideo({ source, disabled = false, filename = "run-card.m
     : outcome === "ready" ? { text: "สร้างวิดีโอเสร็จแล้ว กดแชร์วิดีโออีกครั้งเพื่อส่ง", alert: false }
     : outcome === "shared" ? { text: "แชร์วิดีโอแล้ว", alert: false }
     : unsupported ? { text: "เบราว์เซอร์นี้สร้างวิดีโอไม่ได้", alert: false }
-    : source.transparent ? { text: "วิดีโอใช้พื้นหลังของธีม เพราะวิดีโอโปร่งใสไม่ได้", alert: false }
+    : hint ? { text: hint, alert: false }
     : null;
   const noteText = note?.text ?? null;
   const noteAlert = note?.alert ?? false;
@@ -122,6 +138,9 @@ export function useShareVideo({ source, disabled = false, filename = "run-card.m
     retry: again && (() => void start(again)),
     disabled: disabled || rendering || codec === undefined || unsupported,
     busy: rendering,
+    /** 0..1 while rendering, else null. */
+    progress,
+    cancel: () => running.current?.abort(),
     title: unsupported ? noteText ?? undefined : undefined,
   };
 }
