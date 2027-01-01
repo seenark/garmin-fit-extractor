@@ -133,6 +133,13 @@ async fn process(pool: &PgPool) {
 async fn the_owner_gets_the_track_and_the_fastest_earlier_race() {
     let root = std::env::temp_dir().join(format!("race-replay-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
+    // The import starts the API binary to decode; a test binary cannot stand in for it.
+    unsafe {
+        std::env::set_var(
+            "RUNS_DECODER_EXECUTABLE",
+            env!("CARGO_BIN_EXE_garmin-fit-extractor-api"),
+        );
+    }
     let tiles: PathBuf = root.join("tiles.pmtiles");
     std::fs::write(&tiles, b"tiles").unwrap();
     let (app, pool) = app_with_tiles(tiles.clone()).await;

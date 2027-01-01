@@ -260,7 +260,8 @@ export async function createStage({ host, size, tilesUrl, course, scene, archShi
           await new Promise<void>((resolve) => {
             const since = performance.now();
             const look = () => {
-              if (!map.areTilesLoaded() && !failure && !stop.signal.aborted && !signal?.aborted && performance.now() - since < REDRAW_MS) return;
+              // Asked first whether the map is still there: a removed one throws.
+              if (!stop.signal.aborted && !signal?.aborted && !failure && !map.areTilesLoaded() && performance.now() - since < REDRAW_MS) return;
               clearInterval(poll);
               map.off("data", look);
               resolve();

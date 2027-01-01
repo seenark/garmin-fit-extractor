@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./cls";
 import { mockTiles } from "./map-tiles";
 
 // A software renderer draws this page in CI, so the picture is kept small and the course short.
@@ -30,10 +31,14 @@ function track(start = START) {
 
 const race = (raceReplay: boolean) => ({ raceName: null, event: null, distanceId: null, entryId: null, link: null, suggestions: [], question: null, raceReplay });
 
-async function mock(page: Page, { best = false, status = "available" } = {}) {
-  const columns = track(), elapsedSeconds = columns.time.length - 1;
+async function mock(page: Page, options?: Parameters<typeof mockReplay>[1]) {
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { user: { id: "runner", email: "runner@example.test", displayName: "Runner", status: "Approved" }, isAdmin: false } }));
   await page.route("**/api/v2/garmin/**", (route) => route.fulfill({ json: { status: "none", keyExpiresOn: null, daysLeft: null, lastSuccessSyncAt: null, job: null, nextIncrementalAt: null } }));
+  return mockReplay(page, options);
+}
+
+async function mockReplay(page: Page, { best = false, status = "available" } = {}) {
+  const columns = track(), elapsedSeconds = columns.time.length - 1;
   await page.route(`**/api/v2/runs/${RUN}/race-replay`, (route) => route.fulfill({ json: status === "available" ? {
     status, scene: "bangsaen21-2026", tilesUrl: "/map/tiles.pmtiles", elapsedSeconds, track: columns,
     best: best ? { elapsedSeconds: 340, seconds: [0, 340], distance: [0, 1050] } : null,
@@ -137,4 +142,27 @@ test("a run without a scene has an explanation and a way back", async ({ page })
   await page.goto(`/extractions/${RUN}/replay?order=desc`);
   await expect(page.getByTestId("race-replay-unavailable")).toContainText("รันนี้ยังไม่มีฉากให้ย้อนดู");
   await expect(page.getByRole("button", { name: "ปิด" })).toBeVisible();
+});
+
+test("opens from the race in the Medal Cabinet, and closing while the scene loads returns there without an error", async ({ page }) => {
+  await signIn(page, `race-replay-${Date.now().toString(36)}`);
+  const event = await (await page.request.post("/api/v2/race-events", { data: { name: "งานที่มีฉาก", firstDate: "2026-12-20", lastDate: "2026-12-20", province: "TH-20", distances: [{ meters: 21_100 }] } })).json();
+  const entry = await (await page.request.post("/api/v2/race-entries", { data: { eventId: event.id, distanceId: event.distances[0].id } })).json();
+  await mockReplay(page);
+  // The server says so once a run of the race is linked; `race_replay_http` covers that.
+  await page.route("**/api/v2/race-entries", async (route) => {
+    const response = await route.fetch(), body = await response.json();
+    await route.fulfill({ response, json: { ...body, entries: body.entries.map((mine: object) => ({ ...mine, activityId: RUN, raceReplay: true })) } });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await page.goto(`/cabinet/entries/${entry.id}`);
+  await page.getByRole("link", { name: "ย้อนเส้นทางงานวิ่ง 3 มิติ" }).click();
+  await expect(stage(page).locator("canvas.maplibregl-canvas")).toBeAttached(DRAWN);
+  await page.getByRole("button", { name: "ปิด" }).click();
+  await expect(page).toHaveURL(new RegExp(`/cabinet/entries/${entry.id}$`), DRAWN);
+  // A wait left behind would go on failing.
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
 });
