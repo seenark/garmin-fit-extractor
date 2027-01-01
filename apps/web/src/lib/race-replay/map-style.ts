@@ -125,9 +125,12 @@ export function mapStyle({ course, scene, landmarks, map, ground }: { course: Co
   };
 }
 
+// One canvas for every name, in ordinary memory: hundreds of small ones would stay on the GPU until they are collected.
+let slate: CanvasRenderingContext2D | undefined;
+
 /** Draws a place name as an image. */
 export function labelImage(text: string): { image: ImageData; pixelRatio: number } {
-  const pixelRatio = 2, size = 17, canvas = document.createElement("canvas"), context = canvas.getContext("2d")!;
+  const pixelRatio = 2, size = 17, context = slate ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true })!, { canvas } = context;
   const font = `600 ${size * pixelRatio}px "IBM Plex Sans Thai Looped", "Thonburi", "Noto Sans Thai", system-ui, sans-serif`;
   context.font = font;
   canvas.width = Math.ceil(context.measureText(text).width) + 10 * pixelRatio;

@@ -145,7 +145,10 @@ function mesh(solid: Solid, low: THREE.Vector3, high: THREE.Vector3, cell: numbe
       field[id(i, j, k)] = empty ? middle : solid(low.x + i * cell, low.y + j * cell, low.z + k * cell);
     }
   }
+  // Neighbours as steps from a cell, worked out once: these loops visit every cell, and a list made in each is hundreds of MB of garbage.
   const positions: number[] = [], normals: number[] = [], index: number[] = [], vertex = new Int32Array(field.length).fill(-1), corners = CORNERS.map(([i, j, k]) => id(i, j, k));
+  const edges = EDGES.map(([a, b]) => ({ a, b, from: id(...a), to: id(...b) }));
+  const faces = [[1, -nx, -nx - nx * ny, -nx * ny], [nx, -nx * ny, -1 - nx * ny, -1], [nx * ny, -1, -1 - nx, -nx]];
   const e = cell * 0.25;
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const base = id(i, j, k);
@@ -153,8 +156,8 @@ function mesh(solid: Solid, low: THREE.Vector3, high: THREE.Vector3, cell: numbe
     for (let n = 0; n < 8; n++) if (field[base + corners[n]] < 0) below++;
     if (below === 0 || below === 8) continue;
     let sx = 0, sy = 0, sz = 0, crossings = 0;
-    for (const [a, b] of EDGES) {
-      const fa = field[base + id(...a)], fb = field[base + id(...b)];
+    for (const { a, b, from, to } of edges) {
+      const fa = field[base + from], fb = field[base + to];
       if (fa < 0 === fb < 0) continue;
       const t = fa / (fa - fb);
       sx += a[0] + (b[0] - a[0]) * t; sy += a[1] + (b[1] - a[1]) * t; sz += a[2] + (b[2] - a[2]) * t;
@@ -174,14 +177,10 @@ function mesh(solid: Solid, low: THREE.Vector3, high: THREE.Vector3, cell: numbe
     normals.push(gx, gy, gz);
   }
   for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
-    const inside = field[id(i, j, k)] < 0;
-    for (const [next, a, b, c] of [
-      [id(i + 1, j, k), id(i, j - 1, k), id(i, j - 1, k - 1), id(i, j, k - 1)],
-      [id(i, j + 1, k), id(i, j, k - 1), id(i - 1, j, k - 1), id(i - 1, j, k)],
-      [id(i, j, k + 1), id(i - 1, j, k), id(i - 1, j - 1, k), id(i, j - 1, k)],
-    ]) {
-      if (inside === field[next] < 0) continue;
-      const quad = [vertex[id(i, j, k)], vertex[a], vertex[b], vertex[c]];
+    const base = id(i, j, k), inside = field[base] < 0;
+    for (const [next, a, b, c] of faces) {
+      if (inside === field[base + next] < 0) continue;
+      const quad = [vertex[base], vertex[base + a], vertex[base + b], vertex[base + c]];
       if (!inside) quad.reverse();
       index.push(quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]);
     }
@@ -199,6 +198,9 @@ const SHORTER: [RegExp, number][] = [[/Spine|Neck$/, 0.84], [/Thigh|Clavicle|Upp
 type PaintName = "skin" | "shirt" | "shorts" | "shoes" | "white" | "hair" | "ink";
 
 interface Cartoon { scene: THREE.Object3D; clip: THREE.AnimationClip; geometries: THREE.BufferGeometry[] }
+
+/** The cartoon's parts by name. The replay and the wardrobe's preview show the same ones, and building them is most of a second. */
+const shapes = new Map<string, THREE.BufferGeometry>();
 
 function buildCartoon(model: THREE.Object3D, clip: THREE.AnimationClip, paint: Record<PaintName, THREE.Material>): Cartoon {
   const body = clone(model), bones = new Map<string, THREE.Object3D>();
@@ -245,7 +247,14 @@ function buildCartoon(model: THREE.Object3D, clip: THREE.AnimationClip, paint: R
 
   const parts: THREE.SkinnedMesh[] = [], order = [...bones.values()];
   /** One smooth part: its solid, the solids that carry it on the bones, and its paint. */
-  function add(name: string, material: THREE.Material, solid: Solid, carriers: Carrier[], cell: number, centre?: THREE.Vector3, room = carriers.every(({ bone }) => bone === "Head") ? 0.42 : 0.34) {
+  function add(name: string, material: THREE.Material, solid: Solid, carriers: Carrier[], cell: number, centre?: THREE.Vector3, room?: number) {
+    let geometry = shapes.get(name);
+    if (!geometry) shapes.set(name, geometry = shape(solid, carriers, cell, centre, room));
+    const part = new THREE.SkinnedMesh(geometry, material);
+    part.name = name;
+    parts.push(part);
+  }
+  function shape(solid: Solid, carriers: Carrier[], cell: number, centre?: THREE.Vector3, room = carriers.every(({ bone }) => bone === "Head") ? 0.42 : 0.34): THREE.BufferGeometry {
     const low = new THREE.Vector3(9, 9, 9), high = low.clone().negate();
     for (const at of centre ? [centre] : carriers.map(({ bone }) => p(bone))) { low.min(at); high.max(at); }
     const geometry = mesh(solid, low.subScalar(room), high.addScalar(room), cell), { position } = geometry.attributes;
@@ -260,9 +269,7 @@ function buildCartoon(model: THREE.Object3D, clip: THREE.AnimationClip, paint: R
     }
     geometry.setAttribute("skinIndex", new THREE.BufferAttribute(joints, 4));
     geometry.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
-    const part = new THREE.SkinnedMesh(geometry, material);
-    part.name = name;
-    parts.push(part);
+    return geometry;
   }
 
   const neck = limb("Neck", p("Neck", 0, -0.05), p("Head", 0, 0.06), 0.06, 0.056);
@@ -442,7 +449,7 @@ export async function previewRunner(canvas: HTMLCanvasElement, still: boolean): 
   scene.add(new THREE.HemisphereLight("#eef3ff", "#9a8b78", 2.3), sun, shade, figure.object);
   avatar.glow(0.06);
 
-  let angle = 0.5, held: number | null = null, last = performance.now();
+  let angle = 0.5, held: number | null = null, last = performance.now(), wide = 0, tall = 0;
   canvas.onpointerdown = (event) => { held = event.clientX; canvas.setPointerCapture(event.pointerId); };
   canvas.onpointermove = (event) => { if (held !== null) { angle -= (event.clientX - held) * 0.012; held = event.clientX; } };
   canvas.onpointerup = canvas.onpointercancel = () => { held = null; };
@@ -450,9 +457,12 @@ export async function previewRunner(canvas: HTMLCanvasElement, still: boolean): 
     const step = Math.min(0.1, (now - last) / 1000), { clientWidth, clientHeight } = canvas;
     last = now;
     if (held === null && !still) angle += step * 0.5;
-    renderer.setSize(clientWidth, clientHeight, false);
-    camera.aspect = clientWidth / clientHeight;
-    camera.updateProjectionMatrix();
+    // Setting a canvas's size, even to the same one, takes new memory for its picture.
+    if (clientWidth !== wide || clientHeight !== tall) {
+      renderer.setSize(wide = clientWidth, tall = clientHeight, false);
+      camera.aspect = wide / tall;
+      camera.updateProjectionMatrix();
+    }
     camera.position.set(Math.sin(angle) * 5, 1.5, Math.cos(angle) * 5);
     camera.lookAt(0, 0.9, 0);
     figure.pose(still ? 0.2 : now / 1000);

@@ -5,6 +5,7 @@
 - New "ย้อนเส้นทางงานวิ่ง 3 มิติ" for everyone who ran Bangsaen21 2026: the run second by second in 3D on the real place, with the start and finish arch, the roundabout sign, the Nezha shrine, Khao Sam Muk, Laem Thaen, the real sun and the real stars. It opens from the run's page and from the race in the Medal Cabinet, needs no link to the race first, and only the run's owner can open it.
 - Four cameras, 30, 60 or 120 seconds, a race against the average pace or the runner's earlier PB, a man, a woman or a cartoon runner, and 24 colours for clothes. The choices stay on the device.
 - It saves or shares an MP4 (1080 × 1920), made in the browser. Not yet measured on a phone.
+- The replay needs about half the memory it did, so an iPhone should no longer close and reopen the page while it plays or while the runner's clothes are changed.
 - The Races page has "ผ่านมาแล้ว" beside "กำลังจะมา": every past race in the library, newest first and by month, with the same search and filters, whether the runner ran it or not.
 - Going back no longer slides the page to the right. It fades to the page before, at the place it was scrolled to. A very long word on a race's page no longer pushes the screen sideways.
 

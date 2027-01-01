@@ -80,6 +80,11 @@ test("the run page offers the replay only to a run that has one", async ({ page 
 
 test("plays the race, takes another camera and length at the same place, and dresses the runner", async ({ page }) => {
   await mock(page, { best: true });
+  await page.addInitScript(() => {
+    const draw = WebGL2RenderingContext.prototype, real = draw.renderbufferStorage, asked: number[] = [];
+    Object.assign(window, { asked });
+    draw.renderbufferStorage = function (...of) { asked.push(of[2]); real.apply(this, of); };
+  });
   const outside: string[] = [];
   page.on("request", (request) => { if (/mapterhorn|jsdelivr|unpkg|openstreetmap|amazonaws|storage\.googleapis/.test(request.url())) outside.push(request.url()); });
   await openPaused(page);
@@ -102,9 +107,21 @@ test("plays the race, takes another camera and length at the same place, and dre
 
   await page.getByRole("button", { name: "ชุดนักวิ่ง" }).click();
   await page.getByTestId("runner-look-sheet").getByRole("radio", { name: "การ์ตูน" }).click();
+  // iOS closes a page that holds too much. A canvas given its size in every frame takes new memory in every frame.
+  expect(await page.getByRole("img", { name: /^ตัวอย่างนักวิ่ง/ }).evaluate(async (canvas) => {
+    const { get, set } = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "width")!;
+    let sized = 0;
+    Object.defineProperty(canvas, "width", { get, set(value) { sized++; set!.call(this, value); } });
+    for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+    return sized;
+  })).toBe(0);
   await page.getByTestId("runner-look-sheet").getByRole("button", { name: "เสร็จ" }).click();
   await expect(stage(page)).toHaveAttribute("data-state", "paused");
   expect(outside).toEqual([]);
+  // The land is drawn on pictures of this width, and MapLibre keeps many: twice as wide is four times the memory.
+  const wide = await page.evaluate(() => (window as unknown as { asked: number[] }).asked.filter((width) => width >= 1024));
+  expect(Math.max(...wide)).toBe(1024);
+  expect(wide.length).toBeLessThanOrEqual(16);
 
   // Kept for the next visit.
   expect(await page.evaluate(() => Object.values(localStorage).join())).toMatch(/"rival":"best".*"seconds":120|"seconds":120.*"rival":"best"/);

@@ -27,6 +27,8 @@ const REDRAW_MS = 1000;
 const LEAST_DOWN = 5.2 * RAD;
 /** A figure is life size but never drawn smaller than this many pixels. */
 const LEAST_RUNNER = 44, LEAST_RIVAL = 34;
+/** MapLibre drapes the land with up to 30 pictures of 2048 pixels, 32 MB each: more than iOS lets a page hold. A view that needs more than this many is only drawn in more steps. */
+const DRAPES = { _size: 16, _tileSize: 1024 };
 
 export interface StageSize { width: number; height: number; /** Canvas pixels to one of them. */ ratio: number }
 /** Where the rival's head is on the picture, as shares of its width and height; null when out of sight. */
@@ -124,6 +126,8 @@ export async function createStage({ host, size, tilesUrl, course, scene, archShi
       fadeDuration: 0, maxTileCacheSize: 600, pixelRatio: now.ratio, canvasContextAttributes: { antialias: true },
     });
     undo.push(() => map.remove());
+    // It offers no option for this; the pool is still empty when the terrain is announced.
+    map.once("terrain", () => { Object.assign((map.painter.renderToTexture as unknown as { pool: object }).pool, DRAPES); });
     let failure: MapFailure | null = null, up = false, heard = performance.now();
     const fail = (reason: MapFailure) => {
       if (failure || stop.signal.aborted) return;
