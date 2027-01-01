@@ -25,6 +25,8 @@ type Panel = "look" | "options" | "video" | null;
 
 const CAMERAS: readonly (readonly [CameraId, string])[] = [["auto", "อัตโนมัติ"], ["high", "โดรนสูง"], ["low", "โดรนต่ำ"], ["close", "ตามหลัง"]];
 const HAND_OVER_SECONDS = 0.6;
+/** Canvas pixels to one of the picture's: a phone's third adds 80 MB and no visible detail. The words keep the screen's own. */
+const pictureRatio = () => Math.min(2, window.devicePixelRatio);
 /** Said on top of the scene's own credits. */
 const CREDITS = ["Runner: Microsoft Rocketbox (MIT)", "Stars: d3-celestial (BSD)"];
 const ABOUT = [
@@ -99,7 +101,7 @@ export function ReplayScreen({ data, scene, back }: Props) {
     const { width, height } = box.current!.getBoundingClientRect(), ratio = Math.min(3, window.devicePixelRatio);
     if (!width || !height) return;
     picture.current!.style.transform = "";
-    current.resize({ width, height, ratio });
+    current.resize({ width, height, ratio: pictureRatio() });
     Object.assign(words.current!, { width: Math.round(width * ratio), height: Math.round(height * ratio) });
   }, []);
 
@@ -120,7 +122,7 @@ export function ReplayScreen({ data, scene, back }: Props) {
       host.className = "replay-map";
       picture.current!.prepend(host);
       try {
-        const stage = await createStage({ host, size: { width, height, ratio: Math.min(3, window.devicePixelRatio) }, tilesUrl: data.tilesUrl, course, scene, archShift: shift, look: lookNow.current, onFailure: fail });
+        const stage = await createStage({ host, size: { width, height, ratio: pictureRatio() }, tilesUrl: data.tilesUrl, course, scene, archShift: shift, look: lookNow.current, onFailure: fail });
         if (signal.aborted) { stage.dispose(); host.remove(); return; }
         made = stage;
         stage.paintGround(groundNow.current);

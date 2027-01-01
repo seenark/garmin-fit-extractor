@@ -75,6 +75,8 @@ Load the real run into a private instance (`verify-garmin-fit-extractor`, with `
 
 Take a still at every spot, at 0, 2, and the last four seconds, in all four cameras. Check, each by eye: the runner is in the picture and nothing stands in front of them; words on models read left to right; nothing floats or sinks; no map label lies over a model; the place looks like its photo.
 
+iOS closes a page that holds too much, with no error, so a new scene must not hold more than Bangsaen's: about 1.4 GB while playing, as the sum of `footprint -p` for the WebContent and GPU processes of Playwright's WebKit at 393 × 852 and 3x (ADR 0024).
+
 Then watch one whole playback, and make one video. Add the scene to the unit test of arch numbers.
 
 Done when each of those was seen, not assumed.
