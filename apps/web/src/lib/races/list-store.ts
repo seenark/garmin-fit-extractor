@@ -13,7 +13,7 @@ export const DISTANCE_GROUPS: readonly (readonly [value: RaceDistanceGroup, name
 ];
 export const SEARCH_MAX = 100;
 
-export interface RacesSearch { q?: string; provinces?: string; groups?: string }
+export interface RacesSearch { when?: "past"; q?: string; provinces?: string; groups?: string }
 
 const AREAS = new Set([ABROAD, ...PROVINCES.map(([iso]) => iso)]);
 const GROUPS = new Set<string>(DISTANCE_GROUPS.map(([value]) => value));
@@ -24,16 +24,17 @@ const known = (value: unknown, allowed: ReadonlySet<string>) =>
 export function validateRacesSearch(search: Record<string, unknown>): RacesSearch {
   // A typed address such as ?q=2026 arrives as a number.
   const q = typeof search.q === "string" || typeof search.q === "number" ? String(search.q).slice(0, SEARCH_MAX) : "";
-  return { q: q || undefined, provinces: known(search.provinces, AREAS).join(",") || undefined, groups: known(search.groups, GROUPS).join(",") || undefined };
+  return { when: search.when === "past" ? "past" : undefined, q: q || undefined, provinces: known(search.provinces, AREAS).join(",") || undefined, groups: known(search.groups, GROUPS).join(",") || undefined };
 }
 
-export const raceQuery = ({ q, provinces, groups }: RacesSearch): RaceListQuery => ({
+export const raceQuery = ({ when, q, provinces, groups }: RacesSearch): RaceListQuery => ({
+  when,
   q: q?.trim() ?? "",
   provinces: provinces?.split(",") ?? [],
   groups: (groups?.split(",") ?? []) as RaceDistanceGroup[],
 });
 
-export const raceListKey = ({ q, provinces, groups }: RaceListQuery) => JSON.stringify([q, [...provinces].sort(), [...groups].sort()]);
+export const raceListKey = ({ when, q, provinces, groups }: RaceListQuery) => JSON.stringify([when ?? "", q, [...provinces].sort(), [...groups].sort()]);
 
 export interface HeldRaceList {
   events: ListedRaceEvent[]; nextCursor: string | null; today: string; frequentProvinces: string[];
