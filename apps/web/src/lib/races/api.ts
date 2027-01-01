@@ -31,9 +31,9 @@ const query = (values: Record<string, string | number | null | undefined>) => {
 
 export const listRaceEvents = (from: string, to: string) => get<{ events: CalendarRaceEvent[] }>(`/race-events${query({ from, to })}`).then((r) => r.events);
 /** `provinces` holds ISO 3166-2 codes and "abroad". */
-export interface RaceListQuery { q: string; provinces: readonly string[]; groups: readonly RaceDistanceGroup[] }
-export const listRaces = ({ q, provinces, groups }: RaceListQuery, cursor?: string | null) =>
-  get<RaceEventList>(`/race-events/list${query({ q: q.trim(), provinces: provinces.join(","), groups: groups.join(","), cursor })}`);
+export interface RaceListQuery { q: string; provinces: readonly string[]; groups: readonly RaceDistanceGroup[]; when?: "past" }
+export const listRaces = ({ q, provinces, groups, when }: RaceListQuery, cursor?: string | null) =>
+  get<RaceEventList>(`/race-events/list${query({ q: q.trim(), provinces: provinces.join(","), groups: groups.join(","), when, cursor })}`);
 export const getNextRace = () => get<{ next: NextRace | null }>("/race-events/next").then((r) => r.next);
 export const searchRaceEvents = (q: string, around?: string | null) => get<{ events: RaceEvent[] }>(`/race-events/search${query({ q, around })}`).then((r) => r.events);
 export const similarRaceEvents = (input: RaceEventInput) => send<{ events: RaceEvent[] }>("POST", "/race-events/similar", input).then((r) => r.events);

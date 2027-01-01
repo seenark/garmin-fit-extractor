@@ -24,3 +24,11 @@ test("past events share one heading, whatever their months", () => {
   const events = [event("ahead", "2027-03-01"), event("late", "2026-05-01", "2026-05-01", true), event("early", "2025-02-01", "2025-02-01", true)];
   expect(read(events, "2027-01-01")).toEqual([["มีนาคม 2570", ["ahead"]], ["ผ่านมาแล้ว", ["late", "early"]]]);
 });
+
+test("the past list is headed by month, newest first, by the day each race ended", () => {
+  const events = [event("over", "2026-03-31", "2026-04-02", true), event("april", "2026-04-01", "2026-04-01", true), event("older", "2025-04-05", "2025-04-05", true)];
+  expect(raceSections(events, "2027-01-01", true).map((s) => [s.label, s.events.map((e) => e.id)])).toEqual([
+    ["เมษายน 2569", ["over", "april"]],
+    ["เมษายน 2568", ["older"]],
+  ]);
+});

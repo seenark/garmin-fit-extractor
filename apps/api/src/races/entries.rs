@@ -1,6 +1,9 @@
 //! Race Entry writes, the owner's view of them, and PBs.
-use super::{database, events, files, matching, today, visibility};
-use crate::{error::ApiError, routes::race_name::is_race};
+use super::{database, events, files, matching, scenes, today, visibility};
+use crate::{
+    error::ApiError,
+    routes::race_name::{is_race, stored_start},
+};
 use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
@@ -619,7 +622,9 @@ pub async fn owned(
 ) -> Result<(Vec<Value>, Vec<Best>), ApiError> {
     let rows = sqlx::query("SELECT e.id, e.event_id, e.distance_id, d.meters, COALESCE(d.start_date,ev.last_date)::text AS race_date, e.status, e.activity_id, e.bib, \
         e.official_time_seconds, COALESCE(e.official_time_seconds, round((a.summary->>'timerTimeSeconds')::float8)::int) AS time_seconds, \
-        e.rank_overall, e.rank_gender, e.rank_age_group, e.is_public, e.show_bib, e.show_before_race, e.cover_file_id \
+        e.rank_overall, e.rank_gender, e.rank_age_group, e.is_public, e.show_bib, e.show_before_race, e.cover_file_id, \
+        a.local_date::text AS run_day, (a.summary->>'distanceMeters')::float8 AS recorded, \
+        (a.summary_projection->'routeShape'->'points'->0)::text AS point, (a.summary_projection->'frame')::text AS frame \
         FROM race_entries e JOIN race_events ev ON ev.id=e.event_id LEFT JOIN race_distances d ON d.id=e.distance_id \
         LEFT JOIN runs_activities a ON a.id=e.activity_id WHERE e.owner_id=$1 ORDER BY race_date DESC, e.id DESC")
         .bind(owner)
@@ -669,6 +674,10 @@ pub async fn owned(
                 "coverFileId": row.get::<Option<&str>, _>("cover_file_id"),
                 "files": files.remove(id).unwrap_or_default(),
                 "isPb": bests.iter().any(|best| best.entry_id == id),
+                "raceReplay": row.get::<Option<&str>, _>("run_day").is_some_and(|day| {
+                    let start = stored_start(row.get("point"), row.get("frame"));
+                    scenes::of(day, start, row.get("recorded")).is_some()
+                }),
             })
         })
         .collect();

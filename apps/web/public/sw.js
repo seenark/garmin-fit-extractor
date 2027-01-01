@@ -12,9 +12,9 @@ const MAX_CACHED_BYTES = 2 * 1024 * 1024;
 const isAdmin = path => path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/admin/");
 // Server-rendered or protocol routes (OAuth consent carries one-time tokens): never cache, never serve the shell for them.
 const isServerRoute = path => /^\/(oauth|\.well-known|mcp)(\/|$)/.test(path);
-// Map frames carry real coordinates (ADR 0013): network only, never written to Cache Storage.
+// Map frames and race replays carry real coordinates (ADR 0013, ADR 0024): network only, never written to Cache Storage.
 const isCachedApi = path => path === "/api/v1/auth/me"
-  || (/^\/api\/v2\/(runs|plan)(\/|$)/.test(path) && !path.includes("/exports") && !path.endsWith("/map-frame"))
+  || (/^\/api\/v2\/(runs|plan)(\/|$)/.test(path) && !path.includes("/exports") && !path.endsWith("/map-frame") && !path.endsWith("/race-replay"))
   || path.startsWith("/api/v2/settings/");
 
 // Pages mount after their first loader ran, so they ask for the current state ("rg-status") as well as hearing changes.

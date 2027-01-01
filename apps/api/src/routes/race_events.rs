@@ -160,6 +160,7 @@ struct Listing {
     #[serde(default)]
     groups: String,
     cursor: Option<String>,
+    when: Option<String>,
 }
 
 async fn list(
@@ -172,8 +173,9 @@ async fn list(
         provinces,
         groups,
         cursor,
+        when,
     } = query(params)?;
-    let asked = ListQuery::parse(&q, &provinces, &groups, cursor.as_deref())?;
+    let asked = ListQuery::parse(&q, &provinces, &groups, cursor.as_deref(), when.as_deref())?;
     let first = asked.first_page();
     let viewer = user_id.to_string();
     let mut conn = state.db.acquire().await.map_err(database)?;

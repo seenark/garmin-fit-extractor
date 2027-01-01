@@ -26,6 +26,9 @@ struct Cursor {
     /// The first page's date, so that midnight moves nothing.
     today: String,
     past: bool,
+    /// The list is `when=past`.
+    #[serde(default)]
+    only_past: bool,
     days: i32,
     name: String,
     id: Uuid,
@@ -50,6 +53,7 @@ pub struct ListQuery {
     above: Vec<i32>,
     upto: Vec<i32>,
     after: Option<Cursor>,
+    only_past: bool,
 }
 
 fn items(list: &str) -> impl Iterator<Item = &str> {
@@ -62,7 +66,13 @@ impl ListQuery {
         provinces: &str,
         groups: &str,
         cursor: Option<&str>,
+        when: Option<&str>,
     ) -> Result<ListQuery, ApiError> {
+        let only_past = match when {
+            None | Some("upcoming") => false,
+            Some("past") => true,
+            Some(_) => return Err(invalid_request()),
+        };
         let provinces = items(provinces)
             .map(|code| {
                 (code == "abroad" || places::is_province(code))
@@ -83,12 +93,16 @@ impl ListQuery {
         let after = cursor
             .map(|text| Cursor::decode(text).ok_or_else(invalid_request))
             .transpose()?;
+        if after.as_ref().is_some_and(|c| c.only_past != only_past) {
+            return Err(invalid_request());
+        }
         Ok(ListQuery {
             q: q.trim().to_owned(),
             provinces,
             above,
             upto,
             after,
+            only_past,
         })
     }
 
@@ -120,7 +134,7 @@ pub async fn page(
         "CROSS JOIN LATERAL (SELECT e.last_date < $1::date AS past, \
             CASE WHEN e.last_date < $1::date THEN $1::date - e.last_date ELSE e.first_date - $1::date END AS days) s \
          WHERE e.merged_into IS NULL AND e.hidden_at IS NULL AND (NOT e.test_only OR $2) \
-         AND strpos(lower(e.name), lower($3)) > 0 AND (NOT s.past OR $3 <> '') \
+         AND strpos(lower(e.name), lower($3)) > 0 AND CASE WHEN $12 THEN s.past ELSE NOT s.past OR $3 <> '' END \
          AND (cardinality($4::text[]) = 0 OR e.province = ANY($4) OR (e.country IS NOT NULL AND 'abroad' = ANY($4))) \
          AND (cardinality($5::int[]) = 0 OR EXISTS(SELECT 1 FROM race_distances d, unnest($5::int[], $6::int[]) AS g(above, upto) \
              WHERE d.event_id=e.id AND d.meters > g.above AND d.meters <= g.upto)) \
@@ -138,6 +152,7 @@ pub async fn page(
     .bind(after.map(|c| c.name.as_str()))
     .bind(after.map(|c| c.id.to_string()))
     .bind(PAGE as i64 + 1)
+    .bind(query.only_past)
     .fetch_all(&mut *conn)
     .await
     .map_err(database)?;
@@ -166,6 +181,7 @@ pub async fn page(
         Cursor {
             today: day.clone(),
             past,
+            only_past: query.only_past,
             days: days.num_days() as i32,
             name: last.name.clone(),
             id: last.id.parse().expect("a stored id"),

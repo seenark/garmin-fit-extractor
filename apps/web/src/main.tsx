@@ -12,7 +12,7 @@ import { mayRestoreScroll, trackNavigation } from "./lib/nav-history";
 import { OfflineProvider } from "./lib/offline";
 import { installPressFeedback } from "./lib/press";
 import { initTheme } from "./lib/theme";
-import { installPageEasing, pageTransition } from "./lib/transitions";
+import { installPageEasing, pageTransition, skipAfterSystemGesture } from "./lib/transitions";
 import { routeTree } from "./routeTree.gen";
 
 const router = createRouter({
@@ -36,6 +36,7 @@ declare module "@tanstack/react-router" {
 
 installPressFeedback();
 installPageEasing();
+skipAfterSystemGesture();
 trackNavigation(router);
 initTheme();
 

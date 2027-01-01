@@ -9,6 +9,7 @@ pub mod listing;
 pub mod matching;
 pub mod moderation;
 pub mod places;
+pub mod scenes;
 pub mod starts;
 pub mod store;
 pub mod visibility;

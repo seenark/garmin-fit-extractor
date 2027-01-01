@@ -117,7 +117,7 @@ function useNavigationPending(): boolean {
   return shown;
 }
 
-const SHARE_PATH = /^\/extractions\/[^/]+\/share$/;
+const SHARE_PATH = /^\/extractions\/[^/]+\/(share|replay)$/;
 
 // Nav bar, page and tab bar. Shared by the app and its error screens. Theme and sign-out live in Settings.
 function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: boolean; children: ReactNode }) {
@@ -150,7 +150,7 @@ function SiteShell({ user, bare = false, children }: { user: ShellUser; bare?: b
   const current = (active: boolean) => (active ? ({ "aria-current": "page" } as const) : {});
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
 
-  // The Share editor is a full-screen tool surface with its own back link: no header, tabs or banners behind it, so nothing hidden is focusable.
+  // The Share editor and the Race Replay are full-screen tool surfaces with their own back link: no header, tabs or banners behind it, so nothing hidden is focusable.
   if (SHARE_PATH.test(pathname)) return <main aria-busy={navigating}>{children}</main>;
 
   const signedOutAction = user ? (

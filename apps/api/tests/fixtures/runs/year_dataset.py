@@ -38,6 +38,19 @@ RACE_EVENTS = (
     ("สิบโลทุ่นสมมติ", "same-day", 0, 10000, ["same-day"]),
     ("ห้าโลทุ่นสมมติ", "same-day", 0, 5000, []),
 )
+# The Race Replay run (ADR 0024): an invented half marathon on the day and at the start of the one Race Scene.
+# Public roads around Bang Saen, Khao Sam Muk and Ang Sila: out south-east along the beach road, and home
+# from the north-west, ending a few meters beyond the start.
+REPLAY_START = (13.2923028, 100.9086402)
+REPLAY_COURSE = (
+    REPLAY_START, (13.2880, 100.9125), (13.2835, 100.9160), (13.2780, 100.9205), (13.2712, 100.9255),
+    (13.2650, 100.9300), (13.2664, 100.9336), (13.2835, 100.9255), (13.2930, 100.9200), (13.3010, 100.9150), (13.3090, 100.9122),
+    (13.3180, 100.9150), (13.3270, 100.9200), (13.3355, 100.9243), (13.3435, 100.9262), (13.3447, 100.9232), (13.3330, 100.9180),
+    (13.3240, 100.9130), (13.3170, 100.9072), (13.3125, 100.9012), (13.3062, 100.9000), (13.3000, 100.9030),
+    (13.2955, 100.9058),
+    (13.2926839, 100.9082485),  # 60 m north-west of the start
+    (13.2922647, 100.9086794),  # 6 m beyond it
+)
 METERS_PER_DEGREE = 111_320
 SEMICIRCLES = 2**31 / 180
 VERTICES = 720
@@ -90,6 +103,22 @@ def route(shape, k, meters, center):
         x, y = (a + (b - a) * part for a, b in zip(points[i - 1], points[i]))
         return (round((center[0] + y * scale / METERS_PER_DEGREE) * SEMICIRCLES),
                 round((center[1] + x * scale / east) * SEMICIRCLES))
+
+    return at
+
+
+def course(points):
+    """Position by fraction of the distance along a line of (latitude, longitude) waypoints."""
+    east = math.cos(math.radians(points[0][0]))
+    lengths = [0.0]
+    for a, b in zip(points, points[1:]):
+        lengths.append(lengths[-1] + math.hypot(b[0] - a[0], (b[1] - a[1]) * east))
+
+    def at(fraction):
+        along = fraction * lengths[-1]
+        i = max(1, min(bisect.bisect_right(lengths, along), len(points) - 1))
+        part = (along - lengths[i - 1]) / (lengths[i] - lengths[i - 1])
+        return tuple(round((a + (b - a) * part) * SEMICIRCLES) for a, b in zip(points[i - 1], points[i]))
 
     return at
 
@@ -185,6 +214,9 @@ def plan_runs(monday):
         ("dnf", "dnf", start(26, 6, 0), 12040, 4500, 5, out_and_back, DNF_PLACE, False),
         ("same-day", "same-day", start(33, 6, 0), 10040, 3300, 5, block, PAIR_PLACE, False),
         ("before-midnight", "before-midnight", start(48, 23, 50), 10050, 3600, 5, loop, MIDNIGHT_PLACE, False),
+        # The one run with a date of its own, so that it is the Race Scene's.
+        ("race-replay", "race-replay", datetime(2026, 12, 20, 4, 18, tzinfo=BANGKOK), 21100, 8700, 1,
+         REPLAY_COURSE, None, False),
     ]
     return runs
 
@@ -213,7 +245,10 @@ def main():
     starts = {}
     digest = hashlib.sha256()
     for k, (stem, case, start, meters, seconds, step, shape, center, overlap) in enumerate(plan_runs(monday)):
-        at = route(shape, k, meters, center) if shape else None
+        if isinstance(shape, tuple):
+            at = course(shape)
+        else:
+            at = route(shape, k, meters, center) if shape else None
         if at:
             starts[case] = start.date(), at(0)
         content = activity(start, meters, seconds, step, k, at, overlap)

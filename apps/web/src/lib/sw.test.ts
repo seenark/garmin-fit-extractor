@@ -80,6 +80,13 @@ describe("service worker", () => {
     expect(await (await sw.get("/api/v2/runs")).text()).toBe("[1]");
   });
 
+  test("answers carrying real coordinates are left to the network", async () => {
+    const sw = boot({ fetch: async () => new Response("{}", { status: 200 }) });
+    for (const path of ["/api/v2/runs/a/map-frame", "/api/v2/runs/a/race-replay"]) {
+      await expect(sw.get(path)).rejects.toThrow("not intercepted");
+    }
+  });
+
   test("responses over 2 MiB are not cached", async () => {
     const big = () => new Response("x", { status: 200, headers: { "content-length": String(2 * 1024 * 1024 + 1) } });
     const sw = boot({ fetch: async () => big() });

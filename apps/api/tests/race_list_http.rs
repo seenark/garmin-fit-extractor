@@ -231,6 +231,79 @@ async fn pages_run_from_upcoming_into_past_events_without_a_gap() {
 }
 
 #[tokio::test]
+async fn when_past_lists_only_past_events_latest_last_day_first() {
+    let (app, pool) = app().await;
+    let who = runner(&pool).await;
+    let tag = tag();
+    let mut past = Vec::new();
+    for at in 0..23 {
+        // Every third day, and a name shared by half, so that name and id break ties.
+        let span = (-4 - at / 3, -1 - at / 3);
+        let name = format!("{tag} {}", at % 2);
+        past.push(event(&app, &who, &name, span, "TH-30", &[10000]).await);
+    }
+    let other = format!("{tag} other");
+    let other = event(&app, &who, &other, (-2, -2), "TH-40", &[42195]).await;
+    // Neither of these is over: one starts tomorrow, one ends today.
+    let soon = format!("{tag} soon");
+    event(&app, &who, &soon, (1, 1), "TH-30", &[10000]).await;
+    let running = format!("{tag} running");
+    event(&app, &who, &running, (-1, 0), "TH-30", &[10000]).await;
+    let order = |events: &mut Vec<Value>| {
+        events.sort_by_key(|e| {
+            (
+                Reverse(text(e, "lastDate").to_owned()),
+                text(e, "name").to_owned(),
+                id(e).to_owned(),
+            )
+        })
+    };
+
+    let asked = [
+        ("q", tag.as_str()),
+        ("when", "past"),
+        ("provinces", "TH-30"),
+    ];
+    let seen = all(&app, &who, &asked).await;
+    order(&mut past);
+    assert_eq!(ids(&seen), ids(&past));
+    assert!(seen.iter().all(|e| e["past"] == true));
+
+    let narrowed = [
+        ("q", tag.as_str()),
+        ("when", "past"),
+        ("groups", "marathon"),
+    ];
+    assert_eq!(ids(&all(&app, &who, &narrowed).await), [id(&other)]);
+
+    // Without a search too.
+    let first = list(&app, &who, &[("when", "past")]).await;
+    assert!(
+        first["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["past"] == true)
+    );
+
+    // A cursor stays with its own list.
+    let past_page = list(&app, &who, &[("q", &tag), ("when", "past")]).await;
+    let past_cursor = text(&past_page, "nextCursor");
+    let upcoming_page = list(&app, &who, &[("q", &tag), ("when", "upcoming")]).await;
+    let upcoming_cursor = text(&upcoming_page, "nextCursor");
+    for query in [
+        format!("q={tag}&cursor={past_cursor}"),
+        format!("q={tag}&when=past&cursor={upcoming_cursor}"),
+        "when=soon".to_owned(),
+        "when=".to_owned(),
+    ] {
+        let path = format!("/api/v2/race-events/list?{query}");
+        let (status, body) = send(&app, "GET", &path, &who, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query} {body}");
+    }
+}
+
+#[tokio::test]
 async fn provinces_abroad_name_and_distance_groups_narrow_the_list_together() {
     let (app, pool) = app().await;
     let who = runner(&pool).await;

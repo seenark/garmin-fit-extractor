@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { backAction, resolveParentPath } from "../../lib/back";
 import { releaseDecision, rubberband, spring, VelocityTracker } from "../../lib/motion";
 import { previousPath } from "../../lib/nav-history";
 
@@ -13,9 +12,10 @@ const REST_MS = 100;
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 interface Props {
-  /** Where "ยกเลิก" and a downward drag lead: the parent route's search. */
+  /** The parent route's search, for a close with no page behind. */
   search: object;
   testId: string;
+  label?: string;
   closeLabel?: string;
   center?: ReactNode;
   trailing?: ReactNode;
@@ -23,10 +23,10 @@ interface Props {
 }
 
 /**
- * The Share editor's modal frame. It slides up from the bottom when the run page is right behind it (a direct load just appears),
- * and leaves the way it came: "ยกเลิก" or a pull down on the top bar slides it away, then the single back rule runs.
+ * The Share editor's modal frame. It slides up from the bottom over the page that opened it (a direct load just appears), and leaves
+ * the way it came: "ยกเลิก" or a pull down on the top bar slides it away and shows that page, or the parent after a direct load.
  */
-export function ShareModal({ search, testId, closeLabel = "ยกเลิก", center, trailing, children }: Props) {
+export function ShareModal({ search, testId, label = "แชร์โซเชียล", closeLabel = "ยกเลิก", center, trailing, children }: Props) {
   const router = useRouter();
   const { parent, params } = useRouterState({
     select: state => {
@@ -49,7 +49,7 @@ export function ShareModal({ search, testId, closeLabel = "ยกเลิก", 
   }
   function goBack() {
     if (!parent) return;
-    if (backAction(previousPath(router.history), resolveParentPath(parent.to, params)) === "history") router.history.back();
+    if (previousPath(router.history) !== undefined) router.history.back();
     else void router.navigate({ to: parent.to, params, search, replace: true } as never);
   }
   function dismiss(velocity = 0) {
@@ -62,8 +62,7 @@ export function ShareModal({ search, testId, closeLabel = "ยกเลิก", 
 
   useLayoutEffect(() => {
     const m = motion.current;
-    const fromRun = parent !== undefined && previousPath(router.history) === resolveParentPath(parent.to, params);
-    if (fromRun && !reducedMotion()) { place(height()); run(0, ENTER); }
+    if (previousPath(router.history) !== undefined && !reducedMotion()) { place(height()); run(0, ENTER); }
     return () => m.stop();
   }, []);
 
@@ -109,7 +108,7 @@ export function ShareModal({ search, testId, closeLabel = "ยกเลิก", 
     window.addEventListener("pointercancel", end);
   }
 
-  return <div ref={root} className="share-editor" role="dialog" aria-modal="true" aria-label="แชร์โซเชียล" data-testid={testId}>
+  return <div ref={root} className="share-editor" role="dialog" aria-modal="true" aria-label={label} data-testid={testId}>
     <div className="share-topbar" onPointerDown={down}>
       <button type="button" className="quiet share-cancel" onClick={() => dismiss()}>{closeLabel}</button>
       <div className="share-top-center">{center}</div>

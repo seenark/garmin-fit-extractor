@@ -138,7 +138,8 @@ async function enterRaces(target: Target, manifest: Manifest, activityIds: Recor
   const { items } = await api<{ items: { id: string; name: string }[] }>(target, "/api/v2/run-types");
   const race = items.find((type) => type.name.toLowerCase() === "race")
     ?? await api<{ id: string }>(target, "/api/v2/run-types", json("POST", { name: "Race" }));
-  const cases = new Set(manifest.raceEvents.flatMap((event) => event.runs));
+  // The Race Replay run belongs to no library event; it is a Race all the same.
+  const cases = new Set(["race-replay", ...manifest.raceEvents.flatMap((event) => event.runs)]);
   for (const run of manifest.runs.filter((run) => cases.has(run.case))) {
     const path = `/api/v2/runs/${activityIds[run.file]}`;
     const { runTypeId } = await api<{ runTypeId: string | null }>(target, path);

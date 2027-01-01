@@ -1,4 +1,4 @@
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import "../../race-names.css";
 import { ApiError } from "../../lib/api";
@@ -9,6 +9,7 @@ import { confirmRunRace, getRunRace, rejectRunRace } from "../../lib/races/api";
 import { distanceLabel, nearestDistance } from "../../lib/races/format";
 import type { RaceEvent, RaceEventInput, RaceName, RaceSuggestion, RunRace } from "../../lib/races/types";
 import { eventPreset, startProvince } from "../../lib/races/run-preset";
+import { validateHistorySearch } from "../../lib/runs-api";
 import type { RunDetail } from "../../lib/runs-types";
 import type { LinkedRaceEvent } from "../../lib/summary-card/summary-api";
 import { thaiDate } from "../../lib/year-wrap/cards/copy";
@@ -114,6 +115,7 @@ const distanceText = (event: RaceEvent, distanceId: string | null) => {
 /** The `งานวิ่ง` section of the run page. A run that is not a Race shows only the question about a strong match. */
 export function RunRaceSection({ detail }: { detail: RunDetail }) {
   const router = useRouter();
+  const { search } = useLocation();
   const isRace = !!detail.runType && isRaceRunType(detail.runType);
   const source = useRunRace(detail.id, `${detail.runTypeId ?? detail.runType ?? ""}|${detail.revisionId ?? ""}`);
   const { race, rename } = source;
@@ -126,11 +128,13 @@ export function RunRaceSection({ detail }: { detail: RunDetail }) {
   });
   const names = useRaceNames(useCallback((_: string, raceName: RaceName | null) => rename(raceName), [rename]));
   const { disabled, reason } = choice;
+  const replay = race?.raceReplay ? <Link className="button run-race-replay" to="/extractions/$id/replay" params={{ id: detail.id }} search={validateHistorySearch(search)}>ย้อนเส้นทางงานวิ่ง 3 มิติ</Link> : null;
   const error = choice.error ? <p className="error" role="alert">{choice.error}</p> : null;
 
   if (!isRace) {
     const question = race?.question;
     return <>
+      {replay}
       {question ? <aside className="run-race-question" data-testid="run-race-question">
         <p>นี่คืองาน <Link to="/races/$id" params={{ id: question.event.id }}>{question.event.name}</Link> ใช่ไหม</p>
         <div className="run-race-actions">
@@ -177,6 +181,7 @@ export function RunRaceSection({ detail }: { detail: RunDetail }) {
         </ul>
         : <p className="rd-note">ยังไม่ได้เลือกงานวิ่ง</p>}
     </div>
+    {replay}
     <div className="run-race-actions">
       <button type="button" className="secondary" disabled={!race || disabled} title={reason} onClick={choice.pick}>เลือกงานเอง</button>
       <button type="button" className="quiet" disabled={!race || disabled} title={reason} onClick={choice.add}>เพิ่มงานใหม่</button>

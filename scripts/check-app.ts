@@ -174,7 +174,8 @@ try {
     await expect(page.getByTestId("dash-latest-run").locator(`a[href*="/extractions/${latest.id}"]`))
       .toContainText((latest.distanceMeters / 1000).toFixed(2));
     const weekMeters = runs
-      .filter((run) => run.startDateBangkok >= manifest.referenceWeekStart)
+      // The Race Replay run has a date of its own, which may lie after the reference week.
+      .filter((run) => run.case !== "race-replay" && run.startDateBangkok >= manifest.referenceWeekStart)
       .reduce((sum, run) => sum + run.distanceMeters, 0);
     const week = page.getByTestId("dash-week");
     await expect(week.locator(".dash-hero-km")).toContainText((weekMeters / 1000).toFixed(1));

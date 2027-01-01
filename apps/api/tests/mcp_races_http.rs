@@ -677,6 +677,20 @@ async fn cabinets_answer_over_mcp_exactly_as_the_web_answers_the_same_runner() {
 
     let own = ok(&server, &write, "get_race_cabinet", json!({})).await;
     let shown = web(&server, "GET", "/api/v2/race-entries", &owner, None).await;
+    // Race Replay is drawn only in the web app, so MCP leaves out its flag.
+    let mut shown = shown;
+    for entry in shown["entries"].as_array_mut().unwrap() {
+        assert_eq!(
+            entry.as_object_mut().unwrap().remove("raceReplay"),
+            Some(json!(false))
+        );
+    }
+    for unlinked in shown["unlinkedRaces"].as_array_mut().unwrap() {
+        unlinked["race"]
+            .as_object_mut()
+            .unwrap()
+            .remove("raceReplay");
+    }
     for key in ["entries", "pbs", "cabinet", "usage", "unlinkedRaces"] {
         assert_eq!(own[key], shown[key], "{key}");
     }

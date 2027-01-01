@@ -19,6 +19,7 @@ import { raceSections } from "../lib/races/months";
 import type { RaceListQuery } from "../lib/races/api";
 
 const DEBOUNCE_MS = 250;
+const LISTS = [[undefined, "กำลังจะมา"], ["past", "ผ่านมาแล้ว"]] as const;
 
 export const Route = createFileRoute("/_authenticated/races")({
   validateSearch: validateRacesSearch,
@@ -31,9 +32,9 @@ export const Route = createFileRoute("/_authenticated/races")({
   component: RacesPage,
 });
 
-interface Shown { key: string; filtered: boolean; searched: boolean; list: HeldRaceList }
+interface Shown { key: string; past: boolean; filtered: boolean; searched: boolean; list: HeldRaceList }
 const shownOf = (query: RaceListQuery, list: HeldRaceList): Shown =>
-  ({ key: raceListKey(query), filtered: query.provinces.length + query.groups.length > 0, searched: query.q !== "", list });
+  ({ key: raceListKey(query), past: query.when === "past", filtered: query.provinces.length + query.groups.length > 0, searched: query.q !== "", list });
 
 function RacesPage() {
   const search = Route.useSearch();
@@ -63,7 +64,7 @@ function RacesPage() {
     return () => clearTimeout(timer);
   }, [text, change, router]);
 
-  const query = useMemo(() => raceQuery({ q: search.q, provinces: search.provinces, groups: search.groups }), [search.q, search.provinces, search.groups]);
+  const query = useMemo(() => raceQuery({ when: search.when, q: search.q, provinces: search.provinces, groups: search.groups }), [search.when, search.q, search.provinces, search.groups]);
   const key = raceListKey(query);
   const [shown, setShown] = useState<Shown | null>(() => {
     const held = peekRaceList(query);
@@ -94,7 +95,9 @@ function RacesPage() {
   useEffect(() => { void load(query); }, [query, load]);
 
   const current = shown?.key === key ? shown : null;
-  const listed = current ?? (error ? null : shown);
+  const past = query.when === "past";
+  // While a new query loads the previous rows stay, but never those of the other list.
+  const listed = current ?? (error || shown?.past !== past ? null : shown);
   const moreFrom = current?.list.nextCursor ? current.list : null;
   const more = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -109,10 +112,10 @@ function RacesPage() {
     return () => observer.disconnect();
   }, [moreFrom, busy, error, query, load]);
 
-  const sections = useMemo(() => (listed ? raceSections(listed.list.events, listed.list.today) : []), [listed?.list]);
+  const sections = useMemo(() => (listed ? raceSections(listed.list.events, listed.list.today, listed.past) : []), [listed?.list]);
   const count = current?.list.events.length ?? 0;
   const empty = current !== null && count === 0;
-  const status = empty ? (current.filtered || current.searched ? "ไม่พบงานที่ตรงกับการค้นหา" : "ยังไม่มีงานวิ่งที่กำลังจะมาถึง")
+  const status = empty ? (current.filtered || current.searched ? "ไม่พบงานที่ตรงกับการค้นหา" : past ? "ยังไม่มีงานวิ่งที่ผ่านมาแล้ว" : "ยังไม่มีงานวิ่งที่กำลังจะมาถึง")
     : current ? (current.list.nextCursor ? `แสดง ${count} งานแรก` : `พบ ${count} งาน`)
       : busy ? "กำลังโหลด…" : "";
 
@@ -137,6 +140,9 @@ function RacesPage() {
     <NavBar title="งานวิ่ง" actions={<button type="button" className="quiet races-add" aria-label="เพิ่มงานวิ่ง" disabled={offline} title={reason} onClick={() => setAdding(true)}>+</button>} />
     <LargeTitle title="งานวิ่ง" />
     <div className="races-controls" role="search">
+      <div className="segmented" role="radiogroup" aria-label="ช่วงเวลาของงาน">
+        {LISTS.map(([when, label]) => <button key={label} type="button" role="radio" aria-checked={search.when === when} onClick={() => change({ when })}>{label}</button>)}
+      </div>
       <div className="races-search">
         <input ref={input} className="field-control" type="search" aria-label="ค้นหางานวิ่ง" placeholder="ค้นหาชื่องาน" autoComplete="off" enterKeyHint="search" maxLength={SEARCH_MAX}
           value={text} onChange={(event) => setText(event.target.value)} />

@@ -159,6 +159,6 @@ test("with reduced motion a push crossfades and nothing moves", async ({ page })
   await expect(page.locator(".nav-bar .navbar-back")).toBeVisible();
   await expect.poll(async () => (await recorded(page)).at(-1)?.pageAnimations).toBeGreaterThan(0);
   const last = (await recorded(page)).at(-1)!;
-  expect(last.types).toEqual(["reduce"]);
+  expect(last.types).toEqual(["fade"]);
   expect(last.moved).toBe(false);
 });

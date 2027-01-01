@@ -1,0 +1,17 @@
+/* The wardrobe sheet of the Race Replay. Swatch colours are data and come inline from lib/race-replay/look.ts. */
+.runner-mirror { background: var(--color-paper-2); border-radius: var(--radius-card); height: min(34dvh, 17.5rem); overflow: hidden; position: relative; }
+.runner-mirror canvas { cursor: grab; display: block; height: 100%; touch-action: pan-y; width: 100%; }
+.runner-mirror p { inset: 0; margin: 0; padding: var(--space-md); place-content: center; pointer-events: none; position: absolute; text-align: center; }
+
+.runner-swatches h3 { font-size: var(--text-sm); margin: 0 0 var(--space-2xs); }
+.runner-swatches h3 span { font-weight: 400; }
+/* One row that scrolls sideways, to the sheet's edges so the cut-off swatch shows there is more. */
+.runner-swatch-row { display: flex; gap: var(--space-2xs); margin-inline: calc(-1 * var(--space-md)); overflow-x: auto; padding: var(--space-3xs) var(--space-md); position: relative; scrollbar-width: none; }
+.runner-swatch-row::-webkit-scrollbar { display: none; }
+
+/* The button is the 44 px target; the colour is painted in a smaller disc, which leaves room for the ring. */
+.sheet button.runner-swatch { background-clip: content-box; border: 2px solid transparent; border-radius: 50%; box-shadow: none; flex: none; height: 2.75rem; min-height: 2.75rem; padding: 4px; position: relative; width: 2.75rem; }
+.sheet button.runner-swatch::before { border: 1px solid var(--color-rule-strong); border-radius: 50%; content: ""; inset: 4px; position: absolute; }
+.sheet button.runner-swatch[aria-pressed="true"] { border-color: var(--color-ink); }
+/* A tick as well as the ring, light with a dark edge so it reads on white and on black. */
+.sheet button.runner-swatch[aria-pressed="true"]::after { border: solid light-dark(var(--color-surface-raised), var(--color-ink)); border-width: 0 3px 3px 0; content: ""; filter: drop-shadow(0 0 1px light-dark(var(--color-ink), var(--color-surface-raised))) drop-shadow(0 0 1px light-dark(var(--color-ink), var(--color-surface-raised))); height: 0.9rem; left: 50%; position: absolute; top: 45%; transform: translate(-50%, -50%) rotate(45deg); width: 0.45rem; }

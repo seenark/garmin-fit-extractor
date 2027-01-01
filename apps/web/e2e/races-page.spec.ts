@@ -383,3 +383,68 @@ for (const width of [390, 320]) {
     }
   });
 }
+
+test("past races are listed by month, newest first, and back from one returns to the same place in them", async ({ page }) => {
+  const id = unique();
+  const old = Array.from({ length: 12 }, (_, n) => `เก่า ${String(n + 1).padStart(2, "0")} ${id}`);
+  const days = old.map((_, n) => `20${n < 6 ? "19-03" : "18-11"}-${String(28 - n).padStart(2, "0")}`);
+  await signIn(page, `races-past-${id}`);
+  const ids: string[] = [];
+  for (const [n, name] of old.entries()) ids.push(await seedEvent(page, name, days[n]!));
+  await seedEvent(page, `ข้างหน้า ${id}`, randomDay());
+  const entered = await page.request.post("/api/v2/race-entries", { data: { eventId: ids[0] } });
+  expect(entered.status(), await entered.text()).toBe(201);
+
+  await page.goto("/races");
+  const when = (name: string) => page.getByRole("radio", { name });
+  await expect(when("กำลังจะมา")).toBeChecked();
+  const entries = await page.evaluate(() => history.length);
+  await when("ผ่านมาแล้ว").click();
+  await expect(page).toHaveURL(/\?when=past$/);
+  await search(page).fill(id);
+  await expect(names(page)).toHaveText(old);
+  await expect(months(page)).toHaveText([monthOfDay(days[0]!), monthOfDay(days[6]!)]);
+  await expect(rows(page).first()).toContainText("ลงแข่ง");
+  await expect(rows(page).nth(1)).not.toContainText("ลงแข่ง");
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await page.screenshot({ path: "../../test-results/races-past/list.png" });
+
+  await rows(page).nth(9).evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  const place = await scrollY(page);
+  expect(place).toBeGreaterThan(300);
+  await page.screenshot({ path: "../../test-results/races-past/list-scrolled.png" });
+  await rows(page).nth(9).click();
+  await expect(page.getByTestId("event-page")).toBeVisible();
+  await page.goBack();
+  await expect(names(page)).toHaveText(old);
+  await expect(when("ผ่านมาแล้ว")).toBeChecked();
+  await expect.poll(async () => Math.abs(await scrollY(page) - place)).toBeLessThanOrEqual(2);
+
+  await tab(page, "งานวิ่ง").click();
+  await tab(page, "Home").click();
+  await tab(page, "งานวิ่ง").click();
+  await expect(when("ผ่านมาแล้ว")).toBeChecked();
+  await rows(page).first().click();
+  await tab(page, "งานวิ่ง").click();
+  await expect(page).toHaveURL(/\/races$/);
+  await expect(when("กำลังจะมา")).toBeChecked();
+});
+
+test("the past list never shows what is ahead while it loads, and says so when it is empty", async ({ page }) => {
+  await signIn(page, `races-past-empty-${unique()}`);
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await mockList(page, async (route, query) => {
+    if (query.get("when") !== "past") return answer(route, [listed("ข้างหน้า")]);
+    await held;
+    return answer(route, []);
+  });
+  await page.goto("/races");
+  await expect(names(page)).toHaveText(["ข้างหน้า"]);
+  await page.getByRole("radio", { name: "ผ่านมาแล้ว" }).click();
+  await expect(races(page).getByRole("status")).toHaveText("กำลังโหลด…");
+  await expect(rows(page)).toHaveCount(0);
+  release();
+  await expect(races(page).getByRole("status")).toHaveText("ยังไม่มีงานวิ่งที่ผ่านมาแล้ว");
+  await expect(races(page).getByRole("button", { name: "เพิ่มงานวิ่ง" })).toBeVisible();
+  await page.screenshot({ path: "../../test-results/races-past/empty.png" });
+});

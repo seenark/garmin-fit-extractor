@@ -92,6 +92,7 @@ function EntryPage() {
         {(["finished", "dnf", "dns"] as RaceStatus[]).map((status) => <button key={status} type="button" className="quiet" disabled={busy || offline} title={reason}
           onClick={() => { void save({ status }); }}>{STATUS_LABEL[status]}</button>)}
       </div> : null}
+      {entry.raceReplay && entry.activityId ? <Link className="button cabinet-link" to="/extractions/$id/replay" params={{ id: entry.activityId }} search={{ order: "desc" }}>ย้อนเส้นทางงานวิ่ง 3 มิติ</Link> : null}
       <Link className="button secondary cabinet-link" to="/races/$id" params={{ id: entry.event.id }}>ดูงานวิ่ง</Link>
       {entry.activityId ? <Link className="button secondary cabinet-link" to="/extractions/$id" params={{ id: entry.activityId }} search={{ order: "desc" }}>ดูกิจกรรมวิ่ง</Link> : null}
     </section>

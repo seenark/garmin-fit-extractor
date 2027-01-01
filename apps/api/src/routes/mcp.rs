@@ -814,8 +814,12 @@ async fn call(caller: &Caller, tool: Tool, args: &Value) -> Result<Value, String
         Tool::ApplyPlanChanges => apply_plan_changes(state, owner, args).await,
         Tool::ApplyShoeChanges => apply_shoe_changes(state, owner, args).await,
         Tool::SetRunTypes => set_run_types(state, owner, args).await,
-        Tool::FindRaces => mcp_races::find_races(caller, args).await,
-        Tool::GetRaceCabinet => mcp_races::get_race_cabinet(caller, args).await,
+        Tool::FindRaces => mcp_races::find_races(caller, args)
+            .await
+            .map(mcp_races::without_replay),
+        Tool::GetRaceCabinet => mcp_races::get_race_cabinet(caller, args)
+            .await
+            .map(mcp_races::without_replay),
         Tool::ApplyRaceChanges => {
             mcp_races::apply_race_changes(state, &caller.files, owner, args).await
         }
