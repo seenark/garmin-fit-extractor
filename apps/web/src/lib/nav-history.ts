@@ -7,6 +7,8 @@ type Entry = { path: string; key: string };
 const entries = new Map<number, Entry>();
 const scrolls = new Map<string, number>();
 let current: Entry | null = null;
+// The key of the page on screen. History has already moved when a navigation begins, so `current` then names the destination.
+let shown: string | null = null;
 let firstRenderDone = false;
 
 const indexOf = (state: { __TSR_index: number }) => state.__TSR_index;
@@ -23,16 +25,18 @@ export function trackNavigation(router: AnyRouter): () => void {
     current = { path: location.pathname, key: location.state.__TSR_key ?? String(indexOf(location.state)) };
     entries.set(indexOf(location.state), current);
   };
-  const save = () => { if (current) scrolls.set(current.key, window.scrollY); };
+  const save = () => { if (shown) scrolls.set(shown, window.scrollY); };
   record(history.location);
+  shown = current!.key;
   const stop = history.subscribe(({ location }) => record(location));
   const stopBefore = router.subscribe("onBeforeNavigate", () => {
     save();
     // The router snapshots only scroll targets it has seen scroll, at onBeforeLoad (right after this); announce the window so it is snapshotted now.
     document.dispatchEvent(new Event("scroll"));
   });
+  const stopRendered = router.subscribe("onRendered", () => { shown = current!.key; });
   window.addEventListener("scroll", save, { passive: true });
-  return () => { stop(); stopBefore(); window.removeEventListener("scroll", save); };
+  return () => { stop(); stopBefore(); stopRendered(); window.removeEventListener("scroll", save); };
 }
 
 /**

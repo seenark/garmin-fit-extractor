@@ -70,7 +70,7 @@ test("the tab bar stays on screen and highlights the tapped tab while the next p
   await expect(page.getByRole("heading", { level: 1, name: "LT" })).toBeVisible();
 });
 
-test("drilling into a run slides forward and going back slides back", async ({ page }) => {
+test("drilling into a run slides forward and going back crossfades", async ({ page }) => {
   await record(page);
   await signIn(page, `vt-${Date.now()}`);
   await page.goto("/history");
@@ -90,7 +90,7 @@ test("drilling into a run slides forward and going back slides back", async ({ p
 
   await page.goBack();
   await expect(page).toHaveURL(/\/history/);
-  await expect.poll(async () => (await transitions(page)).at(-1)).toEqual({ types: ["back"] });
+  await expect.poll(async () => (await transitions(page)).at(-1)).toEqual({ types: ["fade"] });
 });
 
 test("reduced motion crossfades drill-downs and leaves tab switches and Settings instant", async ({ page }) => {

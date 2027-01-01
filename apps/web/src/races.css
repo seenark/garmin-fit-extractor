@@ -64,8 +64,8 @@ button.race-chip[aria-pressed="true"], button.race-chip[data-near] { background:
 .race-more[open] > summary { margin-block-end: var(--space-sm); }
 
 /* ---- event page and moderation ---- */
-.race-page { gap: var(--space-md); min-width: 0; }
-.race-page h1, .race-page h3 { overflow-wrap: anywhere; }
+/* `anywhere`, not `break-word`: one unbroken word must not widen the grid, which makes a phone pan and shifts the fixed bars. */
+.race-page { gap: var(--space-md); min-width: 0; overflow-wrap: anywhere; }
 .race-place { display: grid; margin: 0; }
 .race-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .race-actions > * { margin: 0; min-block-size: 2.75rem; }

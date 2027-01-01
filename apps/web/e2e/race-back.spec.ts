@@ -101,3 +101,49 @@ test("a swipe from the left edge returns to the calendar the event was opened fr
   await page.mouse.up();
   await onCalendar(page, event.day);
 });
+
+// Reported from a phone: on the way back the page being shown slid off to the right.
+test("a tapped back moves neither page sideways and shows the list where it was left", async ({ page }) => {
+  const id = unique(), day = randomDay();
+  await signIn(page, `back-calm-${id}`);
+  for (let n = 10; n < 24; n++) {
+    const response = await page.request.post("/api/v2/race-events", { data: { name: `งาน ${n} ${id}`, firstDate: day, lastDate: day, province: "TH-20", distances: [{ meters: 10_000 }] } });
+    expect(response.status(), await response.text()).toBe(201);
+  }
+  await page.goto(`/races?q=${id}`);
+  const row = page.locator("a.race-row").nth(9);
+  await row.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  const place = await page.evaluate(() => window.scrollY);
+  expect(place).toBeGreaterThan(300);
+  await row.click();
+  await expect(page.getByTestId("event-page")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.matches(":active-view-transition"))).toBe(false);
+
+  await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = ((options: never) => {
+      const transition = start(options);
+      void transition.ready.then(() => {
+        const at = (side: string) => new DOMMatrix(getComputedStyle(document.documentElement, `::view-transition-${side}(page)`).transform);
+        const old = at("old"), next = at("new");
+        (window as unknown as { __pop: object }).__pop = { oldX: old.e, newX: next.e, newY: next.f };
+      });
+      return transition;
+    }) as typeof document.startViewTransition;
+  });
+  await back(page).click();
+
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __pop?: object }).__pop)).toEqual({ oldX: 0, newX: 0, newY: -place });
+});
+
+test("an unbroken venue does not widen the event page", async ({ page }) => {
+  const id = unique(), day = randomDay();
+  await signIn(page, `back-wide-${id}`);
+  const response = await page.request.post("/api/v2/race-events", {
+    data: { name: `งานกว้าง ${id}`, firstDate: day, lastDate: day, province: "TH-20", venue: "V".repeat(80), distances: [{ meters: 10_000 }] },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  await page.goto(`/races/${(await response.json() as { id: string }).id}`);
+  await expect(page.getByTestId("event-page")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

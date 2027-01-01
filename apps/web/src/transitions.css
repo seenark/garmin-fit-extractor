@@ -29,19 +29,15 @@
   mix-blend-mode: normal;
 }
 
-/* Push: the new page enters from the right over the old one, which drifts 30% left and dims. Pop mirrors it. */
+/* Push: the new page enters from the right over the old one, which drifts 30% left and dims. */
 :root:active-view-transition-type(forward)::view-transition-old(page) { animation-name: vt-push-old; }
 :root:active-view-transition-type(forward)::view-transition-new(page) { animation-name: vt-push-new; box-shadow: -0.5rem 0 1.5rem -0.5rem rgb(0 0 0 / 0.14); }
-:root:active-view-transition-type(back)::view-transition-old(page) { animation-name: vt-pop-old; box-shadow: -0.5rem 0 1.5rem -0.5rem rgb(0 0 0 / 0.14); z-index: 1; }
-:root:active-view-transition-type(back)::view-transition-new(page) { animation-name: vt-pop-new; }
 
 @keyframes vt-push-old { from { transform: translateY(var(--vt-old-y, 0px)); filter: brightness(1); } to { transform: translate(-30%, var(--vt-old-y, 0px)); filter: brightness(0.9); } }
 @keyframes vt-push-new { from { transform: translate(100%, var(--vt-new-y, 0px)); } to { transform: translateY(var(--vt-new-y, 0px)); } }
-@keyframes vt-pop-old { from { transform: translateY(var(--vt-old-y, 0px)); } to { transform: translate(100%, var(--vt-old-y, 0px)); } }
-@keyframes vt-pop-new { from { transform: translate(-30%, var(--vt-new-y, 0px)); filter: brightness(0.9); } to { transform: translateY(var(--vt-new-y, 0px)); filter: brightness(1); } }
 
-/* Reduced motion: a short crossfade, nothing moves. */
-:root:active-view-transition-type(reduce)::view-transition-old(page) { animation: vt-fade-out 150ms linear both; transform: translateY(var(--vt-old-y, 0px)); }
-:root:active-view-transition-type(reduce)::view-transition-new(page) { animation: vt-fade-in 150ms linear both; transform: translateY(var(--vt-new-y, 0px)); }
+/* Going back, and reduced motion: a short crossfade, nothing moves. */
+:root:active-view-transition-type(fade)::view-transition-old(page) { animation: vt-fade-out 150ms linear both; transform: translateY(var(--vt-old-y, 0px)); }
+:root:active-view-transition-type(fade)::view-transition-new(page) { animation: vt-fade-in 150ms linear both; transform: translateY(var(--vt-new-y, 0px)); }
 @keyframes vt-fade-out { to { opacity: 0; } }
 @keyframes vt-fade-in { from { opacity: 0; } }

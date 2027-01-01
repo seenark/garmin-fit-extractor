@@ -20,7 +20,7 @@ function depth(pathname: string): number {
   return TAB_ROOTS.has(pathname) ? 0 : pathname.split("/").filter(Boolean).length;
 }
 
-/** Deeper pages slide in, shallower ones slide back; tab-to-tab switches are instant like an iOS tab bar. */
+/** Deeper pages slide in, shallower ones crossfade back; tab-to-tab switches are instant like an iOS tab bar. */
 export function directionBetween(from: string, to: string): Direction | null {
   const delta = depth(to) - depth(from);
   return delta > 0 ? "forward" : delta < 0 ? "back" : null;
@@ -30,6 +30,11 @@ let skipUntil = 0;
 /** A gesture that already moved the page (edge swipe back) asks that the navigation it triggers not animate again. */
 export function skipTransitionFor(ms: number): void {
   skipUntil = performance.now() + ms;
+}
+
+/** The system's own back gesture has already moved the page (Safari's edge swipe): nothing animates again. */
+export function skipAfterSystemGesture(): void {
+  window.addEventListener("popstate", (event) => { if (event.hasUAVisualTransition) skipTransitionFor(1500); });
 }
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -57,7 +62,7 @@ export const pageTransition: ViewTransitionOptions = {
     const direction = directionBetween(fromLocation.pathname, toLocation.pathname);
     if (!direction) return false;
     pinScroll(window.scrollY, direction === "back" ? scrollOf(toLocation.state.__TSR_key) : 0);
-    // Reduced motion keeps the transition but as a crossfade: nothing slides.
-    return [reducedMotion() ? "reduce" : direction];
+    // Going back nothing moves sideways, and reduced motion moves nothing at all: both crossfade.
+    return [direction === "forward" && !reducedMotion() ? "forward" : "fade"];
   },
 };
