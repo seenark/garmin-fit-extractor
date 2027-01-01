@@ -1,0 +1,1067 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ย้อนเส้นทาง บางแสน21</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<style>
+  :root {
+    color-scheme: light;
+    --paper: oklch(100% 0 90); --paper-3: oklch(90.6% 0.0117 264.5); --ink: oklch(33% 0.043 279);
+    --muted: oklch(49% 0.0385 279); --rule: oklch(81% 0.0174 271); --accent: oklch(51% 0.19 262);
+    --accent-ink: oklch(98% 0.005 264.5); --danger: oklch(52% 0.2155 19.8);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+    background: var(--paper); color: var(--ink);
+    font: 400 16px/1.4 "IBM Plex Sans Thai Looped", "Thonburi", system-ui, sans-serif;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; min-height: 44px; min-width: 44px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  #stage { position: relative; flex: 1; min-height: 0; }
+  #map { position: absolute; inset: 0; }
+  #readout {
+    position: absolute; z-index: 2; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+    top: max(8px, env(safe-area-inset-top)); max-width: 460px; margin-inline: auto;
+    display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 4px; border-radius: 14px;
+    background: oklch(100% 0 0 / 0.9); text-align: center;
+  }
+  #readout small { display: block; font-size: 12px; color: var(--muted); }
+  #readout b { font-size: 17px; }
+  #attribution {
+    position: absolute; z-index: 2; left: 0; bottom: 0; right: 0; display: flex; align-items: flex-end;
+    padding: 0; border: 0; border-radius: 0; background: none; text-align: left; font-size: 10.5px; line-height: 1.35;
+  }
+  #attribution-text { width: 100%; min-width: 0; padding: 2px 8px; background: oklch(100% 0 0 / 0.8); }
+  #sat-credit, #credits { display: block; }
+  #credits { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #attribution[aria-expanded="true"] #credits { white-space: normal; }
+  #status { position: absolute; z-index: 3; left: 50%; top: 45%; translate: -50% 0; padding: 8px 16px; border-radius: 10px; background: oklch(100% 0 0 / 0.92); white-space: nowrap; }
+  #error {
+    position: absolute; z-index: 4; left: 12px; right: 12px; top: 88px; padding: 10px 14px; border-radius: 12px;
+    background: var(--paper); border: 2px solid var(--danger); color: var(--danger); overflow-wrap: anywhere;
+  }
+  [hidden] { display: none !important; }
+
+  #panel {
+    display: grid; gap: 8px; width: 100%; max-width: 520px; margin-inline: auto;
+    padding: 8px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .segmented { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--paper-3); flex: 1; }
+  .segmented button { flex: 1; border-color: transparent; padding-inline: 4px; white-space: nowrap; font-size: clamp(12px, 3.8vw, 15px); }
+  #settings { padding-inline: 14px; font-size: 15px; }
+  #lead {
+    position: absolute; z-index: 2; top: calc(max(8px, env(safe-area-inset-top)) + 62px); left: 50%; translate: -50% 0;
+    padding: 4px 14px; border-radius: 999px; background: oklch(45% 0.17 262); color: #fff; font-weight: 600; white-space: nowrap;
+  }
+  #lead.ahead { background: oklch(55% 0.19 35); }
+  #caption {
+    position: absolute; z-index: 2; top: calc(max(8px, env(safe-area-inset-top)) + 104px); left: 8px; right: 8px; text-align: center;
+    color: #fff; font-size: 24px; font-weight: 700; line-height: 1.25; text-shadow: 0 1px 6px rgb(0 0 0 / 0.75); opacity: 0; transition: opacity 0.25s;
+  }
+  #caption small { display: block; font-size: 15px; font-weight: 500; }
+  #caption.shown { opacity: 1; }
+  #finish {
+    position: absolute; z-index: 3; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; max-width: 460px; margin-inline: auto;
+    padding: 12px 16px; border-radius: 18px; background: oklch(100% 0 0 / 0.92); text-align: center;
+  }
+  #finish b { display: block; font-size: 44px; line-height: 1.1; }
+  #finish p { margin: 2px 0 0; }
+  #finish .credits { margin-top: 8px; font-size: 9.5px; line-height: 1.3; color: var(--muted); }
+  #scrub { flex: 1; min-width: 0; height: 44px; accent-color: var(--accent); }
+  dialog { width: min(100%, 520px); max-width: none; max-height: 80dvh; margin: auto auto 0; padding: 16px; border: 0; border-radius: 20px 20px 0 0; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.25); }
+  dialog h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  dialog .segmented { margin-bottom: 12px; }
+  #options details { font-size: 14px; }
+  #options summary { min-height: 44px; align-content: center; cursor: pointer; }
+  dialog form button { width: 100%; }
+  #wardrobe { max-height: 92dvh; }
+  #mirror { display: block; width: 100%; height: min(34dvh, 280px); margin-bottom: 12px; border-radius: 16px; background: linear-gradient(#b9cbe0, #e9e2d6); touch-action: pan-y; cursor: grab; }
+  .swatches { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+  .swatches h2 { flex: 1; margin: 0; }
+  .swatches button { width: 44px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; }
+  .swatches button::before { content: ""; width: 30px; height: 30px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2); }
+  .swatches button[aria-pressed="true"]::before { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #wardrobe form { margin-top: 8px; }
+
+  .tag { padding: 1px 7px; border-radius: 999px; background: #6d59c9; color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="map" role="img" aria-label="แผนที่จริงแสดงตำแหน่งนักวิ่ง"></div>
+  <div id="readout" class="num">
+    <div><small>ระยะ (กม.)</small><b id="r-km">–</b></div>
+    <div><small>เวลาแข่ง</small><b id="r-elapsed">–</b></div>
+    <div><small>นาฬิกา</small><b id="r-clock">–</b></div>
+    <div><small>เพซ /กม.</small><b id="r-pace">–</b></div>
+  </div>
+  <div id="lead" class="num"></div>
+  <div id="caption" class="num" role="status"><span></span><small></small></div>
+  <div id="finish" class="num" hidden>
+    เข้าเส้นชัย<b id="f-time"></b>
+    <p id="f-summary"></p>
+    <p id="f-ghost"></p>
+    <p class="credits"></p>
+  </div>
+  <div id="status" role="status">กำลังโหลดแผนที่…</div>
+  <div id="error" role="alert" hidden></div>
+  <button id="attribution" type="button" aria-expanded="false"><span id="attribution-text"><span id="sat-credit"></span><span id="credits"></span></span></button>
+</main>
+<div id="panel">
+  <div class="row">
+    <button id="play" type="button" aria-label="เล่น">▶</button>
+    <button id="restart" type="button" aria-label="เล่นใหม่ตั้งแต่ต้น">⟲</button>
+    <input id="scrub" type="range" min="0" max="10" step="0.001" value="0" aria-label="เลื่อนเวลา">
+    <button id="dress" type="button" aria-label="แต่งตัวนักวิ่ง">ชุด</button>
+    <button id="settings" type="button">ตัวเลือก</button>
+  </div>
+  <div class="row"><div class="segmented" id="cameras" role="group" aria-label="มุมกล้อง">
+    <button type="button" data-cam="auto">อัตโนมัติ</button>
+    <button type="button" data-cam="high">โดรนสูง</button>
+    <button type="button" data-cam="low">โดรนต่ำ</button>
+    <button type="button" data-cam="close">ตามหลัง</button>
+  </div></div>
+</div>
+<dialog id="options" aria-label="ตัวเลือก">
+  <h2 id="ghost-label">เงาที่วิ่งด้วย</h2>
+  <div class="segmented" id="ghosts" role="group" aria-labelledby="ghost-label">
+    <button type="button" data-ghost="average">เพซเฉลี่ย</button>
+    <button type="button" data-ghost="pb">PB</button>
+  </div>
+  <h2 id="boost-label">ขยายช้า/เร็ว</h2>
+  <div class="segmented" id="boosts" role="group" aria-labelledby="boost-label">
+    <button type="button" data-boost="1">จริง</button>
+    <button type="button" data-boost="2">×2</button>
+    <button type="button" data-boost="3">×3</button>
+  </div>
+  <h2 id="length-label">ความยาว</h2>
+  <div class="segmented" id="lengths" role="group" aria-labelledby="length-label">
+    <button type="button" data-length="30">30 วิ</button>
+    <button type="button" data-length="60">60 วิ</button>
+    <button type="button" data-length="120">120 วิ</button>
+  </div>
+  <h2 id="base-label">สีพื้น</h2>
+  <div class="segmented" id="bases" role="group" aria-labelledby="base-label">
+    <button type="button" data-base="satellite">ดาวเทียม</button>
+    <button type="button" data-base="street">แผนที่ถนน</button>
+  </div>
+  <details>
+    <summary>ข้อมูลในภาพมาจากไหน</summary>
+    <p>ตำแหน่งนักวิ่งคือพิกัด GPS จากไฟล์ FIT ไม่ได้ปรับหรือดูดเข้าถนน มุมกล้องใช้เส้นทางที่เกลี่ยให้นิ่ง</p>
+    <p>เงาเพซเฉลี่ยวิ่งความเร็วคงที่ จึงเข้าเส้นชัยพร้อมกันเสมอ เงา PB วิ่งตามความเร็วจริงของวันที่ทำ PB โดยเทียบระยะทั้งงานให้เท่ากัน</p>
+    <p>"ขยายช้า/เร็ว" ทำให้ช่วงเร็วดูเร็วขึ้น ช่วงช้าดูช้าลง และขยายระยะห่างเมื่ออยู่ใกล้เงา ส่วนเงาที่อยู่ไกลจะถูกย่อเข้ามาให้ยังเห็นในจอ ตัวเลขทุกตัวเป็นค่าจริงเสมอ และแซงกันตรงจุดที่แซงจริง</p>
+    <p>สีเส้น: ส้มคือเร็วกว่าเฉลี่ย น้ำเงินคือช้ากว่า</p>
+    <p>แสงและดวงอาทิตย์คำนวณจากวัน เวลา และพิกัดจริง โดยถือว่าฟ้าใส ไม่มีข้อมูลเมฆ ดวงอาทิตย์วาดใหญ่กว่าจริง</p>
+    <p>ถนน ทะเล ชายฝั่ง และชื่อสถานที่มาจาก OpenStreetMap ความสูงพื้นดินเป็นแบบจำลองจริง อัตราส่วน 1:1</p>
+    <p>ต้นไม้อยู่ตรงตำแหน่งและความสูงจริงจากภาพถ่ายดาวเทียมปี 2019 รูปทรงพุ่มเป็นแบบทั่วไป เพราะไม่มีข้อมูลชนิดต้นไม้</p>
+    <p>อาคารใช้ผังจริง ความสูงเป็นค่าประมาณจากดาวเทียมปี 2023 อาจคลาดเคลื่อนหลายเมตร สีหลังคามาจากภาพดาวเทียม ผนังเป็นสีพื้น เพราะไม่มีข้อมูล หลังที่ไม่มีความสูงแสดงเป็นผังแบน</p>
+    <p>สีดาวเทียมมาจาก Sentinel-2 ความละเอียด 10 ม. ถ่าย 21 พ.ย. 2026</p>
+    <p>ศาลเจ้านาจาปั้นตามผังจริงจาก OpenStreetMap และรูปถ่ายด้านหน้า รายละเอียดที่ไม่มีในรูปทำเรียบไว้ แสงที่ศาลตอนก่อนเช้าใส่เพื่อให้มองเห็น ไม่ใช่ข้อมูลจริง</p>
+    <p>ป้ายวงเวียนบางแสนปั้นตามรูปถ่ายราวกลางธันวาคม 2026 ขนาดกะจากรูป ไม่ได้ใส่กรวยและรั้วก่อสร้างที่เห็นในรูป</p>
+    <p>ผาหินหัวเขาสามมุก ศาลเจ้าแม่สามมุก และลานแหลมแท่นปั้นตามรูปถ่าย ตำแหน่งเสาธงและสนามหญ้ามาจาก OpenStreetMap ส่วนความสูงของผา ขนาดศาล และจุดตั้งป้ายกะจากรูป</p>
+    <p>ซุ้มปล่อยตัวและเส้นชัยปั้นตามรูปเช้าวันแข่ง ไม่ใส่โลโก้ผู้สนับสนุน วางให้ตรงกับพิกัด GPS นาฬิกาบนซุ้มเดินตามเวลาจริง พลุของจริงจุดตอนปล่อยตัวแต่ละรอบ (04:00, 04:15, 04:30) ในภาพจุดตอนคุณออกตัว</p>
+    <p>นักวิ่งสูง 1.75 ม. ตามจริงในมุมใกล้ และขยายขึ้นเมื่อมองจากโดรนให้ยังมองเห็น</p>
+  </details>
+  <form method="dialog"><button>เสร็จ</button></form>
+</dialog>
+<dialog id="wardrobe" aria-label="แต่งตัวนักวิ่ง">
+  <canvas id="mirror" role="img" aria-label="ตัวอย่างนักวิ่งในชุดที่เลือก ลากเพื่อหมุนดู"></canvas>
+  <div class="segmented" data-part="style" role="group" aria-label="แบบตัวละคร">
+    <button type="button" data-value="real">สมจริง</button>
+    <button type="button" data-value="cartoon">การ์ตูน</button>
+  </div>
+  <div class="segmented" data-part="head" role="group" aria-label="ผมและหมวก">
+    <button type="button" data-value="short">ผมสั้น</button>
+    <button type="button" data-value="tied">หางม้า</button>
+    <button type="button" data-value="cap">หมวก</button>
+  </div>
+  <form method="dialog"><button>เสร็จ</button></form>
+</dialog>
+
+<script src="/vendor/maplibre-gl.js"></script>
+<script src="/vendor/pmtiles.js"></script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from "three";
+import { createScene } from "/scene3d.js";
+import { loadRunner, LOOK } from "/runner.js";
+
+const SENTINEL = {
+  url: "/sentinel2.jpg", coordinates: [[100.80, 13.42], [101.00, 13.42], [101.00, 13.20], [100.80, 13.20]],
+  attribution: "Contains modified Copernicus Sentinel data 2026",
+};
+
+const params = new URLSearchParams(location.search);
+// height: metres above ground, back: metres behind the runner, y: runner's feet as a fraction of the map height,
+// turn: 0 looks along the route, 1 looks at the sun.
+const CAMERAS = {
+  high: { height: 150, back: 280, y: 0.66, turn: 0 },
+  low: { height: 50, back: 110, y: 0.68, turn: 0 },
+  close: { height: 2.9, back: 7.5, y: 0.76, turn: 0 },
+};
+// Used by the automatic camera only. `turn` 1 looks at the event's own target.
+const FOLLOW = { height: 26, back: 62, y: 0.7, turn: 0 };
+const VISIT = { height: 24, back: 62, y: 0.74, turn: 0.55 };
+const SUNRISE = { height: 32, back: 90, y: 0.74, turn: 1 };
+// Race seconds shown at true speed through the arch, and seconds to look at it before the result card; they come on top of the chosen length.
+const LIVE_START = 3, LIVE_FINISH = 4, BEFORE_CARD = 1.5;
+// In front of the runner, looking back at the arch they come through. `aside` as in placeCamera: the whole arch fits the picture.
+const START = { height: 4, back: 19, y: 0.76, turn: 1 }, START_ASIDE = 2.5;
+// High enough that the arch stays below the result card.
+const FINISH = { height: 7.6, back: 21, y: 0.72, turn: 1 }, FINISH_ASIDE = 3;
+
+// Places runners know on this route, with the kilometre where they come into view.
+const SPOTS = [
+  // Just past the circle, looking back at the face of the sign.
+  { km: 1.225, text: "วงเวียนบางแสน", note: "ป้ายต้อนรับที่ใครมาก็ถ่ายรูป", toward: [100.9156841, 13.2837971], rig: { height: 3.4, back: 11, y: 0.8, turn: 1 }, slow: 0.93 },
+  // Seen from the sea side, across the road and into the temple court.
+  { km: 7.93, text: "ศาลเจ้านาจา", note: "วิหารจีนริมทะเลอ่างศิลา", toward: [100.923233, 13.328833], rig: { height: 26, back: 82, y: 0.76, turn: 0.95 } },
+  { km: 17.53, text: "หัวเขาสามมุก", note: "ผาหินกลางโค้ง กับศาลเจ้าแม่สามมุก", toward: [100.90285, 13.3172], rig: { height: 9, back: 42, y: 0.84, turn: 1 }, slow: 0.93 },
+  { km: 19.71, text: "แหลมแท่น", note: "ลานธงอาเซียนริมทะเล", toward: [100.8976963, 13.302222], rig: { height: 3.6, back: 15, y: 0.8, turn: 1 }, slow: 0.93 },
+];
+
+const smooth = (k) => k * k * (3 - 2 * k);
+const mix = (a, b, k) => a + (b - a) * k;
+// The same direction as an angle between -180 and 180 degrees, in radians.
+const halfTurn = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+// Height and distance mix geometrically so the 4 m to 150 m move feels even.
+const mixRig = (a, b, k) => ({ height: a.height * (b.height / a.height) ** k, back: a.back * (b.back / a.back) ** k, y: mix(a.y, b.y, k), turn: mix(a.turn, b.turn, k) });
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mixColour = (a, b, k) => a.map((value, i) => mix(value, b[i], k));
+const css = (colour, alpha = 1) => `rgba(${colour.map(Math.round)},${alpha})`;
+// Value at x between [x, value] stops.
+function ramp(stops, x, between) {
+  const next = stops.findIndex(([edge]) => edge > x);
+  if (next === 0) return stops[0][1];
+  if (next < 0) return stops.at(-1)[1];
+  const [[a, from], [b, to]] = [stops[next - 1], stops[next]];
+  return between(from, to, (x - a) / (b - a));
+}
+const colours = (stops) => stops.map(([edge, hex]) => [edge, rgb(hex)]);
+
+// Everything below is keyed by the sun's altitude in degrees.
+const SKY = colours([[-18, "#070d24"], [-8, "#14204d"], [-4, "#33508f"], [-1, "#6c93cc"], [2, "#7fb0e4"], [8, "#7fb8f0"]]);
+const HORIZON_SUN = colours([[-18, "#101a40"], [-8, "#6b4a78"], [-4, "#e2805a"], [-1, "#ffab62"], [2, "#ffd08a"], [8, "#e4f1fb"]]);
+const HORIZON_AWAY = colours([[-18, "#101a40"], [-8, "#26356b"], [-4, "#7f7fae"], [-1, "#c9a9bd"], [2, "#dcd6e2"], [8, "#e4f1fb"]]);
+const TINT = colours([[-18, "#0c1438"], [-6, "#141e56"], [-2, "#33306e"], [0, "#c86a48"], [3, "#ffb870"]]);
+const TINT_OPACITY = [[-18, 0.58], [-6, 0.5], [-3, 0.38], [-1, 0.22], [1, 0.12], [8, 0]];
+
+// Low-precision solar position (about 0.01 degrees): altitude and azimuth in degrees.
+const siderealDegrees = (unixSeconds, longitude) => (18.697374558 + 24.06570982441908 * (unixSeconds / 86400 - 10957.5)) * 15 + longitude;
+function sunAt(unixSeconds, longitude, latitude) {
+  const rad = Math.PI / 180, days = unixSeconds / 86400 - 10957.5;
+  const anomaly = (357.528 + 0.9856003 * days) * rad;
+  const ecliptic = (280.46 + 0.9856474 * days + 1.915 * Math.sin(anomaly) + 0.02 * Math.sin(2 * anomaly)) * rad;
+  const tilt = (23.439 - 4e-7 * days) * rad;
+  const declination = Math.asin(Math.sin(tilt) * Math.sin(ecliptic));
+  const ascension = Math.atan2(Math.cos(tilt) * Math.sin(ecliptic), Math.cos(ecliptic));
+  const hour = siderealDegrees(unixSeconds, longitude) * rad - ascension, phi = latitude * rad;
+  return {
+    altitude: Math.asin(Math.sin(phi) * Math.sin(declination) + Math.cos(phi) * Math.cos(declination) * Math.cos(hour)) / rad,
+    azimuth: Math.atan2(-Math.sin(hour), Math.tan(declination) * Math.cos(phi) - Math.sin(phi) * Math.cos(hour)) / rad,
+  };
+}
+
+const $ = (id) => document.getElementById(id);
+const still = params.get("still") === "1";
+const pad = (value) => String(value).padStart(2, "0");
+// 75 -> 1:15, 8700 -> 2:25:00
+function clockText(value) {
+  const seconds = Math.round(value), hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+  return hours ? `${hours}:${pad(minutes)}:${pad(seconds % 60)}` : `${minutes}:${pad(seconds % 60)}`;
+}
+
+function fail(message) {
+  $("error").textContent = message;
+  $("error").hidden = false;
+}
+
+const COLOURS = {
+  skin: ["ผิว", { "#f0bd94": "ผิวขาว", "#dba379": "ผิวสองสี", "#b97b50": "ผิวแทน", "#8d5a3b": "ผิวเข้ม" }],
+  shirt: ["เสื้อ", { "#e8481c": "ส้ม", "#2f7de1": "ฟ้า", "#3aa66b": "เขียว", "#ff6fa3": "ชมพู", "#f4f1ea": "ขาว" }],
+  shorts: ["กางเกง", { "#1e2134": "กรมท่า", "#3c4048": "เทา", "#274b3d": "เขียวเข้ม", "#7a2e3a": "แดงเข้ม" }],
+  shoes: ["รองเท้า", { "#fad63c": "เหลือง", "#ff6fa3": "ชมพู", "#39c0c8": "ฟ้าน้ำทะเล", "#f4f1ea": "ขาว" }],
+};
+
+/** The wardrobe window: a turning preview of the runner, and everything that can be changed about them. */
+function openWardrobe(avatar, current, change) {
+  const dialog = $("wardrobe"), canvas = $("mirror"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const [part, [title, choices]] of Object.entries(COLOURS)) {
+    const row = document.createElement("div"), heading = document.createElement("h2");
+    row.className = "swatches";
+    row.dataset.part = part;
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", title);
+    heading.textContent = title;
+    row.append(heading, ...Object.entries(choices).map(([value, name]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.value = value;
+      button.setAttribute("aria-label", name);
+      button.style.setProperty("--swatch", value);
+      return button;
+    }));
+    dialog.querySelector("form").before(row);
+  }
+  function mark() {
+    for (const button of dialog.querySelectorAll("[data-part] button")) button.setAttribute("aria-pressed", button.dataset.value === current()[button.parentElement.dataset.part]);
+    dialog.querySelector("[data-part=head]").hidden = current().style !== "cartoon";
+  }
+  const set = (look) => { change(look); mark(); };
+  dialog.addEventListener("click", ({ target }) => { if (target.dataset.value) set({ [target.parentElement.dataset.part]: target.dataset.value }); });
+
+  let renderer, scene, camera, model, angle = 0.5, held = null, last = 0;
+  canvas.onpointerdown = (event) => { held = event.clientX; canvas.setPointerCapture(event.pointerId); };
+  canvas.onpointermove = (event) => { if (held !== null) { angle -= (event.clientX - held) * 0.012; held = event.clientX; } };
+  canvas.onpointerup = canvas.onpointercancel = () => { held = null; };
+  function draw(now) {
+    if (!dialog.open) return;
+    const step = Math.min(0.1, (now - last) / 1000), { clientWidth, clientHeight } = canvas;
+    last = now;
+    if (held === null && !calm) angle += step * 0.5;
+    renderer.setSize(clientWidth, clientHeight, false);
+    camera.aspect = clientWidth / clientHeight;
+    camera.updateProjectionMatrix();
+    camera.position.set(Math.sin(angle) * 5, 1.5, Math.cos(angle) * 5);
+    camera.lookAt(0, 0.9, 0);
+    model.pose(calm ? 0.2 : now / 1000);
+    avatar.glow(0.06);
+    renderer.render(scene, camera);
+    requestAnimationFrame(draw);
+  }
+  return {
+    set,
+    show() {
+      if (!renderer) {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(25, 1, 0.1, 20);
+        model = avatar.figure();
+        const sun = new THREE.DirectionalLight("#fff1dc", 2.4), shade = new THREE.Mesh(new THREE.CircleGeometry(0.5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#3b4260", transparent: true, opacity: 0.18 }));
+        sun.position.set(2, 3, 3);
+        scene.add(new THREE.HemisphereLight("#eef3ff", "#9a8b78", 2.3), sun, shade, model.object);
+      }
+      mark();
+      dialog.showModal();
+      last = performance.now();
+      requestAnimationFrame(draw);
+    },
+  };
+}
+
+let resolveReady, rejectReady;
+const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+ready.catch((error) => {
+  $("status").hidden = true;
+  fail(`เปิดหน้านี้ไม่สำเร็จ: ${error.message}`);
+  console.error(error);
+});
+
+async function json(url, optional) {
+  const response = await fetch(url);
+  if (optional && response.status === 404) return null;
+  if (!response.ok) throw new Error(`โหลด ${url} ไม่ได้ (${response.status})`);
+  return response.json();
+}
+
+async function main() {
+  if (!window.maplibregl || !window.pmtiles) throw new Error("โหลดไลบรารีแผนที่ไม่ได้");
+  if (!document.createElement("canvas").getContext("webgl2")) throw new Error("อุปกรณ์หรือเบราว์เซอร์นี้ไม่รองรับ WebGL2");
+
+  const optional = (url) => json(url, true).catch((error) => (fail(error.message), null));
+  const [track, best, landmarks, overture] = await Promise.all([
+    json("/track.json"), optional("/pb.json"), optional("/landmarks.geojson"), optional("/overture-buildings.geojson"),
+  ]);
+
+  /* ---------- track ---------- */
+  const column = (name) => {
+    const index = track.fields.indexOf(name);
+    if (index < 0) throw new Error(`track.json ไม่มีคอลัมน์ ${name}`);
+    return track.points.map((point) => point[index]);
+  };
+  const time = column("unixSeconds"), lon = column("lon"), lat = column("lat"), distance = column("distanceMeters");
+  const count = time.length;
+  if (count < 2) throw new Error("track.json มีจุดไม่พอ");
+  const duration = time[count - 1] - time[0];
+
+  // Index and fraction of the sample pair around a value of a rising column.
+  function locate(values, value) {
+    let low = 0, high = values.length - 1;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (values[middle] <= value) low = middle; else high = middle;
+    }
+    return [low, Math.min(1, Math.max(0, (value - values[low]) / (values[high] - values[low] || 1)))];
+  }
+  const at = (values, [i, f]) => values[i] + (values[i + 1] - values[i]) * f;
+
+  // Local metre grid, used only for the camera.
+  const METRES_PER_DEGREE = 111195;
+  const east = METRES_PER_DEGREE * Math.cos((lat[0] * Math.PI) / 180);
+  const x = lon.map((value) => (value - lon[0]) * east);
+  const y = lat.map((value) => (value - lat[0]) * METRES_PER_DEGREE);
+  const lngLat = (mx, my) => [lon[0] + mx / east, lat[0] + my / METRES_PER_DEGREE];
+
+  function gaussian(values, sigma) {
+    const radius = Math.ceil(sigma * 3);
+    return values.map((_, i) => {
+      let sum = 0, weights = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const j = Math.min(count - 1, Math.max(0, i + k));
+        const weight = Math.exp(-(k * k) / (2 * sigma * sigma));
+        sum += values[j] * weight;
+        weights += weight;
+      }
+      return sum / weights;
+    });
+  }
+  // The camera hangs off a lightly smoothed position (GPS jitter) and a heavily smoothed heading (turns).
+  const anchorX = gaussian(x, 4), anchorY = gaussian(y, 4);
+  const closeX = gaussian(x, 1.2), closeY = gaussian(y, 1.2);
+  const pathX = gaussian(x, 8), pathY = gaussian(y, 8);
+  let previous = 0;
+  const bearings = pathX.map((_, i) => {
+    const a = Math.max(0, i - 10), b = Math.min(count - 1, i + 10);
+    const dx = pathX[b] - pathX[a], dy = pathY[b] - pathY[a];
+    if (Math.hypot(dx, dy) >= 8) {
+      const raw = Math.atan2(dx, dy);
+      previous = raw + 2 * Math.PI * Math.round((previous - raw) / (2 * Math.PI));
+    }
+    return previous;
+  });
+  const heading = gaussian(bearings, 35), facing = gaussian(bearings, 6);
+
+  /* ---------- pace against a ghost ---------- */
+  const finishLine = distance[count - 1], average = (finishLine - distance[0]) / duration;
+  // Speed as a multiple of the race average, smoothed over about 30 s.
+  const ratio = gaussian(distance.map((_, i) => {
+    const a = Math.max(0, i - 1), b = Math.min(count - 1, i + 1);
+    return (distance[b] - distance[a]) / (time[b] - time[a]);
+  }), 15).map((value) => value / average);
+  const effort = gaussian(ratio, 60);
+
+  // A ghost is a run as rising columns: seconds since the start, and metres stretched to end on this finish line.
+  const GHOSTS = { average: { tag: `เฉลี่ย ${clockText(1000 / average)}`, seconds: [0, duration], metres: [distance[0], finishLine] } };
+  if (best) {
+    const [lastSecond, lastMetre] = best.points.at(-1);
+    GHOSTS.pb = { tag: `PB ${clockText(best.seconds)}`, seconds: best.points.map(([s]) => (s * best.seconds) / lastSecond), metres: best.points.map(([, m]) => (m * finishLine) / lastMetre) };
+  }
+
+  const sunrise = time.findIndex((u, i) => sunAt(u, lon[i], lat[i]).altitude >= -0.833);
+  const hourMinute = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const startWords = `ออกตัว ${hourMinute.format(time[0] * 1000)}`;
+
+  let clip = Math.min(120, Math.max(10, Number(params.get("sec")) || 60));
+  let boost = [1, 2, 3].includes(Number(params.get("boost"))) ? Number(params.get("boost")) : 2;
+  let ghostId = params.get("ghost") in GHOSTS ? params.get("ghost") : "average";
+  // Per sample: share of the clip that has passed, screen speed against real speed, real metres and seconds ahead of the ghost.
+  let share, surge, gap, lead;
+  let events, keyframes, slowMotion, live;
+
+  // Close to the ghost the screen gap is the real one times the boost. Farther apart it grows ever more slowly, so a
+  // ghost 1 km away stays in view. The sign is never changed: who leads is always true.
+  function screenGap(metres) {
+    if (boost === 1) return metres;
+    const room = metres < 0 ? 100 : 40;
+    return Math.sign(metres) * room * Math.log1p((boost * Math.abs(metres)) / room);
+  }
+  const ghostDistance = (where) => at(distance, where) - screenGap(at(gap, where));
+
+  // Moments worth a camera move, most important first; one too near a better one is dropped.
+  function findEvents() {
+    const found = [];
+    let deepest = 0;
+    gap.forEach((metres, i) => {
+      if (metres < 0) { deepest = Math.min(deepest, metres); return; }
+      if (deepest < -10) found.push({ i, rig: CAMERAS.close, text: "แซงเงา!", slow: 0.85 });
+      deepest = 0;
+    });
+    for (const { km, ...spot } of SPOTS) found.push({ i: distance.findIndex((metres) => metres >= km * 1000), rig: VISIT, slow: 0.85, ...spot });
+    if (sunrise > 0) {
+      const text = `พระอาทิตย์ขึ้น ${hourMinute.format(time[sunrise] * 1000)}`;
+      // A place reached at sunrise comes first; the sun gets its words once the road turns towards it.
+      const beside = found.find((event) => event.note && Math.abs(distance[event.i] - distance[sunrise]) < 800);
+      if (beside) beside.later = text;
+      else found.push({ i: sunrise, rig: SUNRISE, slow: 0.85, text });
+    }
+    const widest = lead.indexOf(Math.min(...lead));
+    if (lead[widest] < -20) found.push({ i: widest, rig: CAMERAS.high, text: `ห่างเงาที่สุด ${clockText(-lead[widest])}` });
+    const kept = [];
+    const free = (f) => f * clip > 3 && f * clip < clip - 3.5 && kept.every((other) => Math.abs(other.f - f) * clip > 4.85);
+    for (const event of found) if (free(share[event.i])) kept.push({ ...event, f: share[event.i] });
+    // The hardest and the easiest stretch in what is left of the clip.
+    for (const [text, sign] of [["ช่วงเร่ง", 1], ["ช่วงผ่อน", -1]]) {
+      const i = effort.reduce((pick, value, j) => (free(share[j]) && (pick < 0 || value * sign > effort[pick] * sign) ? j : pick), -1);
+      if (i >= 0) kept.push({ f: share[i], rig: CAMERAS.close, slow: 0.85, text: `${text} ${clockText(1000 / (average * effort[i]))} /กม.` });
+    }
+    return kept.sort((a, b) => a.f - b.f);
+  }
+
+  // The automatic camera flies behind the runner, moves for each event, and rises for an overview in the long quiet parts.
+  function planCamera() {
+    const s = (seconds) => seconds / clip, high = CAMERAS.high, low = FOLLOW;
+    const frames = [[0, START], [s(0.2), START], [s(0.7), { ...START, turn: 0 }], [s(1), low]];
+    let free = s(1);
+    const quiet = (until) => {
+      const overviews = Math.floor(((until - free) * clip) / 9), step = (until - free) / overviews;
+      for (let i = 0; i < overviews; i++) {
+        const middle = free + step * (i + 0.5);
+        frames.push([middle - s(2.6), low], [middle - s(1), high], [middle + s(1), high], [middle + s(2.6), low]);
+      }
+    };
+    for (const { f, rig } of events) {
+      quiet(f - s(2.4));
+      // The last event hands over to the finish a little sooner.
+      free = Math.min(f + s(2.4), 1 - s(1.6));
+      // The camera faces the road again before it pulls back, or it would sweep through the houses on the other side.
+      frames.push([f - s(2.4), low], [f - s(0.8), rig], [f + s(0.8), rig], [mix(f + s(0.8), free, 0.5), { ...rig, turn: 0 }], [free, low]);
+    }
+    quiet(1 - s(1.6));
+    frames.push([1 - s(1.6), low], [1 - s(0.75), { ...FINISH, turn: 0 }], [1 - s(0.12), FINISH], [1, FINISH]);
+    return frames;
+  }
+  const director = (f) => ramp(keyframes, f, (a, b, k) => mixRig(a, b, smooth(k)));
+  // Slow motion at the start, the finish and the events up close, in the automatic camera; they do not make the clip longer.
+  const pulse = (f) => Math.max(0.05, slowMotion.reduce((rate, [moment, depth]) => rate - depth * Math.exp(-((((f - moment) * clip) / 0.55) ** 2)), 1));
+  let pulseMean;
+  const trueSpeed = (f) => camera === "auto" && live.find(({ from, to }) => f >= from && f < to);
+  const clipRate = (f) => trueSpeed(f)?.rate ?? (camera === "auto" ? pulse(f) * pulseMean : 1);
+
+  // Screen speed = speed * ratio^(boost - 1): multiplying the ratio, not the difference, so a slow part never runs backwards.
+  function plan() {
+    const { seconds, metres } = GHOSTS[ghostId];
+    share = [0];
+    for (let i = 1; i < count; i++) share.push(share[i - 1] + (time[i] - time[i - 1]) * ((ratio[i] + ratio[i - 1]) / 2) ** (1 - boost));
+    const total = share[count - 1];
+    share = share.map((sum) => sum / total);
+    surge = ratio.map((r) => (r ** (boost - 1) * total) / duration);
+    gap = distance.map((value, i) => value - at(metres, locate(seconds, time[i] - time[0])));
+    lead = distance.map((value, i) => at(seconds, locate(metres, value)) - (time[i] - time[0]));
+    events = findEvents();
+    keyframes = planCamera();
+    slowMotion = [[0, 0.95], ...events.filter((event) => event.slow).map(({ f, slow }) => [f, slow]), [1, 0.95]];
+    pulseMean = 0;
+    for (let i = 0; i < 2000; i++) pulseMean += 1 / pulse((i + 0.5) / 2000) / 2000;
+    const end = time[count - 1];
+    live = [[time[0], time[0] + LIVE_START], [end - LIVE_FINISH, end]].map(([a, b]) => {
+      const from = at(share, locate(time, a)), to = at(share, locate(time, b));
+      return { from, to, rate: ((to - from) * clip) / (b - a) };
+    });
+  }
+  plan();
+
+  /* ---------- map ---------- */
+  maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);
+
+  const name = ["coalesce", ["get", "name:th"], ["get", "name"]];
+  const hasName = ["has", "name"];
+  const kindIn = (...kinds) => ["in", ["get", "kind"], ["literal", kinds]];
+
+  // Widths in real metres: a pixel covers half the ground with every zoom level.
+  const pxPerMetre20 = (512 * 2 ** 20) / (40075016 * Math.cos((lat[0] * Math.PI) / 180));
+  const metres = (value, minimum = 0.6) => {
+    const stop = (zoom) => ["max", minimum, ["*", value, pxPerMetre20 * 2 ** (zoom - 20)]];
+    const stops = [10, 13, 14, 15, 16, 17, 18, 19].flatMap((zoom) => [zoom, stop(zoom)]);
+    return ["interpolate", ["exponential", 2], ["zoom"], ...stops, 24, ["*", value, pxPerMetre20 * 16]];
+  };
+  const isRoad = kindIn("highway", "major_road", "minor_road", "path");
+  const minor = ["==", ["get", "kind"], "minor_road"], service = ["==", ["get", "kind_detail"], "service"];
+  // One layer per road class: a width that depends on both zoom and data is baked at each tile's zoom,
+  // which draws several times too wide on draped terrain. White reads from the air; up close it turns grey.
+  const roads = [
+    { id: "path", filter: kindIn("path"), width: 2, casing: 0.5, air: "#e3d6c0", near: "#d6c9b2" },
+    { id: "service", filter: ["all", minor, service], width: 3.5, casing: 1.6, air: "#ffffff", near: "#b4b6bb" },
+    { id: "minor", filter: ["all", minor, ["!", service]], width: 6, casing: 1.6, air: "#ffffff", near: "#b4b6bb" },
+    { id: "major", filter: kindIn("major_road"), width: 10, casing: 1.6, air: "#fff0b8", near: "#a9a9a6" },
+    { id: "highway", filter: kindIn("highway"), width: 14, casing: 1.6, air: "#ffd27a", near: "#a9a49a" },
+  ];
+  const round = { "line-cap": "round", "line-join": "round" };
+
+  const landmarkPoints = (landmarks?.features ?? []);
+  const landmarkNames = ["literal", landmarkPoints.map((feature) => feature.properties.name)];
+  const notLandmark = ["!", ["any", ["in", ["coalesce", ["get", "name"], ""], landmarkNames], ["in", ["coalesce", ["get", "name:th"], ""], landmarkNames]]];
+
+  const lineData = (coordinates) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } });
+  const route = lon.map((value, i) => [value, lat[i]]);
+  const passed = ["case", ["boolean", ["feature-state", "passed"], false], 1, 0];
+
+  const label = (id, source, extra) => ({
+    id, type: "symbol", source, ...extra,
+    layout: {
+      "icon-image": ["concat", "label:", name], "icon-padding": 4,
+      "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport", ...extra.layout,
+    },
+  });
+
+  const footprint = { "fill-color": "#d8cbbb", "fill-opacity": 0.85 };
+  const outline = { "line-color": "#8c7a66", "line-width": 1 };
+  // Copernicus GLO-30: 5.9 m RMSE against the watch altitude here; the AWS/SRTM tiles put a false 18 m hill on the beach road.
+  const dem = { type: "raster-dem", tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"], encoding: "terrarium", tileSize: 512, maxzoom: 12 };
+  const tiles = (id, sourceLayer) => ({ id, source: "osm", "source-layer": sourceLayer });
+
+  // landmarks.geojson kinds are "key=value". Shops, food and other minor places only show in the close camera.
+  const landmarkKind = (...prefixes) => ["any", ...prefixes.map((prefix) => ["==", ["index-of", prefix, ["get", "kind"]], 0])];
+  const shops = ["get", "minor"];
+  const hotels = ["all", ["!", shops], landmarkKind("tourism=hotel", "tourism=guest_house", "tourism=apartment", "tourism=resort")];
+  const sights = ["all", ["!", shops], landmarkKind("natural=", "historic=", "man_made=pier", "tourism=viewpoint", "tourism=attraction", "tourism=museum", "tourism=aquarium", "amenity=place_of_worship", "amenity=university")];
+  const landmarkLayer = (id, filter, size) => label(id, "landmarks", { filter, layout: { "icon-size": size } });
+
+  const style = {
+    version: 8,
+    // A paint transition would be frozen halfway: draped tiles are only redrawn when it starts.
+    transition: { duration: 0, delay: 0 },
+    sources: {
+      osm: { type: "vector", url: `pmtiles://${location.origin}/tiles.pmtiles` },
+      terrain: dem,
+      shade: { ...dem },
+      route: { type: "geojson", data: lineData(route), maxzoom: 18 },
+      // One piece per second, coloured by its speed against the average and switched on as the runner passes.
+      travelled: { type: "geojson", maxzoom: 18, tolerance: 0, data: { type: "FeatureCollection", features: route.slice(1).map((point, i) => ({
+        type: "Feature", id: i, properties: { ratio: ratio[i] }, geometry: { type: "LineString", coordinates: [route[i], point] } })) } },
+      // Modelled places have their own captions; a name on top would hide them.
+      landmarks: { type: "geojson", data: { type: "FeatureCollection", features: landmarkPoints.filter(({ properties }) => !/หน่าจา|^(วงเวียนบางแสน|แหลมแท่น|ศาลเจ้าแม่สามมุก)$/.test(properties.name)) } },
+      ...(overture && { overture: { type: "geojson", data: overture, maxzoom: 17 } }),
+      sentinel: { type: "image", url: SENTINEL.url, coordinates: SENTINEL.coordinates },
+    },
+    terrain: { source: "terrain", exaggeration: 1 },
+    sky: { "sky-color": "#7fb8f0", "horizon-color": "#e4f1fb", "fog-color": "#e4ecee", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.85 },
+    layers: [
+      { id: "background", type: "background", paint: { "background-color": "#efece2" } },
+      { ...tiles("fill-earth", "earth"), type: "fill", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#efece2" } },
+      { ...tiles("fill-landuse", "landuse"), type: "fill", paint: {
+        "fill-color": ["match", ["get", "kind"],
+          ["beach", "sand"], "#f6dd9c",
+          ["forest", "wood", "nature_reserve"], "#98c68a",
+          ["park", "garden", "grass", "meadow", "recreation_ground", "golf_course", "pitch", "playground", "scrub", "village_green", "cemetery"], "#bfdea4",
+          ["school", "university", "college", "hospital"], "#eae0d3",
+          ["pedestrian", "pier", "parking"], "#dedad2",
+          "rgba(0,0,0,0)"],
+      } },
+      { id: "satellite", type: "raster", source: "sentinel", layout: { visibility: "none" }, paint: { "raster-brightness-min": 0.12, "raster-saturation": 0.15 } },
+      { id: "fill-hillshade", type: "hillshade", source: "shade", paint: { "hillshade-exaggeration": 0.3, "hillshade-shadow-color": "#4a5a50" } },
+      { ...tiles("fill-water", "water"), type: "fill", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#4ea6e0" } },
+      { ...tiles("fill-coast", "water"), type: "line", filter: ["==", ["geometry-type"], "Polygon"], paint: { "line-color": "#1c6fa8", "line-width": 2 } },
+      { ...tiles("fill-river", "water"), type: "line", filter: ["all", ["==", ["geometry-type"], "LineString"], kindIn("river", "stream", "canal")], paint: { "line-color": "#4ea6e0", "line-width": metres(4, 1) } },
+      ...roads.map((road) => ({ ...tiles(`fill-casing-${road.id}`, "roads"), type: "line", filter: road.filter, layout: round,
+        paint: { "line-color": "#8f8a80", "line-width": metres(road.width + road.casing, 1) } })),
+      ...roads.map((road) => ({ ...tiles(`fill-road-${road.id}`, "roads"), type: "line", filter: road.filter, layout: round,
+        paint: { "line-color": ["interpolate", ["linear"], ["zoom"], 18.5, road.air, 20, road.near], "line-width": metres(road.width) } })),
+      // Footprints only: no source has real heights along this route.
+      { ...tiles("buildings", "buildings"), type: "fill", filter: ["==", ["geometry-type"], "Polygon"], paint: footprint },
+      { ...tiles("buildings-outline", "buildings"), type: "line", filter: ["==", ["geometry-type"], "Polygon"], paint: outline },
+      ...(overture ? [
+        // One tile of a lower zoom would hold more buildings than MapLibre can draw.
+        { id: "overture", type: "fill", source: "overture", minzoom: 14, paint: footprint },
+        { id: "overture-outline", type: "line", source: "overture", minzoom: 14, paint: outline },
+      ] : []),
+      { id: "light", type: "background", paint: { "background-color": "#121c52", "background-opacity": 0 } },
+      { id: "route", type: "line", source: "route", layout: round, paint: { "line-color": "#fff", "line-opacity": 0.5, "line-width": metres(0.4, 2) } },
+      { id: "travelled-casing", type: "line", source: "travelled", layout: round, paint: { "line-opacity": passed, "line-color": "#fff", "line-width": metres(0.85, 8) } },
+      { id: "travelled", type: "line", source: "travelled", layout: round, paint: {
+        "line-opacity": passed,
+        "line-color": ["interpolate", ["linear"], ["get", "ratio"], 0.65, "#1f4fff", 0.92, "#8fb0ff", 1, "#ffe3a8", 1.06, "#ff9d2e", 1.14, "#ff3410"],
+        "line-width": metres(0.55, 5) } },
+      // Later symbol layers win collisions.
+      landmarkLayer("landmark-shops", shops, 0.8),
+      label("road-labels", "osm", { "source-layer": "roads", filter: ["all", hasName, kindIn("highway", "major_road")], layout: { "symbol-placement": "line-center", "icon-size": 0.85, "icon-padding": 40 } }),
+      label("poi-labels", "osm", { "source-layer": "pois", filter: ["all", hasName, notLandmark, kindIn("attraction", "viewpoint", "museum", "aquarium", "zoo", "monument", "memorial", "place_of_worship", "school", "university", "college", "hospital", "marina", "pier", "park", "stadium", "townhall", "hotel", "resort", "fuel", "marketplace")], layout: { "icon-size": 0.85 } }),
+      landmarkLayer("landmark-other", ["!", ["any", shops, hotels, sights]], 0.85),
+      label("place-labels", "osm", { "source-layer": "places", filter: ["all", hasName, notLandmark], layout: {} }),
+      label("nature-labels", "osm", { "source-layer": "pois", filter: ["all", hasName, notLandmark, kindIn("peak", "beach", "cape", "bay", "island")], layout: { "icon-size": 1.1 } }),
+      landmarkLayer("landmark-hotels", hotels, 0.9),
+      landmarkLayer("landmark-sights", sights, 1.05),
+    ],
+  };
+
+  const map = new maplibregl.Map({
+    container: "map", style, center: route[0], zoom: 16, maxPitch: 85, maxZoom: 24,
+    centerClampedToGround: false, interactive: false, attributionControl: false,
+    fadeDuration: 0, maxTileCacheSize: 600, canvasContextAttributes: { antialias: true },
+  });
+  // Listened for from the start: the 3D models below may take longer than the map.
+  const loaded = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("แผนที่โหลดไม่เสร็จใน 30 วินาที")), 30000);
+    map.once("load", () => { clearTimeout(timer); resolve(); });
+  });
+  map.on("error", (event) => {
+    console.error(event.error);
+    fail(`โหลดข้อมูลแผนที่บางส่วนไม่ได้: ${event.error?.message ?? event.sourceId ?? "ไม่ทราบสาเหตุ"}`);
+  });
+  map.getCanvas().addEventListener("webglcontextlost", () => fail("การแสดงผล WebGL หยุดทำงาน กรุณาโหลดหน้าใหม่"));
+
+  // MapLibre cannot shape Thai without glyph files, so the browser draws each name.
+  map.on("styleimagemissing", ({ id }) => {
+    if (!id.startsWith("label:") || map.hasImage(id)) return;
+    const text = id.slice(6), ratio = 2, size = 17;
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    const font = `600 ${size * ratio}px "Thonburi", "Noto Sans Thai", system-ui, sans-serif`;
+    context.font = font;
+    canvas.width = Math.ceil(context.measureText(text).width) + 10 * ratio;
+    canvas.height = Math.ceil(size * 1.8 * ratio);
+    Object.assign(context, { font, textAlign: "center", textBaseline: "middle", lineJoin: "round", lineWidth: 4 * ratio, strokeStyle: "rgba(255,255,255,0.95)", fillStyle: "#24263a" });
+    context.strokeText(text, canvas.width / 2, canvas.height / 2);
+    context.fillText(text, canvas.width / 2, canvas.height / 2);
+    map.addImage(id, context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
+  });
+
+  /* ---------- 3D scene, and the ghost's name tag ---------- */
+  const [trees, buildings, stars, avatar] = await Promise.all([json("/trees.json"), json("/buildings.json"), json("/stars.json"), loadRunner()]);
+  let look = { ...LOOK, ...JSON.parse(localStorage.getItem("race-replay-look") ?? "{}") };
+  const scene = await createScene({
+    map, MercatorCoordinate: maplibregl.MercatorCoordinate, origin: route[0], elevation: dem, satellite: SENTINEL, trees, buildings, stars, avatar,
+    bounds: [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)],
+  });
+  avatar.wear(look);
+  const tag = document.createElement("div");
+  tag.className = "tag";
+  const tagMarker = new maplibregl.Marker({ element: tag, anchor: "bottom", opacityWhenCovered: "1", subpixelPositioning: true }).setLngLat(route[0]).addTo(map);
+  const stillLegs = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- camera and playback ---------- */
+  let t = Math.min(clip, Math.max(0, Number(params.get("t")) || 0));
+  let camera = params.get("cam") in CAMERAS ? params.get("cam") : "auto";
+  let satellite = params.get("base") !== "street";
+  let playing = false;
+  let rig = null;
+  let blend = null;
+  let lastTick = null;
+  let untilCard = BEFORE_CARD;
+  let frameId = 0;
+  let settled = "";
+  let shownPieces = 0;
+  let drapedZoom = 0;
+  let appliedSky = "";
+  let appliedTint = null, atArch = null;
+  // Seconds of running motion shown, and what the 3D scene was last told.
+  let stride = t;
+  let shown = null;
+
+  const ground = (point) => map.queryTerrainElevation(point) ?? 0;
+
+  /** `aside`: how far to the right of the road ahead to look, in radians; the sun when null. */
+  function placeCamera(where, sun, aside) {
+    const { width, height } = map.getContainer().getBoundingClientRect();
+    const fov = height > width ? 60 : 40;
+    if (map.getVerticalFieldOfView() !== fov) map.setVerticalFieldOfView(fov);
+    const halfTan = Math.tan((fov * Math.PI) / 360);
+    // Up close a few metres of smoothing would push the runner out of the picture.
+    const loose = Math.min(1, Math.max(0, (rig.back - 10) / 60));
+    const ax = mix(at(closeX, where), at(anchorX, where), loose), ay = mix(at(closeY, where), at(anchorY, where), loose);
+    const bearing = at(heading, where) + rig.turn * (aside ?? halfTurn((sun.azimuth * Math.PI) / 180 - at(heading, where)));
+    const sin = Math.sin(bearing), cos = Math.cos(bearing);
+    // The camera falls back when the runner surges and closes in when they slow down.
+    const back = rig.back * (0.7 + 0.3 * at(surge, where) * at(ratio, where));
+    const ahead = (metresAhead) => lngLat(ax + sin * metresAhead, ay + cos * metresAhead);
+    const behind = ahead(-back);
+    const runnerGround = ground([at(lon, where), at(lat, where)]);
+    let altitude = Math.max(ground(behind), runnerGround) + rig.height;
+    // Lift the camera when a slope (Khao Sam Muk) stands between it and the runner.
+    for (let f = 0.1; f < 0.85; f += 0.1) {
+      const needed = (ground(ahead(-back * (1 - f))) + 1 - (runnerGround + 1) * f) / (1 - f);
+      altitude = Math.max(altitude, needed);
+    }
+    const toRunner = Math.atan2(altitude - runnerGround, back);
+    // 5 degrees below horizontal is MapLibre's pitch limit of 85.
+    const down = Math.max((5.2 * Math.PI) / 180, toRunner - Math.atan((2 * rig.y - 1) * halfTan));
+    const reach = Math.min((altitude - runnerGround) / Math.tan(down), back * 3);
+    map.jumpTo(map.calculateCameraOptionsFromTo(
+      new maplibregl.LngLat(...behind), altitude,
+      new maplibregl.LngLat(...ahead(reach - back)), altitude - reach * Math.tan(down)));
+    // Draped line widths follow the zoom they were rendered at; MapLibre does not redraw them by itself.
+    if (Math.abs(map.getZoom() - drapedZoom) > 0.3) {
+      drapedZoom = map.getZoom();
+      map.terrain?.tileManager.freeRtt();
+    }
+    const focal = height / 2 / halfTan;
+    // A figure is life size, but never drawn smaller than `least` pixels.
+    const figure = ([figureLon, figureLat], direction, least) => {
+      const up = ground([figureLon, figureLat]);
+      const along = ((figureLon - lon[0]) * east - ax) * sin + ((figureLat - lat[0]) * METRES_PER_DEGREE - ay) * cos + back;
+      const depth = Math.max(2, along * Math.cos(down) + (altitude - up - 0.9) * Math.sin(down));
+      const pixels = (1.75 * Math.cos(down) * focal) / depth;
+      return { lon: figureLon, lat: figureLat, up, facing: direction, scale: Math.max(1, least / pixels), pixels: Math.max(least, pixels), hidden: along < 1 };
+    };
+    return { bearing, back, figure };
+  }
+
+  function placeLight(sun, view) {
+    const { altitude } = sun, rad = Math.PI / 180;
+    const off = sun.azimuth * rad - view.bearing;
+    const horizonSun = ramp(HORIZON_SUN, altitude, mixColour);
+    const horizon = mixColour(ramp(HORIZON_AWAY, altitude, mixColour), horizonSun, (1 + Math.cos(off)) / 2);
+    const sky = { "sky-color": css(ramp(SKY, altitude, mixColour)), "horizon-color": css(horizon), "fog-color": css(horizon), "sky-horizon-blend": 0.75, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.85 };
+    if (JSON.stringify(sky) !== appliedSky) {
+      appliedSky = JSON.stringify(sky);
+      map.setSky(sky);
+    }
+    // Each change redraws every draped tile, so step it a tenth of a degree at a time.
+    if (appliedTint === null || Math.abs(altitude - appliedTint) >= 0.1) {
+      appliedTint = altitude;
+      map.setPaintProperty("light", "background-color", css(ramp(TINT, altitude, mixColour)));
+      map.setPaintProperty("light", "background-opacity", ramp(TINT_OPACITY, altitude, mix));
+    }
+    Object.assign(shown, {
+      sunAltitude: altitude, sunAzimuth: sun.azimuth * rad,
+      // Atmospheric refraction lifts the sun by about half a degree at the horizon.
+      sunSeen: altitude > -1 ? altitude + 1.02 / Math.tan((altitude + 10.3 / (altitude + 5.11)) * rad) / 60 : altitude,
+      sunStrength: ramp([[-10, 0], [-4, 0.35], [-0.8, 0.8], [2, 1], [12, 0.4]], altitude, mix),
+      sky: ramp(SKY, altitude, mixColour), horizon, sunlight: horizonSun, reach: Math.min(260, Math.max(26, view.back * 1.8)),
+    });
+    scene.update(shown);
+  }
+
+  const clock = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  const locateNow = () => locate(share, t / clip);
+  function render() {
+    const where = locateNow(), u = at(time, where);
+    const position = [at(lon, where), at(lat, where)];
+    const target = camera === "auto" ? director(t / clip) : CAMERAS[camera];
+    rig = blend ? mixRig(blend.from, target, smooth(blend.progress)) : target;
+    const sun = sunAt(u, ...position);
+    const now = t / clip, near = events.reduce((pick, event) => (!pick || Math.abs(event.f - now) < Math.abs(pick.f - now) ? event : pick), null);
+    let aside = t < 1 ? START_ASIDE : clip - t < 0.9 ? FINISH_ASIDE : null;
+    if (near?.toward && Math.abs(near.f - now) * clip < 2.6) {
+      // Follows the place until just after the runner is beside it, then lets it go instead of turning backwards.
+      const seen = locate(share, Math.min(now, near.f + 0.25 / clip));
+      aside = halfTurn(Math.atan2((near.toward[0] - at(lon, seen)) * east, (near.toward[1] - at(lat, seen)) * METRES_PER_DEGREE) - at(heading, seen));
+    }
+    const view = placeCamera(where, sun, aside);
+    // The road name would hang across the arch.
+    if (atArch !== (atArch = t < 0.35 || clip - t < 0.2)) map.setPaintProperty("road-labels", "icon-opacity", atArch ? 0 : 1);
+    // The ghost has no recorded position, so it runs 1.4 m to the runner's left on the smoothed route.
+    const g = locate(distance, ghostDistance(where)), direction = at(facing, g);
+    shown = {
+      runner: view.figure(position, at(facing, where), 44),
+      ghost: view.figure(lngLat(at(anchorX, g) - 1.4 * Math.cos(direction), at(anchorY, g) + 1.4 * Math.sin(direction)), direction, 34),
+      seconds: stillLegs ? 0.2 : stride, unixSeconds: u,
+      sidereal: siderealDegrees(u, position[0]),
+    };
+    // Level at the start, the ghost would stand in front of the runner under the arch.
+    shown.ghost.hidden ||= trueSpeed(now) === live[0];
+    placeLight(sun, view);
+    tag.hidden = shown.ghost.hidden;
+    tagMarker.setLngLat([shown.ghost.lon, shown.ghost.lat]).setOffset([0, -shown.ghost.pixels * 1.12]);
+
+    const pieces = where[0] + Math.round(where[1]);
+    while (shownPieces < pieces) map.setFeatureState({ source: "travelled", id: shownPieces++ }, { passed: true });
+    while (shownPieces > pieces) map.setFeatureState({ source: "travelled", id: --shownPieces }, { passed: false });
+
+    const metresNow = at(distance, where);
+    const ahead = Math.round(at(lead, where)), size = Math.abs(ahead);
+    const text = size < 60 ? `${size} วิ` : `${clockText(size)} นาที`;
+    $("lead").textContent = ahead === 0 ? "เสมอเงา" : ahead > 0 ? `นำเงา ${text}` : `ตามเงา ${text}`;
+    $("lead").classList.toggle("ahead", ahead > 0);
+    const since = near ? (now - near.f) * clip : 9, later = near?.later && since > 0.9;
+    const event = t < 1 ? { text: startWords } : later ? since < 2.1 && { text: near.later } : Math.abs(since) < 1.5 && near;
+    if (event) [$("caption").firstChild.textContent, $("caption").lastChild.textContent] = [event.text, event.note ?? ""];
+    $("caption").classList.toggle("shown", !!event);
+    const finished = t >= clip && !playing;
+    $("finish").hidden = !finished;
+    $("readout").hidden = $("lead").hidden = finished;
+    $("r-km").textContent = (metresNow / 1000).toFixed(2);
+    $("r-elapsed").textContent = clockText(Math.floor(u - time[0]));
+    $("r-clock").textContent = clock.format(u * 1000);
+    // Near the start of the clip the 30 s window looks forward instead.
+    const from = Math.max(time[0], u - 30), to = Math.min(time[count - 1], Math.max(u, from + 30));
+    const covered = at(distance, locate(time, to)) - at(distance, locate(time, from));
+    const pace = covered > 1 ? Math.round(((to - from) * 1000) / covered) : null;
+    $("r-pace").textContent = pace && pace < 3600 ? `${Math.floor(pace / 60)}:${pad(pace % 60)}` : "–";
+    $("scrub").value = t;
+    $("scrub").setAttribute("aria-valuetext", `กม. ${(metresNow / 1000).toFixed(2)}`);
+  }
+
+  function tick(now) {
+    frameId = 0;
+    const step = lastTick === null ? 0 : Math.max(0, now - lastTick) / 1000;
+    lastTick = now;
+    if (playing) {
+      if (t < clip) {
+        const rate = clipRate(t / clip);
+        stride += step * (trueSpeed(t / clip) ? 1 : Math.min(1, 0.4 + 0.6 * rate));
+        t = Math.min(clip, t + step * rate);
+        untilCard = BEFORE_CARD;
+      } else if ((untilCard -= step) <= 0) setPlaying(false);
+    }
+    if (blend) blend.progress = Math.min(1, blend.progress + step / 0.6);
+    render();
+    if (blend?.progress === 1) blend = null;
+    if (playing || blend) schedule(); else lastTick = null;
+  }
+  const schedule = () => { frameId ||= requestAnimationFrame(tick); };
+
+  function setPlaying(value) {
+    playing = value;
+    $("play").textContent = value ? "❚❚" : "▶";
+    $("play").setAttribute("aria-label", value ? "หยุดชั่วคราว" : "เล่น");
+  }
+  // A control touched while the route is still prefetching cancels the prefetch and autoplay.
+  let interrupted = false;
+  function play() {
+    interrupted = true;
+    if (t >= clip) t = 0;
+    lastTick = null;
+    setPlaying(true);
+    schedule();
+  }
+  function pause() {
+    interrupted = true;
+    setPlaying(false);
+  }
+  const idle = (timeout = 15000) => new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); map.off("idle", done); resolve(); };
+    const timer = setTimeout(done, timeout);
+    map.on("idle", done);
+    map.triggerRepaint();
+  });
+  function seek(seconds) {
+    interrupted = true;
+    t = stride = Math.min(clip, Math.max(0, Number(seconds) || 0));
+    render();
+    return idle().then(() => (render(), idle()));
+  }
+  const press = (group, key, value) => {
+    for (const button of $(group).children) button.setAttribute("aria-pressed", button.dataset[key] === String(value));
+  };
+  function setCamera(id) {
+    if (id !== "auto" && !CAMERAS[id]) return;
+    camera = id;
+    blend = { from: rig, progress: 0 };
+    press("cameras", "cam", id);
+    map.setLayoutProperty("landmark-shops", "visibility", id === "close" ? "visible" : "none");
+    lastTick = null;
+    schedule();
+  }
+  // Changes how the clip is told and stays at the same place in the race.
+  function replan(change) {
+    const here = at(time, locateNow());
+    change();
+    plan();
+    t = clip * at(share, locate(time, here));
+    showChoices();
+    render();
+  }
+  const setGhost = (id) => replan(() => { ghostId = id; });
+  const setBoost = (value) => replan(() => { boost = value; });
+  const setLength = (value) => replan(() => { clip = value; });
+  function showChoices() {
+    press("ghosts", "ghost", ghostId);
+    press("boosts", "boost", boost);
+    press("lengths", "length", clip);
+    $("scrub").max = clip;
+    tag.textContent = GHOSTS[ghostId].tag;
+    const last = lead[count - 1], behind = -Math.min(...lead);
+    $("f-time").textContent = clockText(track.seconds);
+    $("f-summary").textContent = `${(finishLine / 1000).toFixed(2)} กม. · เฉลี่ย ${clockText(1000 / average)} /กม.`;
+    $("f-ghost").textContent = ghostId === "average" ? `ตามเงาเฉลี่ยสูงสุด ${clockText(behind)} นาที แล้วไล่ทัน`
+      : last > 0 ? `PB ใหม่! เร็วกว่าเดิม ${clockText(best.seconds - track.seconds)} นาที` : `ช้ากว่า PB ${clockText(track.seconds - best.seconds)} นาที`;
+  }
+  function setSatellite(value) {
+    satellite = value;
+    for (const id of ["fill-earth", "fill-landuse"]) map.setLayoutProperty(id, "visibility", value ? "none" : "visible");
+    map.setLayoutProperty("satellite", "visibility", value ? "visible" : "none");
+    map.setPaintProperty("fill-water", "fill-opacity", value ? 0.6 : 1);
+    press("bases", "base", value ? "satellite" : "street");
+    $("sat-credit").textContent = value ? SENTINEL.attribution : "";
+  }
+  function state() {
+    const where = locateNow();
+    return {
+      t, clip, camera, boost, ghostId, satellite, playing, rig, events: events.map(({ f, text }) => [f * clip, text]),
+      runner: shown.runner, ghost: shown.ghost, drawn: scene.info(),
+      unixSeconds: at(time, where), distanceMeters: at(distance, where), ghostDistanceMeters: ghostDistance(where),
+      gapMeters: at(gap, where), leadSeconds: at(lead, where),
+      cameraHeightAboveGround: map.transform.getCameraAltitude() - ground(map.transform.getCameraLngLat()),
+    };
+  }
+  Object.assign(window.replay, { debug: { map, scene }, seek, play, pause, setCamera, setGhost, setBoost, setLength, setSatellite, state });
+
+  $("play").onclick = () => (playing ? pause() : play());
+  $("restart").onclick = () => { t = 0; play(); };
+  $("scrub").oninput = (event) => { pause(); t = Number(event.target.value); render(); };
+  $("attribution").onclick = (event) => event.currentTarget.setAttribute("aria-expanded", event.currentTarget.getAttribute("aria-expanded") !== "true");
+  $("settings").onclick = () => $("options").showModal();
+  $("cameras").onclick = (event) => event.target.dataset.cam && setCamera(event.target.dataset.cam);
+  $("ghosts").onclick = (event) => event.target.dataset.ghost && setGhost(event.target.dataset.ghost);
+  $("boosts").onclick = (event) => event.target.dataset.boost && setBoost(Number(event.target.dataset.boost));
+  $("lengths").onclick = (event) => event.target.dataset.length && setLength(Number(event.target.dataset.length));
+  $("bases").onclick = (event) => event.target.dataset.base && setSatellite(event.target.dataset.base === "satellite");
+  $("ghosts").querySelector("[data-ghost=pb]").hidden = !best;
+  press("cameras", "cam", camera);
+  const wardrobe = openWardrobe(avatar, () => look, (change) => {
+    look = { ...look, ...change };
+    localStorage.setItem("race-replay-look", JSON.stringify(look));
+    avatar.wear(look);
+    render();
+  });
+  window.replay.setLook = wardrobe.set;
+  let resume = false;
+  $("dress").onclick = () => { resume = playing; pause(); wardrobe.show(); };
+  $("wardrobe").onclose = () => { render(); if (resume) play(); };
+  showChoices();
+  const credits = [
+    "© OpenStreetMap contributors (openstreetmap.org/copyright), Overture Maps Foundation · Google Open Buildings (ODbL) · Microsoft · Protomaps",
+    "© Mapterhorn · produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    "Canopy height: Meta and World Resources Institute (2026), CHMv2, CC BY 4.0, imagery © 2016 Vantor",
+    "Runner: Microsoft Rocketbox (MIT) · Stars: d3-celestial (BSD)",
+  ].join(" · ");
+  $("credits").textContent = credits;
+  $("finish").querySelector(".credits").textContent = `${credits} · ${SENTINEL.attribution}`;
+
+  await loaded;
+  map.addLayer(scene.layer, "landmark-shops");
+  setSatellite(satellite);
+  map.setLayoutProperty("landmark-shops", "visibility", camera === "close" ? "visible" : "none");
+  map.on("resize", render);
+
+  // Terrain tiles can arrive after the camera was placed: settle onto the real ground, then stop drawing.
+  map.on("idle", () => {
+    if (playing || blend) return;
+    const heights = [shown.runner, shown.ghost, map.transform.getCameraLngLat()].map((point) => ground(point).toFixed(1));
+    const now = [t, camera, boost, ghostId, clip, ...heights].join();
+    if (now === settled) return;
+    settled = now;
+    render();
+  });
+
+  render();
+  await idle();
+  if (!still) {
+    // Visit the route once so its tiles are cached: a kilometre passes in about 3 s during playback.
+    const start = t, stops = Math.ceil(finishLine / 1000);
+    for (let step = 1; step <= stops && !interrupted; step++) {
+      $("status").textContent = `กำลังเตรียมเส้นทาง ${Math.round((step / stops) * 100)}%`;
+      t = (step / stops) * clip * 0.999;
+      render();
+      await idle(4000);
+    }
+    if (!interrupted) {
+      t = start;
+      render();
+      await idle(4000);
+    }
+  }
+  render();
+  await idle();
+  $("status").hidden = true;
+  if (!still && !interrupted) play();
+  resolveReady();
+}
+
+window.replay = { ready };
+main().catch(rejectReady);
+</script>
+</body>
+</html>
