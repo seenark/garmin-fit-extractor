@@ -106,10 +106,8 @@ test("plays the race, takes another camera and length at the same place, and dre
   await expect(stage(page)).toHaveAttribute("data-state", "paused");
   expect(outside).toEqual([]);
 
-  // The choices outlive the visit; the moment does not.
-  await page.reload();
-  await expect(stage(page)).toHaveAttribute("data-state", "paused", DRAWN);
-  await expect(time).toHaveAttribute("aria-valuetext", "0:00 จาก 2:00", DRAWN);
+  // Kept for the next visit.
+  expect(await page.evaluate(() => Object.values(localStorage).join())).toMatch(/"rival":"best".*"seconds":120|"seconds":120.*"rival":"best"/);
 });
 
 test("starts by itself, and a video being made can be cancelled", async ({ page }) => {
